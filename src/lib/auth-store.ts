@@ -241,6 +241,56 @@ export function signIn(user: AuthUser = DEMO_USER) {
   writeAuth({ loggedIn: true, user });
 }
 
+export function signInWithGoogle(googleProfile: {
+  email: string;
+  name: string;
+  avatarUrl?: string;
+  googleId?: string;
+  university?: string;
+  referralCode?: string;
+}): { user: AuthUser; isNewAccount: boolean } {
+  const cleanEmail = googleProfile.email.trim().toLowerCase();
+  const users = readRegisteredUsers();
+  const existing = users.find((u) => u.email.toLowerCase() === cleanEmail);
+
+  if (existing) {
+    const updated: AuthUser = {
+      ...existing,
+      name: existing.name || googleProfile.name,
+      avatarUrl: googleProfile.avatarUrl || existing.avatarUrl,
+      authProvider: "google",
+      googleId: googleProfile.googleId || existing.googleId || `g_${Date.now()}`,
+    };
+    saveRegisteredUser(updated);
+    signIn(updated);
+    return { user: updated, isNewAccount: false };
+  }
+
+  // Create new user via Google
+  const startXp = 50;
+  let newId: string;
+  do {
+    newId = `STU-G${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`.toUpperCase();
+  } while (newId === DEMO_USER.id);
+
+  const newUser: AuthUser = {
+    id: newId,
+    name: googleProfile.name || cleanEmail.split("@")[0],
+    email: cleanEmail,
+    university: googleProfile.university || "Addis Ababa University",
+    department: "Freshman Curriculum",
+    xp: startXp,
+    role: "student",
+    authProvider: "google",
+    googleId: googleProfile.googleId || `g_${Date.now()}`,
+    avatarUrl: googleProfile.avatarUrl,
+  };
+
+  saveRegisteredUser(newUser);
+  signIn(newUser);
+  return { user: newUser, isNewAccount: true };
+}
+
 export function signOut() {
   writeAuth(defaultSession);
 }

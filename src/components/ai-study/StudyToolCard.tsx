@@ -128,9 +128,10 @@ export const STUDY_TOOLS: StudyToolDef[] = [
 interface StudyToolCardProps {
   tool: StudyToolDef;
   onLaunch: (tool: StudyToolDef) => void;
+  onOpenWorkspace?: (tool: StudyToolDef) => void;
 }
 
-export function StudyToolCard({ tool, onLaunch }: StudyToolCardProps) {
+export function StudyToolCard({ tool, onLaunch, onOpenWorkspace }: StudyToolCardProps) {
   return (
     <div
       onClick={() => onLaunch(tool)}
@@ -170,12 +171,27 @@ export function StudyToolCard({ tool, onLaunch }: StudyToolCardProps) {
         </p>
       </div>
 
-      <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-3 text-xs font-bold text-brand-navy dark:border-slate-800 dark:text-brand-gold">
-        <span className="flex items-center gap-1 text-[11px] text-slate-400 group-hover:text-brand-gold transition-colors">
-          <Sparkles className="size-3" />
-          Launch Tool
+      <div className="mt-5 flex items-center justify-between border-t border-slate-100 dark:border-slate-800 pt-3 text-xs font-bold">
+        <span className="flex items-center gap-1.5 text-xs text-blue-600 dark:text-blue-400 group-hover:text-blue-700 transition-colors">
+          <Sparkles className="size-3.5 text-amber-500" />
+          <span>Launch Tool</span>
         </span>
-        <ArrowRight className="size-3.5 transition-transform duration-200 group-hover:translate-x-1" />
+        {onOpenWorkspace ? (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenWorkspace(tool);
+            }}
+            className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white rounded-lg px-2 py-0.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 transition cursor-pointer"
+            title="Open corresponding mode in active study set"
+          >
+            <span>Set Mode</span>
+            <ArrowRight className="size-3" />
+          </button>
+        ) : (
+          <ArrowRight className="size-3.5 text-slate-400 transition-transform duration-200 group-hover:translate-x-1" />
+        )}
       </div>
     </div>
   );

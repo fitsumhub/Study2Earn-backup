@@ -242,8 +242,8 @@ export function ResultsStep({
                 disabled={retaking}
                 title={
                   result.source === "ai"
-                    ? "Ask the AI provider for a fresh set of questions from the same file"
-                    : "Shuffle a fresh set of demo questions for the same subject"
+                    ? "Ask Google Gemini for a fresh set of questions from the same file"
+                    : "Shuffle a fresh set of curriculum-aligned exit exam questions"
                 }
                 className="flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white/90 backdrop-blur-sm transition hover:bg-white/20 disabled:cursor-wait disabled:opacity-70"
               >
@@ -442,14 +442,18 @@ export function ResultsStep({
 
             {/* Question Cards list */}
             <div className="space-y-4">
-              {displayedQuestions.map((q, i) => (
-                <QuestionCard
-                  key={`${attempt}-${i}-${q.id}`}
-                  question={q}
-                  index={i}
-                  onReveal={(isCorrect) => handleReveal(isCorrect, i)}
-                />
-              ))}
+              {displayedQuestions.map((q, i) => {
+                const origIdx = result.questions.findIndex((item) => item.id === q.id);
+                const actualIdx = origIdx >= 0 ? origIdx : i;
+                return (
+                  <QuestionCard
+                    key={`${attempt}-${actualIdx}-${q.id}`}
+                    question={q}
+                    index={actualIdx}
+                    onReveal={(isCorrect) => handleReveal(isCorrect, actualIdx)}
+                  />
+                );
+              })}
             </div>
           </div>
         )}

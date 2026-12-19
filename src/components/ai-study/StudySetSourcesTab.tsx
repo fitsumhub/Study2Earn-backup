@@ -4,6 +4,7 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Copy,
   ExternalLink,
   Eye,
   FileText,
@@ -14,13 +15,17 @@ import {
   Loader2,
   Mic,
   Plus,
+  Search,
+  ShieldCheck,
+  Sparkles,
   Trash2,
   Upload,
   Video,
   X,
   Youtube,
 } from "lucide-react";
-import React, { useRef, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -29,8 +34,9 @@ import {
   type StudySet,
   type StudySetSource,
 } from "@/lib/study-set-store";
+import { encodePdfPath } from "@/lib/book-pdfs";
 import { cn } from "@/lib/utils";
-import { extractTextFromFile } from "./text-extraction";
+import { extractFileWithMetadata } from "./text-extraction";
 
 interface StudySetSourcesTabProps {
   studySet: StudySet;
@@ -38,11 +44,13 @@ interface StudySetSourcesTabProps {
 
 export function StudySetSourcesTab({ studySet }: StudySetSourcesTabProps) {
   const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [addMode, setAddMode] = useState<"file" | "paste">("file");
   const [pastedTitle, setPastedTitle] = useState("");
   const [pastedContent, setPastedContent] = useState("");
   const [isUploading, setIsUploading] = useState(false);
+  const [copied, setCopied] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const sources = studySet.sources;
@@ -51,30 +59,44 @@ export function StudySetSourcesTab({ studySet }: StudySetSourcesTabProps) {
   const handleFileUpload = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     setIsUploading(true);
+    let added = 0;
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
       try {
-        const text = await extractTextFromFile(file);
+        const extracted = await extractFileWithMetadata(file);
+        if (extracted.error || !extracted.text.trim()) {
+          toast.error(
+            extracted.error ||
+              `"${file.name}" yielded no readable text (it may be empty, password-protected, or corrupted).`,
+          );
+          continue;
+        }
         let type: StudySetSource["type"] = "pdf";
         const ext = file.name.split(".").pop()?.toLowerCase();
         if (ext === "pptx" || ext === "ppt") type = "pptx";
         else if (ext === "docx" || ext === "doc") type = "docx";
-        else if (ext === "txt") type = "txt";
+        else if (ext === "txt" || ext === "md") type = "txt";
 
         addSourceToStudySet(studySet.id, {
           title: file.name,
           type,
           filename: file.name,
           sizeBytes: file.size,
-          contentSnippet: (text || file.name).slice(0, 250),
-          fullText: text || undefined,
+          contentSnippet: extracted.text.slice(0, 250),
+          fullText: extracted.text,
         });
+        added++;
       } catch (err) {
-        console.error("Failed to add source:", err);
+        toast.error(
+          err instanceof Error ? err.message : `Failed to read "${file.name}".`,
+        );
       }
     }
     setIsUploading(false);
-    setIsAddModalOpen(false);
+    if (added > 0) {
+      toast.success(`Added ${added} source document${added === 1 ? "" : "s"}.`);
+      setIsAddModalOpen(false);
+    }
   };
 
   const handleAddPasted = () => {
@@ -97,17 +119,48 @@ export function StudySetSourcesTab({ studySet }: StudySetSourcesTabProps) {
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   };
 
+  const activeText = activeSource?.fullText || activeSource?.contentSnippet || "";
+  const wordCount = useMemo(() => activeText.split(/\s+/).filter(Boolean).length, [activeText]);
+
+  const searchMatches = useMemo(() => {
+    if (!searchQuery.trim() || !activeText) return 0;
+    try {
+      const escaped = searchQuery.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const matches = activeText.match(new RegExp(escaped, "gi"));
+      return matches ? matches.length : 0;
+    } catch {
+      return 0;
+    }
+  }, [searchQuery, activeText]);
+
+  const handleCopySourceText = () => {
+    if (!activeText) return;
+    navigator.clipboard.writeText(activeText);
+    setCopied(true);
+    toast.success("Copied source text to clipboard!");
+    setTimeout(() => setCopied(false), 2000);
+  };
+
   return (
-    <div className="mx-auto max-w-4xl space-y-6 animate-in fade-in duration-200">
-      {/* ── Top Header ── */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-        <div>
-          <h2 className="font-serif text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <FileText className="size-4 text-blue-500" />
-            Ingested Sources ({sources.length})
+    <div className="mx-auto max-w-5xl space-y-6 animate-in fade-in duration-200">
+      {/* ── Grounding Banner ── */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-3xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 dark:bg-slate-800 px-3 py-1 text-xs font-bold text-slate-800 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700">
+              <ShieldCheck className="size-3.5 text-emerald-500" />
+              Verified Primary Knowledge Source
+            </span>
+            <span className="text-xs text-slate-400">•</span>
+            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+              {sources.length} document{sources.length === 1 ? "" : "s"} ingested
+            </span>
+          </div>
+          <h2 className="font-serif text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
+            Raw Course Materials & Lecture Transcripts
           </h2>
-          <p className="text-xs text-slate-500">
-            All AI study modes are strictly grounded in these learning materials.
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            These original materials serve as the single source of truth for the other 7 AI study modules.
           </p>
         </div>
 
@@ -115,7 +168,7 @@ export function StudySetSourcesTab({ studySet }: StudySetSourcesTabProps) {
           type="button"
           size="sm"
           onClick={() => setIsAddModalOpen(true)}
-          className="bg-brand-navy hover:bg-brand-navy/90 text-white font-bold text-xs"
+          className="bg-brand-navy hover:bg-brand-navy/90 text-white font-bold text-xs h-9 rounded-xl shadow-xs shrink-0"
         >
           <Plus className="size-3.5 mr-1" />
           Add Another Source
@@ -133,14 +186,14 @@ export function StudySetSourcesTab({ studySet }: StudySetSourcesTabProps) {
                 key={src.id}
                 onClick={() => setSelectedSourceId(src.id)}
                 className={cn(
-                  "rounded-2xl border p-4 text-left transition cursor-pointer",
+                  "rounded-2xl border p-4 text-left transition cursor-pointer select-none",
                   isSelected
-                    ? "border-blue-500 bg-blue-50/50 dark:border-blue-500/80 dark:bg-blue-950/30"
+                    ? "border-blue-500 bg-blue-50/50 dark:border-blue-500/80 dark:bg-blue-950/30 shadow-xs"
                     : "border-slate-200 bg-white hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900",
                 )}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
                     {src.type === "recorded-lecture" ? (
                       <Mic className="size-4 text-rose-500 shrink-0" />
                     ) : src.type === "image" ? (
@@ -152,11 +205,11 @@ export function StudySetSourcesTab({ studySet }: StudySetSourcesTabProps) {
                     ) : (
                       <FileText className="size-4 text-blue-500 shrink-0" />
                     )}
-                    <h4 className="font-semibold text-xs text-slate-800 dark:text-slate-200 truncate max-w-[200px]">
+                    <h4 className="font-semibold text-xs text-slate-800 dark:text-slate-200 truncate">
                       {src.title}
                     </h4>
                   </div>
-                  <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300 uppercase">
+                  <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300 uppercase shrink-0">
                     {src.type === "recorded-lecture" ? "LECTURE" : src.type}
                   </span>
                 </div>
@@ -178,27 +231,80 @@ export function StudySetSourcesTab({ studySet }: StudySetSourcesTabProps) {
         <div className="md:col-span-7 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900 space-y-4">
           {activeSource ? (
             <>
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
-                <div>
-                  <h3 className="font-serif text-base font-bold text-slate-900 dark:text-white">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3 dark:border-slate-800">
+                <div className="min-w-0">
+                  <h3 className="font-serif text-base font-bold text-slate-900 dark:text-white truncate">
                     {activeSource.title}
                   </h3>
-                  <div className="mt-1 flex items-center gap-2 text-xs text-slate-400">
+                  <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-400">
                     <span className="uppercase font-bold text-blue-600 dark:text-blue-400">
                       {activeSource.type}
                     </span>
                     <span>•</span>
                     <span>{formatBytes(activeSource.sizeBytes)}</span>
+                    <span>•</span>
+                    <span>{wordCount.toLocaleString()} words</span>
                   </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  {activeSource.url && (
+                    <a
+                      href={encodePdfPath(activeSource.url)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 h-8 px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-brand-navy dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                    >
+                      <ExternalLink className="size-3" />
+                      Open PDF
+                    </a>
+                  )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={handleCopySourceText}
+                    className="text-xs h-8 rounded-xl font-semibold border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+                  >
+                    {copied ? (
+                      <>
+                        <Check className="size-3 mr-1 text-emerald-500" />
+                        Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="size-3 mr-1" />
+                        Copy Text
+                      </>
+                    )}
+                  </Button>
                 </div>
               </div>
 
+              {/* In-Document Search Bar */}
+              <div className="relative">
+                <Search className="absolute left-3 top-2.5 size-3.5 text-slate-400" />
+                <Input
+                  type="text"
+                  placeholder="Search inside this document..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="pl-8 text-xs h-8.5 rounded-xl border-slate-200 dark:border-slate-800"
+                />
+                {searchQuery && (
+                  <span className="absolute right-3 top-2 text-[10px] font-bold text-slate-400">
+                    {searchMatches} match{searchMatches === 1 ? "" : "es"}
+                  </span>
+                )}
+              </div>
+
               <div>
-                <h4 className="text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">
-                  Extracted Content Preview:
+                <h4 className="text-xs font-bold text-slate-700 dark:text-slate-300 mb-2 flex items-center justify-between">
+                  <span>Extracted Original Content:</span>
+                  <span className="text-[10px] font-normal text-slate-400">Preserved unmodified from source</span>
                 </h4>
                 <div className="max-h-96 overflow-y-auto rounded-2xl bg-slate-50 p-4 text-xs text-slate-700 dark:bg-slate-800/60 dark:text-slate-300 leading-relaxed font-mono whitespace-pre-wrap border border-slate-100 dark:border-slate-800">
-                  {activeSource.fullText || activeSource.contentSnippet || "Text extracted successfully."}
+                  {activeText || "Text extracted successfully."}
                 </div>
               </div>
             </>
@@ -259,8 +365,12 @@ export function StudySetSourcesTab({ studySet }: StudySetSourcesTabProps) {
                   type="file"
                   ref={fileInputRef}
                   className="hidden"
+                  multiple
                   accept=".pdf,.ppt,.pptx,.doc,.docx,.txt"
-                  onChange={(e) => handleFileUpload(e.target.files)}
+                  onChange={(e) => {
+                    void handleFileUpload(e.target.files);
+                    e.target.value = "";
+                  }}
                 />
                 <Upload className="size-8 text-blue-500 mb-2" />
                 <p className="text-xs font-bold text-slate-800 dark:text-slate-200">

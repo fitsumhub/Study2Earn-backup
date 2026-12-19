@@ -107,7 +107,7 @@ export const defaultWithdrawals: WithdrawalRequest[] = [
   },
   {
     id: "WD-1004",
-    userId: "STU-8841",
+    userId: "STU-8836",
     userName: "Samuel Girma",
     university: "Addis Ababa University",
     method: "usdt",

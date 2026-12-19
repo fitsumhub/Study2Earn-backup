@@ -1,16 +1,13 @@
 import { useCallback, useSyncExternalStore } from "react";
 
 import { useAuth } from "@/hooks/use-auth";
+import { readAdminData } from "@/lib/admin-store";
 import { isAdminUser } from "@/lib/auth-data";
 import { getBankById } from "@/lib/ethiopian-banks";
+import { calcEtbToXp, calcUsdtToXp, readRewardsControl } from "@/lib/rewards-control-store";
 import {
-  ETB_PER_USDT,
-  MIN_WITHDRAWAL_ETB,
-  MIN_WITHDRAWAL_USDT,
   defaultWithdrawals,
-  etbToXp,
   isValidBinanceUid,
-  usdtToXp,
   type WithdrawalRequest,
   type WithdrawalStatus,
 } from "@/lib/withdrawal-data";
@@ -78,8 +75,13 @@ export function useWithdrawals() {
     (data: SubmitWithdrawalData, spendableXp: number) => {
       if (!user) return { ok: false as const, error: "Sign in required" };
 
+      const rewardsCtrl = readRewardsControl();
+      const adminSettings = readAdminData().settings;
+
       const requestedXp =
-        data.method === "bank" ? etbToXp(data.amountEtb) : usdtToXp(data.amountUsdt);
+        data.method === "bank"
+          ? calcEtbToXp(data.amountEtb, rewardsCtrl)
+          : calcUsdtToXp(data.amountUsdt, rewardsCtrl);
       if (requestedXp > spendableXp) {
         return { ok: false as const, error: "Amount exceeds your available XP balance" };
       }
@@ -100,10 +102,32 @@ export function useWithdrawals() {
       };
 
       if (data.method === "bank") {
+        if (!adminSettings.withdrawalsEnabled) {
+          return {
+            ok: false as const,
+            error: "Bank and Telebirr withdrawals are currently paused by admin",
+          };
+        }
         const bank = getBankById(data.bankId);
         if (!bank) return { ok: false as const, error: "Invalid bank selected" };
-        if (data.amountEtb < MIN_WITHDRAWAL_ETB) {
-          return { ok: false as const, error: `Minimum withdrawal is ${MIN_WITHDRAWAL_ETB} ETB` };
+        const enabledBanks = adminSettings.enabledBanks ?? [];
+        if (!enabledBanks.includes(bank.id)) {
+          return {
+            ok: false as const,
+            error: `${bank.short} payouts are currently disabled by admin`,
+          };
+        }
+        if (data.amountEtb < rewardsCtrl.minWithdrawalEtb) {
+          return {
+            ok: false as const,
+            error: `Minimum withdrawal is ${rewardsCtrl.minWithdrawalEtb} ETB`,
+          };
+        }
+        if (data.amountEtb > rewardsCtrl.maxWithdrawalEtb) {
+          return {
+            ok: false as const,
+            error: `Maximum withdrawal is ${rewardsCtrl.maxWithdrawalEtb} ETB`,
+          };
         }
 
         const request: WithdrawalRequest = {
@@ -114,18 +138,33 @@ export function useWithdrawals() {
           accountNumber: data.accountNumber,
           accountName: data.accountName,
           amountEtb: data.amountEtb,
-          xpDeducted: etbToXp(data.amountEtb),
+          xpDeducted: requestedXp,
         };
 
         writeWithdrawals([request, ...all]);
         return { ok: true as const, request };
       }
 
+      if (!adminSettings.usdtWithdrawalsEnabled) {
+        return {
+          ok: false as const,
+          error: "Binance USDT withdrawals are currently paused by admin",
+        };
+      }
       if (!isValidBinanceUid(data.binanceUid)) {
         return { ok: false as const, error: "Enter a valid Binance UID (6–12 digits)" };
       }
-      if (data.amountUsdt < MIN_WITHDRAWAL_USDT) {
-        return { ok: false as const, error: `Minimum withdrawal is ${MIN_WITHDRAWAL_USDT} USDT` };
+      if (data.amountUsdt < rewardsCtrl.minWithdrawalUsdt) {
+        return {
+          ok: false as const,
+          error: `Minimum withdrawal is ${rewardsCtrl.minWithdrawalUsdt} USDT`,
+        };
+      }
+      if (data.amountUsdt > rewardsCtrl.maxWithdrawalUsdt) {
+        return {
+          ok: false as const,
+          error: `Maximum withdrawal is ${rewardsCtrl.maxWithdrawalUsdt} USDT`,
+        };
       }
 
       const request: WithdrawalRequest = {
@@ -133,8 +172,8 @@ export function useWithdrawals() {
         method: "usdt",
         binanceUid: data.binanceUid.trim(),
         amountUsdt: data.amountUsdt,
-        amountEtb: Math.round(data.amountUsdt * ETB_PER_USDT),
-        xpDeducted: usdtToXp(data.amountUsdt),
+        amountEtb: Math.round(data.amountUsdt * rewardsCtrl.etbPerUsdt),
+        xpDeducted: requestedXp,
       };
 
       writeWithdrawals([request, ...all]);
@@ -163,7 +202,9 @@ export function useWithdrawals() {
                 status,
                 adminNote: adminNote !== undefined ? adminNote : r.adminNote,
                 transactionReference:
-                  transactionReference !== undefined ? transactionReference : r.transactionReference,
+                  transactionReference !== undefined
+                    ? transactionReference
+                    : r.transactionReference,
                 processedAt: new Date().toLocaleString("en-US", {
                   month: "short",
                   day: "numeric",
@@ -181,7 +222,12 @@ export function useWithdrawals() {
   );
 
   const bulkUpdateStatus = useCallback(
-    (ids: string[], status: WithdrawalStatus, adminNote?: string, transactionReference?: string) => {
+    (
+      ids: string[],
+      status: WithdrawalStatus,
+      adminNote?: string,
+      transactionReference?: string,
+    ) => {
       if (!isAdminUser(user)) {
         return { ok: false as const, error: "Admin access required" };
       }
@@ -226,7 +272,8 @@ export function useWithdrawals() {
     rejectWithdrawal: (id: string, note?: string) => updateStatus(id, "rejected", note),
     markPaid: (id: string, txRef?: string, note?: string) => updateStatus(id, "paid", note, txRef),
     bulkApprove: (ids: string[]) => bulkUpdateStatus(ids, "approved"),
-    bulkMarkPaid: (ids: string[], batchRef?: string) => bulkUpdateStatus(ids, "paid", undefined, batchRef),
+    bulkMarkPaid: (ids: string[], batchRef?: string) =>
+      bulkUpdateStatus(ids, "paid", undefined, batchRef),
     bulkReject: (ids: string[], note?: string) => bulkUpdateStatus(ids, "rejected", note),
   };
 }

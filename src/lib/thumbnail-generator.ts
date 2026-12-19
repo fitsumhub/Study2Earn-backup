@@ -50,6 +50,33 @@ const THEME_PALETTES: Record<
   },
 };
 
+type CoverPalette = {
+  bgGrad: [string, string, string];
+  accent: string;
+  badgeBg: string;
+  badgeText: string;
+};
+
+/** Cover colours for the newer formats (used when the category has no theme of its own). */
+const FORMAT_PALETTES: Partial<Record<DocumentFormat, CoverPalette>> = {
+  sheet: { bgGrad: ["#052e16", "#047857", "#022c22"], accent: "#6ee7b7", badgeBg: "#059669", badgeText: "#ffffff" },
+  text: { bgGrad: ["#1e293b", "#475569", "#0f172a"], accent: "#cbd5e1", badgeBg: "#475569", badgeText: "#ffffff" },
+  image: { bgGrad: ["#500724", "#be185d", "#1f1033"], accent: "#f9a8d4", badgeBg: "#db2777", badgeText: "#ffffff" },
+  audio: { bgGrad: ["#1e1b4b", "#4338ca", "#0f172a"], accent: "#a5b4fc", badgeBg: "#4f46e5", badgeText: "#ffffff" },
+  video: { bgGrad: ["#083344", "#0e7490", "#0f172a"], accent: "#67e8f9", badgeBg: "#0891b2", badgeText: "#ffffff" },
+};
+
+const FORMAT_BADGE_TEXT: Partial<Record<DocumentFormat, string>> = {
+  ppt: "📊 PPT LECTURE SLIDES",
+  doc: "📝 WORD DOC MONOGRAPH",
+  epub: "📚 EPUB PUBLICATION",
+  sheet: "📈 DATA SPREADSHEET",
+  text: "📝 STUDY NOTES",
+  image: "🖼 IMAGE RESOURCE",
+  audio: "🎧 AUDIO LESSON",
+  video: "🎬 VIDEO LESSON",
+};
+
 /**
  * Synthesizes a high-resolution, university-grade academic cover on an offscreen Canvas (600x900).
  */
@@ -85,7 +112,7 @@ export function renderAcademicCoverCanvas(
           badgeBg: "#2563eb",
           badgeText: "#ffffff",
         }
-      : THEME_PALETTES["Common"]);
+      : (FORMAT_PALETTES[format] ?? THEME_PALETTES["Common"]));
 
   // 1. Background Gradient
   const grad = ctx.createLinearGradient(0, 0, width, height);
@@ -128,14 +155,7 @@ export function renderAcademicCoverCanvas(
   ctx.strokeRect(55, 30, width - 85, height - 60);
 
   // 4. Header Track Pill
-  const formatBadgeText =
-    format === "ppt"
-      ? "📊 PPT LECTURE SLIDES"
-      : format === "doc"
-      ? "📝 WORD DOC MONOGRAPH"
-      : format === "epub"
-      ? "📚 EPUB PUBLICATION"
-      : "📕 ACADEMIC TEXTBOOK";
+  const formatBadgeText = FORMAT_BADGE_TEXT[format] ?? "📕 ACADEMIC TEXTBOOK";
 
   ctx.fillStyle = palette.badgeBg;
   const badgeX = 75;
@@ -241,12 +261,12 @@ async function extractPdfFirstPage(file: File): Promise<string | null> {
 
     if (!pdfjs) return null;
 
-    if (!pdfjs.GlobalWorkerOptions.workerSrc) {
-      pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-        "pdfjs-dist/build/pdf.worker.min.mjs",
-        import.meta.url,
-      ).toString();
-    }
+    // react-pdf resets workerSrc to the bare string "pdf.worker.mjs" on import, which can never
+    // load, so it has to be assigned unconditionally (not only when empty).
+    pdfjs.GlobalWorkerOptions.workerSrc = new URL(
+      "pdfjs-dist/build/pdf.worker.min.mjs",
+      import.meta.url,
+    ).toString();
 
     const loadingTask = pdfjs.getDocument({ data: new Uint8Array(arrayBuffer) });
     const pdfDoc = await loadingTask.promise;
@@ -263,7 +283,13 @@ async function extractPdfFirstPage(file: File): Promise<string | null> {
     const ctx = canvas.getContext("2d");
     if (!ctx) return null;
 
-    await (page.render as any)({
+    await (
+      page.render as unknown as (opts: {
+        canvasContext: CanvasRenderingContext2D;
+        viewport: unknown;
+        canvas: HTMLCanvasElement;
+      }) => { promise: Promise<void> }
+    )({
       canvasContext: ctx,
       viewport: scaledViewport,
       canvas,
@@ -273,6 +299,80 @@ async function extractPdfFirstPage(file: File): Promise<string | null> {
   } catch (err) {
     console.warn("Could not extract PDF page 1 via pdfjs worker, falling back to canvas synthesis:", err);
     return null;
+  }
+}
+
+/** A still from the video (a few seconds in) on a 600x900 cover, or null if it cannot be decoded. */
+async function extractVideoFrame(file: File): Promise<string | null> {
+  if (typeof document === "undefined") return null;
+  const url = URL.createObjectURL(file);
+  try {
+    const video = document.createElement("video");
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = "auto";
+    video.src = url;
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("timeout")), 8000);
+      video.onloadeddata = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      video.onerror = () => {
+        clearTimeout(timer);
+        reject(new Error("video error"));
+      };
+    });
+    const target =
+      Number.isFinite(video.duration) && video.duration > 1 ? Math.min(video.duration * 0.1, 5) : 0;
+    if (target > 0) {
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, 3000);
+        video.onseeked = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+        video.currentTime = target;
+      });
+    }
+    const vw = video.videoWidth;
+    const vh = video.videoHeight;
+    if (!vw || !vh) return null;
+
+    const W = 600;
+    const H = 900;
+    const canvas = document.createElement("canvas");
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    const bg = ctx.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, "#083344");
+    bg.addColorStop(1, "#0f172a");
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+    // Fit the frame to the cover width and centre it vertically.
+    const fh = Math.round((W * vh) / vw);
+    const fy = Math.round((H - fh) / 2);
+    ctx.drawImage(video, 0, fy, W, fh);
+    // Play button so a video reads as a video at a glance.
+    ctx.fillStyle = "rgba(15, 23, 42, 0.55)";
+    ctx.beginPath();
+    ctx.arc(W / 2, H / 2, 64, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.moveTo(W / 2 - 18, H / 2 - 30);
+    ctx.lineTo(W / 2 - 18, H / 2 + 30);
+    ctx.lineTo(W / 2 + 34, H / 2);
+    ctx.closePath();
+    ctx.fill();
+    return canvas.toDataURL("image/jpeg", 0.85);
+  } catch (err) {
+    console.warn("Could not capture a video frame, falling back to a themed cover:", err);
+    return null;
+  } finally {
+    URL.revokeObjectURL(url);
   }
 }
 
@@ -301,6 +401,12 @@ export async function generateThumbnailFromFile(
     if (extracted) return extracted;
   }
 
-  // Case 3: PPT, DOC, EPUB or PDF extraction fallback
+  // Case 3: video — a still from the footage
+  if (format === "video") {
+    const frame = await extractVideoFrame(file);
+    if (frame) return frame;
+  }
+
+  // Case 4: PPT, DOC, EPUB, sheets, text, audio, or any extraction fallback
   return renderAcademicCoverCanvas(cleanTitle, category, format);
 }

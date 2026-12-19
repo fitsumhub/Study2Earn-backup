@@ -10,26 +10,30 @@ import { formToReward } from "@/components/admin/forms/reward-form";
 import type { StudentFormData } from "@/components/admin/forms/student-form";
 import { formToStudent } from "@/components/admin/forms/student-form";
 import { useAuth } from "@/hooks/use-auth";
+import { useIntegrity } from "@/hooks/use-integrity";
 import { useWithdrawals } from "@/hooks/use-withdrawals";
 import { buildDefaultAdminData, readAdminData, writeAdminData } from "@/lib/admin-store";
-import { readLibraryCatalog, writeLibraryCatalog } from "@/lib/library-store";
+import { readPosts, subscribePosts } from "@/lib/blog-store";
+import { markBooksDeleted, readLibraryCatalog, writeLibraryCatalog } from "@/lib/library-store";
 import { deleteLocalFile, isLocalFileUrl } from "@/lib/media-store";
 import { sendBrowserNotification } from "@/lib/notification-store";
+import { readPastExams, subscribePastExams } from "@/lib/past-exam-store";
 import { addUserNotification } from "@/lib/user-notifications-store";
 import type { LibraryBook } from "@/lib/mock-data";
-import type {
-  AdminActivity,
-  AdminContent,
-  AdminExam,
-  AdminNotification,
-  AdminReferral,
-  AdminReward,
-  AdminSection,
-  AdminSettings,
-  AdminUser,
-  EditEntity,
-  ModerationFlag,
-  QuickAction,
+import {
+  sectionMeta,
+  type AdminActivity,
+  type AdminContent,
+  type AdminExam,
+  type AdminNotification,
+  type AdminReferral,
+  type AdminReward,
+  type AdminSection,
+  type AdminSettings,
+  type AdminUser,
+  type EditEntity,
+  type ModerationFlag,
+  type QuickAction,
 } from "@/lib/admin-types";
 
 function nextId(prefix: string, items: { id: string }[]) {
@@ -52,7 +56,6 @@ function syncContentToLibrary(item: AdminContent) {
   const shared = {
     name: item.name,
     short: item.short,
-    chapters: item.chapters,
     students: item.students,
     category: item.category,
     description: item.description,
@@ -63,34 +66,8 @@ function syncContentToLibrary(item: AdminContent) {
   };
   if (idx >= 0) {
     const prev = books[idx];
-    const chapterList =
-      item.chapterList && item.chapterList.length > 0
-        ? item.chapterList.map((c, i) => ({
-            title: c.title || `Chapter ${i + 1}`,
-            pages: c.pages || Math.max(1, Math.ceil(item.pages / item.chapters)),
-            done: prev.chapterList[i]?.done ?? false,
-          }))
-        : prev.chapterList.length === item.chapters
-        ? prev.chapterList
-        : Array.from({ length: item.chapters }, (_, i) => ({
-            title: prev.chapterList[i]?.title ?? `Chapter ${i + 1}`,
-            pages: prev.chapterList[i]?.pages ?? Math.max(1, Math.ceil(item.pages / item.chapters)),
-            done: false,
-          }));
-    books[idx] = { ...prev, ...shared, chapterList };
+    books[idx] = { ...prev, ...shared };
   } else {
-    const chapterList =
-      item.chapterList && item.chapterList.length > 0
-        ? item.chapterList.map((c, i) => ({
-            title: c.title || `Chapter ${i + 1}`,
-            pages: c.pages || Math.max(1, Math.ceil(item.pages / item.chapters)),
-            done: false,
-          }))
-        : Array.from({ length: item.chapters }, (_, i) => ({
-            title: `Chapter ${i + 1}`,
-            pages: Math.max(1, Math.ceil(item.pages / item.chapters)),
-            done: false,
-          }));
     const book: LibraryBook = {
       id: item.id,
       ...shared,
@@ -98,7 +75,6 @@ function syncContentToLibrary(item: AdminContent) {
       progress: 0,
       xpEarned: 0,
       rating: 4.5,
-      chapterList,
     };
     books.unshift(book);
   }
@@ -106,6 +82,8 @@ function syncContentToLibrary(item: AdminContent) {
 }
 
 function removeContentFromLibrary(item: AdminContent) {
+  // Record the deletion first: built-in books are merged back from the defaults on every read.
+  markBooksDeleted([item.id]);
   writeLibraryCatalog(readLibraryCatalog().filter((b) => b.id !== item.id));
   // Clean up any browser-stored uploads the book owned.
   if (isLocalFileUrl(item.pdfUrl)) deleteLocalFile(item.pdfUrl);
@@ -148,6 +126,7 @@ const defaultNotifications: AdminNotification[] = [
 
 export function useAdminDashboard() {
   const { user: authUser, updateProfile } = useAuth();
+  const { events: integrityEvents, resolveAll: resolveAllIntegrityEvents } = useIntegrity();
   const {
     all: withdrawals,
     pendingCount: pendingWithdrawals,
@@ -175,6 +154,8 @@ export function useAdminDashboard() {
   const [flags, setFlags] = useState<ModerationFlag[]>(defaults.flags);
   const [settings, setSettings] = useState<AdminSettings>(defaults.settings);
   const [storeReady, setStoreReady] = useState(false);
+  const [pendingPastExams, setPendingPastExams] = useState(0);
+  const [pendingBlogPosts, setPendingBlogPosts] = useState(0);
 
   const [activeDialog, setActiveDialog] = useState<QuickAction | null>(null);
   const [editEntity, setEditEntity] = useState<EditEntity | null>(null);
@@ -190,6 +171,8 @@ export function useAdminDashboard() {
     "details" | "questions" | "preview"
   >("details");
 
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+
   useEffect(() => {
     const stored = readAdminData();
     setUsers(stored.users);
@@ -201,6 +184,33 @@ export function useAdminDashboard() {
     setFlags(stored.flags);
     setSettings(stored.settings);
     setStoreReady(true);
+
+    try {
+      const url = new URL(window.location.href);
+      const param = url.searchParams.get("section") ?? url.searchParams.get("sectin");
+      if (param && param in sectionMeta) {
+        setSection(param as AdminSection);
+        if (url.searchParams.has("sectin") && !url.searchParams.has("section")) {
+          url.searchParams.delete("sectin");
+          url.searchParams.set("section", param);
+          window.history.replaceState({}, "", url);
+        }
+      }
+    } catch {
+      // Ignore URL read issues
+    }
+
+    const syncQueues = () => {
+      setPendingPastExams(readPastExams().filter((e) => e.status === "pending").length);
+      setPendingBlogPosts(readPosts().filter((p) => p.status === "pending").length);
+    };
+    syncQueues();
+    const unsubPast = subscribePastExams(syncQueues);
+    const unsubBlog = subscribePosts(syncQueues);
+    return () => {
+      unsubPast();
+      unsubBlog();
+    };
   }, []);
 
   useEffect(() => {
@@ -214,13 +224,18 @@ export function useAdminDashboard() {
     () => users.filter((u) => u.status === "pending").length,
     [users],
   );
-  const openFlags = useMemo(() => flags.filter((f) => f.status === "open").length, [flags]);
+  const openIntegrityEvents = useMemo(
+    () => integrityEvents.filter((e) => e.status === "auto").length,
+    [integrityEvents],
+  );
+  const openFlags = useMemo(
+    () => flags.filter((f) => f.status === "open").length + openIntegrityEvents,
+    [flags, openIntegrityEvents],
+  );
   const unsyncedContent = useMemo(() => content.filter((c) => !c.synced).length, [content]);
   const draftExams = useMemo(() => exams.filter((e) => !e.published).length, [exams]);
-  const pendingReferrals = useMemo(
-    () => referrals.filter((r) => r.status === "pending" || r.status === "signed_up").length,
-    [referrals],
-  );
+  // Referrals are credited automatically now, so there is no approval queue.
+  const pendingReferrals = 0;
 
   const navBadges = useMemo(
     () => ({
@@ -228,11 +243,22 @@ export function useAdminDashboard() {
       moderation: openFlags,
       content: unsyncedContent,
       exams: draftExams,
+      blog: pendingBlogPosts,
+      pastExams: pendingPastExams,
       rewards: 0,
       withdrawals: pendingWithdrawals,
       referrals: pendingReferrals,
     }),
-    [pendingStudents, openFlags, unsyncedContent, draftExams, pendingWithdrawals, pendingReferrals],
+    [
+      pendingStudents,
+      openFlags,
+      unsyncedContent,
+      draftExams,
+      pendingBlogPosts,
+      pendingPastExams,
+      pendingWithdrawals,
+      pendingReferrals,
+    ],
   );
 
   const pushActivity = useCallback((entry: Omit<AdminActivity, "id">) => {
@@ -248,14 +274,16 @@ export function useAdminDashboard() {
         toast.error(result.error);
         return;
       }
+      const target =
+        req.method === "usdt" ? `Binance UID ${req.binanceUid ?? "—"}` : req.bankName || "Bank";
       pushActivity({
         time: "Just now",
         action: "Withdrawal approved",
-        detail: `${req.userName} — ${req.amountEtb} ETB to ${req.bankName}`,
+        detail: `${req.userName} — ${req.amountEtb.toLocaleString()} ETB to ${target}`,
         type: "reward",
       });
       toast.success(`Withdrawal approved for ${req.userName}`, {
-        description: `${req.amountEtb} ETB → ${req.bankName}`,
+        description: `${req.amountEtb.toLocaleString()} ETB → ${target}`,
       });
     },
     [withdrawals, approveWithdrawal, pushActivity],
@@ -290,7 +318,8 @@ export function useAdminDashboard() {
         toast.error(result.error);
         return;
       }
-      const target = req.method === "usdt" ? `Binance UID ${req.binanceUid}` : (req.bankName || "Bank");
+      const target =
+        req.method === "usdt" ? `Binance UID ${req.binanceUid}` : req.bankName || "Bank";
       pushActivity({
         time: "Just now",
         action: "Withdrawal paid",
@@ -473,9 +502,17 @@ export function useAdminDashboard() {
     [referrals, pushActivity],
   );
 
-  const goToSection = useCallback((next: AdminSection) => {
+  const goToSection = useCallback((next: AdminSection, initialQuery?: string) => {
     setSection(next);
-    setSearchQuery("");
+    setSearchQuery(initialQuery ?? "");
+    try {
+      const url = new URL(window.location.href);
+      if (next === "overview") url.searchParams.delete("section");
+      else url.searchParams.set("section", next);
+      window.history.replaceState({}, "", url.toString());
+    } catch {
+      // Ignore URL update errors
+    }
   }, []);
 
   const openEdit = useCallback((entity: EditEntity) => {
@@ -823,7 +860,7 @@ export function useAdminDashboard() {
       pushActivity({
         time: "Just now",
         action: "Content uploaded",
-        detail: `${data.name} — ${data.chapters} chapters`,
+        detail: `${data.name} — ${data.pages} pages`,
         type: "content",
       });
       toast.success(`"${data.name}" added to library`);
@@ -879,7 +916,6 @@ export function useAdminDashboard() {
         students: "0",
         published: false,
         synced: false,
-        chapterList: original.chapterList ? original.chapterList.map((c) => ({ ...c })) : undefined,
       };
       setContent((prev) => [duplicated, ...prev]);
       syncContentToLibrary(duplicated);
@@ -966,6 +1002,56 @@ export function useAdminDashboard() {
     [pushActivity],
   );
 
+  const duplicateReward = useCallback(
+    (id: string) => {
+      const source = rewards.find((r) => r.id === id);
+      if (!source) return;
+      const copy: AdminReward = {
+        ...source,
+        id: nextId("RW", rewards),
+        title: `${source.title} (Copy)`,
+        active: false,
+      };
+      setRewards((prev) => [copy, ...prev]);
+      pushActivity({
+        time: "Just now",
+        action: "Reward duplicated",
+        detail: `${source.title} -> ${copy.id}`,
+        type: "reward",
+      });
+      toast.success(`Duplicated "${source.title}"`);
+    },
+    [rewards, pushActivity],
+  );
+
+  const bulkSetRewardsActive = useCallback(
+    (active: boolean) => {
+      setRewards((prev) => prev.map((r) => ({ ...r, active })));
+      pushActivity({
+        time: "Just now",
+        action: active ? "All rewards activated" : "All rewards paused",
+        detail: `${rewards.length} catalog items updated`,
+        type: "reward",
+      });
+      toast.success(
+        active ? `Activated all ${rewards.length} rewards` : `Paused all ${rewards.length} rewards`,
+      );
+    },
+    [rewards.length, pushActivity],
+  );
+
+  const resetRewardsToDefaults = useCallback(() => {
+    const defaults = buildDefaultAdminData().rewards;
+    setRewards(defaults);
+    pushActivity({
+      time: "Just now",
+      action: "Rewards catalog reset",
+      detail: `Restored ${defaults.length} default reward items`,
+      type: "reward",
+    });
+    toast.success("Rewards catalog reset to defaults");
+  }, [pushActivity]);
+
   const deleteReward = useCallback(
     (id: string) => {
       const reward = rewards.find((r) => r.id === id);
@@ -1005,7 +1091,7 @@ export function useAdminDashboard() {
   const bulkUpdateUserStatus = useCallback(
     (userIds: string[], status: AdminUser["status"]) => {
       setUsers((prev) => prev.map((u) => (userIds.includes(u.id) ? { ...u, status } : u)));
-      
+
       const label =
         status === "active" ? "approved" : status === "suspended" ? "suspended" : "updated";
       pushActivity({
@@ -1204,6 +1290,157 @@ export function useAdminDashboard() {
     [flags, pushActivity],
   );
 
+  const approveAllPendingStudents = useCallback(() => {
+    const pending = users.filter((u) => u.status === "pending");
+    if (pending.length === 0) {
+      toast.info("No pending students to approve");
+      return;
+    }
+    setUsers((prev) =>
+      prev.map((u) => (u.status === "pending" ? { ...u, status: "active" as const } : u)),
+    );
+    pushActivity({
+      time: "Just now",
+      action: "Bulk account approval",
+      detail: `Approved ${pending.length} pending student accounts`,
+      type: "user",
+    });
+    toast.success(`Approved ${pending.length} student account${pending.length !== 1 ? "s" : ""}`);
+  }, [users, pushActivity]);
+
+  const resolveAllFlags = useCallback(() => {
+    const open = flags.filter((f) => f.status === "open");
+    if (open.length === 0 && openIntegrityEvents === 0) {
+      toast.info("No open moderation flags or integrity incidents to resolve");
+      return;
+    }
+    if (open.length > 0) {
+      setFlags((prev) => prev.map((f) => ({ ...f, status: "resolved" as const })));
+    }
+    if (openIntegrityEvents > 0) {
+      resolveAllIntegrityEvents();
+    }
+    const resolvedTotal = open.length + openIntegrityEvents;
+    pushActivity({
+      time: "Just now",
+      action: "Bulk flag resolution",
+      detail: `Resolved ${resolvedTotal} moderation & anti-cheat item${resolvedTotal !== 1 ? "s" : ""}`,
+      type: "moderation",
+    });
+    toast.success(
+      `Resolved ${resolvedTotal} security & moderation item${resolvedTotal !== 1 ? "s" : ""}`,
+    );
+  }, [flags, openIntegrityEvents, resolveAllIntegrityEvents, pushActivity]);
+
+  const approveAllPendingReferrals = useCallback(() => {
+    const pending = referrals.filter((r) => r.status === "pending" || r.status === "signed_up");
+    if (pending.length === 0) {
+      toast.info("No pending referrals to approve");
+      return;
+    }
+    const xp = getReferralXp("complete");
+    setReferrals((prev) =>
+      prev.map((r) =>
+        r.status === "pending" || r.status === "signed_up"
+          ? { ...r, status: "completed" as const, xpAwarded: xp }
+          : r,
+      ),
+    );
+    pushActivity({
+      time: "Just now",
+      action: "Bulk referrals approved",
+      detail: `Approved ${pending.length} referral bonus${pending.length !== 1 ? "es" : ""} (${xp} XP each)`,
+      type: "referral",
+    });
+    toast.success(`Approved ${pending.length} referral bonus${pending.length !== 1 ? "es" : ""}`);
+  }, [referrals, getReferralXp, pushActivity]);
+
+  const syncAllContent = useCallback(() => {
+    const unsynced = content.filter((c) => !c.synced);
+    if (unsynced.length === 0) {
+      toast.info("All textbooks are already synced with the library");
+      return;
+    }
+    setContent((prev) => prev.map((c) => ({ ...c, synced: true })));
+    unsynced.forEach(syncContentToLibrary);
+    pushActivity({
+      time: "Just now",
+      action: "Bulk content synced",
+      detail: `Synced ${unsynced.length} textbooks to student catalog`,
+      type: "content",
+    });
+    toast.success(
+      `Synced ${unsynced.length} textbook${unsynced.length !== 1 ? "s" : ""} to library`,
+    );
+  }, [content, pushActivity]);
+
+  const exportFullSystemSnapshot = useCallback(() => {
+    const snapshot = {
+      version: "2.0",
+      exportedAt: new Date().toISOString(),
+      platform: "Study2Earn Admin Suite",
+      data: {
+        users,
+        exams,
+        rewards,
+        referrals,
+        content,
+        flags,
+        settings,
+        activity,
+      },
+    };
+    downloadFile(
+      `study2earn-system-backup-${new Date().toISOString().slice(0, 10)}.json`,
+      JSON.stringify(snapshot, null, 2),
+      "application/json",
+    );
+    pushActivity({
+      time: "Just now",
+      action: "System backup exported",
+      detail: "Full platform state snapshot downloaded",
+      type: "content",
+    });
+    toast.success("Full system backup exported as JSON");
+  }, [users, exams, rewards, referrals, content, flags, settings, activity, pushActivity]);
+
+  const importFullSystemSnapshot = useCallback(
+    (jsonString: string) => {
+      try {
+        const parsed = JSON.parse(jsonString);
+        const data = parsed.data || parsed;
+        if (!data || typeof data !== "object") {
+          toast.error("Invalid backup file format");
+          return false;
+        }
+        if (Array.isArray(data.users)) setUsers(data.users);
+        if (Array.isArray(data.exams)) setExams(data.exams);
+        if (Array.isArray(data.rewards)) setRewards(data.rewards);
+        if (Array.isArray(data.referrals)) setReferrals(data.referrals);
+        if (Array.isArray(data.content)) {
+          setContent(data.content);
+          data.content.forEach(syncContentToLibrary);
+        }
+        if (Array.isArray(data.flags)) setFlags(data.flags);
+        if (data.settings && typeof data.settings === "object") setSettings(data.settings);
+        if (Array.isArray(data.activity)) setActivity(data.activity);
+
+        pushActivity({
+          time: "Just now",
+          action: "System backup restored",
+          detail: "Platform state restored from snapshot",
+          type: "moderation",
+        });
+        toast.success("Platform state restored successfully");
+        return true;
+      } catch {
+        toast.error("Failed to parse backup JSON file");
+        return false;
+      }
+    },
+    [pushActivity],
+  );
+
   const saveSettings = useCallback(() => {
     toast.success("Platform settings saved");
     pushActivity({
@@ -1256,9 +1493,11 @@ export function useAdminDashboard() {
     notificationsOpen,
     setNotificationsOpen,
     exams: filteredExams,
+    totalExamsCount: exams.length,
     rewards,
     referrals,
     content: filteredContent,
+    totalContentCount: content.length,
     flags,
     settings,
     setSettings,
@@ -1300,6 +1539,9 @@ export function useAdminDashboard() {
     createReward,
     updateReward,
     deleteReward,
+    duplicateReward,
+    bulkSetRewardsActive,
+    resetRewardsToDefaults,
     updateUserStatus,
     bulkUpdateUserStatus,
     sendMessage,
@@ -1308,6 +1550,14 @@ export function useAdminDashboard() {
     syncContent,
     resolveFlag,
     saveSettings,
+    commandPaletteOpen,
+    setCommandPaletteOpen,
+    approveAllPendingStudents,
+    approveAllPendingReferrals,
+    resolveAllFlags,
+    syncAllContent,
+    exportFullSystemSnapshot,
+    importFullSystemSnapshot,
     openQuickAction,
     examManagerMode,
     managingExam,

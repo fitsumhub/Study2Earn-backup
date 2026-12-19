@@ -2,6 +2,8 @@ import { useCallback, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 
 import { getBookPdfUrl } from "@/lib/book-pdfs";
+import { isBookAvailable } from "@/lib/library-store";
+import { sniffExtension } from "@/lib/library-upload";
 import type { LibraryBook } from "@/lib/mock-data";
 
 /**
@@ -62,10 +64,18 @@ export type DownloadProgress = {
 
 import { getDocumentFormat } from "@/lib/media-store";
 
-function downloadFilename(book: Pick<LibraryBook, "short" | "pdfUrl">) {
+function downloadFilename(
+  book: Pick<LibraryBook, "short" | "pdfUrl">,
+  head: Uint8Array,
+  mime: string,
+) {
   const fmt = getDocumentFormat(book.pdfUrl || "");
-  const ext = fmt === "ppt" ? "pptx" : fmt === "doc" ? "docx" : fmt === "epub" ? "epub" : "pdf";
-  return `${book.short.toLowerCase().replace(/\s+/g, "-")}.${ext}`;
+  // Pick the extension from the file's real bytes: a "ppt" entry may be .pptx or legacy .ppt.
+  // csv/tsv and txt/md have no signature, so the stored MIME type (or the URL) decides those.
+  const hint = mime && mime !== "application/octet-stream" ? mime : (book.pdfUrl ?? "");
+  const ext = sniffExtension(fmt === "pdf" || fmt === "other" ? "other" : fmt, head, hint);
+  const base = book.short.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  return `${base || "book"}.${ext}`;
 }
 
 export function useBookDownloads() {
@@ -73,8 +83,14 @@ export function useBookDownloads() {
   const [active, setActive] = useState<Record<string, DownloadProgress>>({});
 
   const download = useCallback(
-    async (book: Pick<LibraryBook, "id" | "short" | "pdfUrl">) => {
+    async (book: Pick<LibraryBook, "id" | "short" | "pdfUrl" | "resourceType">) => {
       if (active[book.id]) return; // already downloading this book
+      if (!isBookAvailable(book)) {
+        toast.info(`${book.short} isn’t available yet`, {
+          description: "This title doesn’t have a file to download.",
+        });
+        return;
+      }
 
       const url = getBookPdfUrl(book);
       setActive((prev) => ({ ...prev, [book.id]: { percent: null } }));
@@ -106,17 +122,18 @@ export function useBookDownloads() {
           blob = await res.blob();
         }
 
+        const head = new Uint8Array(await blob.slice(0, 16).arrayBuffer());
         const objectUrl = URL.createObjectURL(blob);
         const anchor = document.createElement("a");
         anchor.href = objectUrl;
-        anchor.download = downloadFilename(book);
+        anchor.download = downloadFilename(book, head, blob.type);
         anchor.click();
         setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000);
 
         markSaved(book.id);
         const sizeMb = blob.size / (1024 * 1024);
         toast.success(`${book.short} downloaded`, {
-          description: `${sizeMb >= 0.1 ? `${sizeMb.toFixed(1)} MB` : "Small"} PDF saved — study offline anytime.`,
+          description: `${sizeMb >= 0.1 ? `${sizeMb.toFixed(1)} MB` : "Small"} file saved — study offline anytime.`,
         });
       } catch {
         toast.error(`Couldn't download ${book.short}`, {

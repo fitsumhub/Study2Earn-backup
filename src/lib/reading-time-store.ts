@@ -1,9 +1,9 @@
-import {
-  READING_REWARD_ETB,
-  READING_REWARD_TARGET_SECONDS,
-  READING_REWARD_XP,
-} from "@/lib/reading-time-data";
 import { readAuth, signIn } from "@/lib/auth-store";
+import {
+  calcReadingRewardXp,
+  calcReadingTargetSeconds,
+  readRewardsControl,
+} from "@/lib/rewards-control-store";
 
 export type ReadingTimeRecord = {
   totalSeconds: number;
@@ -11,12 +11,20 @@ export type ReadingTimeRecord = {
   claimedAt?: string;
   /** Distinct "YYYY-MM-DD" days with verified reading — feeds the study streak. */
   activeDays?: string[];
+  /** Verified reading seconds per day, keyed like activeDays — feeds the daily reading goal. */
+  dailySeconds?: Record<string, number>;
 };
 
 const MAX_ACTIVE_DAYS = 120;
 
-function todayKey() {
-  return new Date().toISOString().slice(0, 10);
+/** The day reading time is filed under: "YYYY-MM-DD" in UTC, the same key exam attempt dates use. */
+export function readingDayKey(now: Date = new Date()): string {
+  return now.toISOString().slice(0, 10);
+}
+
+function keepRecentDays(daily: Record<string, number>): Record<string, number> {
+  const recent = Object.keys(daily).sort().reverse().slice(0, MAX_ACTIVE_DAYS);
+  return Object.fromEntries(recent.map((day) => [day, daily[day]]));
 }
 
 type ReadingTimeStore = Record<string, ReadingTimeRecord>;
@@ -53,20 +61,30 @@ export function readReadingTime(userId: string): ReadingTimeRecord {
   return readStore()[userId] ?? emptyRecord();
 }
 
-export function addReadingSeconds(userId: string, seconds: number) {
+export function addReadingSeconds(userId: string, seconds: number, now: Date = new Date()) {
   if (!userId || seconds <= 0) return;
   const store = readStore();
   const current = store[userId] ?? emptyRecord();
-  const today = todayKey();
+  const today = readingDayKey(now);
   const activeDays = current.activeDays?.includes(today)
     ? current.activeDays
     : [today, ...(current.activeDays ?? [])].slice(0, MAX_ACTIVE_DAYS);
+  const dailySeconds = keepRecentDays({
+    ...current.dailySeconds,
+    [today]: (current.dailySeconds?.[today] ?? 0) + seconds,
+  });
   store[userId] = {
     ...current,
     totalSeconds: current.totalSeconds + seconds,
     activeDays,
+    dailySeconds,
   };
   writeStore(store);
+}
+
+/** Verified reading seconds on one day (0 for days, or records, from before per-day tracking). */
+export function getReadingSecondsOn(userId: string, day: string = readingDayKey()): number {
+  return readReadingTime(userId).dailySeconds?.[day] ?? 0;
 }
 
 /** Distinct days this student has verified reading time on — used for the study streak. */
@@ -78,20 +96,27 @@ export function getReadingActiveDays(userId: string): string[] {
  * Claw back already-counted reading time — used by the anti-abuse engine when a
  * student is caught idling with a book open. Never drops below zero.
  */
-export function penalizeReadingSeconds(userId: string, seconds: number) {
+export function penalizeReadingSeconds(userId: string, seconds: number, now: Date = new Date()) {
   if (!userId || seconds <= 0) return;
   const store = readStore();
   const current = store[userId] ?? emptyRecord();
+  const today = readingDayKey(now);
+  const todaySeconds = current.dailySeconds?.[today];
   store[userId] = {
     ...current,
     totalSeconds: Math.max(0, current.totalSeconds - seconds),
+    dailySeconds:
+      todaySeconds === undefined
+        ? current.dailySeconds
+        : { ...current.dailySeconds, [today]: Math.max(0, todaySeconds - seconds) },
   };
   writeStore(store);
 }
 
 export function canClaimReadingReward(userId: string): boolean {
   const record = readReadingTime(userId);
-  return !record.rewardClaimed && record.totalSeconds >= READING_REWARD_TARGET_SECONDS;
+  const targetSeconds = calcReadingTargetSeconds(readRewardsControl());
+  return !record.rewardClaimed && record.totalSeconds >= targetSeconds;
 }
 
 export function claimReadingReward(userId: string) {
@@ -99,8 +124,13 @@ export function claimReadingReward(userId: string) {
   if (record.rewardClaimed) {
     return { ok: false as const, error: "Reading reward already claimed" };
   }
-  if (record.totalSeconds < READING_REWARD_TARGET_SECONDS) {
-    const hoursLeft = ((READING_REWARD_TARGET_SECONDS - record.totalSeconds) / 3600).toFixed(1);
+  const cfg = readRewardsControl();
+  const targetSeconds = calcReadingTargetSeconds(cfg);
+  const rewardEtb = cfg.readingRewardEtb;
+  const rewardXp = calcReadingRewardXp(cfg);
+
+  if (record.totalSeconds < targetSeconds) {
+    const hoursLeft = ((targetSeconds - record.totalSeconds) / 3600).toFixed(1);
     return { ok: false as const, error: `${hoursLeft}h of reading still needed` };
   }
 
@@ -123,11 +153,16 @@ export function claimReadingReward(userId: string) {
   };
   writeStore(store);
 
-  signIn({ ...session.user, xp: session.user.xp + READING_REWARD_XP });
+  signIn({ ...session.user, xp: session.user.xp + rewardXp });
 
   return {
     ok: true as const,
-    etb: READING_REWARD_ETB,
-    xp: READING_REWARD_XP,
+    etb: rewardEtb,
+    xp: rewardXp,
   };
+}
+
+/** Every student's reading record on this device — used by admin analytics. */
+export function readAllReadingTime(): ReadingTimeStore {
+  return readStore();
 }

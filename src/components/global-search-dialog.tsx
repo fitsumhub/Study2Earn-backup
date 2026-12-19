@@ -25,7 +25,7 @@ import {
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogOverlay, DialogPortal } from "@/components/ui/dialog";
 import { examCourses } from "@/lib/exam-data";
-import { libraryBooks } from "@/lib/mock-data";
+import { isBookAvailable, readPublishedLibraryCatalog } from "@/lib/library-store";
 import { cn } from "@/lib/utils";
 
 export type SearchCategory = "all" | "exams" | "books" | "navigation" | "rewards";
@@ -260,13 +260,15 @@ export function GlobalSearchDialog({ open, onOpenChange }: GlobalSearchDialogPro
   const allSearchItems = useMemo<SearchResultItem[]>(() => {
     const items: SearchResultItem[] = [];
 
-    // 1. Textbooks
-    libraryBooks.forEach((b) => {
+    // 1. Textbooks — the catalog students actually see (no drafts, no deleted books)
+    readPublishedLibraryCatalog().forEach((b) => {
       items.push({
         id: `book-${b.id}`,
         category: "books",
         title: b.name,
-        subtitle: `${b.category} · ${b.chapters} Chapters · ${b.pages} Pages`,
+        subtitle: isBookAvailable(b)
+          ? `${b.category} · ${b.pages} Pages`
+          : `${b.category} · Coming soon`,
         badge: b.short,
         badgeColor: "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300",
         icon: BookOpen,
@@ -276,7 +278,6 @@ export function GlobalSearchDialog({ open, onOpenChange }: GlobalSearchDialogPro
           b.short.toLowerCase(),
           b.category.toLowerCase(),
           b.description.toLowerCase(),
-          ...b.chapterList.map((c) => c.title.toLowerCase()),
         ],
       });
     });
@@ -383,7 +384,7 @@ export function GlobalSearchDialog({ open, onOpenChange }: GlobalSearchDialogPro
   const handleSelectResult = (item: SearchResultItem) => {
     saveRecentSearch(query.trim() || item.title);
     onOpenChange(false);
-    navigate({ to: item.url as any });
+    navigate({ to: item.url as "/" });
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {

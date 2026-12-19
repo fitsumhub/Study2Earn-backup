@@ -16,7 +16,7 @@ async function resolveBaseUrl() {
       const contentType = response.headers.get("content-type") || "";
       if (
         response.status === 200 &&
-        contentType.includes("application/xml") &&
+        contentType.includes("xml") &&
         (await response.text()).includes("<urlset")
       ) {
         return baseUrl;
@@ -44,6 +44,7 @@ const routes = [
   "/ai-study",
   "/rewards",
   "/rewards/claim/RD-test",
+  "/certificates",
   "/leaderboard",
   "/profile",
   "/help",
@@ -220,12 +221,6 @@ function testBookReadingXP() {
   // 100 ticks = 100% completion
   const totalXpForFullBook = 100 * XP_PER_PERCENT;
   assert.equal(totalXpForFullBook, 500, "fully reading a book earns 500 XP");
-
-  // Visibility: 3 of 6 chapters at 50% progress
-  const chapters = 6;
-  const progress = 50;
-  const completedChapters = Math.floor((progress / 100) * chapters);
-  assert.equal(completedChapters, 3, "50% progress marks 3 of 6 chapters done");
 }
 
 // ─── Main ─────────────────────────────────────────────────────────────────────
@@ -257,7 +252,7 @@ async function main() {
   console.log("✓ withdrawal workflow (min check, XP deduction, status transitions)");
 
   testBookReadingXP();
-  console.log("✓ book reading XP (30s tick → 1% → 5 XP, chapter completion)");
+  console.log("✓ book reading XP (30s tick → 1% → 5 XP)");
 
   // HTTP route checks
   let passed = 0;

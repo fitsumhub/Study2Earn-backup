@@ -21,7 +21,13 @@ export type IntegrityRuleId =
   | "examRush"
   | "dailyCap"
   | "inactivityDecay"
-  | "withdrawalHold";
+  | "withdrawalHold"
+  | "tabSwitchProctor"
+  | "copyPasteBlock"
+  | "devtoolsBlock"
+  | "aiPlagiarism"
+  | "multiDevice"
+  | "bankSyndicate";
 
 export type IntegrityRuleConfig = {
   enabled: boolean;
@@ -41,12 +47,73 @@ export type IntegrityRuleMeta = {
   penaltyUnit?: string;
   /** true = enforced live in the app; false = policy surfaced for config. */
   live: boolean;
+  category: "exam" | "reading" | "fraud" | "account";
 };
 
 export const INTEGRITY_RULE_META: IntegrityRuleMeta[] = [
   {
+    id: "tabSwitchProctor",
+    title: "Exam Tab-Switch & Blur Proctor",
+    description:
+      "Monitors window focus loss and browser tab switching during active exam sessions (e.g. searching Google, ChatGPT, or messaging groups). Triggers warnings and withholds exam XP when threshold is exceeded.",
+    thresholdLabel: "Max tab switches allowed",
+    thresholdUnit: "switches",
+    penaltyLabel: "Score/XP deduction",
+    penaltyUnit: "XP",
+    live: true,
+    category: "exam",
+  },
+  {
+    id: "copyPasteBlock",
+    title: "Question & Clipboard Interceptor",
+    description:
+      "Blocks copying exam questions or pasting external text during active examination sessions, preventing question leaks to Telegram groups and AI solvers.",
+    thresholdLabel: "Max copy attempts",
+    thresholdUnit: "attempts",
+    penaltyLabel: "Integrity penalty",
+    penaltyUnit: "XP",
+    live: true,
+    category: "exam",
+  },
+  {
+    id: "devtoolsBlock",
+    title: "DevTools & DOM Inspector Trap",
+    description:
+      "Detects F12 Developer Tools, DOM element inspection, or script console execution during timed mock exams, preventing clientside timer manipulation or answers scraping.",
+    thresholdLabel: "Trigger threshold",
+    thresholdUnit: "event",
+    penaltyLabel: "Exam void penalty",
+    penaltyUnit: "XP",
+    live: true,
+    category: "exam",
+  },
+  {
+    id: "examRush",
+    title: "Exam Rushing & Random Guesses",
+    description:
+      "Withhold exam XP and flag the attempt when a mock exam is submitted far too quickly to have been read or solved honestly.",
+    thresholdLabel: "Min time per exam",
+    thresholdUnit: "seconds",
+    penaltyLabel: "Withheld exam XP",
+    penaltyUnit: "XP",
+    live: true,
+    category: "exam",
+  },
+  {
+    id: "aiPlagiarism",
+    title: "Written Test AI Plagiarism Scanner",
+    description:
+      "Analyzes descriptive written answers for statistical AI burstiness, perplexity, and identical verbatim model answers, flagging students submitting automated AI essays.",
+    thresholdLabel: "AI confidence threshold",
+    thresholdUnit: "% match",
+    penaltyLabel: "Score reduction",
+    penaltyUnit: "%",
+    live: true,
+    category: "exam",
+  },
+  {
     id: "idleReading",
-    title: "Idle reading auto-pause",
+    title: "Idle Reading Auto-Pause & Ghost Timer",
     description:
       "If a book is open but the student stops interacting, stop counting reading time and claw back some already-earned minutes. Stops people opening a PDF and walking away to farm the reading reward.",
     thresholdLabel: "Idle timeout",
@@ -54,53 +121,73 @@ export const INTEGRITY_RULE_META: IntegrityRuleMeta[] = [
     penaltyLabel: "Reading time removed",
     penaltyUnit: "minutes",
     live: true,
+    category: "reading",
   },
   {
     id: "speedReading",
-    title: "Impossible reading speed",
+    title: "Superhuman Chapter Skimming",
     description:
       "Withhold chapter XP and flag the student when a chapter is marked complete faster than it could realistically be read.",
     thresholdLabel: "Min time per chapter",
     thresholdUnit: "seconds",
+    penaltyLabel: "Withheld chapter XP",
+    penaltyUnit: "XP",
     live: false,
-  },
-  {
-    id: "examRush",
-    title: "Exam rushing / random answers",
-    description:
-      "Withhold exam XP and flag the attempt when a mock exam is submitted far too quickly to have been read.",
-    thresholdLabel: "Min time per exam",
-    thresholdUnit: "seconds",
-    live: true,
+    category: "reading",
   },
   {
     id: "dailyCap",
-    title: "Daily earning cap",
+    title: "Daily XP Earning Velocity Cap",
     description:
-      "Cap how much XP a single student can earn per day so no one can grind the platform around the clock.",
+      "Cap how much XP a single student can earn per day so no automated bot script can grind the platform around the clock.",
     thresholdLabel: "Daily XP cap",
     thresholdUnit: "XP",
     live: false,
+    category: "account",
+  },
+  {
+    id: "multiDevice",
+    title: "Concurrent Multi-Device Session Guard",
+    description:
+      "Detects simultaneous active exam sessions or reading sessions across multiple IP addresses or device fingerprints under a single student profile.",
+    thresholdLabel: "Max active devices",
+    thresholdUnit: "devices",
+    live: false,
+    category: "account",
+  },
+  {
+    id: "withdrawalHold",
+    title: "Study-Before-Withdrawal Verification",
+    description:
+      "Require a minimum amount of verified reading before a student can cash out, so accounts can't be created purely to withdraw promo balances.",
+    thresholdLabel: "Min verified reading",
+    thresholdUnit: "hours",
+    live: false,
+    category: "fraud",
+  },
+  {
+    id: "bankSyndicate",
+    title: "Recycled Bank Account Syndicate Fraud",
+    description:
+      "Detects multiple student profiles attempting withdrawals into the exact same CBE bank account, Telebirr mobile number, or Binance USDT wallet.",
+    thresholdLabel: "Max accounts per bank",
+    thresholdUnit: "accounts",
+    penaltyLabel: "Audit lock duration",
+    penaltyUnit: "hours",
+    live: true,
+    category: "fraud",
   },
   {
     id: "inactivityDecay",
-    title: "Inactivity point decay",
+    title: "Inactivity Point Decay",
     description:
       "Slowly decay the balance of students who stop studying entirely, so rewards reflect ongoing effort (use-it-or-lose-it).",
     thresholdLabel: "Inactive for",
     thresholdUnit: "days",
-    penaltyLabel: "Decay",
+    penaltyLabel: "Decay rate",
     penaltyUnit: "XP/day",
     live: false,
-  },
-  {
-    id: "withdrawalHold",
-    title: "Study-before-withdrawal",
-    description:
-      "Require a minimum amount of verified reading before a student can cash out, so accounts can't be created purely to withdraw.",
-    thresholdLabel: "Min verified reading",
-    thresholdUnit: "hours",
-    live: false,
+    category: "account",
   },
 ];
 
@@ -111,6 +198,12 @@ export const DEFAULT_RULES: IntegrityRules = {
   dailyCap: { enabled: true, threshold: 500, penalty: 0 },
   inactivityDecay: { enabled: false, threshold: 14, penalty: 10 },
   withdrawalHold: { enabled: true, threshold: 2, penalty: 0 },
+  tabSwitchProctor: { enabled: true, threshold: 3, penalty: 50 },
+  copyPasteBlock: { enabled: true, threshold: 2, penalty: 20 },
+  devtoolsBlock: { enabled: true, threshold: 1, penalty: 100 },
+  aiPlagiarism: { enabled: true, threshold: 85, penalty: 30 },
+  multiDevice: { enabled: true, threshold: 2, penalty: 0 },
+  bankSyndicate: { enabled: true, threshold: 2, penalty: 24 },
 };
 
 export type IntegritySeverity = "low" | "medium" | "high";
@@ -130,16 +223,26 @@ export type IntegrityEvent = {
 const SEED_EVENTS: IntegrityEvent[] = [
   {
     id: "iv-seed-1",
+    rule: "tabSwitchProctor",
+    student: "Dawit Mekonnen",
+    detail: 'Switched browser tabs 5 times during "General Physics (Phys 1011)" final mock exam',
+    penalty: 50,
+    severity: "high",
+    at: "Jul 13, 11:24 AM",
+    status: "auto",
+  },
+  {
+    id: "iv-seed-2",
     rule: "idleReading",
     student: "Samuel Girma",
-    detail: 'Idle 14m while "General Physics (Phys 1011)" was open — accrual paused',
+    detail: 'Idle 14m while "General Physics (Phys 1011)" was open — accrual paused & 5m clawed back',
     penalty: 5,
     severity: "medium",
     at: "Jul 13, 9:42 AM",
     status: "auto",
   },
   {
-    id: "iv-seed-2",
+    id: "iv-seed-3",
     rule: "examRush",
     student: "Hanna Bekele",
     detail: "Submitted a 40-question mock in 22s — XP withheld",
@@ -149,17 +252,47 @@ const SEED_EVENTS: IntegrityEvent[] = [
     status: "auto",
   },
   {
-    id: "iv-seed-3",
+    id: "iv-seed-4",
+    rule: "devtoolsBlock",
+    student: "Bethlehem Tsegaye",
+    detail: "F12 Developer Tools opened during timed Economics exam — session flagged",
+    penalty: 100,
+    severity: "high",
+    at: "Jul 12, 10:05 PM",
+    status: "auto",
+  },
+  {
+    id: "iv-seed-5",
+    rule: "bankSyndicate",
+    student: "Natnael Haile",
+    detail: "Attempted cashout to CBE account #1000284729182 already linked to 2 other student profiles",
+    penalty: 0,
+    severity: "high",
+    at: "Jul 12, 7:45 PM",
+    status: "auto",
+  },
+  {
+    id: "iv-seed-6",
+    rule: "aiPlagiarism",
+    student: "Aster Kebede",
+    detail: "Written Assessment submitted with 94% synthetic AI match and 0.99 perplexity uniformity",
+    penalty: 30,
+    severity: "medium",
+    at: "Jul 12, 6:30 PM",
+    status: "auto",
+  },
+  {
+    id: "iv-seed-7",
     rule: "speedReading",
     student: "Yonas Alemu",
-    detail: "Marked 6 chapters complete in under 30s total — XP withheld",
+    detail: "Triggered automated reading timer anomaly — XP withheld",
     penalty: 60,
     severity: "medium",
     at: "Jul 12, 6:03 PM",
     status: "reviewed",
   },
   {
-    id: "iv-seed-4",
+    id: "iv-seed-8",
     rule: "dailyCap",
     student: "Meron Tesfaye",
     detail: "Hit the 500 XP daily cap — further earning paused until tomorrow",
@@ -283,6 +416,40 @@ export function setIntegrityEventStatus(id: string, status: IntegrityStatus) {
   writeIntegrityEvents(readIntegrityEvents().map((e) => (e.id === id ? { ...e, status } : e)));
 }
 
+export function resolveAllIntegrityEvents() {
+  writeIntegrityEvents(readIntegrityEvents().map((e) => (e.status === "auto" ? { ...e, status: "reviewed" } : e)));
+}
+
+export function dismissAllIntegrityEvents() {
+  writeIntegrityEvents(readIntegrityEvents().map((e) => (e.status === "auto" ? { ...e, status: "dismissed" } : e)));
+}
+
 export function clearIntegrityEvents() {
   writeIntegrityEvents([]);
+}
+
+export function downloadIntegrityAuditCsv() {
+  if (typeof window === "undefined") return;
+  const events = readIntegrityEvents();
+  const rows = [
+    ["Event ID", "Rule ID", "Student Name", "Severity", "Penalty", "Timestamp", "Status", "Details"],
+    ...events.map((e) => [
+      e.id,
+      e.rule,
+      `"${e.student.replace(/"/g, '""')}"`,
+      e.severity,
+      e.penalty,
+      `"${e.at}"`,
+      e.status,
+      `"${e.detail.replace(/"/g, '""')}"`,
+    ]),
+  ];
+  const csvContent = "data:text/csv;charset=utf-8," + rows.map((r) => r.join(",")).join("\n");
+  const encodedUri = encodeURI(csvContent);
+  const link = document.createElement("a");
+  link.setAttribute("href", encodedUri);
+  link.setAttribute("download", `study2earn-anti-cheat-audit-${new Date().toISOString().slice(0, 10)}.csv`);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
 }

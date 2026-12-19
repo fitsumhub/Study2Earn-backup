@@ -5,10 +5,11 @@ export function UsdtLogo({
   size = "md",
   className,
 }: {
-  size?: "sm" | "md" | "lg";
+  size?: "xs" | "sm" | "md" | "lg";
   className?: string;
 }) {
   const sizes = {
+    xs: "size-6 rounded-md",
     sm: "size-10",
     md: "size-14",
     lg: "size-20",

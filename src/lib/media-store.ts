@@ -4,6 +4,17 @@
  * `local:<id>` pointer so large files are stored efficiently and can be retrieved instantly.
  */
 
+import {
+  FORMATS,
+  extOf,
+  inspectLibraryFile,
+  mimeOfExt,
+  sniffExtension,
+  specOf,
+  type LengthUnit,
+  type LibraryFormat,
+} from "@/lib/library-upload";
+
 const FILES_KEY = "study2earn-files";
 const IDB_NAME = "study2earn_media_db";
 const IDB_STORE = "media_files";
@@ -42,8 +53,18 @@ function openIdb(): Promise<IDBDatabase | null> {
   });
 }
 
+let markReady: () => void = () => {};
+/**
+ * Resolves once what IndexedDB holds is readable through `resolveMediaUrl`. Code that reads right
+ * after a page load (resuming an interrupted job) must wait for it.
+ */
+export const mediaReady = new Promise<void>((resolve) => {
+  markReady = resolve;
+});
+
 // Pre-load from IndexedDB into memoryCache on boot
-if (typeof window !== "undefined") {
+if (typeof window === "undefined") markReady();
+else {
   void (async () => {
     try {
       // First populate from localStorage for instant synchronous availability
@@ -57,7 +78,7 @@ if (typeof window !== "undefined") {
 
       // Then supplement from IndexedDB
       const db = await openIdb();
-      if (!db) return;
+      if (!db) return markReady();
       const tx = db.transaction(IDB_STORE, "readonly");
       const store = tx.objectStore(IDB_STORE);
       const req = store.openCursor();
@@ -68,10 +89,13 @@ if (typeof window !== "undefined") {
           cursor.continue();
         } else {
           idbInitialized = true;
+          markReady();
         }
       };
+      req.onerror = () => markReady();
     } catch {
       // Fallback silently to memoryCache
+      markReady();
     }
   })();
 }
@@ -122,8 +146,13 @@ function writeFiles(files: FileMap): { ok: true } | { ok: false; error: string }
   if (typeof window === "undefined") return { ok: false, error: "Not available on the server" };
   Object.assign(memoryCache, files);
   try {
-    // Attempt localStorage persistence for smaller files
-    localStorage.setItem(FILES_KEY, JSON.stringify(files));
+    // Attempt localStorage persistence for smaller files. Generation job data ("job-…") is rewritten
+    // after every section, so it lives in IndexedDB only.
+    const small =
+      "indexedDB" in window
+        ? Object.fromEntries(Object.entries(files).filter(([id]) => !id.startsWith("job-")))
+        : files;
+    localStorage.setItem(FILES_KEY, JSON.stringify(small));
     return { ok: true };
   } catch {
     // If localStorage quota is reached, IndexedDB and memoryCache still retain the file!
@@ -135,9 +164,26 @@ export function isLocalFileUrl(url: string | undefined | null): boolean {
   return !!url && url.startsWith(LOCAL_FILE_PREFIX);
 }
 
+/**
+ * What a stored file is, as the prefix of its `local:<kind>-<id>` pointer. `img` is for covers and
+ * other site images; `pic` is an image the Library serves as a document.
+ */
+export type MediaKind =
+  | "pdf"
+  | "img"
+  | "ppt"
+  | "doc"
+  | "epub"
+  | "xls"
+  | "txt"
+  | "pic"
+  | "aud"
+  | "vid"
+  | "file";
+
 /** Store a data URL and return its `local:<id>` pointer. */
 export function saveLocalFile(
-  kind: "pdf" | "img" | "ppt" | "doc" | "file",
+  kind: MediaKind | "job",
   dataUrl: string,
 ): { ok: true; pointer: string } | { ok: false; error: string } {
   const id = `${kind}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -145,7 +191,59 @@ export function saveLocalFile(
   files[id] = dataUrl;
   memoryCache[id] = dataUrl;
   persistToIdb(id, dataUrl);
-  writeFiles(files);
+  if (kind !== "job" || !("indexedDB" in window)) writeFiles(files);
+  return { ok: true, pointer: `${LOCAL_FILE_PREFIX}${id}` };
+}
+
+/** Resolves true only once IndexedDB has really committed the write. */
+function putIdb(id: string, dataUrl: string): Promise<boolean> {
+  return openIdb().then(
+    (db) =>
+      new Promise<boolean>((resolve) => {
+        if (!db) return resolve(false);
+        try {
+          const tx = db.transaction(IDB_STORE, "readwrite");
+          tx.objectStore(IDB_STORE).put(dataUrl, id);
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+          tx.onabort = () => resolve(false);
+        } catch {
+          resolve(false);
+        }
+      }),
+  );
+}
+
+/**
+ * Like saveLocalFile, but only reports success after the file is really persisted (IndexedDB, or
+ * localStorage as a fallback). saveLocalFile always says "ok" even when the browser dropped the
+ * write, which published library entries whose file was gone after a reload.
+ */
+export async function saveLocalFileDurable(
+  kind: MediaKind,
+  dataUrl: string,
+): Promise<{ ok: true; pointer: string } | { ok: false; error: string }> {
+  if (typeof window === "undefined") return { ok: false, error: "Not available on the server" };
+  const id = `${kind}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const idbOk = await putIdb(id, dataUrl);
+  let lsOk = false;
+  if (!idbOk) {
+    try {
+      localStorage.setItem(FILES_KEY, JSON.stringify({ ...readFiles(), [id]: dataUrl }));
+      lsOk = true;
+    } catch {
+      lsOk = false;
+    }
+  }
+  if (!idbOk && !lsOk) {
+    return {
+      ok: false,
+      error:
+        "This browser could not store the file (storage is full or blocked). Free some space and try again.",
+    };
+  }
+  memoryCache[id] = dataUrl;
+  if (idbOk) writeFiles({ ...readFiles(), [id]: dataUrl });
   return { ok: true, pointer: `${LOCAL_FILE_PREFIX}${id}` };
 }
 
@@ -156,13 +254,9 @@ export function cloneLocalFile(
   if (!isLocalFileUrl(pointer)) return null;
   const dataUrl = resolveMediaUrl(pointer);
   if (!dataUrl) return null;
-  const kind = pointer!.includes("local:img-")
-    ? "img"
-    : pointer!.includes("local:ppt-")
-    ? "ppt"
-    : pointer!.includes("local:doc-")
-    ? "doc"
-    : "pdf";
+  const prefix = pointer!.match(/^local:([a-z]+)-/)?.[1];
+  const known: MediaKind[] = ["img", "ppt", "doc", "epub", "xls", "txt", "pic", "aud", "vid"];
+  const kind: MediaKind = known.find((k) => k === prefix) ?? "pdf";
   return saveLocalFile(kind, dataUrl);
 }
 
@@ -174,7 +268,7 @@ export function deleteLocalFile(pointer: string | undefined | null) {
     delete files[id];
     delete memoryCache[id];
     deleteFromIdb(id);
-    writeFiles(files);
+    if (!id.startsWith("job-")) writeFiles(files);
   }
 }
 
@@ -263,11 +357,12 @@ export async function processPdfFile(file: File): Promise<string> {
   return readAsDataUrl(file);
 }
 
-export type DocumentFormat = "pdf" | "ppt" | "doc" | "epub" | "other";
+export type DocumentFormat = LibraryFormat | "other";
 
 export function getDocumentFormat(filenameOrUrl: string = ""): DocumentFormat {
   const lower = filenameOrUrl.toLowerCase();
-  if (lower.endsWith(".pdf") || lower.includes("application/pdf") || lower.includes("local:pdf-")) return "pdf";
+  if (lower.endsWith(".pdf") || lower.includes("application/pdf") || lower.includes("local:pdf-"))
+    return "pdf";
   if (
     lower.endsWith(".ppt") ||
     lower.endsWith(".pptx") ||
@@ -282,36 +377,96 @@ export function getDocumentFormat(filenameOrUrl: string = ""): DocumentFormat {
     lower.includes("local:doc-")
   )
     return "doc";
-  if (lower.endsWith(".epub")) return "epub";
-  return "other";
+  if (lower.endsWith(".epub") || lower.includes("local:epub-")) return "epub";
+
+  // Newer formats: a `local:<prefix>-` pointer, else the extension (ignoring ?query / #hash).
+  const prefix = lower.match(/^local:([a-z]+)-/)?.[1];
+  const byPrefix = prefix ? FORMATS.find((f) => f.prefix === prefix) : undefined;
+  if (byPrefix) return byPrefix.format;
+  const ext = extOf(lower.split(/[?#]/)[0]);
+  return FORMATS.find((f) => f.exts.includes(ext))?.format ?? "other";
 }
 
-/** Validate + read any study material document (PDF, PPT, DOC, EPUB, TXT). */
-export async function processDocumentFile(
-  file: File,
-): Promise<{ dataUrl: string; format: DocumentFormat; size: number }> {
-  const format = getDocumentFormat(file.name);
-  if (file.size > MAX_DOCUMENT_BYTES) {
-    throw new Error(`File is too large (max ${fileSizeLabel(MAX_DOCUMENT_BYTES)}).`);
+/** The pointer kind (`local:<kind>-…`) a library file of this format is stored under. */
+export function mediaKindOf(format: DocumentFormat): MediaKind {
+  return specOf(format)?.prefix ?? "pdf";
+}
+
+/** Validate + read any study material file the Library accepts (documents, sheets, media, …). */
+export async function processDocumentFile(file: File): Promise<{
+  dataUrl: string;
+  format: LibraryFormat;
+  /** Pointer kind to store it under. */
+  kind: MediaKind;
+  ext: string;
+  size: number;
+  /** Real page / slide / sheet / minute count when the file lets us read one. */
+  pages: number | null;
+  pagesKind: LengthUnit;
+  /** True when the count is derived rather than stored in the file (Word, text). */
+  pagesEstimated: boolean;
+  /** Extra facts, e.g. "1,204 rows × 6 columns". */
+  detail?: string;
+}> {
+  // Throws LibraryUploadError (a plain Error) with a message the admin can act on: unsupported
+  // type, empty, too large, content that does not match the extension, damaged, password-protected.
+  const info = await inspectLibraryFile(file);
+  let dataUrl = await readAsDataUrl(file);
+  // Browsers guess a MIME type from the OS (often empty for .md/.csv). Store the one that matches
+  // the validated extension so previews and downloads of the newer formats are typed correctly.
+  const mime = mimeOfExt(info.ext);
+  if (mime && !["pdf", "ppt", "doc", "epub"].includes(info.format)) {
+    dataUrl = dataUrl.replace(/^data:[^,]*,/, `data:${mime};base64,`);
   }
-  const dataUrl = await readAsDataUrl(file);
-  return { dataUrl, format, size: file.size };
+  return {
+    dataUrl,
+    format: info.format,
+    kind: mediaKindOf(info.format),
+    ext: info.ext,
+    size: file.size,
+    pages: info.pages,
+    pagesKind: info.pagesKind,
+    pagesEstimated: info.estimated,
+    detail: info.detail,
+  };
 }
 
-/** Universal download helper that handles local pointer, data URL, blob, or remote file. */
+const KNOWN_EXT_AT_END = new RegExp(`\\.(${[...FORMATS.flatMap((f) => f.exts), "bin"].join("|")})$`, "i");
+
+/** "Intro notes.pdf" + "docx" → "Intro notes.docx" (only known file extensions are replaced). */
+function withExtension(name: string, ext: string): string {
+  return `${name.replace(KNOWN_EXT_AT_END, "")}.${ext}`;
+}
+
+/**
+ * Universal download helper that handles local pointer, data URL, blob, or remote file. The saved
+ * file's extension comes from the file itself (its bytes / MIME type / URL), not from the caller,
+ * so a spreadsheet is never saved as ".pdf".
+ */
 export function downloadMediaFile(urlOrPointer: string, defaultName: string = "document") {
   if (typeof window === "undefined") return;
   const resolved = resolveMediaUrl(urlOrPointer) ?? urlOrPointer;
   if (!resolved) return;
+  const format = getDocumentFormat(urlOrPointer);
+  // PDFs (and unrecognised files, which the app treats as PDFs) keep the name they were given.
+  const plain = format === "pdf" || format === "other";
+  const named = (ext: string) =>
+    plain
+      ? KNOWN_EXT_AT_END.test(defaultName)
+        ? defaultName
+        : `${defaultName}.pdf`
+      : withExtension(defaultName, ext);
 
   if (resolved.startsWith("data:")) {
     void fetch(resolved)
       .then((res) => res.blob())
-      .then((blob) => {
+      .then(async (blob) => {
+        const head = new Uint8Array(await blob.slice(0, 16).arrayBuffer());
+        const name = named(plain ? "pdf" : sniffExtension(format, head, blob.type));
         const blobUrl = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = blobUrl;
-        a.download = defaultName;
+        a.download = name;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
@@ -320,7 +475,7 @@ export function downloadMediaFile(urlOrPointer: string, defaultName: string = "d
   } else {
     const a = document.createElement("a");
     a.href = resolved;
-    a.download = defaultName;
+    a.download = named(extOf(resolved.toLowerCase().split(/[?#]/)[0]) || "bin");
     a.target = "_blank";
     document.body.appendChild(a);
     a.click();

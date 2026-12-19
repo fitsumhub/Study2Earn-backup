@@ -17,6 +17,14 @@ export const ethiopianBanks: EthiopianBank[] = [
     logoUrl: "/banks/cbe.svg",
   },
   {
+    id: "telebirr",
+    name: "Ethio Telecom Telebirr",
+    short: "Telebirr",
+    color: "#0082CB",
+    accent: "#F0F9FF",
+    logoUrl: "/banks/telebirr.svg",
+  },
+  {
     id: "awash",
     name: "Awash Bank",
     short: "Awash",
@@ -30,7 +38,7 @@ export const ethiopianBanks: EthiopianBank[] = [
     short: "Dashen",
     color: "#0C2340",
     accent: "#FEF2F2",
-    logoUrl: "/banks/dashen.png",
+    logoUrl: "/banks/dashen.svg",
   },
   {
     id: "abyssinia",

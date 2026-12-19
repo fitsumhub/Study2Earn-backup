@@ -1,34 +1,56 @@
 import {
+  Activity,
+  ArrowRight,
   ArrowUpRight,
   BookOpen,
+  Calendar,
   Check,
+  CheckCircle2,
   ClipboardList,
   Clock,
-  Flame,
-  ShieldAlert,
+  Database,
+  Download,
+  GraduationCap,
+  RefreshCw,
   Share2,
+  ShieldAlert,
+  ShieldCheck,
+  Sliders,
+  Sparkles,
   TrendingUp,
+  Upload,
   UserPlus,
   Wallet,
-  Zap,
 } from "lucide-react";
-import { useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import {
-  Area,
-  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
+  Cell,
   Line,
   LineChart,
+  Pie,
+  PieChart,
   XAxis,
   YAxis,
 } from "recharts";
 
+import { useAuth } from "@/hooks/use-auth";
+
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { AdminStatCard } from "@/components/admin-shell";
+import {
+  AdminEmptyState,
+  AdminKpiCard,
+  AdminSectionBanner,
+  AdminSegmentedControl,
+} from "@/components/admin/admin-ui";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   ChartContainer,
   ChartLegend,
@@ -49,83 +71,362 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { AdsSection } from "@/components/admin/sections/ads-section";
-import { CategoriesSection } from "@/components/admin/sections/categories-section";
-import { IntegritySection } from "@/components/admin/sections/integrity-section";
-import { ContentSection } from "@/components/admin/sections/content-section";
-import { IntegrationsSection } from "@/components/admin/sections/integrations-section";
-import { SiteContentSection } from "@/components/admin/sections/site-content-section";
-import { ExamsSection } from "@/components/admin/sections/exams-section";
-import { AiStudySection } from "@/components/admin/sections/ai-study-section";
-import { ReferralsSection } from "@/components/admin/sections/referrals-section";
-import { RewardsSection } from "@/components/admin/sections/rewards-section";
-import { StudentsSection } from "@/components/admin/sections/students-section";
-import { TestsSection } from "@/components/admin/sections/tests-section";
-import { WithdrawalsSection } from "@/components/admin/sections/withdrawals-section";
+import { PageLoader } from "@/components/page-loader";
+
+const ThemeStudio = lazy(() =>
+  import("@/components/theme/studio/ThemeStudio").then((m) => ({ default: m.ThemeStudio })),
+);
+const AdsSection = lazy(() =>
+  import("@/components/admin/sections/ads-section").then((m) => ({ default: m.AdsSection })),
+);
+const CategoriesSection = lazy(() =>
+  import("@/components/admin/sections/categories-section").then((m) => ({
+    default: m.CategoriesSection,
+  })),
+);
+const IntegritySection = lazy(() =>
+  import("@/components/admin/sections/integrity-section").then((m) => ({
+    default: m.IntegritySection,
+  })),
+);
+const ContentSection = lazy(() =>
+  import("@/components/admin/sections/content-section").then((m) => ({
+    default: m.ContentSection,
+  })),
+);
+const IntegrationsSection = lazy(() =>
+  import("@/components/admin/sections/integrations-section").then((m) => ({
+    default: m.IntegrationsSection,
+  })),
+);
+const SiteContentSection = lazy(() =>
+  import("@/components/admin/sections/site-content-section").then((m) => ({
+    default: m.SiteContentSection,
+  })),
+);
+const ExamsSection = lazy(() =>
+  import("@/components/admin/sections/exams-section").then((m) => ({ default: m.ExamsSection })),
+);
+const AiStudySection = lazy(() =>
+  import("@/components/admin/sections/ai-study-section").then((m) => ({
+    default: m.AiStudySection,
+  })),
+);
+const ReferralsSection = lazy(() =>
+  import("@/components/admin/sections/referrals-section").then((m) => ({
+    default: m.ReferralsSection,
+  })),
+);
+const RewardsSection = lazy(() =>
+  import("@/components/admin/sections/rewards-section").then((m) => ({
+    default: m.RewardsSection,
+  })),
+);
+const FramesSection = lazy(() =>
+  import("@/components/admin/sections/frames-section").then((m) => ({ default: m.FramesSection })),
+);
+const PastExamsSection = lazy(() =>
+  import("@/components/admin/sections/past-exams-section").then((m) => ({
+    default: m.PastExamsSection,
+  })),
+);
+const BlogSection = lazy(() =>
+  import("@/components/admin/sections/blog-section").then((m) => ({ default: m.BlogSection })),
+);
+const CertificatesAdminSection = lazy(() =>
+  import("@/components/admin/sections/certificates-section").then((m) => ({
+    default: m.CertificatesAdminSection,
+  })),
+);
+const StudentsSection = lazy(() =>
+  import("@/components/admin/sections/students-section").then((m) => ({
+    default: m.StudentsSection,
+  })),
+);
+const TestsSection = lazy(() =>
+  import("@/components/admin/sections/tests-section").then((m) => ({ default: m.TestsSection })),
+);
+const WithdrawalsSection = lazy(() =>
+  import("@/components/admin/sections/withdrawals-section").then((m) => ({
+    default: m.WithdrawalsSection,
+  })),
+);
 import {
   activityIcons,
   engagementChartConfig,
-  quickActions,
   readingChartConfig,
   subjectChartConfig,
   xpChartConfig,
 } from "@/components/admin/shared";
+import { ethiopianBanks } from "@/lib/ethiopian-banks";
 import { StudentsTable } from "@/components/admin/students-table";
 import type { AdminDashboardState } from "@/hooks/use-admin-dashboard";
 import { useComingSoon } from "@/hooks/use-coming-soon";
 import { COMING_SOON_PAGES } from "@/lib/coming-soon-store";
-import {
-  examsBySubject,
-  overviewMiniStats,
-  platformHealth,
-  readingHoursTrend,
-  topPerformers,
-  trackEngagement,
-  universityBreakdown,
-  weeklyEngagement,
-  xpRedemptionTrend,
-} from "@/lib/admin-data";
 import { readExamAttempts } from "@/hooks/use-exam-progress";
 import { readRedemptions } from "@/lib/redemption-store";
+import { useReferralControl, useReferralLedger } from "@/hooks/use-referral-control";
+import { readAllReadingTime } from "@/lib/reading-time-store";
+import { computeAnalytics, deltaLabel } from "@/lib/admin-analytics";
 import { cn } from "@/lib/utils";
 
 export function AdminPanel({ admin }: { admin: AdminDashboardState }) {
   const { section } = admin;
 
-  switch (section) {
-    case "students":
-      return <StudentsSection admin={admin} full />;
-    case "content":
-      return <ContentSection admin={admin} />;
-    case "categories":
-      return <CategoriesSection admin={admin} />;
-    case "siteContent":
-      return <SiteContentSection />;
-    case "exams":
-      return <ExamsSection admin={admin} />;
-    case "aiStudy":
-      return <AiStudySection admin={admin} />;
-    case "rewards":
-      return <RewardsSection admin={admin} />;
-    case "ads":
-      return <AdsSection />;
-    case "integrations":
-      return <IntegrationsSection admin={admin} />;
-    case "withdrawals":
-      return <WithdrawalsSection admin={admin} />;
-    case "referrals":
-      return <ReferralsSection admin={admin} />;
-    case "analytics":
-      return <AnalyticsSection />;
-    case "moderation":
-      return <ModerationSection admin={admin} />;
-    case "settings":
-      return <SettingsSection admin={admin} />;
-    case "tests":
-      return <TestsSection />;
-    default:
-      return <OverviewSection admin={admin} />;
+  const renderSection = () => {
+    switch (section) {
+      case "students":
+        return <StudentsSection admin={admin} full />;
+      case "content":
+        return <ContentSection admin={admin} />;
+      case "categories":
+        return <CategoriesSection admin={admin} />;
+      case "siteContent":
+        return <SiteContentSection />;
+      case "exams":
+        return <ExamsSection admin={admin} />;
+      case "aiStudy":
+        return <AiStudySection admin={admin} />;
+      case "rewards":
+        return <RewardsSection admin={admin} />;
+      case "frames":
+        return <FramesSection />;
+      case "pastExams":
+        return <PastExamsSection />;
+      case "blog":
+        return <BlogSection />;
+      case "certificates":
+        return <CertificatesAdminSection />;
+      case "ads":
+        return <AdsSection />;
+      case "integrations":
+        return <IntegrationsSection admin={admin} />;
+      case "withdrawals":
+        return <WithdrawalsSection admin={admin} />;
+      case "referrals":
+        return <ReferralsSection admin={admin} />;
+      case "analytics":
+        return <AnalyticsSection admin={admin} />;
+      case "moderation":
+        return <ModerationSection admin={admin} />;
+      case "settings":
+        return <SettingsSection admin={admin} />;
+      case "appearance":
+        return <ThemeStudio />;
+      case "tests":
+        return <TestsSection />;
+      default:
+        return <OverviewSection admin={admin} />;
+    }
+  };
+
+  return (
+    <div key={section} className="animate-in fade-in duration-200 ease-out">
+      <Suspense fallback={<PageLoader label="Loading admin module…" />}>{renderSection()}</Suspense>
+    </div>
+  );
+}
+
+function HeroPlatformEmblem() {
+  return (
+    <div className="hidden lg:flex items-center justify-center shrink-0">
+      <div className="relative flex size-16 items-center justify-center rounded-2xl border border-white/15 bg-gradient-to-br from-white/10 via-sky-500/15 to-slate-950/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] backdrop-blur-sm">
+        <svg
+          width="44"
+          height="40"
+          viewBox="0 0 116 104"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+          aria-hidden="true"
+        >
+          <defs>
+            <linearGradient
+              id="h3d-top-navy"
+              x1="22"
+              y1="8"
+              x2="94"
+              y2="48"
+              gradientUnits="userSpaceOnUse"
+            >
+              <stop offset="0%" stopColor="#7dd3fc" />
+              <stop offset="100%" stopColor="#2563eb" />
+            </linearGradient>
+            <linearGradient
+              id="h3d-mid-top"
+              x1="24"
+              y1="36"
+              x2="92"
+              y2="66"
+              gradientUnits="userSpaceOnUse"
+            >
+              <stop offset="0%" stopColor="#38bdf8" />
+              <stop offset="100%" stopColor="#0284c7" />
+            </linearGradient>
+            <linearGradient
+              id="h3d-emerald"
+              x1="40"
+              y1="10"
+              x2="76"
+              y2="34"
+              gradientUnits="userSpaceOnUse"
+            >
+              <stop offset="0%" stopColor="#34d399" />
+              <stop offset="100%" stopColor="#059669" />
+            </linearGradient>
+          </defs>
+          <path
+            d="M58 56L100 72L58 88L16 72L58 56Z"
+            fill="#0f172a"
+            fillOpacity="0.85"
+            stroke="rgba(148,163,184,0.35)"
+            strokeWidth="1.2"
+          />
+          <path d="M16 72L58 88V97L16 81V72Z" fill="#091122" />
+          <path d="M58 88L100 72V81L58 97V88Z" fill="#172554" />
+          <path
+            d="M58 34L94 49L58 64L22 49L58 34Z"
+            fill="url(#h3d-mid-top)"
+            stroke="rgba(255,255,255,0.45)"
+            strokeWidth="1.2"
+          />
+          <path d="M22 49L58 64V73L22 58V49Z" fill="#1e3a8a" />
+          <path d="M58 64L94 49V58L58 73V64Z" fill="#1e293b" />
+          <path
+            d="M58 10L86 22L58 34L30 22L58 10Z"
+            fill="url(#h3d-top-navy)"
+            stroke="rgba(255,255,255,0.65)"
+            strokeWidth="1.2"
+          />
+          <path d="M30 22L58 34V44L30 32V22Z" fill="#1d4ed8" />
+          <path d="M58 34L86 22V32L58 44V34Z" fill="#0c2666" />
+          <path
+            d="M58 15L69 20L58 25L47 20L58 15Z"
+            fill="url(#h3d-emerald)"
+            stroke="rgba(255,255,255,0.7)"
+            strokeWidth="0.9"
+          />
+        </svg>
+      </div>
+    </div>
+  );
+}
+
+function AdminDiagnosticsBar({
+  admin,
+  onRefreshTelemetry,
+}: {
+  admin: AdminDashboardState;
+  onRefreshTelemetry: () => void;
+}) {
+  const [time, setTime] = useState(() =>
+    new Date().toLocaleTimeString("en-US", { timeZone: "Africa/Addis_Ababa", hour12: true }),
+  );
+  const [spinning, setSpinning] = useState(false);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setTime(
+        new Date().toLocaleTimeString("en-US", { timeZone: "Africa/Addis_Ababa", hour12: true }),
+      );
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const handleRefresh = () => {
+    setSpinning(true);
+    onRefreshTelemetry();
+    window.setTimeout(() => setSpinning(false), 650);
+  };
+
+  return (
+    <div className="mt-4 pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2.5 text-xs text-slate-300">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex items-center gap-2">
+          <span className="relative flex size-2" aria-hidden="true">
+            <span className="motion-safe:animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+            <span className="relative inline-flex size-2 rounded-full bg-emerald-400" />
+          </span>
+          <span className="font-semibold text-white">Operational</span>
+          <span className="text-slate-400 font-mono text-[11px]">· 99.98% SLA</span>
+        </div>
+
+        <div className="hidden sm:block h-3 w-px bg-white/15" />
+
+        <div className="flex items-center gap-1.5 text-slate-300">
+          <Clock className="size-3.5 text-slate-400" />
+          <span>Addis Ababa (EAT):</span>
+          <span className="font-mono font-semibold text-white tabular-nums">{time}</span>
+        </div>
+
+        <div className="hidden lg:block h-3 w-px bg-white/15" />
+
+        <div className="hidden lg:flex items-center gap-1.5 text-slate-300">
+          <Activity className="size-3.5 text-sky-400" />
+          <span className="tabular-nums">
+            <strong className="text-white">{admin.users.length}</strong> Scholars ·{" "}
+            <strong className="text-white">{admin.totalExamsCount}</strong> Exam Banks ·{" "}
+            <strong className="text-white">{admin.totalContentCount}</strong> Books
+          </span>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-1.5">
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-7 rounded-lg text-[11px] gap-1.5 text-slate-200 hover:text-white hover:bg-white/10 cursor-pointer"
+          onClick={handleRefresh}
+        >
+          <RefreshCw
+            className={cn("size-3 transition-transform duration-500", spinning && "rotate-180")}
+          />
+          <span className="font-medium">Refresh</span>
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-7 rounded-lg text-[11px] gap-1.5 text-slate-200 hover:text-white hover:bg-white/10 cursor-pointer"
+          onClick={() => admin.setCommandPaletteOpen(true)}
+        >
+          <Sparkles className="size-3 text-sky-300" />
+          <span className="font-medium">Command</span>
+          <kbd className="hidden sm:inline font-mono text-[10px] bg-white/10 px-1.5 py-0.2 rounded border border-white/15 text-slate-200">
+            Ctrl K
+          </kbd>
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-7 rounded-lg text-[11px] gap-1.5 text-slate-200 hover:text-white hover:bg-white/10 cursor-pointer"
+          onClick={admin.exportFullSystemSnapshot}
+          title="Download full JSON snapshot"
+        >
+          <Download className="size-3" />
+          <span>Backup</span>
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function parseAdminTs(raw: string | undefined): number {
+  if (!raw) return NaN;
+  return Date.parse(raw.replace("·", " ").replace(/\s+/g, " ").trim());
+}
+
+/** Count events per day for the last `days` days (oldest → newest). */
+function dailyBuckets(items: Array<{ ts: number; weight?: number }>, days = 7): number[] {
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const buckets = Array.from({ length: days }, () => 0);
+  for (const { ts, weight = 1 } of items) {
+    if (!Number.isFinite(ts)) continue;
+    const idx = days - 1 - Math.floor((startOfToday.getTime() + DAY_MS - 1 - ts) / DAY_MS);
+    if (idx >= 0 && idx < days) buckets[idx] += weight;
   }
+  return buckets;
 }
 
 function OverviewSection({ admin }: { admin: AdminDashboardState }) {
@@ -134,417 +435,1499 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
     filteredUsers,
     activity,
     withdrawals,
+    exams,
+    rewards,
+    referrals,
+    content,
     pendingStudents,
     openFlags,
     unsyncedContent,
     draftExams,
     pendingWithdrawals,
     pendingReferrals,
+    searchQuery,
     setSection,
+    setSearchQuery,
     setProfileUser,
     setMessageUser,
     setSuspendUser,
     setAdjustPointsUser,
     updateUserStatus,
+    bulkUpdateUserStatus,
     openQuickAction,
+    approveAllPendingStudents,
+    approveAllPendingReferrals,
+    syncAllContent,
+    resolveAllFlags,
+    bulkApproveWithdrawals,
   } = admin;
 
-  // Live platform numbers from the real stores (read once per mount) — the
-  // old cards showed hardcoded demo figures.
-  const [realCounts] = useState(() => ({
-    attempts: readExamAttempts().length,
-    redemptions: readRedemptions().length,
+  const referralLedger = useReferralLedger();
+  const referralControl = useReferralControl();
+  const [timeRange, setTimeRange] = useState<"today" | "7d" | "30d" | "all">("7d");
+  const [activityFilter, setActivityFilter] = useState<
+    "all" | "user" | "exam" | "reward" | "withdrawal" | "moderation"
+  >("all");
+  const [studentStatusTab, setStudentStatusTab] = useState<"all" | "active" | "pending">("all");
+  const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [telemetryNonce, setTelemetryNonce] = useState(0);
+
+  const [realCounts, setRealCounts] = useState(() => ({
+    attempts: readExamAttempts(),
+    redemptions: readRedemptions(),
   }));
-  const pendingEtb = withdrawals
-    .filter((w) => w.status === "pending")
-    .reduce((sum, w) => sum + w.amountEtb, 0);
+
+  const [lastUpdated, setLastUpdated] = useState(() => new Date());
+
+  const pullTelemetry = () => {
+    setRealCounts({
+      attempts: readExamAttempts(),
+      redemptions: readRedemptions(),
+    });
+    setLastUpdated(new Date());
+  };
+
+  const refreshTelemetry = () => {
+    setIsRefreshing(true);
+    pullTelemetry();
+    setTelemetryNonce((n) => n + 1);
+    window.setTimeout(() => setIsRefreshing(false), 320);
+    toast.success("Admin telemetry refreshed");
+  };
+
+  // Silent background refresh every 60s, and when the tab regains focus.
+  useEffect(() => {
+    const id = window.setInterval(pullTelemetry, 60_000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") pullTelemetry();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, []);
+
+  const pendingWithdrawalIds = useMemo(
+    () => withdrawals.filter((w) => w.status === "pending").map((w) => w.id),
+    [withdrawals],
+  );
+  const pendingEtb = useMemo(
+    () =>
+      withdrawals.filter((w) => w.status === "pending").reduce((sum, w) => sum + w.amountEtb, 0),
+    [withdrawals],
+  );
+  const disbursedEtb = useMemo(
+    () =>
+      withdrawals
+        .filter((w) => w.status === "paid" || w.status === "approved")
+        .reduce((sum, w) => sum + w.amountEtb, 0),
+    [withdrawals],
+  );
+
+  // Filter local student exam attempts and redemptions strictly by selected time horizon
+  const horizonMetrics = useMemo(() => {
+    const now = Date.now();
+    const horizonMs =
+      timeRange === "today"
+        ? 24 * 60 * 60 * 1000
+        : timeRange === "7d"
+          ? 7 * 24 * 60 * 60 * 1000
+          : timeRange === "30d"
+            ? 30 * 24 * 60 * 60 * 1000
+            : Infinity;
+
+    const attemptsInWindow = realCounts.attempts.filter((a) => {
+      if (horizonMs === Infinity) return true;
+      const ts = new Date(a.date).getTime();
+      return Number.isFinite(ts) && now - ts <= horizonMs;
+    });
+
+    const redemptionsInWindow = realCounts.redemptions.filter((r) => {
+      if (horizonMs === Infinity) return true;
+      const ts = new Date(r.redeemedAt).getTime();
+      return Number.isFinite(ts) && now - ts <= horizonMs;
+    });
+
+    const catalogAttemptsTotal = exams.reduce((sum, e) => sum + (e.attempts || 0), 0);
+    // Catalog counters have no timestamps, so they only count toward the all-time view.
+    const totalAttempts =
+      (horizonMs === Infinity ? catalogAttemptsTotal : 0) + attemptsInWindow.length;
+    const totalRedemptions = redemptionsInWindow.length;
+
+    const activeUsersCount = users.filter((u) => u.status === "active").length;
+    const activeRatio = users.length > 0 ? Math.round((activeUsersCount / users.length) * 100) : 0;
+    const avgPassRate =
+      attemptsInWindow.length > 0
+        ? Math.round(
+            attemptsInWindow.reduce((sum, a) => sum + a.score, 0) / attemptsInWindow.length,
+          )
+        : null;
+
+    return {
+      totalAttempts,
+      localAttemptsCount: attemptsInWindow.length,
+      totalRedemptions,
+      activeUsersCount,
+      activeRatio,
+      avgPassRate,
+    };
+  }, [realCounts, exams, users, timeRange]);
+
+  // Real 7-day trend series (oldest → newest) for the KPI sparklines.
+  const trends = useMemo(() => {
+    const joined = users.map((u) => ({ ts: parseAdminTs(u.joined) }));
+    const attempts = realCounts.attempts.map((a) => ({ ts: parseAdminTs(a.date) }));
+    const claims = realCounts.redemptions.map((r) => ({ ts: parseAdminTs(r.redeemedAt) }));
+    const payouts = withdrawals
+      .filter((w) => w.status === "pending")
+      .map((w) => ({ ts: parseAdminTs(w.requestedAt), weight: w.amountEtb }));
+    const pad = (arr: number[]) => (arr.some((v) => v > 0) ? arr : arr.map(() => 0));
+    return {
+      students: pad(dailyBuckets(joined)),
+      attempts: pad(dailyBuckets(attempts)),
+      claims: pad(dailyBuckets(claims)),
+      payouts: pad(dailyBuckets(payouts)),
+    };
+  }, [users, realCounts, withdrawals]);
+
+  const horizonLabel =
+    timeRange === "today"
+      ? "24h window"
+      : timeRange === "7d"
+        ? "7d window"
+        : timeRange === "30d"
+          ? "30d window"
+          : "All-time";
+
+  const suspendedCount = useMemo(
+    () => users.filter((u) => u.status === "suspended").length,
+    [users],
+  );
+  const totalBankQuestions = useMemo(
+    () => exams.reduce((s, e) => s + (e.questionBank?.length ?? 0), 0),
+    [exams],
+  );
 
   const liveStats = [
     {
       label: "Total Students",
       value: users.length.toLocaleString(),
-      change: "live",
+      change: `${horizonMetrics.activeRatio}% active`,
       trend: "up" as const,
-      sub: `${pendingStudents} pending approval`,
+      sub: `${horizonMetrics.activeUsersCount} active · ${pendingStudents} pending${suspendedCount > 0 ? ` · ${suspendedCount} suspended` : ""}`,
+      accent: "blue" as const,
+      sparkline: trends.students,
+      progress: horizonMetrics.activeRatio,
       target: "students" as const,
     },
     {
       label: "Exams Completed",
-      value: realCounts.attempts.toLocaleString(),
-      change: "live",
+      value: horizonMetrics.totalAttempts.toLocaleString(),
+      change:
+        horizonMetrics.avgPassRate === null
+          ? `No scored attempts (${horizonLabel})`
+          : `${horizonMetrics.avgPassRate}% avg score (${horizonLabel})`,
       trend: "up" as const,
-      sub: "recorded student attempts",
+      sub: `${horizonMetrics.localAttemptsCount} live attempts · ${exams.filter((e) => e.published).length}/${exams.length} published`,
+      accent: "violet" as const,
+      sparkline: trends.attempts,
+      progress: horizonMetrics.avgPassRate ?? 0,
       target: "exams" as const,
     },
     {
       label: "Rewards Redeemed",
-      value: realCounts.redemptions.toLocaleString(),
-      change: "live",
+      value: horizonMetrics.totalRedemptions.toLocaleString(),
+      change: `${rewards.filter((r) => r.active).length} active perks`,
       trend: "up" as const,
-      sub: "catalog redemptions",
+      sub: `${realCounts.redemptions.length} total claims · ${horizonLabel}`,
+      accent: "amber" as const,
+      sparkline: trends.claims,
+      progress: Math.min(
+        100,
+        rewards.length > 0
+          ? Math.round((rewards.filter((r) => r.active).length / rewards.length) * 100)
+          : 0,
+      ),
       target: "rewards" as const,
     },
     {
       label: "Pending Payouts",
       value: `${pendingEtb.toLocaleString()} ETB`,
-      change: `${pendingWithdrawals} request${pendingWithdrawals !== 1 ? "s" : ""}`,
+      change: `${pendingWithdrawals} queued`,
       trend: pendingWithdrawals > 0 ? ("down" as const) : ("up" as const),
-      sub: "awaiting approval",
+      sub: `${disbursedEtb.toLocaleString()} ETB disbursed / approved`,
+      accent: "emerald" as const,
+      sparkline: trends.payouts,
+      progress:
+        pendingEtb + disbursedEtb > 0
+          ? Math.round((disbursedEtb / (pendingEtb + disbursedEtb)) * 100)
+          : 100,
       target: "withdrawals" as const,
     },
   ];
 
-  const pendingActions = [
+  const publishedContentCount = content.filter((c) => c.published).length;
+  const overviewSnapshots = [
     {
-      label: "Pending approvals",
-      count: pendingStudents,
-      section: "students" as const,
-      icon: UserPlus,
-      color: "bg-amber-50 text-amber-700 border-amber-200",
-    },
-    {
-      label: "Open flags",
-      count: openFlags,
-      section: "moderation" as const,
-      icon: ShieldAlert,
-      color: "bg-red-50 text-red-700 border-red-200",
-    },
-    {
-      label: "Unsynced books",
-      count: unsyncedContent,
-      section: "content" as const,
+      label: "Curriculum Books",
+      value: `${publishedContentCount}/${content.length}`,
+      sub: unsyncedContent > 0 ? `${unsyncedContent} awaiting sync` : "All synced to /library",
       icon: BookOpen,
-      color: "bg-blue-50 text-blue-700 border-blue-200",
+      color: "text-sky-600 dark:text-sky-400 bg-sky-500/10",
+      target: "content" as const,
     },
     {
-      label: "Draft exams",
-      count: draftExams,
-      section: "exams" as const,
+      label: "Mock Exam Banks",
+      value: `${exams.length} Modules`,
+      sub: `${totalBankQuestions.toLocaleString()} questions in bank`,
       icon: ClipboardList,
-      color: "bg-violet-50 text-violet-700 border-violet-200",
+      color: "text-indigo-600 dark:text-indigo-400 bg-indigo-500/10",
+      target: "exams" as const,
     },
     {
-      label: "Referral reviews",
-      count: pendingReferrals,
-      section: "referrals" as const,
-      icon: Share2,
-      color: "bg-orange-50 text-orange-700 border-orange-200",
+      label: "Campus Referrals",
+      value: `${referralLedger.length} Invites`,
+      sub: referralControl.enabled
+        ? `Auto-credited · ${referralControl.referrerXp} XP each`
+        : "Program is switched off",
+      icon: GraduationCap,
+      color: "text-emerald-600 dark:text-emerald-400 bg-emerald-500/10",
+      target: "referrals" as const,
     },
     {
-      label: "Withdrawal requests",
-      count: pendingWithdrawals,
-      section: "withdrawals" as const,
-      icon: Wallet,
-      color: "bg-emerald-50 text-emerald-700 border-emerald-200",
+      label: "Integrity Queue",
+      value: `${openFlags} Open`,
+      sub: openFlags === 0 ? "All anti-cheat checks clear" : "Needs moderator review",
+      icon: ShieldAlert,
+      color:
+        openFlags > 0
+          ? "text-rose-600 dark:text-rose-400 bg-rose-500/10"
+          : "text-emerald-600 dark:text-emerald-400 bg-emerald-500/10",
+      target: "moderation" as const,
     },
-  ].filter((a) => a.count > 0);
+  ];
+
+  const displayedStudents = useMemo(() => {
+    const base =
+      studentStatusTab === "all"
+        ? filteredUsers
+        : filteredUsers.filter((u) => u.status === studentStatusTab);
+    return base.slice(0, 6);
+  }, [filteredUsers, studentStatusTab]);
+
+  const toggleStudentSelection = (id: string) => {
+    setSelectedStudentIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
+  };
+
+  const toggleAllStudentsSelection = (selectAll: boolean) => {
+    setSelectedStudentIds(selectAll ? displayedStudents.map((u) => u.id) : []);
+  };
+
+  const handleBulkRosterStatus = (status: "active" | "suspended") => {
+    if (selectedStudentIds.length === 0) return;
+    bulkUpdateUserStatus(selectedStudentIds, status);
+    setSelectedStudentIds([]);
+  };
+
+  const combinedActivity = useMemo(() => {
+    const parseWithdrawalTs = (raw: string) => {
+      const cleaned = raw.replace("·", "");
+      const ms = Date.parse(cleaned);
+      return Number.isFinite(ms) ? ms : 0;
+    };
+
+    const withdrawalEvents = [...withdrawals]
+      .sort((a, b) => parseWithdrawalTs(b.requestedAt) - parseWithdrawalTs(a.requestedAt))
+      .slice(0, 6)
+      .map((w) => {
+        const channel = w.method === "usdt" ? "Binance USDT" : w.bankName || "Ethiopian Bank";
+        return {
+          id: `wd-${w.id}`,
+          type: "withdrawal" as const,
+          action:
+            w.status === "pending"
+              ? "Withdrawal request queued"
+              : w.status === "paid"
+                ? "Cash payout completed"
+                : w.status === "approved"
+                  ? "Payout approved"
+                  : "Withdrawal rejected",
+          detail: `${w.userName} · ${w.amountEtb.toLocaleString()} ETB via ${channel}`,
+          time: w.requestedAt,
+        };
+      });
+    const base = activity.map((a) => ({
+      ...a,
+      type: a.type as
+        | "user"
+        | "exam"
+        | "reward"
+        | "content"
+        | "moderation"
+        | "referral"
+        | "withdrawal",
+    }));
+    // Keep live "Just now" / recent admin actions first, followed by chronological withdrawal events
+    const recentLive = base.filter((b) => b.time === "Just now" || b.time.includes("min"));
+    const olderBase = base.filter((b) => b.time !== "Just now" && !b.time.includes("min"));
+    return [...recentLive, ...withdrawalEvents, ...olderBase];
+  }, [activity, withdrawals]);
+
+  const filteredActivity = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return combinedActivity.filter((a) => {
+      if (activityFilter !== "all" && a.type !== activityFilter) return false;
+      if (!q) return true;
+      return (
+        a.action.toLowerCase().includes(q) ||
+        a.detail.toLowerCase().includes(q) ||
+        a.type.toLowerCase().includes(q)
+      );
+    });
+  }, [combinedActivity, activityFilter, searchQuery]);
+
+  const { user: authUser } = useAuth();
+  const firstName = authUser?.name.split(" ")[0] ?? "Admin";
+  const greeting = useMemo(() => {
+    const hr = new Date().getHours();
+    return hr < 12 ? "Good morning" : hr < 18 ? "Good afternoon" : "Good evening";
+  }, []);
+  const formattedToday = useMemo(
+    () =>
+      new Date().toLocaleDateString("en-US", {
+        weekday: "long",
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      }),
+    [],
+  );
+
+  const totalPendingOps =
+    pendingStudents + unsyncedContent + openFlags + pendingWithdrawals + pendingReferrals;
+
+  const exportOverviewReport = () => {
+    const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+    const rows: Array<Array<string | number>> = [
+      ["Metric", "Value", "Window"],
+      ...liveStats.map((st) => [st.label, st.value, horizonLabel]),
+      ...overviewSnapshots.map((t) => [t.label, t.value, "current"]),
+      ["Pending operations", totalPendingOps, "current"],
+      ["Pending payout (ETB)", pendingEtb, "current"],
+      ["Disbursed / approved (ETB)", disbursedEtb, "all-time"],
+      ["Suspended students", suspendedCount, "current"],
+    ];
+    const csv = rows.map((r) => r.map(esc).join(",")).join("\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `study2earn-overview-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success("Overview report exported (CSV)");
+  };
 
   return (
-    <div className="space-y-6">
-      {pendingActions.length > 0 && (
-        <div className="rounded-2xl border border-amber-200/60 bg-amber-50/40 p-4">
-          <div className="mb-3 flex items-center gap-2">
-            <span className="size-2 rounded-full bg-amber-400 animate-pulse" />
-            <p className="text-xs font-bold uppercase tracking-wider text-amber-700">
-              Needs attention · {pendingActions.length} item{pendingActions.length !== 1 ? "s" : ""}
-            </p>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {pendingActions.map((action) => (
-              <button
-                key={action.label}
-                type="button"
-                onClick={() => setSection(action.section)}
-                className={cn(
-                  "flex items-center gap-3 rounded-xl border bg-white p-4 text-left transition-all hover:shadow-md hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-gold",
-                  action.color,
+    <div className="space-y-5">
+      {/* Executive Command Bar */}
+      <div className="admin-hero-panel overflow-hidden rounded-2xl p-5 sm:px-6 sm:py-5 text-white animate-admin-enter">
+        <div className="pointer-events-none absolute inset-0 admin-grid-overlay opacity-75" />
+        <div className="pointer-events-none absolute -right-16 -top-16 size-64 rounded-full bg-sky-400/20 blur-3xl" />
+        <div className="pointer-events-none absolute -left-16 -bottom-16 size-56 rounded-full bg-indigo-500/15 blur-3xl" />
+
+        <div className="relative z-10 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <HeroPlatformEmblem />
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-300">
+                <Calendar className="size-3 text-sky-400" />
+                <span>{formattedToday}</span>
+                <span>·</span>
+                <span className="font-mono text-[10px] text-sky-200 uppercase tracking-wider">
+                  Ops Command · {horizonLabel}
+                </span>
+                <span>·</span>
+                <span className="text-slate-400">
+                  Updated{" "}
+                  {lastUpdated.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="font-serif text-xl sm:text-2xl font-bold tracking-tight text-white">
+                  {greeting}, {firstName}
+                </h2>
+                {searchQuery.trim() && (
+                  <Badge className="gap-1 bg-white text-slate-900 dark:bg-sky-500 dark:text-white font-semibold border-0">
+                    Filter: &ldquo;{searchQuery}&rdquo;
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery("")}
+                      className="ml-1 font-bold hover:underline cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  </Badge>
                 )}
+              </div>
+
+              <p className="text-xs sm:text-sm text-slate-300 max-w-2xl">
+                Monitoring <strong className="text-white">{users.length} scholars</strong>,{" "}
+                <strong className="text-white">{exams.length} exam banks</strong>, and{" "}
+                <strong className="text-white">
+                  {totalPendingOps} pending item{totalPendingOps !== 1 ? "s" : ""}
+                </strong>
+                .
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+            <AdminSegmentedControl
+              value={timeRange}
+              onChange={setTimeRange}
+              tone="navy"
+              options={[
+                { key: "today", label: "Today" },
+                { key: "7d", label: "7D" },
+                { key: "30d", label: "30D" },
+                { key: "all", label: "All Time" },
+              ]}
+            />
+            <div className="flex items-center gap-2 shrink-0">
+              <Button
+                size="sm"
+                onClick={exportOverviewReport}
+                className="h-9 gap-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
               >
-                <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-current/10">
-                  <action.icon className="size-5" />
-                </div>
-                <div className="flex-1">
-                  <p className="text-2xl font-bold font-serif">{action.count}</p>
-                  <p className="text-xs font-semibold">{action.label}</p>
-                </div>
-                <ArrowUpRight className="size-4 opacity-50" />
-              </button>
-            ))}
+                <Download className="size-3.5 text-slate-200" />
+                <span>Report</span>
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => openQuickAction("addStudent")}
+                className="h-9 gap-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+              >
+                <UserPlus className="size-3.5 text-slate-200" />
+                <span>Add Student</span>
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => admin.openExamManager()}
+                className="h-9 gap-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:brightness-110 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shadow-sm shadow-sky-500/20"
+              >
+                <Sparkles className="size-3.5" />
+                <span>New Exam</span>
+              </Button>
+            </div>
           </div>
         </div>
-      )}
 
+        <AdminDiagnosticsBar admin={admin} onRefreshTelemetry={refreshTelemetry} />
+      </div>
+
+      {/* Primary KPI Grid */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {liveStats.map(({ target, ...stat }) => (
-          <AdminStatCard key={stat.label} {...stat} onClick={() => setSection(target)} />
+        {liveStats.map(({ target, ...stat }, idx) => (
+          <AdminStatCard
+            key={stat.label}
+            {...stat}
+            delayMs={idx * 55}
+            animateKey={telemetryNonce}
+            onClick={() => setSection(target)}
+          />
         ))}
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {overviewMiniStats.map((stat) => {
-          const isPending = stat.label === "Pending approvals";
-          const isFlags = stat.label === "Open flags";
-          return (
-            <Card key={stat.label} className="shadow-sm">
-              <CardContent className="flex items-center gap-4 p-4">
-                <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-brand-navy/5 text-brand-navy">
-                  {stat.label.includes("study") ? (
-                    <Clock className="size-4" />
-                  ) : stat.label.includes("completion") ? (
-                    <TrendingUp className="size-4" />
-                  ) : stat.label.includes("Pending") ? (
+      {/* Operations Queue / Action Center */}
+      {totalPendingOps > 0 ? (
+        <div className="admin-3d-card rounded-2xl bg-card p-5">
+          <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="size-2 rounded-full bg-amber-500" />
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-white">
+                Pending Operations · {totalPendingOps} Item{totalPendingOps !== 1 ? "s" : ""}{" "}
+                Requiring Review
+              </p>
+            </div>
+            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              Batch resolution actions synced across live stores
+            </span>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+            {pendingStudents > 0 && (
+              <div className="flex flex-col justify-between rounded-xl border border-amber-500/25 bg-amber-500/5 p-4">
+                <div className="flex items-start justify-between">
+                  <div>
+                    <p className="text-2xl font-bold font-sans tabular-nums text-slate-900 dark:text-white">
+                      {pendingStudents}
+                    </p>
+                    <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Pending Students
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-amber-500/10 border border-amber-500/25 p-2 text-amber-700 dark:text-amber-400">
                     <UserPlus className="size-4" />
-                  ) : (
+                  </div>
+                </div>
+                <div className="mt-3 flex items-center justify-between border-t border-border/70 pt-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setSection("students")}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-sky-600 dark:hover:text-sky-400 cursor-pointer"
+                  >
+                    View queue <ArrowRight className="size-3" />
+                  </button>
+                  <Button
+                    size="sm"
+                    className="h-7 text-[11px] bg-gradient-to-r from-sky-600 to-blue-600 hover:brightness-110 text-white font-semibold rounded-lg cursor-pointer"
+                    onClick={approveAllPendingStudents}
+                  >
+                    Approve All
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {unsyncedContent > 0 && (
+              <div className="flex flex-col justify-between rounded-xl border border-sky-500/25 bg-sky-500/5 p-4">
+                <div className="flex items-start justify-between">
+                  <div>
+                    <p className="text-2xl font-bold font-sans tabular-nums text-slate-900 dark:text-white">
+                      {unsyncedContent}
+                    </p>
+                    <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Unsynced Textbooks
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-sky-500/10 border border-sky-500/25 p-2 text-sky-700 dark:text-sky-400">
+                    <BookOpen className="size-4" />
+                  </div>
+                </div>
+                <div className="mt-3 flex items-center justify-between border-t border-border/70 pt-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setSection("content")}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-sky-600 dark:hover:text-sky-400 cursor-pointer"
+                  >
+                    Manage library <ArrowRight className="size-3" />
+                  </button>
+                  <Button
+                    size="sm"
+                    className="h-7 text-[11px] bg-gradient-to-r from-sky-600 to-blue-600 hover:brightness-110 text-white font-semibold rounded-lg cursor-pointer"
+                    onClick={syncAllContent}
+                  >
+                    Sync All
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {openFlags > 0 && (
+              <div className="flex flex-col justify-between rounded-xl border border-rose-500/25 bg-rose-500/5 p-4">
+                <div className="flex items-start justify-between">
+                  <div>
+                    <p className="text-2xl font-bold font-sans tabular-nums text-slate-900 dark:text-white">
+                      {openFlags}
+                    </p>
+                    <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Integrity &amp; Moderation Flags
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-rose-500/10 border border-rose-500/25 p-2 text-rose-700 dark:text-rose-400">
                     <ShieldAlert className="size-4" />
-                  )}
+                  </div>
                 </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                    {stat.label}
-                  </p>
-                  <p className="font-serif text-xl font-bold text-brand-navy">
-                    {isPending ? pendingStudents : isFlags ? openFlags : stat.value}
-                  </p>
-                  <p className="text-[10px] text-muted-foreground">{stat.sub}</p>
+                <div className="mt-3 flex items-center justify-between border-t border-border/70 pt-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setSection("moderation")}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-sky-600 dark:hover:text-sky-400 cursor-pointer"
+                  >
+                    Review reports <ArrowRight className="size-3" />
+                  </button>
+                  <Button
+                    size="sm"
+                    className="h-7 text-[11px] bg-gradient-to-r from-sky-600 to-blue-600 hover:brightness-110 text-white font-semibold rounded-lg cursor-pointer"
+                    onClick={resolveAllFlags}
+                  >
+                    Resolve All
+                  </Button>
                 </div>
-              </CardContent>
-            </Card>
+              </div>
+            )}
+
+            {pendingWithdrawals > 0 && (
+              <div className="flex flex-col justify-between rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-4">
+                <div className="flex items-start justify-between">
+                  <div>
+                    <p className="text-2xl font-bold font-sans tabular-nums text-slate-900 dark:text-white">
+                      {pendingWithdrawals}
+                    </p>
+                    <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Pending Payouts ({pendingEtb.toLocaleString()} ETB)
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/25 p-2 text-emerald-700 dark:text-emerald-400">
+                    <Wallet className="size-4" />
+                  </div>
+                </div>
+                <div className="mt-3 flex items-center justify-between border-t border-border/70 pt-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setSection("withdrawals")}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-sky-600 dark:hover:text-sky-400 cursor-pointer"
+                  >
+                    Open queue <ArrowRight className="size-3" />
+                  </button>
+                  <Button
+                    size="sm"
+                    className="h-7 text-[11px] bg-gradient-to-r from-sky-600 to-blue-600 hover:brightness-110 text-white font-semibold rounded-lg cursor-pointer"
+                    onClick={() => bulkApproveWithdrawals(pendingWithdrawalIds)}
+                  >
+                    Approve All
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {pendingReferrals > 0 && (
+              <div className="flex flex-col justify-between rounded-xl border border-indigo-500/25 bg-indigo-500/5 p-4">
+                <div className="flex items-start justify-between">
+                  <div>
+                    <p className="text-2xl font-bold font-sans tabular-nums text-slate-900 dark:text-white">
+                      {pendingReferrals}
+                    </p>
+                    <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Pending Referrals
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-indigo-500/10 border border-indigo-500/25 p-2 text-indigo-700 dark:text-indigo-400">
+                    <Share2 className="size-4" />
+                  </div>
+                </div>
+                <div className="mt-3 flex items-center justify-between border-t border-border/70 pt-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setSection("referrals")}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-sky-600 dark:hover:text-sky-400 cursor-pointer"
+                  >
+                    Review invites <ArrowRight className="size-3" />
+                  </button>
+                  <Button
+                    size="sm"
+                    className="h-7 text-[11px] bg-gradient-to-r from-sky-600 to-blue-600 hover:brightness-110 text-white font-semibold rounded-lg cursor-pointer"
+                    onClick={approveAllPendingReferrals}
+                  >
+                    Approve All
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="admin-3d-card flex flex-wrap items-center justify-between gap-2 rounded-xl border-emerald-500/25 bg-emerald-500/10 px-4 py-2.5 text-xs">
+          <div className="flex items-center gap-2 font-semibold text-emerald-800 dark:text-emerald-300">
+            <CheckCircle2 className="size-4 shrink-0" />
+            <span>
+              Action Center Clear — zero pending approvals, referrals, unsynced books, flags, or
+              payout bottlenecks.
+            </span>
+          </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setSection("withdrawals")}
+            className="h-7 gap-1 text-xs text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15 cursor-pointer"
+          >
+            Cashout Ledger <ArrowRight className="size-3.5" />
+          </Button>
+        </div>
+      )}
+
+      {/* Compact Quick Triage & Store Inventory Strip */}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {overviewSnapshots.map((tile, idx) => {
+          const TileIcon = tile.icon;
+          return (
+            <button
+              key={`${tile.label}-${telemetryNonce}`}
+              type="button"
+              onClick={() => setSection(tile.target)}
+              style={{ animationDelay: `${idx * 55}ms` }}
+              className="admin-3d-card admin-3d-card-hover animate-admin-slide-x group flex items-center gap-3 rounded-xl bg-card px-3.5 py-3 text-left cursor-pointer focus-visible:rounded-xl"
+            >
+              <div
+                className={cn(
+                  "flex size-9 shrink-0 items-center justify-center rounded-lg transition-transform group-hover:scale-105",
+                  tile.color,
+                )}
+              >
+                <TileIcon className="size-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-baseline justify-between gap-2">
+                  <p className="text-[10.5px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    {tile.label}
+                  </p>
+                  <span className="font-mono text-xs font-bold text-slate-900 dark:text-white shrink-0 tabular-nums">
+                    {tile.value}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  {tile.sub}
+                </p>
+              </div>
+              <ArrowUpRight className="size-3.5 text-slate-400 group-hover:text-sky-600 dark:group-hover:text-sky-400 transition-colors shrink-0" />
+            </button>
           );
         })}
       </div>
 
-      <div className="flex flex-wrap gap-3">
-        {quickActions.map((action) => (
-          <Button
-            key={action.key}
-            variant="outline"
-            className="gap-2 bg-white"
-            onClick={() => openQuickAction(action.key)}
-          >
-            <action.icon className="size-4" />
-            {action.label}
-          </Button>
-        ))}
+      <AnalyticsCharts
+        timeRange={timeRange}
+        onInspectSubject={(subject) => setSection("exams", subject)}
+        onInspectAnalytics={() => setSection("analytics")}
+      />
+
+      {/* Recent Students & Filterable Activity Feed */}
+      <div className="grid gap-6 xl:grid-cols-3">
+        <Card className="admin-3d-card min-w-0 overflow-hidden xl:col-span-2 bg-card rounded-2xl">
+          <CardHeader className="flex flex-wrap flex-row items-center justify-between gap-3 pb-3">
+            <div>
+              <CardTitle className="font-serif text-lg font-bold text-slate-900 dark:text-white">
+                Student Roster Snapshot
+              </CardTitle>
+              <CardDescription>
+                Live onboarding queue &amp; instant moderation controls
+              </CardDescription>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <AdminSegmentedControl
+                value={studentStatusTab}
+                onChange={setStudentStatusTab}
+                size="xs"
+                options={[
+                  { key: "all", label: "All" },
+                  { key: "active", label: "Active" },
+                  { key: "pending", label: "Pending" },
+                ]}
+              />
+              <Button
+                variant="ghost"
+                size="sm"
+                className="gap-1 text-xs font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-500/10 cursor-pointer"
+                onClick={() => setSection("students")}
+              >
+                View all ({filteredUsers.length})
+                <ArrowUpRight className="size-3.5" />
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {selectedStudentIds.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs">
+                <span className="font-semibold text-sky-900 dark:text-sky-200">
+                  {selectedStudentIds.length} scholar{selectedStudentIds.length !== 1 ? "s" : ""}{" "}
+                  selected
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button
+                    size="sm"
+                    onClick={() => handleBulkRosterStatus("active")}
+                    className="h-7 rounded-lg bg-gradient-to-r from-sky-600 to-blue-600 text-white text-[11px] font-semibold cursor-pointer"
+                  >
+                    Approve Selected
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => handleBulkRosterStatus("suspended")}
+                    className="h-7 rounded-lg border-rose-500/30 text-rose-700 hover:bg-rose-500/10 dark:text-rose-300 text-[11px] font-semibold cursor-pointer"
+                  >
+                    Suspend Selected
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setSelectedStudentIds([])}
+                    className="h-7 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer"
+                  >
+                    Clear
+                  </Button>
+                </div>
+              </div>
+            )}
+            <div className="min-w-0 overflow-x-auto">
+              <StudentsTable
+                users={displayedStudents}
+                loading={isRefreshing}
+                selectedIds={selectedStudentIds}
+                onSelectToggle={toggleStudentSelection}
+                onSelectAll={toggleAllStudentsSelection}
+                onView={setProfileUser}
+                onEdit={(user) => admin.openEdit({ type: "student", item: user })}
+                onMessage={setMessageUser}
+                onSuspend={setSuspendUser}
+                onApprove={(id) => updateUserStatus(id, "active")}
+                onReactivate={(id) => updateUserStatus(id, "active")}
+                onAdjustPoints={setAdjustPointsUser}
+              />
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Filterable Activity Feed */}
+        <Card className="admin-3d-card min-w-0 overflow-hidden bg-card rounded-2xl flex flex-col">
+          <CardHeader className="pb-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <CardTitle className="font-serif text-lg font-bold text-slate-900 dark:text-white">
+                  Activity Feed
+                </CardTitle>
+                <CardDescription>Live telemetry, payouts &amp; admin audit events</CardDescription>
+              </div>
+              <Badge variant="outline" className="font-mono text-[11px] tabular-nums">
+                {filteredActivity.length}
+              </Badge>
+            </div>
+            <div className="mt-2.5 flex flex-wrap items-center gap-1 pb-0.5 text-[11px]">
+              {(
+                [
+                  { key: "all", label: "All" },
+                  { key: "user", label: "Users" },
+                  { key: "exam", label: "Exams" },
+                  { key: "reward", label: "Rewards" },
+                  { key: "withdrawal", label: "Payouts" },
+                  { key: "moderation", label: "Security" },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setActivityFilter(tab.key)}
+                  className={cn(
+                    "shrink-0 rounded-lg px-2.5 py-1 font-semibold transition-colors cursor-pointer",
+                    activityFilter === tab.key
+                      ? "bg-gradient-to-r from-sky-600 to-blue-600 text-white shadow-xs"
+                      : "bg-muted/70 text-slate-600 dark:text-slate-300 hover:bg-sky-500/10 hover:text-sky-700 dark:hover:text-sky-300",
+                  )}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-1 p-4 pt-0 flex-1 overflow-y-auto max-h-[420px]">
+            {isRefreshing ? (
+              <div
+                className="space-y-2 py-2"
+                aria-busy="true"
+                aria-label="Refreshing activity feed"
+              >
+                {Array.from({ length: 5 }).map((_, i) => (
+                  <div
+                    key={i}
+                    className="h-12 w-full animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800/70"
+                  />
+                ))}
+              </div>
+            ) : filteredActivity.length === 0 ? (
+              <AdminEmptyState
+                icon={Activity}
+                title="No matching activity events"
+                description="Switch category tabs or clear the global search query."
+              />
+            ) : (
+              filteredActivity.map((item) => {
+                const Icon = activityIcons[item.type] ?? Activity;
+                const typeStyle =
+                  {
+                    user: "bg-sky-500/10 text-sky-700 dark:text-sky-400",
+                    exam: "bg-amber-500/10 text-amber-700 dark:text-amber-400",
+                    reward: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
+                    content: "bg-indigo-500/10 text-indigo-700 dark:text-indigo-400",
+                    moderation: "bg-rose-500/10 text-rose-700 dark:text-rose-400",
+                    referral: "bg-teal-500/10 text-teal-700 dark:text-teal-400",
+                    withdrawal: "bg-blue-500/10 text-blue-700 dark:text-blue-400",
+                  }[item.type] ?? "bg-muted text-slate-700 dark:text-slate-200";
+
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      if (item.type === "user") setSection("students");
+                      else if (item.type === "exam") setSection("exams");
+                      else if (item.type === "reward") setSection("rewards");
+                      else if (item.type === "withdrawal") setSection("withdrawals");
+                      else if (item.type === "content") setSection("content");
+                      else setSection("moderation");
+                    }}
+                    className="group flex w-full gap-3 rounded-xl p-2.5 text-left transition-colors hover:bg-muted/60 cursor-pointer"
+                  >
+                    <div
+                      className={cn(
+                        "flex size-8 shrink-0 items-center justify-center rounded-lg",
+                        typeStyle,
+                      )}
+                    >
+                      <Icon className="size-3.5" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 leading-tight group-hover:text-sky-700 dark:group-hover:text-sky-300 transition-colors truncate">
+                          {item.action}
+                        </p>
+                        <span className="shrink-0 text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                          {item.time}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 truncate">
+                        {item.detail}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </CardContent>
+        </Card>
       </div>
 
-      <AnalyticsCharts />
-
-      <div className="grid gap-6 xl:grid-cols-3">
-        <Card className="shadow-sm xl:col-span-2">
-          <CardHeader className="flex flex-row items-center justify-between">
-            <div>
-              <CardTitle className="font-serif text-brand-navy">Recent students</CardTitle>
-              <CardDescription>Latest registrations and account status</CardDescription>
-            </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="gap-1 text-brand-navy"
-              onClick={() => setSection("students")}
-            >
-              View all
-              <ArrowUpRight className="size-4" />
-            </Button>
-          </CardHeader>
-          <CardContent>
-            <StudentsTable
-              users={filteredUsers.slice(0, 5)}
-              onView={setProfileUser}
-              onEdit={(user) => admin.openEdit({ type: "student", item: user })}
-              onMessage={setMessageUser}
-              onSuspend={setSuspendUser}
-              onApprove={(id) => updateUserStatus(id, "active")}
-              onReactivate={(id) => updateUserStatus(id, "active")}
-              onAdjustPoints={setAdjustPointsUser}
-            />
-          </CardContent>
-        </Card>
-
-        <Card className="shadow-sm">
-          <CardHeader>
-            <CardTitle className="font-serif text-brand-navy">Activity feed</CardTitle>
-            <CardDescription>Latest platform events</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-1 p-4">
-            {activity.map((item) => {
-              const Icon = activityIcons[item.type];
-              const typeStyle =
-                {
-                  user: "bg-blue-50 text-blue-600",
-                  exam: "bg-amber-50 text-amber-600",
-                  reward: "bg-emerald-50 text-emerald-600",
-                  content: "bg-violet-50 text-violet-600",
-                  moderation: "bg-red-50 text-red-600",
-                  referral: "bg-teal-50 text-teal-600",
-                }[item.type] ?? "bg-brand-navy/5 text-brand-navy";
-
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    if (item.type === "user") setSection("students");
-                    else if (item.type === "exam") setSection("exams");
-                    else if (item.type === "reward") setSection("rewards");
-                    else if (item.type === "content") setSection("content");
-                    else setSection("moderation");
-                  }}
-                  className="flex w-full gap-3 rounded-lg p-2 text-left transition-colors hover:bg-slate-50"
-                >
-                  <div
-                    className={cn(
-                      "flex size-8 shrink-0 items-center justify-center rounded-lg",
-                      typeStyle,
-                    )}
-                  >
-                    <Icon className="size-3.5" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="text-sm font-semibold text-brand-navy leading-tight">
-                        {item.action}
-                      </p>
-                      <span className="shrink-0 text-[10px] text-slate-400">{item.time}</span>
-                    </div>
-                    <p className="mt-0.5 text-xs text-slate-500">{item.detail}</p>
-                  </div>
-                </button>
-              );
-            })}
-          </CardContent>
-        </Card>
+      <div className="grid gap-6 lg:grid-cols-3">
+        <TopPerformersCard admin={admin} />
+        <StudentStatusDonutCard admin={admin} />
+        <PlatformHealthCard
+          admin={admin}
+          telemetryNonce={telemetryNonce}
+          onRefresh={refreshTelemetry}
+        />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <TopPerformersCard />
-        <PlatformHealthCard />
+        <TrackEngagementCard admin={admin} animateKey={telemetryNonce} />
+        <UniversityCard admin={admin} animateKey={telemetryNonce} />
       </div>
-
-      <TrackEngagementCard />
-      <UniversityCard />
     </div>
   );
 }
 
-function AnalyticsSection() {
+function AnalyticsSection({ admin }: { admin: AdminDashboardState }) {
+  const [timeRange, setTimeRange] = useState<"7d" | "30d" | "90d">("7d");
+  const { users, withdrawals, exams } = admin;
+  const [dataNonce, setDataNonce] = useState(0);
+  const range = timeRange === "90d" ? "all" : timeRange;
+
+  const computed = useMemo(() => {
+    void dataNonce;
+    const a = computeAnalytics(range, readExamAttempts(), readRedemptions(), readAllReadingTime());
+    const paidEtb = withdrawals
+      .filter((w) => w.status === "paid" || w.status === "approved")
+      .reduce((sum, w) => sum + w.amountEtb, 0);
+    return {
+      ...a,
+      paidEtb,
+      readingSeries: a.rows.map((r) => ({ day: r.label, hours: r.hours })),
+      xpSeries: a.rows.map((r) => ({ week: r.label, issued: r.issued, redeemed: r.redeemed })),
+    };
+  }, [range, withdrawals, dataNonce]);
+
+  const exportAnalyticsCsv = () => {
+    const lines = [
+      ["Metric", "Horizon", "Value"],
+      ["Total Reading Hours", timeRange, computed.totalHours],
+      ["Exam Pass Rate", timeRange, computed.passRate === null ? "n/a" : `${computed.passRate}%`],
+      ["Exam Attempts", timeRange, computed.attemptCount],
+      ["Avg Study Streak (days)", timeRange, computed.avgStreak],
+      ["ETB Disbursed (all-time)", timeRange, computed.paidEtb],
+      ["Registered Scholars", timeRange, users.length],
+      ["Published Exams", timeRange, exams.filter((e) => e.published).length],
+      [],
+      ["Period", "Active readers", "Exam attempts", "Reading hours", "XP issued", "XP redeemed"],
+      ...computed.rows.map((r) => [r.label, r.active, r.exams, r.hours, r.issued, r.redeemed]),
+    ];
+    const csv = lines.map((l) => l.join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const el = document.createElement("a");
+    el.href = url;
+    el.download = `study2earn-analytics-${timeRange}.csv`;
+    el.click();
+    URL.revokeObjectURL(url);
+    toast.success(`Exported ${timeRange} analytics report (CSV)`);
+  };
+
   return (
     <div className="space-y-6">
-      <AnalyticsCharts />
+      {/* Header & Horizon Switcher + Export */}
+      <AdminSectionBanner
+        variant="navy"
+        eyebrow="Platform Intelligence"
+        eyebrowIcon={TrendingUp}
+        title="Performance Analytics & Engagement"
+        description="Interactive telemetry across verified reading hours, exam pass benchmarks, streaks, and XP disbursements."
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <AdminSegmentedControl
+              value={timeRange}
+              onChange={setTimeRange}
+              tone="navy"
+              options={[
+                { key: "7d", label: "7 Days" },
+                { key: "30d", label: "30 Days" },
+                { key: "90d", label: "90 Days" },
+              ]}
+            />
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setDataNonce((n) => n + 1);
+                toast.success("Analytics refreshed");
+              }}
+              className="h-9 gap-1.5 rounded-xl border-white/20 bg-white/10 text-white hover:bg-white/20 hover:text-white text-xs font-semibold cursor-pointer"
+            >
+              <RefreshCw className="size-3.5 text-sky-300" />
+              Refresh
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={exportAnalyticsCsv}
+              className="h-9 gap-1.5 rounded-xl border-white/20 bg-white/10 text-white hover:bg-white/20 hover:text-white text-xs font-semibold cursor-pointer"
+            >
+              <Download className="size-3.5 text-sky-300" />
+              Export CSV
+            </Button>
+          </div>
+        }
+      />
+
+      {/* KPI Tiles */}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <AdminStatCard
+          label="Total Reading Time"
+          value={`${computed.totalHours.toLocaleString()} hrs`}
+          change={`${computed.rows.filter((r) => r.active > 0).length}/${computed.rows.length} periods active`}
+          trend="up"
+          sub={`Verified library hours (${timeRange})`}
+          accent="blue"
+          sparkline={computed.rows.map((r) => r.hours)}
+          progress={Math.min(
+            100,
+            Math.round((computed.totalHours / Math.max(1, users.length * 10)) * 100),
+          )}
+          delayMs={0}
+          animateKey={timeRange}
+        />
+        <AdminStatCard
+          label="Exam Pass Rate"
+          value={computed.passRate === null ? "—" : `${computed.passRate}%`}
+          change={deltaLabel(computed.passRate, computed.prevPassRate, " pts")}
+          trend={(computed.passRate ?? 0) >= (computed.prevPassRate ?? 0) ? "up" : "down"}
+          sub={`${computed.attemptCount} attempts${computed.avgScore !== null ? ` · ${computed.avgScore}% avg score` : ""}`}
+          accent="violet"
+          sparkline={computed.rows.map((r) =>
+            r.exams ? Math.round((r.passed / r.exams) * 100) : 0,
+          )}
+          progress={computed.passRate ?? 0}
+          delayMs={65}
+          animateKey={timeRange}
+        />
+        <AdminStatCard
+          label="Avg Study Streak"
+          value={`${computed.avgStreak} days`}
+          change={`${computed.rows[computed.rows.length - 1]?.active ?? 0} readers latest period`}
+          trend="up"
+          sub="Consecutive reading days per student"
+          accent="amber"
+          sparkline={computed.rows.map((r) => r.active)}
+          progress={Math.min(100, Math.round((computed.avgStreak / 14) * 100))}
+          delayMs={130}
+          animateKey={timeRange}
+        />
+        <AdminStatCard
+          label="ETB Disbursed"
+          value={`${computed.paidEtb.toLocaleString()} ETB`}
+          change={`${withdrawals.filter((w) => w.status === "paid" || w.status === "approved").length} settled`}
+          trend="up"
+          sub={`${withdrawals.filter((w) => w.status === "pending").length} still pending · sparkline = XP redeemed`}
+          accent="emerald"
+          sparkline={computed.rows.map((r) => r.redeemed)}
+          progress={100}
+          delayMs={195}
+          animateKey={timeRange}
+        />
+      </div>
+
+      <AnalyticsCharts
+        timeRange={timeRange === "90d" ? "all" : timeRange}
+        onInspectSubject={(subject) => admin.setSection("exams", subject)}
+      />
+
       <div className="grid gap-6 lg:grid-cols-2">
-        <Card className="shadow-sm">
+        <Card className="admin-3d-card min-w-0 overflow-hidden bg-card rounded-2xl">
           <CardHeader>
-            <CardTitle className="font-serif text-brand-navy">Reading hours</CardTitle>
-            <CardDescription>Verified PDF reading time across the platform</CardDescription>
+            <CardTitle className="font-serif text-slate-900 dark:text-white">
+              Reading hours ({timeRange})
+            </CardTitle>
+            <CardDescription>Verified PDF reading hours across student sessions</CardDescription>
           </CardHeader>
           <CardContent>
-            <ChartContainer config={readingChartConfig} className="h-[280px] w-full">
+            <ChartContainer config={readingChartConfig} className="h-[280px] w-full min-w-0">
               <LineChart
-                data={readingHoursTrend}
-                margin={{ top: 10, right: 10, left: 0, bottom: 0 }}
+                data={computed.readingSeries}
+                margin={{ top: 10, right: 12, left: 4, bottom: 0 }}
               >
+                <defs>
+                  <filter id="readingLineShadow" x="-10%" y="-20%" width="120%" height="150%">
+                    <feDropShadow
+                      dx="0"
+                      dy="6"
+                      stdDeviation="4"
+                      floodColor="#0284c7"
+                      floodOpacity="0.28"
+                    />
+                  </filter>
+                </defs>
                 <CartesianGrid
                   strokeDasharray="3 3"
                   vertical={false}
                   className="stroke-border/50"
                 />
                 <XAxis dataKey="day" tickLine={false} axisLine={false} tickMargin={8} />
-                <YAxis tickLine={false} axisLine={false} tickMargin={8} width={48} />
+                <YAxis
+                  tickLine={false}
+                  axisLine={false}
+                  tickMargin={6}
+                  width={52}
+                  tickFormatter={(v: number) =>
+                    v >= 1000 ? `${Number((v / 1000).toFixed(1))}k` : String(v)
+                  }
+                />
                 <ChartTooltip content={<ChartTooltipContent />} />
                 <Line
                   type="monotone"
                   dataKey="hours"
                   stroke="var(--color-hours)"
-                  strokeWidth={2}
-                  dot={{ r: 4 }}
+                  strokeWidth={3}
+                  dot={{ r: 4, strokeWidth: 2, fill: "var(--card)" }}
+                  filter="url(#readingLineShadow)"
+                  isAnimationActive={false}
                 />
               </LineChart>
             </ChartContainer>
           </CardContent>
         </Card>
 
-        <Card className="shadow-sm">
+        <Card className="admin-3d-card min-w-0 overflow-hidden bg-card rounded-2xl">
           <CardHeader>
-            <CardTitle className="font-serif text-brand-navy">XP economy</CardTitle>
-            <CardDescription>XP issued vs redeemed over the past 4 weeks</CardDescription>
+            <CardTitle className="font-serif text-slate-900 dark:text-white">
+              XP economy · 4-week cadence ({timeRange})
+            </CardTitle>
+            <CardDescription>
+              Weekly XP issued from study/exams vs redeemed for cash &amp; perks ({timeRange} scale)
+            </CardDescription>
           </CardHeader>
           <CardContent>
-            <ChartContainer config={xpChartConfig} className="h-[280px] w-full">
+            <ChartContainer config={xpChartConfig} className="h-[280px] w-full min-w-0">
               <BarChart
-                data={xpRedemptionTrend}
-                margin={{ top: 10, right: 10, left: 0, bottom: 0 }}
+                data={computed.xpSeries}
+                margin={{ top: 10, right: 12, left: 4, bottom: 0 }}
               >
+                <defs>
+                  <linearGradient id="xpIssued3d" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#60a5fa" />
+                    <stop offset="55%" stopColor="#2563eb" />
+                    <stop offset="100%" stopColor="#1e3a8a" />
+                  </linearGradient>
+                  <linearGradient id="xpRedeemed3d" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#34d399" />
+                    <stop offset="55%" stopColor="#059669" />
+                    <stop offset="100%" stopColor="#065f46" />
+                  </linearGradient>
+                </defs>
                 <CartesianGrid
                   strokeDasharray="3 3"
                   vertical={false}
                   className="stroke-border/50"
                 />
                 <XAxis dataKey="week" tickLine={false} axisLine={false} tickMargin={8} />
-                <YAxis tickLine={false} axisLine={false} tickMargin={8} width={48} />
+                <YAxis
+                  tickLine={false}
+                  axisLine={false}
+                  tickMargin={6}
+                  width={52}
+                  tickFormatter={(v: number) =>
+                    v >= 1000 ? `${Number((v / 1000).toFixed(1))}k` : String(v)
+                  }
+                />
                 <ChartTooltip content={<ChartTooltipContent />} />
                 <ChartLegend content={<ChartLegendContent />} />
-                <Bar dataKey="issued" fill="var(--color-issued)" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="redeemed" fill="var(--color-redeemed)" radius={[4, 4, 0, 0]} />
+                <Bar
+                  dataKey="issued"
+                  fill="url(#xpIssued3d)"
+                  radius={[7, 7, 0, 0]}
+                  isAnimationActive={false}
+                />
+                <Bar
+                  dataKey="redeemed"
+                  fill="url(#xpRedeemed3d)"
+                  radius={[7, 7, 0, 0]}
+                  isAnimationActive={false}
+                />
               </BarChart>
             </ChartContainer>
           </CardContent>
         </Card>
       </div>
-      <TrackEngagementCard />
-      <UniversityCard />
+
+      <div className="grid gap-6 lg:grid-cols-3">
+        <StudentStatusDonutCard admin={admin} />
+        <TrackEngagementCard admin={admin} />
+        <UniversityCard admin={admin} />
+      </div>
     </div>
   );
 }
 
-function AnalyticsCharts() {
+function AnalyticsCharts({
+  timeRange = "7d",
+  onInspectSubject,
+  onInspectAnalytics,
+}: {
+  timeRange?: "today" | "7d" | "30d" | "all";
+  onInspectSubject?: (subject: string) => void;
+  onInspectAnalytics?: () => void;
+}) {
+  const horizon = useMemo(() => {
+    const a = computeAnalytics(
+      timeRange,
+      readExamAttempts(),
+      readRedemptions(),
+      readAllReadingTime(),
+    );
+    const meta = {
+      today: [
+        "Daily Engagement",
+        "Active readers and completed mock exams, last 7 days",
+        "Mock exam attempts in the last 7 days",
+      ],
+      "7d": [
+        "Weekly Engagement",
+        "Active readers and exam completions over the past 7 days",
+        "Mock exam attempts this week",
+      ],
+      "30d": [
+        "30-Day Trajectory",
+        "Weekly active readers and exam completions",
+        "Mock exam attempts this month",
+      ],
+      all: [
+        "Six-Month Growth",
+        "Monthly active readers and exam volumes",
+        "Mock exam attempts over six months",
+      ],
+    }[timeRange];
+    return {
+      title: meta[0],
+      desc: meta[1],
+      subjectDesc: meta[2],
+      data: a.rows.map((r) => ({ day: r.label, active: r.active, exams: r.exams })),
+      subjects: a.subjects,
+    };
+  }, [timeRange]);
+  const dynamicSubjectData = horizon.subjects;
+
+  const engagementStats = useMemo(() => {
+    const peakPoint = horizon.data.reduce(
+      (best, pt) => (pt.active > best.active ? pt : best),
+      horizon.data[0] ?? { day: "-", active: 0, exams: 0 },
+    );
+    const totalActive = horizon.data.reduce((s, p) => s + p.active, 0);
+    const totalExams = horizon.data.reduce((s, p) => s + p.exams, 0);
+    const convRate = ((totalExams / Math.max(1, totalActive)) * 100).toFixed(1);
+    return { peakPoint, totalExams, convRate };
+  }, [horizon.data]);
+
+  const subjectStats = useMemo(() => {
+    const top = dynamicSubjectData.reduce(
+      (best, item) => (item.count > best.count ? item : best),
+      dynamicSubjectData[0] ?? { subject: "No attempts yet", count: 0 },
+    );
+    const total = dynamicSubjectData.reduce((s, item) => s + item.count, 0);
+    return { top, total };
+  }, [dynamicSubjectData]);
+
   return (
     <div className="grid gap-6 lg:grid-cols-2">
-      <Card className="shadow-sm">
-        <CardHeader>
-          <CardTitle className="font-serif text-brand-navy">Weekly engagement</CardTitle>
-          <CardDescription>Active users and exam completions over the past 7 days</CardDescription>
+      <Card className="admin-3d-card min-w-0 overflow-hidden bg-card rounded-2xl">
+        <CardHeader className="pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <CardTitle className="font-serif text-slate-900 dark:text-white">
+                {horizon.title}
+              </CardTitle>
+              <CardDescription>{horizon.desc}</CardDescription>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Badge
+                variant="outline"
+                className="text-[10px] font-mono text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-500/30 uppercase"
+              >
+                {timeRange}
+              </Badge>
+              {onInspectAnalytics && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={onInspectAnalytics}
+                  className="h-7 gap-1 px-2 text-[11px] font-semibold text-sky-700 dark:text-sky-400 cursor-pointer"
+                >
+                  Deep Dive
+                  <ArrowRight className="size-3" />
+                </Button>
+              )}
+            </div>
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
+            <span className="rounded-md border border-border bg-muted/50 px-2 py-0.5 font-mono text-slate-700 dark:text-slate-300">
+              Peak{" "}
+              <strong className="text-slate-900 dark:text-white">
+                {engagementStats.peakPoint.day}
+              </strong>{" "}
+              ({engagementStats.peakPoint.active.toLocaleString()})
+            </span>
+            <span className="rounded-md border border-border bg-muted/50 px-2 py-0.5 font-mono text-slate-700 dark:text-slate-300">
+              Exams{" "}
+              <strong className="text-slate-900 dark:text-white">
+                {engagementStats.totalExams.toLocaleString()}
+              </strong>
+            </span>
+            <span className="rounded-md border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 font-mono text-emerald-700 dark:text-emerald-300">
+              Rate <strong>{engagementStats.convRate}%</strong>
+            </span>
+          </div>
         </CardHeader>
         <CardContent>
-          <ChartContainer config={engagementChartConfig} className="h-[280px] w-full">
-            <AreaChart data={weeklyEngagement} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+          <ChartContainer config={engagementChartConfig} className="h-[260px] w-full min-w-0">
+            <LineChart data={horizon.data} margin={{ top: 10, right: 12, left: 4, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" vertical={false} className="stroke-border/50" />
               <XAxis dataKey="day" tickLine={false} axisLine={false} tickMargin={8} />
-              <YAxis tickLine={false} axisLine={false} tickMargin={8} width={40} />
+              <YAxis
+                tickLine={false}
+                axisLine={false}
+                tickMargin={6}
+                width={52}
+                tickFormatter={(v: number) =>
+                  v >= 1000 ? `${Number((v / 1000).toFixed(1))}k` : String(v)
+                }
+              />
               <ChartTooltip content={<ChartTooltipContent />} />
               <ChartLegend content={<ChartLegendContent />} />
-              <Area
+              <Line
                 type="monotone"
                 dataKey="active"
                 stroke="var(--color-active)"
-                fill="var(--color-active)"
-                fillOpacity={0.12}
-                strokeWidth={2}
+                strokeWidth={2.5}
+                dot={{ r: 3.5, strokeWidth: 2, fill: "var(--card)" }}
+                activeDot={{ r: 5 }}
+                isAnimationActive={false}
               />
-              <Area
+              <Line
                 type="monotone"
                 dataKey="exams"
                 stroke="var(--color-exams)"
-                fill="var(--color-exams)"
-                fillOpacity={0.18}
-                strokeWidth={2}
+                strokeWidth={2.5}
+                dot={{ r: 3.5, strokeWidth: 2, fill: "var(--card)" }}
+                activeDot={{ r: 5 }}
+                isAnimationActive={false}
               />
-            </AreaChart>
+            </LineChart>
           </ChartContainer>
         </CardContent>
       </Card>
 
-      <Card className="shadow-sm">
-        <CardHeader>
-          <CardTitle className="font-serif text-brand-navy">Exams by subject</CardTitle>
-          <CardDescription>Total mock exam completions this semester</CardDescription>
+      <Card className="admin-3d-card min-w-0 overflow-hidden bg-card rounded-2xl">
+        <CardHeader className="pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <CardTitle className="font-serif text-slate-900 dark:text-white">
+                Exams by subject
+              </CardTitle>
+              <CardDescription>{horizon.subjectDesc}</CardDescription>
+            </div>
+            <Badge
+              variant="outline"
+              className="text-[10px] font-mono text-slate-600 dark:text-slate-300 border-border uppercase"
+            >
+              {onInspectSubject ? "Click bar to filter" : "Curriculum Tracks"}
+            </Badge>
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
+            <button
+              type="button"
+              onClick={() => onInspectSubject?.(subjectStats.top.subject)}
+              className="inline-flex items-center gap-1 rounded-md border border-sky-500/25 bg-sky-500/10 px-2 py-0.5 font-mono text-sky-700 dark:text-sky-300 hover:brightness-95 transition cursor-pointer focus-visible:rounded-md"
+            >
+              Top: <strong>{subjectStats.top.subject}</strong> (
+              {subjectStats.top.count.toLocaleString()})
+              <ArrowRight className="size-3" />
+            </button>
+            <span className="rounded-md border border-border bg-muted/50 px-2 py-0.5 font-mono text-slate-700 dark:text-slate-300">
+              Total{" "}
+              <strong className="text-slate-900 dark:text-white">
+                {subjectStats.total.toLocaleString()}
+              </strong>
+            </span>
+          </div>
         </CardHeader>
         <CardContent>
-          <ChartContainer config={subjectChartConfig} className="h-[280px] w-full">
-            <BarChart data={examsBySubject} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+          <ChartContainer config={subjectChartConfig} className="h-[260px] w-full min-w-0">
+            <BarChart data={dynamicSubjectData} margin={{ top: 10, right: 12, left: 4, bottom: 0 }}>
+              <defs>
+                <linearGradient id="subjectBar3d" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#60a5fa" />
+                  <stop offset="50%" stopColor="#2563eb" />
+                  <stop offset="100%" stopColor="#1e3a8a" />
+                </linearGradient>
+              </defs>
               <CartesianGrid strokeDasharray="3 3" vertical={false} className="stroke-border/50" />
               <XAxis dataKey="subject" tickLine={false} axisLine={false} tickMargin={8} />
-              <YAxis tickLine={false} axisLine={false} tickMargin={8} width={40} />
+              <YAxis
+                tickLine={false}
+                axisLine={false}
+                tickMargin={6}
+                width={52}
+                tickFormatter={(v: number) =>
+                  v >= 1000 ? `${Number((v / 1000).toFixed(1))}k` : String(v)
+                }
+              />
               <ChartTooltip content={<ChartTooltipContent />} />
-              <Bar dataKey="count" fill="var(--color-count)" radius={[6, 6, 0, 0]} />
+              <Bar
+                dataKey="count"
+                fill="url(#subjectBar3d)"
+                radius={[7, 7, 0, 0]}
+                className={onInspectSubject ? "cursor-pointer" : undefined}
+                onClick={(entry) => {
+                  const payload = entry as unknown as {
+                    subject?: string;
+                    payload?: { subject?: string };
+                  };
+                  const subject = payload?.subject ?? payload?.payload?.subject;
+                  if (subject && onInspectSubject) {
+                    onInspectSubject(subject);
+                  }
+                }}
+                isAnimationActive={false}
+              />
             </BarChart>
           </ChartContainer>
         </CardContent>
@@ -553,127 +1936,391 @@ function AnalyticsCharts() {
   );
 }
 
-function TopPerformersCard() {
+function StudentStatusDonutCard({ admin }: { admin: AdminDashboardState }) {
+  const { users, setSection } = admin;
+  const distribution = useMemo(() => {
+    const active = users.filter((u) => u.status === "active").length;
+    const pending = users.filter((u) => u.status === "pending").length;
+    const suspended = users.filter((u) => u.status === "suspended").length;
+    const total = Math.max(1, users.length);
+    return [
+      {
+        key: "active",
+        name: "Active Scholars",
+        value: active,
+        pct: Math.round((active / total) * 100),
+        color: "#10b981",
+      },
+      {
+        key: "pending",
+        name: "Pending Verification",
+        value: pending,
+        pct: Math.round((pending / total) * 100),
+        color: "#f59e0b",
+      },
+      {
+        key: "suspended",
+        name: "Suspended",
+        value: suspended,
+        pct: Math.round((suspended / total) * 100),
+        color: "#f43f5e",
+      },
+    ];
+  }, [users]);
+
+  const chartConfig = {
+    active: { label: "Active", color: "#10b981" },
+    pending: { label: "Pending", color: "#f59e0b" },
+    suspended: { label: "Suspended", color: "#f43f5e" },
+  };
+
+  return (
+    <Card className="admin-3d-card min-w-0 overflow-hidden bg-card rounded-2xl">
+      <CardHeader className="pb-2 flex flex-row items-center justify-between gap-2">
+        <div>
+          <CardTitle className="font-serif text-slate-900 dark:text-white">
+            Scholar Distribution
+          </CardTitle>
+          <CardDescription>Live verification status breakdown</CardDescription>
+        </div>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => setSection("students")}
+          className="gap-1 text-xs text-sky-600 dark:text-sky-400 cursor-pointer"
+        >
+          Manage
+          <ArrowRight className="size-3" />
+        </Button>
+      </CardHeader>
+      <CardContent className="pt-0">
+        <div className="relative h-[188px] w-full flex items-center justify-center">
+          <ChartContainer config={chartConfig} className="h-[188px] w-full min-w-0">
+            <PieChart>
+              <defs>
+                <filter id="admin-donut-depth" x="-20%" y="-20%" width="140%" height="140%">
+                  <feDropShadow
+                    dx="0"
+                    dy="5"
+                    stdDeviation="4"
+                    floodColor="#0f172a"
+                    floodOpacity="0.22"
+                  />
+                </filter>
+              </defs>
+              <ChartTooltip content={<ChartTooltipContent hideLabel />} />
+              <Pie
+                data={distribution.filter((d) => d.value > 0)}
+                dataKey="value"
+                nameKey="name"
+                innerRadius={54}
+                outerRadius={78}
+                paddingAngle={4}
+                cornerRadius={4}
+                strokeWidth={0}
+                filter="url(#admin-donut-depth)"
+                isAnimationActive={false}
+              >
+                {distribution
+                  .filter((d) => d.value > 0)
+                  .map((entry) => (
+                    <Cell key={entry.key} fill={entry.color} />
+                  ))}
+              </Pie>
+            </PieChart>
+          </ChartContainer>
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+            <div className="flex size-[90px] flex-col items-center justify-center rounded-full border border-border bg-card shadow-xs">
+              <span className="text-2xl font-bold tabular-nums text-slate-900 dark:text-white leading-none">
+                {users.length}
+              </span>
+              <span className="mt-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Scholars
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-2 space-y-1.5">
+          {distribution.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => setSection("students")}
+              className="flex w-full items-center justify-between rounded-lg px-2 py-1 text-xs hover:bg-muted/60 transition-colors cursor-pointer focus-visible:rounded-lg"
+            >
+              <span className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
+                <span
+                  className="size-2.5 rounded-full shrink-0"
+                  style={{ backgroundColor: item.color }}
+                />
+                <span>{item.name}</span>
+              </span>
+              <span className="font-mono font-semibold text-slate-900 dark:text-white tabular-nums">
+                {item.value} ({item.pct}%)
+              </span>
+            </button>
+          ))}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function TopPerformersCard({ admin }: { admin: AdminDashboardState }) {
+  const { users, setProfileUser, setAdjustPointsUser, setSection } = admin;
+  const rankedUsers = useMemo(() => {
+    return [...users].sort((a, b) => b.xp - a.xp).slice(0, 5);
+  }, [users]);
+
   const medalColors = [
-    "bg-gradient-to-br from-brand-gold to-amber-500 text-white shadow-md shadow-brand-gold/30",
-    "bg-gradient-to-br from-slate-300 to-slate-200 text-slate-600",
-    "bg-gradient-to-br from-amber-200 to-amber-100 text-amber-700",
+    "bg-gradient-to-b from-slate-700 to-slate-950 text-white dark:from-sky-500 dark:to-blue-700",
+    "bg-gradient-to-b from-slate-200 to-slate-300 text-slate-800 dark:from-slate-600 dark:to-slate-800 dark:text-slate-100",
+    "bg-gradient-to-b from-slate-100 to-slate-200 text-slate-700 dark:from-slate-700 dark:to-slate-900 dark:text-slate-200",
   ];
 
   return (
-    <Card className="shadow-sm overflow-hidden">
-      <div className="h-1 w-full bg-gradient-to-r from-brand-gold to-amber-400" />
-      <CardHeader className="pb-3">
-        <CardTitle className="font-serif text-brand-navy flex items-center gap-2">
-          <TrendingUp className="size-4 text-brand-gold" />
-          Top performers
-        </CardTitle>
-        <CardDescription>Highest XP earners this month</CardDescription>
+    <Card className="admin-3d-card overflow-hidden bg-card rounded-2xl">
+      <CardHeader className="pb-3 flex flex-row items-center justify-between gap-2">
+        <div>
+          <CardTitle className="font-serif text-slate-900 dark:text-white flex items-center gap-2">
+            <TrendingUp className="size-4 text-sky-600 dark:text-sky-400" />
+            Top Scholars by Live XP
+          </CardTitle>
+          <CardDescription>Click a scholar to inspect profile or adjust XP</CardDescription>
+        </div>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => setSection("students")}
+          className="gap-1 text-xs text-sky-600 dark:text-sky-400 cursor-pointer"
+        >
+          All
+          <ArrowRight className="size-3" />
+        </Button>
       </CardHeader>
       <CardContent className="space-y-2 pt-0">
-        {topPerformers.map((student) => (
-          <div
-            key={student.rank}
-            className={cn(
-              "flex items-center gap-3 rounded-xl p-3 transition-colors hover:bg-slate-50",
-              student.rank === 1 && "bg-brand-gold/5 hover:bg-brand-gold/8",
-            )}
-          >
-            <span
+        {rankedUsers.map((student, index) => {
+          const initials =
+            student.name
+              .split(" ")
+              .map((n) => n[0])
+              .join("")
+              .slice(0, 2)
+              .toUpperCase() || "ST";
+          return (
+            <div
+              key={student.id}
               className={cn(
-                "flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-bold",
-                medalColors[student.rank - 1] ?? "bg-brand-navy/8 text-brand-navy",
+                "flex items-center gap-2.5 rounded-xl border border-transparent p-2.5 transition-all hover:border-border hover:bg-muted/50",
+                index === 0 && "bg-muted/50 border-border",
               )}
             >
-              {student.rank === 1 ? "👑" : student.rank}
-            </span>
-            <div className="size-8 shrink-0 rounded-full bg-gradient-to-br from-brand-navy/20 to-brand-gold/20 flex items-center justify-center text-[10px] font-bold text-brand-navy">
-              {student.name
-                .split(" ")
-                .map((n: string) => n[0])
-                .join("")
-                .slice(0, 2)
-                .toUpperCase()}
+              <span
+                className={cn(
+                  "flex size-6 shrink-0 items-center justify-center rounded-full font-mono text-[10px] font-bold shadow-xs",
+                  medalColors[index] ?? "bg-muted text-slate-700 dark:text-slate-300",
+                )}
+              >
+                #{index + 1}
+              </span>
+              <Avatar className="size-8 shrink-0 border border-border">
+                <AvatarFallback className="bg-sky-500/10 text-sky-700 dark:text-sky-300 text-[10px] font-bold">
+                  {initials}
+                </AvatarFallback>
+              </Avatar>
+              <button
+                type="button"
+                onClick={() => setProfileUser(student)}
+                className="min-w-0 flex-1 text-left cursor-pointer focus-visible:rounded-lg"
+              >
+                <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100 hover:text-sky-600 dark:hover:text-sky-400">
+                  {student.name}
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  {student.university} · {student.program}
+                </p>
+              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <div className="text-right">
+                  <p className="font-mono text-xs sm:text-sm font-bold text-sky-600 dark:text-sky-400 tabular-nums">
+                    {student.xp.toLocaleString()} XP
+                  </p>
+                  <p className="inline-flex items-center justify-end gap-1 text-[10px] capitalize text-slate-500 dark:text-slate-400">
+                    <span
+                      className={cn(
+                        "size-1.5 rounded-full",
+                        student.status === "active"
+                          ? "bg-emerald-500"
+                          : student.status === "pending"
+                            ? "bg-amber-500"
+                            : "bg-rose-500",
+                      )}
+                    />
+                    {student.status}
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-7 px-2 text-[10px] font-bold border-border bg-card rounded-lg cursor-pointer"
+                  onClick={() => setAdjustPointsUser(student)}
+                >
+                  ±XP
+                </Button>
+              </div>
             </div>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-semibold text-brand-navy">{student.name}</p>
-              <p className="text-[10px] text-slate-400 truncate">{student.university}</p>
-            </div>
-            <div className="text-right shrink-0">
-              <p className="font-mono text-sm font-bold text-brand-gold">
-                {student.xp.toLocaleString()}
-                <span className="text-[10px] ml-0.5">XP</span>
-              </p>
-              <p className="flex items-center justify-end gap-0.5 text-[10px] text-orange-500">
-                <Flame className="size-2.5" />
-                {student.streak}d
-              </p>
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </CardContent>
     </Card>
   );
 }
 
-function PlatformHealthCard() {
+function PlatformHealthCard({
+  admin,
+  telemetryNonce,
+  onRefresh,
+}: {
+  admin: AdminDashboardState;
+  telemetryNonce: number;
+  onRefresh: () => void;
+}) {
+  const { totalContentCount, unsyncedContent, openFlags, pendingWithdrawals, exams } = admin;
+  const syncedCount = Math.max(0, totalContentCount - unsyncedContent);
+  const syncPct = totalContentCount > 0 ? Math.round((syncedCount / totalContentCount) * 100) : 100;
+
+  const storageKb = useMemo(() => {
+    void telemetryNonce;
+    try {
+      let bytes = 0;
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key) {
+          bytes += (localStorage.getItem(key)?.length ?? 0) * 2;
+        }
+      }
+      return Math.round(bytes / 1024);
+    } catch {
+      return 0;
+    }
+  }, [telemetryNonce]);
+
+  const checks = [
+    {
+      label: "Catalog Sync",
+      value: `${syncPct}% (${syncedCount}/${totalContentCount})`,
+      status: unsyncedContent === 0 ? ("healthy" as const) : ("warning" as const),
+    },
+    {
+      label: "Question Bank",
+      value: `${exams.reduce((s, e) => s + (e.questionBank?.length || e.questions || 0), 0).toLocaleString()} MCQs live`,
+      status: exams.length > 0 ? ("healthy" as const) : ("warning" as const),
+    },
+    {
+      label: "Anti-Cheat Queue",
+      value: `${openFlags} open flag${openFlags !== 1 ? "s" : ""}`,
+      status:
+        openFlags === 0
+          ? ("healthy" as const)
+          : openFlags > 3
+            ? ("critical" as const)
+            : ("warning" as const),
+    },
+    {
+      label: "Payout Queue",
+      value: `${pendingWithdrawals} pending`,
+      status: pendingWithdrawals > 5 ? ("warning" as const) : ("healthy" as const),
+    },
+    {
+      label: "Local Storage",
+      value: `${storageKb} KB used`,
+      status: storageKb < 4096 ? ("healthy" as const) : ("warning" as const),
+    },
+    {
+      label: "Realtime Bus",
+      value: "Connected",
+      status: "healthy" as const,
+    },
+  ];
+
   const healthDot = {
     healthy: "bg-emerald-500",
     warning: "bg-amber-400",
-    critical: "bg-red-500 animate-pulse",
+    critical: "bg-rose-500 motion-safe:animate-pulse",
+    inactive: "bg-slate-400",
   };
   const healthBadge = {
-    healthy: "bg-emerald-50 text-emerald-700 border border-emerald-200",
-    warning: "bg-amber-50 text-amber-700 border border-amber-200",
-    critical: "bg-red-50 text-red-600 border border-red-200",
+    healthy:
+      "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30",
+    warning:
+      "bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30",
+    critical:
+      "bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30",
+    inactive:
+      "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 border border-slate-200 dark:border-slate-700",
   };
 
-  const allHealthy = platformHealth.every((m) => m.status === "healthy");
+  const allHealthy = checks.every((m) => m.status === "healthy");
+
+  const overallStatus = checks.some((m) => m.status === "critical")
+    ? ("critical" as const)
+    : allHealthy
+      ? ("healthy" as const)
+      : ("warning" as const);
 
   return (
-    <Card className="shadow-sm overflow-hidden">
-      <div className={cn("h-1 w-full", allHealthy ? "bg-emerald-400" : "bg-amber-400")} />
+    <Card className="admin-3d-card min-w-0 overflow-hidden bg-card rounded-2xl">
       <CardHeader className="pb-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <CardTitle className="font-serif text-brand-navy flex items-center gap-2">
-              <Zap className="size-4 text-brand-gold" />
-              Platform health
+            <CardTitle className="font-serif text-slate-900 dark:text-white flex items-center gap-2">
+              <ShieldCheck
+                className={cn(
+                  "size-4",
+                  allHealthy
+                    ? "text-emerald-600 dark:text-emerald-400"
+                    : "text-amber-600 dark:text-amber-400",
+                )}
+              />
+              Platform Health &amp; Telemetry
             </CardTitle>
-            <CardDescription>System status and infrastructure metrics</CardDescription>
+            <CardDescription>Live client store, sync &amp; queue diagnostics</CardDescription>
           </div>
-          <div
-            className={cn(
-              "flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold",
-              allHealthy ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700",
-            )}
-          >
-            <span
-              className={cn(
-                "size-1.5 rounded-full",
-                allHealthy ? "bg-emerald-500" : "bg-amber-400 animate-pulse",
-              )}
-            />
-            {allHealthy ? "All systems go" : "Attention needed"}
+          <div className="flex items-center gap-2">
+            <Badge
+              variant="secondary"
+              className={cn("text-[10px] font-semibold px-2 py-0.5", healthBadge[overallStatus])}
+            >
+              {allHealthy ? "All Healthy" : "Needs Review"}
+            </Badge>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={onRefresh}
+              className="h-7 text-[11px] gap-1 rounded-lg border-border bg-card cursor-pointer"
+            >
+              <RefreshCw className="size-3" />
+              Re-check
+            </Button>
           </div>
         </div>
       </CardHeader>
-      <CardContent className="grid gap-2 sm:grid-cols-2 pt-0">
-        {platformHealth.map((metric) => (
+      <CardContent className="grid gap-2.5 sm:grid-cols-2 pt-0">
+        {checks.map((metric) => (
           <div
             key={metric.label}
-            className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50/50 p-3"
+            className="rounded-xl border border-border bg-muted/40 p-3 space-y-1.5"
           >
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <span className={cn("size-2 rounded-full shrink-0", healthDot[metric.status])} />
-              <span className="text-xs font-medium text-slate-600">{metric.label}</span>
+              <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300 leading-tight">
+                {metric.label}
+              </span>
             </div>
-            <div className="flex items-center gap-2">
-              <span className="font-mono text-xs font-bold text-brand-navy">{metric.value}</span>
-              <Badge variant="secondary" className={cn("text-[10px]", healthBadge[metric.status])}>
-                {metric.status}
-              </Badge>
-            </div>
+            <p className="font-mono text-xs font-bold text-slate-900 dark:text-white leading-tight tabular-nums">
+              {metric.value}
+            </p>
           </div>
         ))}
       </CardContent>
@@ -681,50 +2328,170 @@ function PlatformHealthCard() {
   );
 }
 
-function TrackEngagementCard() {
+function TrackEngagementCard({
+  admin,
+  animateKey = 0,
+}: {
+  admin: AdminDashboardState;
+  animateKey?: number;
+}) {
+  const { exams, setSection } = admin;
+  const subjectsSummary = useMemo(() => {
+    const map = new Map<
+      string,
+      { subject: string; modules: number; attempts: number; published: number }
+    >();
+    for (const exam of exams) {
+      const key = exam.subject || "General";
+      const prev = map.get(key) ?? { subject: key, modules: 0, attempts: 0, published: 0 };
+      prev.modules += 1;
+      prev.attempts += exam.attempts || 0;
+      if (exam.published) prev.published += 1;
+      map.set(key, prev);
+    }
+    return [...map.values()].sort((a, b) => b.attempts - a.attempts).slice(0, 5);
+  }, [exams]);
+
+  const totalAttemptsAllTracks = Math.max(
+    1,
+    subjectsSummary.reduce((sum, s) => sum + s.attempts, 0),
+  );
+
   return (
-    <Card className="shadow-sm">
-      <CardHeader>
-        <CardTitle className="font-serif text-brand-navy">Engagement by track</CardTitle>
-        <CardDescription>Student enrollment and chapter completion rates</CardDescription>
+    <Card className="admin-3d-card min-w-0 overflow-hidden bg-card rounded-2xl">
+      <CardHeader className="flex flex-row items-center justify-between pb-3">
+        <div>
+          <CardTitle className="font-serif text-slate-900 dark:text-white">
+            Subject Exam Engagement
+          </CardTitle>
+          <CardDescription>Attempt share &amp; published module coverage by track</CardDescription>
+        </div>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => setSection("exams")}
+          className="gap-1 text-xs text-sky-600 dark:text-sky-400 cursor-pointer"
+        >
+          Exams
+          <ArrowRight className="size-3" />
+        </Button>
       </CardHeader>
-      <CardContent className="space-y-5">
-        {trackEngagement.map((track) => (
-          <div key={track.track} className="space-y-2">
-            <div className="flex items-center justify-between text-sm">
-              <span className="font-medium">{track.track}</span>
-              <span className="font-mono text-muted-foreground">
-                {track.students.toLocaleString()} students ·{" "}
-                <span className="text-brand-gold">{track.completion}%</span>
-              </span>
-            </div>
-            <Progress value={track.completion} className="h-2" />
-          </div>
-        ))}
+      <CardContent className="space-y-4">
+        {subjectsSummary.map((row) => {
+          const sharePct = Math.max(4, Math.round((row.attempts / totalAttemptsAllTracks) * 100));
+          return (
+            <button
+              key={row.subject}
+              type="button"
+              onClick={() => setSection("exams", row.subject)}
+              className="w-full space-y-1.5 text-left group cursor-pointer focus-visible:rounded-lg"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs sm:text-sm">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="font-semibold text-slate-800 dark:text-slate-200 group-hover:text-sky-600 dark:group-hover:text-sky-400 transition-colors">
+                    {row.subject}
+                  </span>
+                  <Badge
+                    variant="outline"
+                    className={cn(
+                      "px-1.5 py-0 text-[10px] font-mono shrink-0",
+                      row.published > 0
+                        ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                        : "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+                    )}
+                  >
+                    {row.published}/{row.modules} live
+                  </Badge>
+                </div>
+                <span className="shrink-0 font-mono text-slate-500 dark:text-slate-400 text-[11px] tabular-nums">
+                  <span className="text-sky-600 dark:text-sky-400 font-bold">
+                    {row.attempts.toLocaleString()}
+                  </span>{" "}
+                  ({sharePct}%)
+                </span>
+              </div>
+              <Progress
+                key={`${row.subject}-${animateKey}`}
+                value={sharePct}
+                className="h-2 bg-muted [&>div]:bg-gradient-to-r [&>div]:from-sky-500 [&>div]:to-blue-600 [&>div]:animate-admin-progress"
+              />
+            </button>
+          );
+        })}
       </CardContent>
     </Card>
   );
 }
 
-function UniversityCard() {
+function UniversityCard({
+  admin,
+  animateKey = 0,
+}: {
+  admin: AdminDashboardState;
+  animateKey?: number;
+}) {
+  const { users, setSection } = admin;
+  const uniRows = useMemo(() => {
+    const counts = new Map<string, { name: string; count: number; totalXp: number }>();
+    for (const u of users) {
+      const uni = u.university || "Other Institution";
+      const prev = counts.get(uni) ?? { name: uni, count: 0, totalXp: 0 };
+      prev.count += 1;
+      prev.totalXp += u.xp || 0;
+      counts.set(uni, prev);
+    }
+    const total = Math.max(1, users.length);
+    return [...counts.values()]
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 6)
+      .map((row) => ({
+        ...row,
+        share: Math.round((row.count / total) * 100),
+      }));
+  }, [users]);
+
   return (
-    <Card className="shadow-sm">
-      <CardHeader>
-        <CardTitle className="font-serif text-brand-navy">Top universities</CardTitle>
-        <CardDescription>Student distribution across partner institutions</CardDescription>
+    <Card className="admin-3d-card min-w-0 overflow-hidden bg-card rounded-2xl">
+      <CardHeader className="flex flex-row items-center justify-between pb-3">
+        <div>
+          <CardTitle className="font-serif text-slate-900 dark:text-white">
+            University Distribution
+          </CardTitle>
+          <CardDescription>Click a campus to filter matching students</CardDescription>
+        </div>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => setSection("students")}
+          className="gap-1 text-xs text-sky-600 dark:text-sky-400 cursor-pointer"
+        >
+          Directory
+          <ArrowRight className="size-3" />
+        </Button>
       </CardHeader>
-      <CardContent className="space-y-5">
-        {universityBreakdown.map((uni) => (
-          <div key={uni.name} className="space-y-2">
-            <div className="flex items-center justify-between text-sm">
-              <span className="font-medium">{uni.name}</span>
-              <span className="font-mono text-muted-foreground">
-                {uni.students.toLocaleString()}{" "}
-                <span className="text-brand-gold">({uni.share}%)</span>
+      <CardContent className="space-y-4">
+        {uniRows.map((uni) => (
+          <button
+            key={uni.name}
+            type="button"
+            onClick={() => setSection("students", uni.name)}
+            className="w-full space-y-1.5 text-left group cursor-pointer focus-visible:rounded-lg"
+          >
+            <div className="flex items-center justify-between text-xs sm:text-sm">
+              <span className="truncate pr-2 font-semibold text-slate-800 dark:text-slate-200 group-hover:text-sky-600 dark:group-hover:text-sky-400 transition-colors">
+                {uni.name}
+              </span>
+              <span className="shrink-0 font-mono text-slate-500 dark:text-slate-400 text-xs tabular-nums">
+                {uni.count} scholar{uni.count !== 1 ? "s" : ""} ·{" "}
+                <span className="text-sky-600 dark:text-sky-400 font-bold">({uni.share}%)</span>
               </span>
             </div>
-            <Progress value={uni.share * 5} className="h-2" />
-          </div>
+            <Progress
+              key={`${uni.name}-${animateKey}`}
+              value={Math.max(6, uni.share)}
+              className="h-2 bg-muted [&>div]:bg-gradient-to-r [&>div]:from-sky-500 [&>div]:to-blue-600 [&>div]:animate-admin-progress"
+            />
+          </button>
         ))}
       </CardContent>
     </Card>
@@ -732,159 +2499,394 @@ function UniversityCard() {
 }
 
 function ModerationSection({ admin }: { admin: AdminDashboardState }) {
-  const { flags, resolveFlag } = admin;
-  const openCount = flags.filter((f) => f.status === "open").length;
-  const resolvedCount = flags.filter((f) => f.status === "resolved").length;
-
-  return (
-    <div className="space-y-6">
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Card className="shadow-sm border-amber-200 bg-amber-50/30">
-          <CardContent className="flex items-center gap-4 p-5">
-            <div className="flex size-11 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
-              <ShieldAlert className="size-5" />
-            </div>
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-amber-700">
-                Open reports
-              </p>
-              <p className="font-serif text-2xl font-bold text-brand-navy">{openCount}</p>
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="shadow-sm">
-          <CardContent className="flex items-center gap-4 p-5">
-            <div className="flex size-11 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
-              <Check className="size-5" />
-            </div>
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Resolved
-              </p>
-              <p className="font-serif text-2xl font-bold text-brand-navy">{resolvedCount}</p>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Anti-abuse / integrity regulation controls */}
-      <IntegritySection />
-
-      <Card className="shadow-sm">
-        <CardHeader>
-          <CardTitle className="font-serif text-brand-navy">Moderation queue</CardTitle>
-          <CardDescription>
-            {flags.filter((f) => f.status === "open").length} open report
-            {flags.filter((f) => f.status === "open").length !== 1 ? "s" : ""}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>ID</TableHead>
-                <TableHead>Report</TableHead>
-                <TableHead>User</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="text-right">Action</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {flags.map((flag) => (
-                <TableRow key={flag.id}>
-                  <TableCell className="font-mono text-xs">{flag.id}</TableCell>
-                  <TableCell>{flag.report}</TableCell>
-                  <TableCell>{flag.user}</TableCell>
-                  <TableCell>
-                    <Badge
-                      variant="secondary"
-                      className={cn(
-                        flag.status === "open"
-                          ? "bg-amber-50 text-amber-700"
-                          : "bg-emerald-50 text-emerald-700",
-                      )}
-                    >
-                      {flag.status}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={flag.status === "resolved"}
-                      onClick={() => resolveFlag(flag.id)}
-                    >
-                      {flag.status === "resolved" ? "Resolved" : "Resolve"}
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
-    </div>
-  );
+  return <IntegritySection admin={admin} />;
 }
 
 function SettingsSection({ admin }: { admin: AdminDashboardState }) {
-  const { settings, setSettings, saveSettings } = admin;
+  const {
+    settings,
+    setSettings,
+    saveSettings,
+    exportFullSystemSnapshot,
+    importFullSystemSnapshot,
+  } = admin;
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const content = event.target?.result;
+      if (typeof content === "string") {
+        importFullSystemSnapshot(content);
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = "";
+  };
+
+  const toggleBank = (bankId: string) => {
+    const current = settings.enabledBanks || [];
+    const enabling = !current.includes(bankId);
+    const next = enabling ? [...current, bankId] : current.filter((id) => id !== bankId);
+    setSettings((s) => ({ ...s, enabledBanks: next }));
+    const bank = ethiopianBanks.find((b) => b.id === bankId);
+    if (bank) {
+      toast.info(`${bank.short} payouts ${enabling ? "enabled" : "paused"} (saved)`);
+    }
+  };
 
   return (
     <div className="space-y-6">
-      <Card className="max-w-xl shadow-sm">
-        <CardHeader>
-          <CardTitle className="font-serif text-brand-navy">Platform settings</CardTitle>
-          <CardDescription>Configure defaults and notification behavior</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-6">
-          <div className="flex items-center justify-between">
-            <div>
-              <Label htmlFor="email-alerts">Email alerts</Label>
-              <p className="text-xs text-muted-foreground">Notify admins of pending approvals</p>
-            </div>
-            <Switch
-              id="email-alerts"
-              checked={settings.emailAlerts}
-              onCheckedChange={(v) => setSettings((s) => ({ ...s, emailAlerts: v }))}
-            />
-          </div>
-          <div className="flex items-center justify-between">
-            <div>
-              <Label htmlFor="auto-approve">Auto-approve students</Label>
-              <p className="text-xs text-muted-foreground">
-                Skip manual verification for .edu.et emails
-              </p>
-            </div>
-            <Switch
-              id="auto-approve"
-              checked={settings.autoApprove}
-              onCheckedChange={(v) => setSettings((s) => ({ ...s, autoApprove: v }))}
-            />
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor="max-exams">Max daily exams per student</Label>
-            <Input
-              id="max-exams"
-              type="number"
-              value={settings.maxDailyExams}
-              onChange={(e) => setSettings((s) => ({ ...s, maxDailyExams: e.target.value }))}
-            />
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor="default-xp">Default XP per exam</Label>
-            <Input
-              id="default-xp"
-              type="number"
-              value={settings.defaultXpReward}
-              onChange={(e) => setSettings((s) => ({ ...s, defaultXpReward: e.target.value }))}
-            />
-          </div>
-          <Button onClick={saveSettings}>Save settings</Button>
-        </CardContent>
-      </Card>
+      <AdminSectionBanner
+        variant="navy"
+        eyebrow="Platform Control"
+        eyebrowIcon={Sliders}
+        title="Platform Configuration & Control"
+        description="Academic onboarding rules, payout network limits, full JSON system snapshots, and public Coming Soon gates."
+        actions={
+          <Button
+            size="sm"
+            onClick={saveSettings}
+            className="admin-3d-btn h-9 gap-2 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:brightness-110 text-white font-semibold cursor-pointer"
+          >
+            <Check className="size-4" /> Save All Settings
+          </Button>
+        }
+      />
 
-      <ComingSoonSettingsCard />
+      <Tabs defaultValue="academic" className="space-y-6">
+        <TabsList className="h-auto flex-wrap justify-start gap-1 rounded-xl border border-border bg-muted/60 p-1">
+          <TabsTrigger value="academic" className="text-xs font-semibold gap-1.5 rounded-lg">
+            <BookOpen className="size-3.5" /> Academic Rules
+          </TabsTrigger>
+          <TabsTrigger value="financial" className="text-xs font-semibold gap-1.5 rounded-lg">
+            <Wallet className="size-3.5" /> Payout &amp; Banking
+          </TabsTrigger>
+          <TabsTrigger value="backup" className="text-xs font-semibold gap-1.5 rounded-lg">
+            <Database className="size-3.5" /> Backup &amp; Recovery
+          </TabsTrigger>
+          <TabsTrigger value="posters" className="text-xs font-semibold gap-1.5 rounded-lg">
+            <Sliders className="size-3.5" /> Public Posters
+          </TabsTrigger>
+        </TabsList>
+
+        {/* Tab 1: Academic Rules */}
+        <TabsContent value="academic" className="grid gap-6 lg:grid-cols-2">
+          <Card className="admin-3d-card bg-card rounded-2xl">
+            <CardHeader>
+              <CardTitle className="font-serif text-slate-900 dark:text-white">
+                Onboarding &amp; Exam Limits
+              </CardTitle>
+              <CardDescription>
+                Verification automation and daily simulation thresholds
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex items-center justify-between gap-4 rounded-xl border border-border bg-muted/30 p-4">
+                <div>
+                  <Label
+                    htmlFor="auto-approve"
+                    className="font-semibold text-slate-900 dark:text-white"
+                  >
+                    Auto-approve .edu.et Students
+                  </Label>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Automatically verify accounts with recognized Ethiopian university domains
+                  </p>
+                </div>
+                <Switch
+                  id="auto-approve"
+                  checked={settings.autoApprove}
+                  onCheckedChange={(v) => setSettings((s) => ({ ...s, autoApprove: v }))}
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-4 rounded-xl border border-border bg-muted/30 p-4">
+                <div>
+                  <Label
+                    htmlFor="email-alerts"
+                    className="font-semibold text-slate-900 dark:text-white"
+                  >
+                    Admin Notifications for Verifications
+                  </Label>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Trigger alerts when non-university students request account review
+                  </p>
+                </div>
+                <Switch
+                  id="email-alerts"
+                  checked={settings.emailAlerts}
+                  onCheckedChange={(v) => setSettings((s) => ({ ...s, emailAlerts: v }))}
+                />
+              </div>
+
+              <div className="space-y-1.5 pt-1">
+                <Label
+                  htmlFor="max-exams"
+                  className="text-xs font-semibold text-slate-700 dark:text-slate-300"
+                >
+                  Max Daily Mock Exams per Student
+                </Label>
+                <Input
+                  id="max-exams"
+                  type="number"
+                  value={settings.maxDailyExams}
+                  onChange={(e) => setSettings((s) => ({ ...s, maxDailyExams: e.target.value }))}
+                  className="border-border bg-background"
+                />
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Anti-exhaustion limit to encourage deep retention across study sessions
+                </p>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className="admin-3d-card bg-card rounded-2xl">
+            <CardHeader>
+              <CardTitle className="font-serif text-slate-900 dark:text-white">
+                XP &amp; Referral Economy
+              </CardTitle>
+              <CardDescription>
+                Default exam completion payouts and scholar invite incentives
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <Label
+                    htmlFor="default-xp"
+                    className="text-xs font-semibold text-slate-700 dark:text-slate-300"
+                  >
+                    Default XP Reward per Passed Exam
+                  </Label>
+                  <Badge
+                    variant="outline"
+                    className="font-mono text-[10px] border-brand-gold/40 bg-brand-gold/10 text-amber-800 dark:text-amber-200"
+                  >
+                    {(parseInt(settings.defaultXpReward || "100", 10) / 8).toFixed(1)} ETB eq.
+                  </Badge>
+                </div>
+                <Input
+                  id="default-xp"
+                  type="number"
+                  value={settings.defaultXpReward}
+                  onChange={(e) => setSettings((s) => ({ ...s, defaultXpReward: e.target.value }))}
+                  className="border-border bg-background"
+                />
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2 border-t border-border pt-4">
+                <div className="space-y-1.5">
+                  <Label
+                    htmlFor="ref-signup"
+                    className="text-xs font-semibold text-slate-700 dark:text-slate-300"
+                  >
+                    Referral Signup XP Bonus
+                  </Label>
+                  <Input
+                    id="ref-signup"
+                    type="number"
+                    value={settings.referralSignupXp}
+                    onChange={(e) =>
+                      setSettings((s) => ({ ...s, referralSignupXp: e.target.value }))
+                    }
+                    className="border-border bg-background"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label
+                    htmlFor="ref-complete"
+                    className="text-xs font-semibold text-slate-700 dark:text-slate-300"
+                  >
+                    Referral Milestone XP
+                  </Label>
+                  <Input
+                    id="ref-complete"
+                    type="number"
+                    value={settings.referralCompleteXp}
+                    onChange={(e) =>
+                      setSettings((s) => ({ ...s, referralCompleteXp: e.target.value }))
+                    }
+                    className="border-border bg-background"
+                  />
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* Tab 2: Financial & Payout */}
+        <TabsContent value="financial" className="grid gap-6 lg:grid-cols-2">
+          <Card className="admin-3d-card bg-card rounded-2xl">
+            <CardHeader>
+              <CardTitle className="font-serif text-slate-900 dark:text-white">
+                Master Payout Switches
+              </CardTitle>
+              <CardDescription>
+                Control live settlement channels across ETB rails and USDT
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex items-center justify-between gap-4 rounded-xl border border-border bg-muted/30 p-4">
+                <div>
+                  <Label
+                    htmlFor="withdrawals-enabled"
+                    className="font-semibold text-slate-900 dark:text-white"
+                  >
+                    Bank Cash-out Processing (Master Switch)
+                  </Label>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Enable or temporarily pause student ETB bank withdrawal requests
+                  </p>
+                </div>
+                <Switch
+                  id="withdrawals-enabled"
+                  checked={settings.withdrawalsEnabled}
+                  onCheckedChange={(v) => setSettings((s) => ({ ...s, withdrawalsEnabled: v }))}
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-4 rounded-xl border border-border bg-muted/30 p-4">
+                <div>
+                  <Label
+                    htmlFor="usdt-enabled"
+                    className="font-semibold text-slate-900 dark:text-white"
+                  >
+                    USDT (Binance UID) Withdrawals
+                  </Label>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Allow international or crypto-native students to redeem XP for USDT via Binance
+                    Pay
+                  </p>
+                </div>
+                <Switch
+                  id="usdt-enabled"
+                  checked={settings.usdtWithdrawalsEnabled}
+                  onCheckedChange={(v) => setSettings((s) => ({ ...s, usdtWithdrawalsEnabled: v }))}
+                />
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className="admin-3d-card bg-card rounded-2xl">
+            <CardHeader>
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <CardTitle className="font-serif text-slate-900 dark:text-white">
+                    Supported Ethiopian Banks
+                  </CardTitle>
+                  <CardDescription>
+                    Changes auto-sync live to /rewards withdrawal channels
+                  </CardDescription>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 text-[11px] text-sky-600 dark:text-sky-400 hover:bg-sky-500/10 cursor-pointer"
+                    onClick={() => admin.setSection("withdrawals")}
+                  >
+                    Open Payouts <ArrowRight className="ml-1 size-3" />
+                  </Button>
+                  <Badge variant="outline" className="font-mono text-[10px]">
+                    {settings.enabledBanks?.length || 0} active
+                  </Badge>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {ethiopianBanks.map((bank) => {
+                  const isEnabled = settings.enabledBanks?.includes(bank.id) ?? true;
+                  return (
+                    <button
+                      key={bank.id}
+                      type="button"
+                      onClick={() => toggleBank(bank.id)}
+                      className={cn(
+                        "flex items-center justify-between rounded-lg border p-2.5 text-xs transition-colors text-left cursor-pointer focus-visible:rounded-lg",
+                        isEnabled
+                          ? "border-emerald-500/35 bg-emerald-500/10 font-semibold text-emerald-800 dark:text-emerald-200"
+                          : "border-border bg-muted/30 text-slate-500 dark:text-slate-400",
+                      )}
+                    >
+                      <span className="truncate pr-1">{bank.short}</span>
+                      <span
+                        className={cn(
+                          "size-2 rounded-full shrink-0",
+                          isEnabled ? "bg-emerald-500" : "bg-slate-400 dark:bg-slate-600",
+                        )}
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* Tab 3: Disaster Recovery & Snapshots */}
+        <TabsContent value="backup" className="grid gap-6 md:grid-cols-2">
+          <Card className="admin-3d-card bg-card rounded-2xl">
+            <CardHeader>
+              <CardTitle className="font-serif text-slate-900 dark:text-white">
+                Export System Snapshot
+              </CardTitle>
+              <CardDescription>
+                Download complete students, mock exams, library textbooks, settings, and audit logs
+                as JSON
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Button
+                variant="outline"
+                className="w-full justify-center gap-2 border-border bg-card hover:bg-muted cursor-pointer"
+                onClick={exportFullSystemSnapshot}
+              >
+                <Download className="size-4 text-sky-600 dark:text-sky-400" />
+                Export Snapshot (.json)
+              </Button>
+            </CardContent>
+          </Card>
+
+          <Card className="admin-3d-card bg-card rounded-2xl">
+            <CardHeader>
+              <CardTitle className="font-serif text-slate-900 dark:text-white">
+                Restore from Backup
+              </CardTitle>
+              <CardDescription>
+                Restore platform store state from a previously exported Study2Earn JSON backup file
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".json"
+                className="hidden"
+                onChange={handleFileUpload}
+              />
+              <Button
+                variant="outline"
+                className="w-full justify-center gap-2 border-border bg-card hover:bg-muted cursor-pointer"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <Upload className="size-4 text-sky-600 dark:text-sky-400" />
+                Restore JSON Backup
+              </Button>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* Tab 4: Public Posters */}
+        <TabsContent value="posters" className="space-y-4">
+          <ComingSoonSettingsCard />
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }
@@ -893,20 +2895,25 @@ function ComingSoonSettingsCard() {
   const { config, updatePage } = useComingSoon();
 
   return (
-    <Card className="max-w-xl shadow-sm">
+    <Card className="admin-3d-card bg-card rounded-2xl">
       <CardHeader>
-        <CardTitle className="font-serif text-brand-navy">Coming Soon pages</CardTitle>
+        <CardTitle className="font-serif text-slate-900 dark:text-white">
+          Coming Soon pages
+        </CardTitle>
         <CardDescription>
           Replace an entire public page with a placeholder poster instead of its real content
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent className="grid gap-4 md:grid-cols-2">
         {COMING_SOON_PAGES.map(({ key, label }) => {
           const page = config[key];
           return (
-            <div key={key} className="rounded-xl border border-slate-100 p-4">
-              <div className="flex items-center justify-between">
-                <Label htmlFor={`coming-soon-${key}`} className="font-semibold">
+            <div key={key} className="rounded-xl border border-border bg-muted/30 p-4">
+              <div className="flex items-center justify-between gap-2">
+                <Label
+                  htmlFor={`coming-soon-${key}`}
+                  className="font-semibold text-slate-800 dark:text-slate-200"
+                >
                   {label}
                 </Label>
                 <Switch
@@ -921,12 +2928,14 @@ function ComingSoonSettingsCard() {
                     value={page.title}
                     onChange={(e) => updatePage(key, { title: e.target.value })}
                     placeholder="Poster title"
+                    className="border-border bg-background"
                   />
                   <Textarea
                     value={page.message}
                     onChange={(e) => updatePage(key, { message: e.target.value })}
                     placeholder="Poster message"
                     rows={2}
+                    className="border-border bg-background"
                   />
                 </div>
               )}

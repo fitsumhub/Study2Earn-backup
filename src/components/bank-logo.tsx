@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { EthiopianBank } from "@/lib/ethiopian-banks";
 import { cn } from "@/lib/utils";
 
@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 function VectorFallback({ bank }: { bank: EthiopianBank }) {
   return (
     <div
-      className="flex size-full items-center justify-center rounded-lg font-black text-white shadow-inner text-xs"
+      className="flex size-full items-center justify-center rounded-lg px-2 font-black text-white shadow-inner text-xs"
       style={{ backgroundColor: bank.color }}
     >
       {bank.short}
@@ -20,15 +20,20 @@ export function BankLogo({
   className,
 }: {
   bank: EthiopianBank;
-  size?: "sm" | "md" | "lg";
+  size?: "sm" | "md" | "lg" | "wide";
   className?: string;
 }) {
   const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [bank.id, bank.logoUrl]);
 
   const sizes = {
     sm: "size-10 p-1",
     md: "size-14 p-1.5",
     lg: "size-20 p-2",
+    wide: "h-11 sm:h-12 w-full px-2 py-1",
   };
 
   const logoSrc = bank.logoUrl || `/banks/${bank.id}.svg`;
@@ -46,8 +51,9 @@ export function BankLogo({
         <img
           src={logoSrc}
           alt={bank.name}
-          loading="lazy"
-          className="size-full object-contain filter drop-shadow-xs select-none"
+          loading={size === "wide" ? "eager" : "lazy"}
+          decoding="async"
+          className="h-full w-full max-h-full max-w-full object-contain select-none"
           onError={() => setImgError(true)}
         />
       ) : (

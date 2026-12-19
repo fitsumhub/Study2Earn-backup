@@ -6,6 +6,8 @@ import {
   CheckCircle2,
   Clock,
   Download,
+  ExternalLink,
+  FileText,
   Grid3X3,
   Heart,
   List,
@@ -17,17 +19,13 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { lazy, Suspense, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { SiteHeader, SiteFooter, BookCover, BackToTop } from "@/components/site-chrome";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { ComingSoonGate } from "@/components/coming-soon-gate";
-import { PageLoader } from "@/components/page-loader";
-
-const BookPdfViewer = lazy(() =>
-  import("@/components/book-pdf-viewer").then((m) => ({ default: m.BookPdfViewer })),
-);
+import { LibraryReader } from "@/components/library-reader";
 import { ReadingRewardCard } from "@/components/reading-reward-card";
 import { SponsorAd } from "@/components/sponsor-ad";
 import { Badge } from "@/components/ui/badge";
@@ -46,22 +44,25 @@ import { useCategories } from "@/hooks/use-categories";
 import { useFavorites } from "@/hooks/use-favorites";
 import { useLibraryProgress } from "@/hooks/use-library-progress";
 import { useReadingTime } from "@/hooks/use-reading-time";
-import { openBookPdfInBrowser } from "@/lib/book-pdfs";
-import { getDocumentFormat } from "@/lib/media-store";
-import { type LibraryBook } from "@/lib/mock-data";
+import { formatLastRead, isBookAvailable, lastReadRank } from "@/lib/library-store";
+import { encodePdfPath, hasDedicatedPdf, openBookPdfInBrowser } from "@/lib/book-pdfs";
+import { lengthLabel, specOf, unitOf } from "@/lib/library-upload";
+import { downloadMediaFile, getDocumentFormat, type DocumentFormat } from "@/lib/media-store";
+import { type LibraryBook, type LibraryResourceType } from "@/lib/mock-data";
+import { formatPdfBytes, getPdfAssetByUrl, PDF_RESOURCE_KIND_META } from "@/lib/pdf-catalog";
 import { cn } from "@/lib/utils";
+import { buildSeoHead, buildBreadcrumbSchema, JsonLd } from "@/lib/seo-metadata";
 
 export const Route = createFileRoute("/library/")({
-  head: () => ({
-    meta: [
-      { title: "Library — Study2Earn" },
-      {
-        name: "description",
-        content:
-          "Curated PDF library of Ethiopian Ministry of Education textbooks and past exam papers.",
-      },
-    ],
-  }),
+  head: () =>
+    buildSeoHead({
+      title: "MoE Curriculum Library — Ethiopian University Textbooks & Modules",
+      description:
+        "Access verified Ethiopian Ministry of Education (MoE) university textbooks, modules, and teacher guides. Read online, track study streaks, and earn XP.",
+      path: "/library",
+      keywords:
+        "Ethiopian university modules pdf, MoE curriculum textbooks, freshman remedial modules download, logic and critical thinking pdf, general physics module ethiopia",
+    }),
   component: LibraryPage,
 });
 
@@ -73,8 +74,34 @@ function parseStudents(value: string) {
 }
 
 /** Rough estimate so students know what they're signing up for before they start. */
-function estimateReadMinutes(pages: number) {
+function estimateReadMinutes(pages: number, fmt: DocumentFormat = "pdf") {
+  // Audio / video: the number IS the running time. An image takes a moment to look at.
+  if (fmt === "audio" || fmt === "video") return Math.max(1, pages);
+  if (fmt === "image") return 1;
   return Math.max(5, Math.round(pages * 1.5));
+}
+
+const isMediaFormat = (fmt: DocumentFormat) => fmt === "audio" || fmt === "video";
+
+/** "12 pp" for page-based material, otherwise the full "12 slides" / "8 min". */
+function shortLength(fmt: DocumentFormat, n: number) {
+  return unitOf(fmt) === "pages" ? `${n} pp` : lengthLabel(fmt, n);
+}
+
+/** "~8m read" for text-like material, "~8m long" for audio / video. */
+function timeLabel(book: Pick<LibraryBook, "pages" | "pdfUrl">) {
+  const fmt = getDocumentFormat(book.pdfUrl);
+  const word = isMediaFormat(fmt) ? "long" : "read";
+  return `${formatReadTime(estimateReadMinutes(book.pages, fmt))} ${word}`;
+}
+
+/** What the primary button says: reading for documents, playing for audio / video, viewing otherwise. */
+function openVerb(fmt: DocumentFormat, progress: number, compact = false) {
+  const verb = specOf(fmt)?.verb ?? "read";
+  if (verb === "play") return progress === 100 ? "Play again" : "Play";
+  if (verb === "view") return "Open";
+  if (compact) return progress === 100 ? "✓ Read again" : progress > 0 ? "Continue →" : "Start reading";
+  return progress === 100 ? "Read again in viewer" : progress > 0 ? "Continue reading" : "Start reading";
 }
 
 function formatReadTime(minutes: number) {
@@ -92,6 +119,7 @@ function LibraryPage() {
   const { isFavorite, toggle: toggleFavorite, favorites } = useFavorites();
   const filters = useMemo<string[]>(() => ["All", ...categoryNames], [categoryNames]);
   const [activeFilter, setActiveFilter] = useState<string>("All");
+  const [resourceFilter, setResourceFilter] = useState<"all" | LibraryResourceType>("all");
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<SortKey>("popular");
   const [view, setView] = useState<"grid" | "list">("grid");
@@ -104,6 +132,7 @@ function LibraryPage() {
     [books],
   );
   const completed = useMemo(() => books.filter((b) => b.progress === 100), [books]);
+  const availableCount = useMemo(() => books.filter(isBookAvailable).length, [books]);
   const totalXp = useMemo(() => books.reduce((sum, b) => sum + b.xpEarned, 0), [books]);
 
   const filtered = useMemo(() => {
@@ -111,6 +140,10 @@ function LibraryPage() {
 
     if (activeFilter !== "All") {
       result = result.filter((b) => b.category === activeFilter);
+    }
+
+    if (resourceFilter !== "all") {
+      result = result.filter((b) => (b.resourceType ?? "module") === resourceFilter);
     }
 
     if (favoritesOnly) {
@@ -123,7 +156,9 @@ function LibraryPage() {
         (b) =>
           b.name.toLowerCase().includes(q) ||
           b.short.toLowerCase().includes(q) ||
-          b.category.toLowerCase().includes(q),
+          b.category.toLowerCase().includes(q) ||
+          (b.courseCode?.toLowerCase().includes(q) ?? false) ||
+          b.description.toLowerCase().includes(q),
       );
     }
 
@@ -131,15 +166,13 @@ function LibraryPage() {
       if (sort === "name") return a.name.localeCompare(b.name);
       if (sort === "progress") return b.progress - a.progress;
       if (sort === "recent") {
-        const aRecent = a.lastRead && a.lastRead !== "Never" ? 1 : 0;
-        const bRecent = b.lastRead && b.lastRead !== "Never" ? 1 : 0;
-        return bRecent - aRecent || b.progress - a.progress;
+        return lastReadRank(b.lastRead) - lastReadRank(a.lastRead) || b.progress - a.progress;
       }
       return parseStudents(b.students) - parseStudents(a.students);
     });
 
     return result;
-  }, [books, activeFilter, search, sort, favoritesOnly, isFavorite]);
+  }, [books, activeFilter, resourceFilter, search, sort, favoritesOnly, isFavorite]);
 
   const continueReading = useMemo(
     () => [...inProgress].sort((a, b) => b.progress - a.progress).slice(0, 3),
@@ -147,13 +180,17 @@ function LibraryPage() {
   );
 
   const selectBook = (book: LibraryBook, tab: "pdf" | "details" = "details") => {
-    const stamped = { ...book, lastRead: "Just now" };
     if (tab === "pdf") {
-      setReadingBook(stamped);
+      setReadingBook(book);
+      // Only a real reading session counts as "last read" — merely opening the details panel, or a
+      // book with no file yet, must not.
+      if (isBookAvailable(book)) {
+        const stamp = new Date().toISOString();
+        updateBooks((prev) => prev.map((b) => (b.id === book.id ? { ...b, lastRead: stamp } : b)));
+      }
     } else {
-      setSelected(stamped);
+      setSelected(book);
     }
-    updateBooks((prev) => prev.map((b) => (b.id === book.id ? { ...b, lastRead: "Just now" } : b)));
   };
 
   const openBookPdf = (book: LibraryBook) => {
@@ -185,32 +222,6 @@ function LibraryPage() {
 
   const { download: downloadBook, progressOf, isSaved } = useBookDownloads();
 
-  const markChapterDone = (bookId: string, chapterIndex: number) => {
-    updateBooks((prev) =>
-      prev.map((book) => {
-        if (book.id !== bookId) return book;
-        if (book.chapterList[chapterIndex]?.done) return book;
-
-        const chapterList = book.chapterList.map((ch, i) =>
-          i === chapterIndex ? { ...ch, done: true } : ch,
-        );
-        const doneCount = chapterList.filter((c) => c.done).length;
-        const progress = Math.round((doneCount / chapterList.length) * 100);
-
-        const updated = {
-          ...book,
-          chapterList,
-          progress,
-          xpEarned: book.xpEarned + 20,
-          lastRead: "Just now",
-        };
-        setSelected(updated);
-        return updated;
-      }),
-    );
-    toast.success("+20 XP earned", { description: "Chapter marked complete" });
-  };
-
   // Keep sheet in sync after state update
   const selectedBook = selected ? (books.find((b) => b.id === selected.id) ?? selected) : null;
   const activeReadingBook = readingBook
@@ -219,7 +230,13 @@ function LibraryPage() {
 
   return (
     <ComingSoonGate pageKey="library">
-      <div className="flex min-h-screen flex-col bg-slate-50">
+      <div className="flex min-h-screen flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+        <JsonLd
+          data={buildBreadcrumbSchema([
+            { name: "Home", path: "/" },
+            { name: "Library", path: "/library" },
+          ])}
+        />
         <SiteHeader />
         <div
           className={cn(
@@ -231,7 +248,7 @@ function LibraryPage() {
             className={cn(
               "flex-1 overflow-y-auto",
               selectedBook &&
-                "hidden lg:block lg:max-w-md xl:max-w-lg lg:shrink-0 lg:border-r lg:border-slate-200",
+              "hidden lg:block lg:max-w-md xl:max-w-lg lg:shrink-0 lg:border-r lg:border-slate-200",
             )}
           >
             <div className="mx-auto max-w-7xl px-6 py-12 lg:max-w-none lg:py-8">
@@ -261,9 +278,14 @@ function LibraryPage() {
               </div>
 
               {/* Stats */}
-              <div className="mb-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div
+                className={cn(
+                  "mb-8 grid grid-cols-2 gap-3 sm:gap-4",
+                  selectedBook ? "lg:grid-cols-2" : "lg:grid-cols-4",
+                )}
+              >
                 {[
-                  { label: "Books available", value: books.length, icon: BookOpen },
+                  { label: "Books available", value: availableCount, icon: BookOpen },
                   { label: "In progress", value: inProgress.length, icon: Clock },
                   { label: "Completed", value: completed.length, icon: CheckCircle2 },
                   {
@@ -274,16 +296,16 @@ function LibraryPage() {
                 ].map((stat) => (
                   <div
                     key={stat.label}
-                    className="flex items-center gap-4 rounded-2xl border border-slate-100 bg-white p-5 shadow-sm"
+                    className="flex items-center gap-3 rounded-2xl border border-slate-100 bg-white p-3.5 sm:p-5 shadow-sm"
                   >
-                    <div className="flex size-11 items-center justify-center rounded-xl bg-brand-navy/5 text-brand-navy">
-                      <stat.icon className="size-5" />
+                    <div className="flex size-9 sm:size-11 shrink-0 items-center justify-center rounded-xl bg-brand-navy/5 text-brand-navy">
+                      <stat.icon className="size-4.5 sm:size-5" />
                     </div>
-                    <div>
-                      <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    <div className="min-w-0">
+                      <p className="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-slate-400 truncate">
                         {stat.label}
                       </p>
-                      <p className="font-serif text-2xl font-bold text-brand-navy">{stat.value}</p>
+                      <p className="font-serif text-lg sm:text-2xl font-bold text-brand-navy truncate">{stat.value}</p>
                     </div>
                   </div>
                 ))}
@@ -323,7 +345,7 @@ function LibraryPage() {
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-sm font-bold text-brand-navy">{book.name}</p>
                           <p className="mt-1 text-xs text-slate-500">
-                            {book.lastRead ?? "Not started"} • {book.progress}% done
+                            {formatLastRead(book.lastRead) ?? "Not started"} • {book.progress}% done
                           </p>
                           <Progress
                             value={book.progress}
@@ -336,12 +358,18 @@ function LibraryPage() {
                 </section>
               )}
 
-              {/* Featured demo book */}
+              {/* Featured flagship book */}
               {(() => {
-                const demo = books.find((b) => b.id === "bk-demo");
-                return demo ? (
+                const featuredBook =
+                  books.find((b) => b.id === "bk-physics" && isBookAvailable(b)) ??
+                  books.find((b) => isBookAvailable(b) && hasDedicatedPdf(b)) ??
+                  books.find(isBookAvailable);
+                return featuredBook ? (
                   <div className="mb-10">
-                    <FeaturedBookBanner book={demo} onRead={() => selectBook(demo, "pdf")} />
+                    <FeaturedBookBanner
+                      book={featuredBook}
+                      onRead={() => selectBook(featuredBook, "pdf")}
+                    />
                   </div>
                 ) : null;
               })()}
@@ -351,6 +379,9 @@ function LibraryPage() {
                 <div className="relative max-w-md flex-1">
                   <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
                   <Input
+                    id="library-search"
+                    name="librarySearch"
+                    aria-label="Search books, subjects, or tracks"
                     placeholder="Search books, subjects, tracks…"
                     className="bg-white pl-9"
                     value={search}
@@ -431,16 +462,16 @@ function LibraryPage() {
               </div>
 
               {/* Filters */}
-              <div className="mb-8 flex flex-wrap gap-2">
+              <div className="mb-3 -mx-4 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:px-0 scrollbar-none touch-scroll pb-1">
                 {filters.map((f) => (
                   <button
                     key={f}
                     type="button"
                     onClick={() => setActiveFilter(f)}
                     className={cn(
-                      "rounded-full border px-4 py-2 text-sm font-medium transition",
+                      "shrink-0 rounded-full border px-4 py-2 text-sm font-medium transition",
                       activeFilter === f
-                        ? "border-brand-navy bg-brand-navy text-white"
+                        ? "border-brand-navy bg-brand-navy text-white shadow-xs"
                         : "border-slate-200 bg-white text-slate-600 hover:border-brand-navy/40",
                     )}
                   >
@@ -449,9 +480,45 @@ function LibraryPage() {
                 ))}
               </div>
 
+              {/* Resource type filter pills */}
+              <div className="mb-8 -mx-4 flex gap-1.5 overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:px-0 scrollbar-none pb-1">
+                {(
+                  [
+                    { id: "all", label: "All resources" },
+                    { id: "module", label: "MoE Modules" },
+                    { id: "textbook", label: "Reference Textbooks" },
+                    { id: "solutions", label: "Solutions & Guides" },
+                    { id: "past-exam", label: "Past Exams" },
+                    { id: "sample", label: "Samples" },
+                  ] as const
+                ).map((rt) => {
+                  const count =
+                    rt.id === "all"
+                      ? books.length
+                      : books.filter((b) => (b.resourceType ?? "module") === rt.id).length;
+                  if (rt.id !== "all" && count === 0) return null;
+                  return (
+                    <button
+                      key={rt.id}
+                      type="button"
+                      onClick={() => setResourceFilter(rt.id)}
+                      className={cn(
+                        "shrink-0 rounded-lg border px-3 py-1 text-xs font-semibold transition",
+                        resourceFilter === rt.id
+                          ? "border-brand-gold bg-brand-gold/15 text-brand-navy"
+                          : "border-slate-200/80 bg-white/80 text-slate-500 hover:border-slate-300",
+                      )}
+                    >
+                      {rt.label} <span className="ml-1 opacity-65">({count})</span>
+                    </button>
+                  );
+                })}
+              </div>
+
               <p className="mb-6 text-sm text-slate-500">
                 Showing {filtered.length} book{filtered.length !== 1 ? "s" : ""}
                 {activeFilter !== "All" ? ` in ${activeFilter}` : ""}
+                {resourceFilter !== "all" ? ` · ${resourceFilter}` : ""}
                 {search ? ` matching "${search}"` : ""}
                 {favoritesOnly ? " · favorites only" : ""}
               </p>
@@ -478,6 +545,7 @@ function LibraryPage() {
                     onClick={() => {
                       setSearch("");
                       setActiveFilter("All");
+                      setResourceFilter("all");
                       setFavoritesOnly(false);
                     }}
                   >
@@ -488,13 +556,14 @@ function LibraryPage() {
 
               {/* Grid */}
               {view === "grid" && filtered.length > 0 && (
-                <div className="grid grid-cols-2 gap-6 md:grid-cols-3 lg:grid-cols-4">
+                <div className="grid grid-cols-2 gap-3.5 sm:gap-6 md:grid-cols-3 lg:grid-cols-4">
                   {filtered.map((book) => (
                     <BookCard
                       key={book.id}
                       book={book}
-                      featured={book.id === "bk-demo"}
-                      onRead={() => selectBook(book, "pdf")}
+                      featured={book.id === "bk-physics"}
+                      available={isBookAvailable(book)}
+                      onRead={() => selectBook(book, isBookAvailable(book) ? "pdf" : "details")}
                       onDetails={() => selectBook(book, "details")}
                       onDownload={() => downloadBook(book)}
                       downloading={progressOf(book.id)}
@@ -526,50 +595,12 @@ function LibraryPage() {
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <h3 className="font-bold text-brand-navy">{book.name}</h3>
-                          <Badge variant="secondary" className="text-[10px]">
-                            {book.category}
-                          </Badge>
-                          {(() => {
-                            const fmt = getDocumentFormat(book.pdfUrl);
-                            if (fmt === "ppt") {
-                              return (
-                                <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-200 text-[10px] font-semibold">
-                                  PPT Slides
-                                </Badge>
-                              );
-                            }
-                            if (fmt === "doc") {
-                              return (
-                                <Badge variant="outline" className="bg-blue-50 text-blue-800 border-blue-200 text-[10px] font-semibold">
-                                  Word DOC
-                                </Badge>
-                              );
-                            }
-                            if (fmt === "epub") {
-                              return (
-                                <Badge variant="outline" className="bg-purple-50 text-purple-800 border-purple-200 text-[10px] font-semibold">
-                                  EPUB
-                                </Badge>
-                              );
-                            }
-                            return (
-                              <Badge variant="outline" className="bg-red-50 text-red-800 border-red-200 text-[10px] font-semibold">
-                                PDF Textbook
-                              </Badge>
-                            );
-                          })()}
-                          {book.progress === 100 && (
-                            <Badge className="bg-emerald-50 text-[10px] text-emerald-700">
-                              Complete
-                            </Badge>
-                          )}
+                          <BookDocumentBadges book={book} showSize />
                         </div>
                         <p className="mt-1 text-xs text-slate-500">
-                          {book.chapters} chapters • {book.pages} pages • {book.students} students •
-                          ★ {book.rating} •{" "}
+                          {lengthLabel(getDocumentFormat(book.pdfUrl), book.pages)} • {book.students} students • ★ {book.rating} •{" "}
                           <span className="inline-flex items-center gap-0.5">
-                            <Timer className="size-3" />{" "}
-                            {formatReadTime(estimateReadMinutes(book.pages))} read
+                            <Timer className="size-3" /> {timeLabel(book)}
                           </span>
                         </p>
                         <div className="mt-2 flex items-center gap-3">
@@ -598,16 +629,27 @@ function LibraryPage() {
                         >
                           <Heart className={cn("size-4", isFavorite(book.id) && "fill-rose-500")} />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => selectBook(book, "pdf")}
-                          className="inline-flex h-9 items-center justify-center rounded-md bg-brand-navy px-3 text-xs font-semibold text-white transition hover:bg-brand-navy/90"
-                        >
-                          Read now
-                        </button>
+                        {isBookAvailable(book) ? (
+                          <button
+                            type="button"
+                            onClick={() => selectBook(book, "pdf")}
+                            className="inline-flex h-9 items-center justify-center rounded-md bg-brand-navy px-3 text-xs font-semibold text-white transition hover:bg-brand-navy/90"
+                          >
+                            Read now
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled
+                            className="inline-flex h-9 cursor-not-allowed items-center justify-center rounded-md bg-slate-100 px-3 text-xs font-semibold text-slate-400"
+                          >
+                            Coming soon
+                          </button>
+                        )}
                         <DownloadButton
                           downloading={progressOf(book.id)}
                           downloaded={isSaved(book.id)}
+                          unavailable={!isBookAvailable(book)}
                           onClick={() => downloadBook(book)}
                         />
                       </div>
@@ -634,11 +676,13 @@ function LibraryPage() {
               <div className="flex-1 overflow-y-auto">
                 <BookDetailPanel
                   book={selectedBook}
+                  allBooks={books}
                   onOpenPdf={() => openBookPdf(selectedBook)}
+                  onSelectBook={(b) => selectBook(b, "details")}
+                  onOpenBook={(b) => selectBook(b, "pdf")}
                   onDownload={() => downloadBook(selectedBook)}
                   downloading={progressOf(selectedBook.id)}
                   downloaded={isSaved(selectedBook.id)}
-                  onChapterComplete={(index) => markChapterDone(selectedBook.id, index)}
                   favorite={isFavorite(selectedBook.id)}
                   onToggleFavorite={() => toggleFavorite(selectedBook.id)}
                   onShare={() => void shareBook(selectedBook)}
@@ -650,15 +694,7 @@ function LibraryPage() {
 
         {/* Fullscreen distraction-free PDF reader */}
         {activeReadingBook && (
-          <Suspense
-            fallback={
-              <div className="fixed inset-0 z-50 bg-[#f3f4f8]">
-                <PageLoader label="Preparing your reader…" fullScreen />
-              </div>
-            }
-          >
-            <BookPdfViewer book={activeReadingBook} onClose={() => setReadingBook(null)} />
-          </Suspense>
+          <LibraryReader book={activeReadingBook} onClose={() => setReadingBook(null)} />
         )}
 
         {!selectedBook && <SiteFooter />}
@@ -674,23 +710,29 @@ function DownloadButton({
   downloaded,
   onClick,
   compact = false,
+  unavailable = false,
 }: {
   downloading: DownloadProgress | null;
   downloaded: boolean;
   onClick: () => void;
   compact?: boolean;
+  /** The book has no file yet. */
+  unavailable?: boolean;
 }) {
   const busy = downloading !== null;
   return (
     <button
       type="button"
-      disabled={busy}
+      disabled={busy || unavailable}
+      aria-label={unavailable ? "Download not available yet" : "Download"}
       onClick={(e) => {
         e.stopPropagation();
         onClick();
       }}
       title={
-        busy
+        unavailable
+          ? "No file available yet"
+          : busy
           ? downloading.percent !== null
             ? `Downloading… ${downloading.percent}%`
             : "Downloading…"
@@ -701,7 +743,9 @@ function DownloadButton({
       className={cn(
         "inline-flex items-center justify-center gap-1 rounded-lg border font-medium transition",
         compact ? "px-2.5 py-1.5 text-xs" : "h-9 px-3 text-xs",
-        busy
+        unavailable
+          ? "cursor-not-allowed border-slate-100 bg-slate-50 text-slate-300"
+          : busy
           ? "cursor-wait border-brand-navy/20 bg-brand-navy/5 text-brand-navy"
           : downloaded
             ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:border-emerald-300"
@@ -724,8 +768,66 @@ function DownloadButton({
   );
 }
 
+/** Shared badges for grid cards & list rows (category, course code, real PDF kind & size). */
+function BookDocumentBadges({
+  book,
+  showSize = false,
+}: {
+  book: LibraryBook;
+  showSize?: boolean;
+}) {
+  const fmt = getDocumentFormat(book.pdfUrl);
+  const asset = getPdfAssetByUrl(book.pdfUrl);
+  const resourceKind = book.resourceType ?? asset?.kind;
+  const kindMeta = resourceKind ? PDF_RESOURCE_KIND_META[resourceKind] : null;
+
+  return (
+    <>
+      <Badge variant="secondary" className="text-[10px]">
+        {book.category}
+      </Badge>
+      {book.courseCode && (
+        <Badge variant="outline" className="border-slate-200 bg-slate-50 text-[10px] font-mono text-slate-600">
+          {book.courseCode}
+        </Badge>
+      )}
+      {!isBookAvailable(book) ? (
+        <Badge variant="outline" className="border-slate-300 bg-slate-100 text-[10px] font-semibold text-slate-600">
+          Coming soon
+        </Badge>
+      ) : fmt !== "pdf" && fmt !== "other" ? (
+        <Badge
+          variant="outline"
+          className={cn("text-[10px] font-semibold", specOf(fmt)?.badgeClass)}
+        >
+          {specOf(fmt)?.label}
+        </Badge>
+      ) : (
+        <Badge
+          variant="outline"
+          className={cn(
+            "text-[10px] font-semibold",
+            kindMeta?.badgeClass ?? "bg-red-50 text-red-800 border-red-200",
+          )}
+        >
+          {kindMeta?.label ?? "PDF Textbook"}
+        </Badge>
+      )}
+      {showSize && asset && (
+        <span className="inline-flex items-center rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
+          {formatPdfBytes(asset.bytes)}
+        </span>
+      )}
+      {book.progress === 100 && (
+        <Badge className="bg-emerald-50 text-[10px] text-emerald-700">Complete</Badge>
+      )}
+    </>
+  );
+}
+
 function BookCard({
   book,
+  available,
   onRead,
   onDetails,
   onDownload,
@@ -736,6 +838,7 @@ function BookCard({
   onToggleFavorite,
 }: {
   book: LibraryBook;
+  available: boolean;
   onRead: () => void;
   onDetails: () => void;
   onDownload: () => void;
@@ -770,14 +873,14 @@ function BookCard({
       >
         <Heart className={cn("size-3.5", favorite && "fill-rose-500")} />
       </button>
-      <button type="button" onClick={onRead} className="text-left">
-        <div className="relative mb-4 overflow-hidden rounded-lg">
+      <button type="button" onClick={onRead} className="flex flex-1 flex-col items-stretch text-left">
+        <div className="relative mb-4 p-1">
           {featured && (
-            <span className="absolute left-2 top-2 z-10 flex items-center gap-1 rounded-full bg-brand-gold px-2 py-0.5 text-[10px] font-bold text-white shadow">
+            <span className="absolute left-3 top-3 z-20 flex items-center gap-1 rounded-full bg-amber-500 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-md ring-1 ring-white/30">
               <Sparkles className="size-2.5" /> Start here
             </span>
           )}
-          <div className="transition-transform duration-300 group-hover:scale-[1.03]">
+          <div className="transition-all duration-300 group-hover:-translate-y-1 group-hover:scale-[1.02]">
             <BookCover
               short={book.short}
               id={book.id}
@@ -788,48 +891,14 @@ function BookCard({
           </div>
         </div>
         <div className="mb-2 flex flex-wrap gap-1.5">
-          <Badge variant="secondary" className="text-[10px]">
-            {book.category}
-          </Badge>
-          {(() => {
-            const fmt = getDocumentFormat(book.pdfUrl);
-            if (fmt === "ppt") {
-              return (
-                <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-200 text-[10px] font-semibold">
-                  PPT Slides
-                </Badge>
-              );
-            }
-            if (fmt === "doc") {
-              return (
-                <Badge variant="outline" className="bg-blue-50 text-blue-800 border-blue-200 text-[10px] font-semibold">
-                  Word DOC
-                </Badge>
-              );
-            }
-            if (fmt === "epub") {
-              return (
-                <Badge variant="outline" className="bg-purple-50 text-purple-800 border-purple-200 text-[10px] font-semibold">
-                  EPUB
-                </Badge>
-              );
-            }
-            return (
-              <Badge variant="outline" className="bg-red-50 text-red-800 border-red-200 text-[10px] font-semibold">
-                PDF Textbook
-              </Badge>
-            );
-          })()}
-          {book.progress === 100 && (
-            <Badge className="bg-emerald-50 text-[10px] text-emerald-700">Complete</Badge>
-          )}
+          <BookDocumentBadges book={book} showSize />
         </div>
         <h3 className="text-sm font-bold leading-tight group-hover:text-brand-navy">{book.name}</h3>
         <p className="mt-1 text-xs text-slate-500">
-          {book.chapters} ch · {book.pages} pp · ★ {book.rating}
+          {shortLength(getDocumentFormat(book.pdfUrl), book.pages)} · ★ {book.rating}
         </p>
         <p className="mt-0.5 flex items-center gap-1 text-[11px] text-slate-400">
-          <Timer className="size-3" /> {formatReadTime(estimateReadMinutes(book.pages))} read
+          <Timer className="size-3" /> {timeLabel(book)}
         </p>
         <div className="mt-3 flex items-center gap-2">
           <Progress
@@ -847,24 +916,25 @@ function BookCard({
           </p>
         )}
       </button>
-      <div className="mt-4 flex items-center gap-2 border-t border-slate-100 pt-3">
+      <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
         <button
           type="button"
           onClick={onRead}
+          disabled={!available}
           className={cn(
-            "flex-1 rounded-lg py-1.5 text-xs font-bold transition-all",
-            book.progress === 100
+            "min-w-[7rem] flex-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-bold transition-all",
+            !available
+              ? "cursor-not-allowed bg-slate-100 text-slate-400"
+              : book.progress === 100
               ? "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
               : book.progress > 0
                 ? "bg-brand-navy text-white hover:bg-brand-navy/90"
                 : "bg-brand-gold/10 text-brand-navy hover:bg-brand-gold/20",
           )}
         >
-          {book.progress === 100
-            ? "✓ Read again"
-            : book.progress > 0
-              ? "Continue →"
-              : "Start reading"}
+          {!available
+            ? "Coming soon"
+            : openVerb(getDocumentFormat(book.pdfUrl), book.progress, true)}
         </button>
         <button
           type="button"
@@ -880,6 +950,7 @@ function BookCard({
         <DownloadButton
           downloading={downloading}
           downloaded={downloaded}
+          unavailable={!available}
           onClick={onDownload}
           compact
         />
@@ -890,27 +961,35 @@ function BookCard({
 
 function BookDetailPanel({
   book,
+  allBooks,
   onOpenPdf,
+  onSelectBook,
+  onOpenBook,
   onDownload,
   downloading,
   downloaded,
-  onChapterComplete,
   favorite,
   onToggleFavorite,
   onShare,
 }: {
   book: LibraryBook;
+  allBooks: LibraryBook[];
   onOpenPdf: () => void;
+  onSelectBook: (target: LibraryBook) => void;
+  onOpenBook: (target: LibraryBook) => void;
   onDownload: () => void;
   downloading: DownloadProgress | null;
   downloaded: boolean;
-  onChapterComplete: (index: number) => void;
   favorite: boolean;
   onToggleFavorite: () => void;
   onShare: () => void;
 }) {
-  const nextChapter = book.chapterList.findIndex((c) => !c.done);
   const busy = downloading !== null;
+  const available = isBookAvailable(book);
+  const asset = getPdfAssetByUrl(book.pdfUrl);
+  const companions = (book.companionIds ?? [])
+    .map((id) => allBooks.find((b) => b.id === id))
+    .filter((b): b is LibraryBook => Boolean(b));
 
   return (
     <div className="p-6">
@@ -952,8 +1031,24 @@ function BookDetailPanel({
         <div className="grid grid-cols-2 gap-3 text-sm">
           <Meta label="Category" value={book.category} />
           <Meta label="Rating" value={`★ ${book.rating}`} />
-          <Meta label="Pages" value={String(book.pages)} />
-          <Meta label="Est. reading time" value={formatReadTime(estimateReadMinutes(book.pages))} />
+          <Meta
+            label={
+              unitOf(getDocumentFormat(book.pdfUrl)) === "minutes"
+                ? "Length"
+                : unitOf(getDocumentFormat(book.pdfUrl)).replace(/^./, (c) => c.toUpperCase())
+            }
+            value={
+              unitOf(getDocumentFormat(book.pdfUrl)) === "minutes"
+                ? lengthLabel(getDocumentFormat(book.pdfUrl), book.pages)
+                : String(book.pages)
+            }
+          />
+          <Meta
+            label={isMediaFormat(getDocumentFormat(book.pdfUrl)) ? "Running time" : "Est. reading time"}
+            value={formatReadTime(estimateReadMinutes(book.pages, getDocumentFormat(book.pdfUrl)))}
+          />
+          {asset && <Meta label="PDF File Size" value={formatPdfBytes(asset.bytes)} />}
+          {book.courseCode && <Meta label="Course Code" value={book.courseCode} />}
           <Meta label="XP earned" value={book.xpEarned.toLocaleString()} />
         </div>
 
@@ -964,21 +1059,29 @@ function BookDetailPanel({
           </div>
           <Progress value={book.progress} className="h-2 [&>div]:bg-brand-gold" />
           {book.lastRead && book.lastRead !== "Never" && (
-            <p className="mt-2 text-xs text-slate-500">Last read {book.lastRead}</p>
+            <p className="mt-2 text-xs text-slate-500">
+              Last read {formatLastRead(book.lastRead)}
+            </p>
           )}
         </div>
 
-        {nextChapter >= 0 && (
-          <Button className="w-full gap-2" onClick={onOpenPdf}>
-            <BookOpen className="size-4" />
-            Continue — Ch. {nextChapter + 1}: {book.chapterList[nextChapter].title}
-          </Button>
+        {!available && (
+          <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-600">
+            <strong className="text-brand-navy">Coming soon.</strong> This title doesn’t have a file
+            yet, so it can’t be opened or downloaded.
+          </p>
         )}
+
+        <Button className="w-full gap-2" onClick={onOpenPdf} disabled={!available}>
+          <BookOpen className="size-4" />
+          {!available ? "Coming soon" : openVerb(getDocumentFormat(book.pdfUrl), book.progress)}
+        </Button>
 
         <div className="flex gap-2">
           <Button
             variant="outline"
             className="flex-1 gap-2"
+            disabled={!available || getDocumentFormat(book.pdfUrl) !== "pdf"}
             onClick={() => openBookPdfInBrowser(book)}
           >
             <BookOpen className="size-4" />
@@ -989,10 +1092,10 @@ function BookDetailPanel({
             className={cn(
               "flex-1 gap-2",
               downloaded &&
-                !busy &&
-                "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 hover:text-emerald-800",
+              !busy &&
+              "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 hover:text-emerald-800",
             )}
-            disabled={busy}
+            disabled={busy || !available}
             onClick={onDownload}
           >
             {busy ? (
@@ -1025,48 +1128,88 @@ function BookDetailPanel({
           </Button>
         </div>
 
-        <div>
-          <h4 className="mb-3 text-sm font-bold uppercase tracking-wider text-slate-400">
-            Chapters ({book.chapterList.filter((c) => c.done).length}/{book.chapterList.length})
-          </h4>
-          <ul className="space-y-2">
-            {book.chapterList.map((chapter, i) => (
-              <li
-                key={chapter.title}
-                className={cn(
-                  "flex items-center justify-between rounded-lg border px-3 py-2.5 text-sm",
-                  chapter.done
-                    ? "border-emerald-100 bg-emerald-50/50"
-                    : "border-slate-100 bg-slate-50/50",
-                )}
-              >
-                <div className="flex items-center gap-2">
-                  {chapter.done ? (
-                    <CheckCircle2 className="size-4 text-emerald-600" />
-                  ) : (
-                    <span className="flex size-4 items-center justify-center rounded-full border border-slate-300 text-[10px] text-slate-400">
-                      {i + 1}
-                    </span>
-                  )}
-                  <span className={cn(chapter.done && "text-emerald-800")}>{chapter.title}</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-slate-400">{chapter.pages} pp</span>
-                  {!chapter.done && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 text-xs"
-                      onClick={() => onChapterComplete(i)}
-                    >
-                      Mark done
-                    </Button>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
-        </div>
+        {companions.length > 0 && (
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              Companion Guides & Textbooks
+            </h4>
+            <div className="space-y-2">
+              {companions.map((comp) => {
+                const compAsset = getPdfAssetByUrl(comp.pdfUrl);
+                return (
+                  <div
+                    key={comp.id}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-semibold text-brand-navy">{comp.name}</p>
+                      <p className="text-[11px] text-slate-500">
+                        {shortLength(getDocumentFormat(comp.pdfUrl), comp.pages)}{compAsset ? ` · ${formatPdfBytes(compAsset.bytes)}` : ""}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onSelectBook(comp)}
+                        className="rounded-md border border-slate-200 px-2 py-1 text-[11px] font-semibold text-slate-600 hover:border-brand-navy/30 hover:text-brand-navy"
+                      >
+                        Info
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenBook(comp)}
+                        className="rounded-md bg-brand-navy px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-brand-navy/90"
+                      >
+                        Read
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {asset?.alternateFilenames && asset.alternateFilenames.length > 0 && (
+          <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-3.5 space-y-2">
+            <h4 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500">
+              <FileText className="size-3.5 text-brand-gold" />
+              Mirror Copies in Library Folder
+            </h4>
+            <ul className="space-y-1.5">
+              {asset.alternateFilenames.map((alt) => {
+                const altPath = encodePdfPath(`/pdfs/${alt}`);
+                return (
+                  <li
+                    key={alt}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-white px-2.5 py-1.5 text-xs"
+                  >
+                    <span className="truncate font-mono text-[11px] text-slate-600">{alt}</span>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <a
+                        href={altPath}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-semibold text-brand-navy hover:bg-slate-100"
+                      >
+                        <ExternalLink className="size-3" />
+                        Open
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => void downloadMediaFile(altPath, alt)}
+                        className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-100"
+                      >
+                        <Download className="size-3" />
+                        Save
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -1074,15 +1217,15 @@ function BookDetailPanel({
 
 function FeaturedBookBanner({ book, onRead }: { book: LibraryBook; onRead: () => void }) {
   return (
-    <div className="relative overflow-hidden rounded-2xl bg-brand-navy px-6 py-7 shadow-lg sm:px-8">
+    <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-white via-sky-50/90 to-blue-100/80 dark:from-[color:var(--s2e-night-1,#090e1a)] dark:via-[color:var(--s2e-night-2,#0d172e)] dark:to-[color:var(--s2e-night-3,#0c1c38)] px-6 py-7 shadow-sm border border-sky-200/90 dark:border-slate-800 sm:px-8">
       {/* decorative glow */}
-      <div className="pointer-events-none absolute -right-16 -top-16 size-64 rounded-full bg-brand-gold/10 blur-3xl" />
-      <div className="pointer-events-none absolute -bottom-10 left-1/3 size-48 rounded-full bg-brand-gold/5 blur-2xl" />
+      <div className="pointer-events-none absolute -right-16 -top-16 size-64 rounded-full bg-sky-300/25 dark:bg-sky-400/15 blur-3xl" />
+      <div className="pointer-events-none absolute -bottom-10 left-1/3 size-48 rounded-full bg-blue-300/20 dark:bg-blue-400/10 blur-2xl" />
 
       <div className="relative flex flex-col gap-6 sm:flex-row sm:items-center">
         {/* Book cover */}
         <div className="w-24 shrink-0 sm:w-28">
-          <div className="overflow-hidden rounded-xl shadow-xl ring-2 ring-brand-gold/30">
+          <div className="overflow-hidden rounded-xl shadow-lg ring-2 ring-sky-200 dark:ring-sky-500/30">
             <BookCover
               short={book.short}
               id={book.id}
@@ -1097,24 +1240,24 @@ function FeaturedBookBanner({ book, onRead }: { book: LibraryBook; onRead: () =>
         {/* Copy */}
         <div className="min-w-0 flex-1">
           <div className="mb-2 flex flex-wrap items-center gap-2">
-            <span className="flex items-center gap-1.5 rounded-full bg-brand-gold/20 px-3 py-0.5 text-xs font-bold text-brand-gold">
+            <span className="flex items-center gap-1.5 rounded-full bg-sky-100 dark:bg-sky-500/20 border border-sky-200 dark:border-sky-500/30 px-3 py-0.5 text-xs font-bold text-sky-700 dark:text-sky-300">
               <Sparkles className="size-3" /> Featured · Start here
             </span>
-            <span className="rounded-full bg-white/10 px-3 py-0.5 text-xs font-medium text-white/70">
-              {book.chapters} chapters · {book.pages} pages
+            <span className="rounded-full bg-white dark:bg-white/10 border border-sky-200/80 dark:border-white/15 px-3 py-0.5 text-xs font-medium text-slate-600 dark:text-white/70">
+              {lengthLabel(getDocumentFormat(book.pdfUrl), book.pages)}
             </span>
           </div>
 
-          <h2 className="font-serif text-xl font-bold text-white sm:text-2xl">{book.name}</h2>
-          <p className="mt-1.5 max-w-lg text-sm text-white/60">{book.description}</p>
+          <h2 className="font-serif text-xl font-bold text-slate-900 dark:text-white sm:text-2xl">{book.name}</h2>
+          <p className="mt-1.5 max-w-lg text-sm text-slate-600 dark:text-slate-300">{book.description}</p>
 
           {/* Earn callout */}
           <div className="mt-4 flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2 rounded-xl border border-brand-gold/30 bg-brand-gold/10 px-3 py-2">
-              <Zap className="size-4 shrink-0 text-brand-gold" />
-              <span className="text-xs font-semibold text-white">
-                Read <strong className="text-brand-gold">10 hours</strong> across any books → earn{" "}
-                <strong className="text-brand-gold">100 ETB</strong> cash
+            <div className="flex items-center gap-2 rounded-xl border border-sky-200 dark:border-sky-500/30 bg-white/90 dark:bg-sky-500/10 px-3 py-2">
+              <Zap className="size-4 shrink-0 text-sky-600 dark:text-sky-400" />
+              <span className="text-xs font-semibold text-slate-700 dark:text-white">
+                Read <strong className="text-sky-700 dark:text-sky-300">10 hours</strong> across any books → earn{" "}
+                <strong className="text-emerald-600 dark:text-emerald-400">100 ETB</strong> cash
               </span>
             </div>
           </div>
@@ -1125,12 +1268,12 @@ function FeaturedBookBanner({ book, onRead }: { book: LibraryBook; onRead: () =>
           <button
             type="button"
             onClick={onRead}
-            className="flex items-center gap-2 rounded-xl bg-brand-gold px-5 py-3 text-sm font-bold text-white shadow-md transition hover:brightness-110 active:scale-95"
+            className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 px-5 py-3 text-sm font-bold text-white shadow-md shadow-sky-500/20 transition hover:brightness-110 active:scale-95 cursor-pointer"
           >
             <BookOpen className="size-4" />
             Open PDF now
           </button>
-          <p className="text-center text-[11px] text-white/40 sm:text-right">
+          <p className="text-center text-[11px] text-slate-500 dark:text-white/40 sm:text-right">
             Opens inline · no download needed
           </p>
         </div>

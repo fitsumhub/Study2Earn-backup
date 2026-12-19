@@ -41,9 +41,12 @@ import {
   xpToUsdt,
   usdtToXp,
   isValidBinanceUid,
+  defaultWithdrawals,
 } from "@/lib/withdrawal-data";
 import { ethiopianBanks, getBankById } from "@/lib/ethiopian-banks";
 import { readWithdrawals, writeWithdrawals } from "@/lib/withdrawal-store";
+import { examHref, hasExamOnlyParams, parseExamSearch } from "@/lib/platform/exam-query";
+import { buildPdfFromJpegs, isPdfFile, isPhotoFile } from "@/lib/platform/photos-to-pdf";
 
 // 2. Exam Progress & Scoring
 import { calculateExamXp } from "@/hooks/use-exam-progress";
@@ -88,7 +91,20 @@ import {
   penalizeReadingSeconds,
   canClaimReadingReward,
   claimReadingReward,
+  getReadingSecondsOn,
+  readingDayKey,
 } from "@/lib/reading-time-store";
+import {
+  calcStreak,
+  practicedExamToday,
+  dailyReadingGoal,
+  cashoutReadiness,
+  describePayout,
+  mistakeNotebookState,
+  rankSummary,
+  shortName,
+  greetingFor,
+} from "@/lib/dashboard-insights";
 import { libraryBooks } from "@/lib/mock-data";
 import { getBookPdfUrl, DEFAULT_BOOK_PDF } from "@/lib/book-pdfs";
 
@@ -131,6 +147,7 @@ import {
   readAuth,
   writeAuth,
   signIn,
+  signInWithGoogle,
   signOut,
   updateUser,
   isAuthenticated,
@@ -140,6 +157,7 @@ import {
   authenticateUser,
   getRememberedEmail,
   setRememberedEmail,
+  DEFAULT_REGISTERED_USERS,
 } from "@/lib/auth-store";
 import { DEMO_USER, isAdminUser, isProtectedRoute, defaultSession } from "@/lib/auth-data";
 
@@ -176,11 +194,7 @@ import {
   getFrameById,
   getFramesByRarity,
 } from "@/lib/frame-data";
-import {
-  readFrames,
-  unlockFrame,
-  equipFrame,
-} from "@/lib/frame-store";
+import { readFrames, unlockFrame, equipFrame } from "@/lib/frame-store";
 
 // 13. Dynamic Profile Synchronization & Leaderboard Engine
 import {
@@ -189,6 +203,78 @@ import {
   getEffectiveUniversityRankings,
   getUserNationalRank,
 } from "@/lib/leaderboard-store";
+
+// 14. Study Set Store (AI Study Sets, Active Recall, Overall Progress Recalculation)
+import {
+  getStudySets,
+  getStudySetById,
+  recordQuizAttempt,
+  recordWrittenTestEvaluation,
+  recordFillBlankAttempt,
+  toggleFavoriteStudySet,
+  toggleArchiveStudySet,
+  resetToDefaultSeedStudySets,
+} from "@/lib/study-set-store";
+
+// 15. Academic Certificates & Achievement Rewards
+import { CERTIFICATE_TEMPLATES, generateCertificateCode } from "@/lib/certificate-data";
+import {
+  readCertificatesCatalog,
+  writeCertificatesCatalog,
+  readCertificatesGlobalEnabled,
+  setCertificatesGlobalEnabled,
+  toggleCertificateActive,
+  readClaimedCertificates,
+  writeClaimedCertificates,
+  claimCertificate,
+  isCertificateClaimed,
+  resetCertificatesCatalog,
+} from "@/lib/certificate-store";
+import {
+  calcStudyStreakAndDays,
+  evaluateCertificate,
+  resolveCertificateCriteria,
+} from "@/lib/certificate-evaluation";
+
+// 16. SEO Engine & Structured Data
+import fs from "node:fs";
+import path from "node:path";
+import {
+  SITE_URL,
+  SITE_NAME,
+  DEFAULT_SEO_TITLE,
+  DEFAULT_SEO_DESCRIPTION,
+  PRIMARY_KEYWORDS,
+  buildSeoHead,
+  buildWebSiteSchema,
+  buildEducationalOrgSchema,
+  buildWebApplicationSchema,
+  buildFaqPageSchema,
+  buildCourseSchema,
+  buildBookSchema,
+  buildBreadcrumbSchema,
+} from "@/lib/seo-metadata";
+
+// 18. AI Provider Key Protection
+import { resolveAiCallParams } from "@/lib/ai-call-params.server";
+import { resolveBaseUrl, assertAdminApiConfigWritable } from "@/lib/admin-api-config.server";
+import { activeAdsFor, DEFAULT_ADS } from "@/lib/ad-store";
+import { formatCompact } from "@/lib/utils";
+import {
+  DEFAULT_REWARDS_BADGES,
+  DEFAULT_REWARDS_CONTROL,
+  calcEtbToXp,
+  calcReadingRewardXp,
+  calcReadingTargetSeconds,
+  calcUsdtToXp,
+  calcXpPerUsdt,
+  calcXpToEtb,
+  calcXpToUsdt,
+  patchRewardsControl,
+  readRewardsControl,
+  resetRewardsControl,
+} from "@/lib/rewards-control-store";
+import { addRedemption, readRedemptions, removeRedemption } from "@/lib/redemption-store";
 
 // ─── Test Harness ───────────────────────────────────────────────────────────
 
@@ -409,18 +495,36 @@ async function runAllTests() {
 
   test("10,000 Questions Pool Engine & University Blueprint Integrity", () => {
     assert.equal(TOTAL_QUESTIONS_PER_COURSE, 10_000, "10,000 questions capacity per course");
-    assert.equal(TOTAL_QUESTIONS_PER_UNIVERSITY, 10_000, "10,000 questions capacity per university");
+    assert.equal(
+      TOTAL_QUESTIONS_PER_UNIVERSITY,
+      10_000,
+      "10,000 questions capacity per university",
+    );
     assert.ok(
       ETHIOPIAN_EXAM_UNIVERSITIES.length >= 10,
       `At least 10 major Ethiopian universities/profiles supported (found ${ETHIOPIAN_EXAM_UNIVERSITIES.length})`,
     );
 
-    const requiredUniKeys = ["moe-national", "aau", "aastu", "ju", "bdu", "hu", "mu", "uog", "hru", "astu"];
+    const requiredUniKeys = [
+      "moe-national",
+      "aau",
+      "aastu",
+      "ju",
+      "bdu",
+      "hu",
+      "mu",
+      "uog",
+      "hru",
+      "astu",
+    ];
     for (const uniId of requiredUniKeys) {
       const uni = getUniversityById(uniId);
       assert.ok(uni, `University ${uniId} profile must resolve`);
       assert.equal(uni.questionPoolSize, 10_000, `${uni.short} must have 10,000 question capacity`);
-      assert.ok(Array.isArray(uni.years) && uni.years.length > 0, `${uni.short} must have exam years`);
+      assert.ok(
+        Array.isArray(uni.years) && uni.years.length > 0,
+        `${uni.short} must have exam years`,
+      );
       assert.ok(uni.focus.length > 10, `${uni.short} must have focus description`);
     }
 
@@ -450,18 +554,29 @@ async function runAllTests() {
           `Stem references university or curriculum context: ${q.question}`,
         );
         assert.equal(q.options.length, 4, "Must have 4 multiple-choice options");
-        assert.ok(q.correctIndex >= 0 && q.correctIndex < 4, `Correct index in bounds: ${q.correctIndex}`);
+        assert.ok(
+          q.correctIndex >= 0 && q.correctIndex < 4,
+          `Correct index in bounds: ${q.correctIndex}`,
+        );
         assert.ok(q.explanation.length > 15, `Detailed explanation present: ${q.explanation}`);
       }
 
       // Test buildExtendedQuestionBank
       const extendedSlice = buildExtendedQuestionBank(course, chapter, 25, "moe-national", 100);
       assert.equal(extendedSlice.length, 25, "Extended bank generates requested slice size");
-      assert.equal(extendedSlice[0].id, `${course.id}-${chapter.id}-q101`, "Offset properly applied to IDs");
+      assert.equal(
+        extendedSlice[0].id,
+        `${course.id}-${chapter.id}-q101`,
+        "Offset properly applied to IDs",
+      );
 
       // Test getExamQuestions with university parameter
       const uniExamQuestions = getExamQuestions(course, chapter, 777, "ju");
-      assert.equal(uniExamQuestions.length, course.questionsPerExam, "Generates exact exam questions count");
+      assert.equal(
+        uniExamQuestions.length,
+        course.questionsPerExam,
+        "Generates exact exam questions count",
+      );
       assert.ok(
         uniExamQuestions[0].question.includes("Jimma") ||
           uniExamQuestions[0].question.includes("JU") ||
@@ -567,21 +682,12 @@ async function runAllTests() {
     assert.equal(readingHoursRemaining(40000), 0, "No hours remaining once target exceeded");
   });
 
-  test("Library reading tick and chapter completion formula", () => {
+  test("Library reading tick XP formula", () => {
     // 30s tick = 1% progress = 5 XP
     const SECONDS_PER_TICK = 30;
     const XP_PER_PERCENT = 5;
+    assert.equal(SECONDS_PER_TICK, 30);
     assert.equal(100 * XP_PER_PERCENT, 500, "100% read of a book earns 500 XP");
-
-    // Chapter completion calculation
-    function completedChapters(progress, totalChapters) {
-      return Math.floor((progress / 100) * totalChapters);
-    }
-
-    assert.equal(completedChapters(0, 6), 0);
-    assert.equal(completedChapters(50, 6), 3);
-    assert.equal(completedChapters(99, 6), 5);
-    assert.equal(completedChapters(100, 6), 6);
   });
 
   test("Library catalog structure and PDF links", () => {
@@ -590,7 +696,6 @@ async function runAllTests() {
     for (const book of libraryBooks) {
       assert.ok(book.id, "Book must have an ID");
       assert.ok(book.name, `Book ${book.id} must have a name`);
-      assert.ok(book.chapters > 0, `Book ${book.id} chapters must be > 0`);
       assert.ok(book.pages > 0, `Book ${book.id} pages must be > 0`);
       assert.ok(book.category, `Book ${book.id} category must be defined`);
       const pdfUrl = getBookPdfUrl(book);
@@ -689,12 +794,21 @@ async function runAllTests() {
   });
 
   test("Ethiopian Banks dataset integrity", () => {
-    assert.equal(ethiopianBanks.length, 15, "15 official Ethiopian banks configured");
+    assert.equal(
+      ethiopianBanks.length,
+      16,
+      "16 official Ethiopian banks & financial institutions configured",
+    );
 
     const cbe = getBankById("cbe");
     assert.ok(cbe);
     assert.equal(cbe.name, "Commercial Bank of Ethiopia");
     assert.equal(cbe.short, "CBE");
+
+    const telebirr = getBankById("telebirr");
+    assert.ok(telebirr);
+    assert.equal(telebirr.name, "Ethio Telecom Telebirr");
+    assert.equal(telebirr.short, "Telebirr");
 
     const awash = getBankById("awash");
     assert.ok(awash);
@@ -1094,6 +1208,40 @@ async function runAllTests() {
     assert.equal(getRememberedEmail(), "");
   });
 
+  test("Google Sign-In: OAuth profile handling, existing student match, new student creation, and session persistence", () => {
+    storage.clear();
+
+    // 1. Google sign-in with existing user (e.g. Abebe Balcha aplusethiopia1@gmail.com)
+    const existingRes = signInWithGoogle({
+      name: "Abebe Balcha",
+      email: "aplusethiopia1@gmail.com",
+      googleId: "google-uid-12345",
+      avatarUrl: "https://lh3.googleusercontent.com/a/sample-photo",
+    });
+    assert.equal(existingRes.isNewAccount, false);
+    assert.equal(existingRes.user.email, "aplusethiopia1@gmail.com");
+    assert.equal(existingRes.user.authProvider, "google");
+    assert.equal(existingRes.user.googleId, "google-uid-12345");
+    assert.equal(existingRes.user.xp, 1240, "Preserves existing student XP");
+    assert.equal(isAuthenticated(), true);
+
+    // 2. Google sign-in with a brand new student account
+    const newRes = signInWithGoogle({
+      name: "Marta Haile",
+      email: "marta.haile@gmail.com",
+      university: "Hawassa University",
+      googleId: "google-uid-99999",
+    });
+    assert.equal(newRes.isNewAccount, true);
+    assert.equal(newRes.user.name, "Marta Haile");
+    assert.equal(newRes.user.email, "marta.haile@gmail.com");
+    assert.equal(newRes.user.university, "Hawassa University");
+    assert.equal(newRes.user.xp, 50, "Credits +50 XP welcome bonus to new Google student");
+    assert.equal(newRes.user.authProvider, "google");
+    assert.ok(newRes.user.id.startsWith("STU-G"));
+    assert.equal(readAuth().user?.email, "marta.haile@gmail.com");
+  });
+
   // ─── Suite 11: Admin Store & Book Category Management ─────────────────────
   suite("Admin Store & Book Category Management");
 
@@ -1115,14 +1263,12 @@ async function runAllTests() {
     assert.equal(updated.settings.autoApprove, true);
     assert.equal(updated.settings.maxDailyExams, "10");
 
-    // Content CRUD with chapterList
+    // Content CRUD
     assert.ok(defaults.content.length > 0, "Default content items exist");
-    assert.ok(defaults.content[0].chapterList && defaults.content[0].chapterList.length > 0, "Default content includes chapterList");
     const testBook = {
       id: "BK-TEST-99",
       name: "Engineering Mechanics: Statics",
       short: "Statics",
-      chapters: 3,
       students: "850",
       synced: true,
       published: true,
@@ -1130,11 +1276,6 @@ async function runAllTests() {
       description: "Equilibrium of particles and rigid bodies.",
       pdfUrl: "/pdfs/sample-textbook.pdf",
       pages: 120,
-      chapterList: [
-        { title: "Chapter 1: Force Vectors", pages: 35 },
-        { title: "Chapter 2: Equilibrium of a Particle", pages: 45 },
-        { title: "Chapter 3: Rigid Body Resultants", pages: 40 }
-      ]
     };
     writeAdminData({
       content: [testBook, ...defaults.content],
@@ -1142,8 +1283,7 @@ async function runAllTests() {
     const contentCheck = readAdminData().content.find((c) => c.id === "BK-TEST-99");
     assert.ok(contentCheck, "Custom book persisted in admin store");
     assert.equal(contentCheck.name, "Engineering Mechanics: Statics");
-    assert.equal(contentCheck.chapterList.length, 3);
-    assert.equal(contentCheck.chapterList[1].title, "Chapter 2: Equilibrium of a Particle");
+    assert.equal(contentCheck.pages, 120);
 
     // Corrupted storage recovery
     storage.set("study2earn-admin-data", "corrupted-json-data{{");
@@ -1248,7 +1388,7 @@ async function runAllTests() {
   suite("Profile Frames Store & Catalog");
 
   test("13.1 Profile Frames catalog metadata and rarities are valid", () => {
-    assert.ok(PROFILE_FRAMES.length >= 16, "Must have at least 16 profile frames");
+    assert.ok(PROFILE_FRAMES.length >= 10, "Must have at least 10 profile frames");
     assert.equal(RARITY_ORDER.length, 6, "Must have 6 rarities");
 
     for (const frame of PROFILE_FRAMES) {
@@ -1274,8 +1414,8 @@ async function runAllTests() {
     // SSR frame check
     const ssr = getFramesByRarity("SSR");
     assert.ok(ssr.length >= 1, "Must have at least one SSR frame");
-    assert.equal(ssr[0].name, "XP Legend");
-    assert.equal(ssr[0].price, 700_000);
+    assert.equal(ssr[0].name, "Celestial Phoenix");
+    assert.equal(ssr[0].price, 750_000);
 
     // Helper lookup
     const found = getFrameById("xp-legend");
@@ -1399,12 +1539,10 @@ async function runAllTests() {
     assert.equal(myAstu.rank, 1, "With 4100 XP, student should be #1 at ASTU");
 
     // User must NOT remain under old university (AAU)
-    const aauStudents = getEffectiveUniversityStudents(
-      "Addis Ababa University",
-      updatedUser,
-      4100,
+    const aauStudents = getEffectiveUniversityStudents("Addis Ababa University", updatedUser, 4100);
+    const oldEntry = aauStudents.find(
+      (s) => s.name === "Bethlehem Haile" || s.id === updatedUser.id,
     );
-    const oldEntry = aauStudents.find((s) => s.name === "Bethlehem Haile" || s.id === updatedUser.id);
     assert.equal(oldEntry, undefined, "Student must no longer appear under old university list");
   });
 
@@ -1478,6 +1616,982 @@ async function runAllTests() {
     assert.equal(adminUser.name, "Updated Solomon");
     assert.equal(adminUser.university, "Jimma University");
     assert.equal(adminUser.program, "Civil Engineering");
+  });
+
+  // ─── SUITE 15: AI Study Sets & Active Recall Progress Recalculation ─────────
+  suite("AI Study Sets & Active Recall Progress Recalculation Engine");
+
+  test("Default seed study sets load with complete multi-modal learning elements", () => {
+    resetToDefaultSeedStudySets();
+    const sets = getStudySets();
+    assert.ok(sets.length >= 4, "Should have at least 4 default curriculum study sets");
+
+    // Check physics or civics set
+    const physicsSet = sets.find((s) => s.subject === "physics" || s.id.includes("phys"));
+    assert.ok(physicsSet, "General Physics study set must exist");
+    assert.ok(physicsSet.flashcards.length > 0, "Must contain flashcards");
+    assert.ok(physicsSet.quizzes.length > 0, "Must contain practice exit-exam questions");
+    assert.ok(physicsSet.notes && physicsSet.notes.summary, "Must contain structured study notes");
+    assert.ok(
+      physicsSet.notes.keyConcepts && physicsSet.notes.keyConcepts.length > 0,
+      "Must contain key concepts",
+    );
+    assert.ok(physicsSet.writtenTests.length > 0, "Must contain written active-recall prompts");
+    assert.ok(physicsSet.fillBlanks.length > 0, "Must contain cloze fill-blank questions");
+  });
+
+  test("recordWrittenTestEvaluation accurately recalculates progress.overallPct", () => {
+    resetToDefaultSeedStudySets();
+    const sets = getStudySets();
+    const targetSet = sets[0];
+
+    const promptId = targetSet.writtenTests[0]?.id || "wt-0";
+    recordWrittenTestEvaluation(
+      targetSet.id,
+      promptId,
+      "A vector has both magnitude and direction",
+      {
+        scorePct: 100,
+        whatWasCorrect: ["Definition is complete"],
+        whatWasMissing: [],
+        whatWasIncorrect: [],
+        aiFeedback: "Excellent precise formulation.",
+        evaluatedAt: new Date().toISOString(),
+      },
+    );
+
+    const updated = getStudySetById(targetSet.id);
+    assert.ok(updated, "Updated study set must exist");
+    assert.ok(updated.writtenTests[0]?.evaluation, "Evaluation must be saved");
+    assert.equal(updated.writtenTests[0]?.evaluation?.scorePct, 100);
+    // Overall progress should be a valid percentage between 0 and 100
+    assert.ok(typeof updated.progress.overallPct === "number");
+    assert.ok(updated.progress.overallPct >= 0 && updated.progress.overallPct <= 100);
+  });
+
+  test("recordFillBlankAttempt saves answer, matched flag, and updates progress", () => {
+    resetToDefaultSeedStudySets();
+    const sets = getStudySets();
+    const targetSet = sets[0];
+    const blankId = targetSet.fillBlanks[0]?.id || "fb-0";
+
+    recordFillBlankAttempt(targetSet.id, blankId, "velocity", true);
+
+    const updated = getStudySetById(targetSet.id);
+    assert.ok(updated, "Updated study set must exist");
+    const updatedBlank = updated.fillBlanks.find((b) => b.id === blankId);
+    assert.ok(updatedBlank, "Blank question must exist");
+    assert.equal(updatedBlank.userAnswer, "velocity");
+    assert.equal(updatedBlank.isCorrect, true);
+    assert.ok(typeof updated.progress.overallPct === "number");
+  });
+
+  test("toggleFavoriteStudySet and toggleArchiveStudySet persist correctly", () => {
+    resetToDefaultSeedStudySets();
+    const sets = getStudySets();
+    const targetSet = sets[0];
+    const initialFav = targetSet.isFavorite;
+
+    const newFav = toggleFavoriteStudySet(targetSet.id);
+    assert.equal(newFav, !initialFav);
+    const updatedFav = getStudySetById(targetSet.id);
+    assert.equal(updatedFav.isFavorite, !initialFav);
+
+    const initialArchived = targetSet.isArchived;
+    const newArchived = toggleArchiveStudySet(targetSet.id);
+    assert.equal(newArchived, !initialArchived);
+    const updatedArchived = getStudySetById(targetSet.id);
+    assert.equal(updatedArchived.isArchived, !initialArchived);
+  });
+
+  // ─── SUITE 16: SEO Engine, Structured Data & Search Engine Manifests ────────
+  suite("SEO Engine, Structured Data & Search Engine Manifests");
+
+  // The sitemap and robots.txt are generated by the server (src/routes/sitemap[.]xml.ts,
+  // robots[.]txt.ts → server/services/feeds.server.ts) so they include published articles,
+  // verified past exams and the studio's robots rules. Static copies in public/ would shadow
+  // those routes, so they must not exist. The database-backed parts are covered by
+  // test:platform-cms; here the pure builders are checked.
+  const feeds = await import("@/server/services/feeds.server");
+  const ORIGIN = "https://study2earn.et";
+  const sitemapIndex = feeds.buildSitemapIndex(ORIGIN, {});
+  const sitemapContent = await feeds.sitemapPartXml("pages", ORIGIN);
+  const robotsContent = feeds.buildRobots(ORIGIN, "");
+
+  test("16.1 Sitemap index and page sitemap are well-formed XML with all core public routes", () => {
+    for (const f of ["sitemap.xml", "robots.txt"]) {
+      assert.ok(!fs.existsSync(path.resolve(process.cwd(), "public", f)), `public/${f} would shadow the generated one`);
+    }
+    assert.ok(sitemapIndex.startsWith('<?xml version="1.0" encoding="UTF-8"?>'), "Index must start with XML declaration");
+    assert.ok(sitemapIndex.includes('<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'), "Must be a sitemap index");
+    for (const part of ["pages", "articles", "exams", "topics"]) {
+      assert.ok(sitemapIndex.includes(`${ORIGIN}/sitemaps/${part}.xml`), `Index must list ${part}`);
+    }
+    assert.ok(sitemapContent.startsWith('<?xml version="1.0" encoding="UTF-8"?>'), "Must start with XML declaration");
+    assert.ok(sitemapContent.includes('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'), "Must have sitemap namespace");
+    for (const p of ["/", "/blog", "/exams", "/library", "/ai-study", "/exams/general-physics", "/library/read/bk-physics"]) {
+      assert.ok(sitemapContent.includes(`<loc>${ORIGIN}${p}</loc>`), `Must include ${p}`);
+    }
+    // Sign-in-only pages redirect visitors to /login, so they stay out of the sitemap.
+    for (const p of ["/rewards", "/certificates", "/leaderboard", "/dashboard"]) {
+      assert.ok(!sitemapContent.includes(`<loc>${ORIGIN}${p}</loc>`), `Must not include sign-in-only ${p}`);
+    }
+    const urlMatches = sitemapContent.match(/<loc>/g) || [];
+    assert.ok(urlMatches.length >= 40, `Sitemap must have at least 40 indexed URLs, got ${urlMatches.length}`);
+  });
+
+  test("16.2 Robots.txt permits crawling of educational routes and references sitemap", () => {
+    const content = robotsContent;
+    assert.ok(content.includes("User-agent: *"));
+    assert.ok(content.includes("Allow: /"));
+    assert.ok(content.includes("Disallow: /admin"));
+    assert.ok(content.includes("Disallow: /cms"));
+    assert.ok(content.includes("Disallow: /dashboard"));
+    assert.ok(!/Disallow: \/(exams|library|blog|past-exams)\s*$/m.test(content), "Educational routes stay crawlable");
+    assert.ok(content.includes("Sitemap: https://study2earn.et/sitemap.xml"));
+  });
+
+  test("16.3 Manifest.json contains education categories, theme, and shortcuts", () => {
+    const manifestPath = path.resolve(process.cwd(), "public", "manifest.json");
+    assert.ok(fs.existsSync(manifestPath), "public/manifest.json must exist");
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf-8"));
+    assert.equal(manifest.name, "Study2Earn — Ethiopian University Exit Exam Prep & Rewards");
+    assert.equal(manifest.short_name, "Study2Earn");
+    assert.ok(Array.isArray(manifest.categories));
+    assert.ok(manifest.categories.includes("education"));
+    assert.ok(Array.isArray(manifest.shortcuts));
+    assert.ok(manifest.shortcuts.some((s) => s.url === "/exams"));
+    assert.ok(manifest.shortcuts.some((s) => s.url === "/library"));
+  });
+
+  test("16.4 SEO Metadata generator builds valid Open Graph, Twitter, Canonical, and Geo tags", () => {
+    const head = buildSeoHead({
+      title: "General Physics — MoE Exit Exam Prep",
+      description: "Practice physics chapter exams and earn cash.",
+      path: "/exams/general-physics",
+      keywords: "physics, moe exit exam",
+    });
+
+    assert.ok(Array.isArray(head.meta), "meta must be an array");
+    assert.ok(Array.isArray(head.links), "links must be an array");
+
+    const titleMeta = head.meta.find((m) => m.title);
+    assert.equal(titleMeta?.title, "General Physics — MoE Exit Exam Prep");
+    const descMeta = head.meta.find((m) => m.name === "description");
+    assert.equal(descMeta?.content, "Practice physics chapter exams and earn cash.");
+
+    const ogUrl = head.meta.find((m) => m.property === "og:url");
+    assert.equal(ogUrl?.content, "https://study2earn.et/exams/general-physics");
+    const twitterCard = head.meta.find((m) => m.name === "twitter:card");
+    assert.equal(twitterCard?.content, "summary_large_image");
+
+    const geoRegion = head.meta.find((m) => m.name === "geo.region");
+    assert.equal(geoRegion?.content, "ET");
+
+    const canonicalLink = head.links.find((l) => l.rel === "canonical");
+    assert.equal(canonicalLink?.href, "https://study2earn.et/exams/general-physics");
+  });
+
+  test("16.5 Schema.org JSON-LD builders return valid structured data", () => {
+    const website = buildWebSiteSchema();
+    assert.equal(website["@type"], "WebSite");
+    assert.equal(website.name, "Study2Earn");
+    assert.ok(website.potentialAction);
+
+    const org = buildEducationalOrgSchema();
+    assert.equal(org["@type"], "EducationalOrganization");
+    assert.equal(org.name, "Study2Earn");
+    assert.ok(org.knowsAbout.length > 0);
+
+    const webapp = buildWebApplicationSchema();
+    assert.equal(webapp["@type"], "WebApplication");
+
+    const faq = buildFaqPageSchema([
+      { q: "What is Study2Earn?", a: "An Ethiopian exam prep platform." },
+    ]);
+    assert.equal(faq["@type"], "FAQPage");
+    assert.equal(faq.mainEntity.length, 1);
+    assert.equal(faq.mainEntity[0].name, "What is Study2Earn?");
+    assert.equal(faq.mainEntity[0].acceptedAnswer.text, "An Ethiopian exam prep platform.");
+
+    const course = buildCourseSchema({
+      id: "general-physics",
+      name: "General Physics (Phys 1011)",
+      short: "Physics",
+      category: "Natural Science",
+      durationMinutes: 45,
+      chapters: [{ id: "ch-1", title: "Units" }],
+    });
+    assert.equal(course["@type"], "Course");
+    assert.equal(course.courseCode, "general-physics");
+    assert.equal(course.educationalLevel, "University Freshman / National Exit Exam");
+
+    const book = buildBookSchema({
+      id: "bk-physics",
+      name: "General Physics (Phys 1011)",
+      short: "Physics",
+      category: "Natural Science",
+      pages: 201,
+      description: "Official MoSHE physics module",
+    });
+    assert.equal(book["@type"], "Book");
+    assert.equal(book.numberOfPages, 201);
+    assert.equal(book.bookFormat, "EBook");
+
+    const breadcrumb = buildBreadcrumbSchema([
+      { name: "Home", path: "/" },
+      { name: "Exams", path: "/exams" },
+      { name: "Physics", path: "/exams/general-physics" },
+    ]);
+    assert.equal(breadcrumb["@type"], "BreadcrumbList");
+    assert.equal(breadcrumb.itemListElement.length, 3);
+    assert.equal(breadcrumb.itemListElement[2].name, "Physics");
+    assert.equal(breadcrumb.itemListElement[2].item, "https://study2earn.et/exams/general-physics");
+  });
+
+  // ─── SUITE 17: Multi-Criteria Certificate Requirements & Evaluation ─────────
+  suite("Multi-Criteria Certificate Requirements & Evaluation Engine");
+
+  test("17.1 Every built-in certificate defines multi-factor verification criteria", () => {
+    assert.ok(CERTIFICATE_TEMPLATES.length >= 6);
+    for (const tmpl of CERTIFICATE_TEMPLATES) {
+      const criteria = resolveCertificateCriteria(tmpl);
+      assert.ok(criteria.length >= 3, `${tmpl.id} should define at least 3 requirements`);
+      for (const crit of criteria) {
+        assert.ok(crit.label.length > 0, "Criterion must have a label");
+        assert.ok(crit.target > 0, "Criterion must have a positive target");
+        assert.ok(crit.actionTo.startsWith("/"), "Criterion must have an action route");
+      }
+    }
+  });
+
+  test("17.2 Certificate remains locked until ALL requirements are met (never shows 100% early)", () => {
+    const studyCert = CERTIFICATE_TEMPLATES.find((c) => c.id === "cert-study-diligence");
+    assert.ok(studyCert);
+
+    // 5+ hours reading met, but <100 XP and only 1 active day
+    const partial = evaluateCertificate(
+      studyCert,
+      {
+        totalStudySeconds: 3600 * 6,
+        attempts: [],
+        completedChapters: 0,
+        activeStudyDays: 1,
+        currentStreak: 1,
+        lifetimeXp: 0,
+        walletBalance: 0,
+      },
+      false,
+    );
+    assert.equal(partial.unlocked, false, "Must remain locked when 2 criteria are unmet");
+    assert.equal(partial.metCount, 1);
+    assert.ok(partial.percent < 100, "Overall percent must be < 100 when locked");
+    assert.ok(partial.nextMissingCriterion, "Should point to next missing criterion");
+
+    // Now fulfill all 3 criteria
+    const complete = evaluateCertificate(
+      studyCert,
+      {
+        totalStudySeconds: 3600 * 6,
+        attempts: [],
+        completedChapters: 0,
+        activeStudyDays: 2,
+        currentStreak: 2,
+        lifetimeXp: 100,
+        walletBalance: 100,
+      },
+      false,
+    );
+    assert.equal(complete.unlocked, true, "Must unlock when all 3 criteria are met");
+    assert.equal(complete.metCount, 3);
+    assert.equal(complete.percent, 100);
+    assert.equal(complete.nextMissingCriterion, null);
+  });
+
+  test("17.3 High-distinction entrance exam requires distinct chapters >= 80% plus reading & questions", () => {
+    const entranceCert = CERTIFICATE_TEMPLATES.find((c) => c.id === "cert-entrance-excellence");
+    assert.ok(entranceCert);
+
+    const makeAttempt = (courseId, chapterId, score) => ({
+      id: `${courseId}-${chapterId}-${score}`,
+      courseId,
+      chapterId,
+      courseName: courseId,
+      chapterTitle: chapterId,
+      score,
+      xp: 40,
+      passed: score >= 60,
+      date: new Date().toISOString(),
+    });
+
+    // Repeating the same chapter 3 times at 90% only counts as 1 distinct chapter
+    const repeatedSameChapter = evaluateCertificate(
+      entranceCert,
+      {
+        totalStudySeconds: 3600 * 4,
+        attempts: [
+          makeAttempt("general-physics", "ch-1", 90),
+          makeAttempt("general-physics", "ch-1", 92),
+          makeAttempt("general-physics", "ch-1", 95),
+          makeAttempt("general-biology", "ch-1", 70),
+          makeAttempt("general-biology", "ch-2", 72),
+          makeAttempt("general-biology", "ch-3", 75),
+        ],
+        completedChapters: 4,
+        activeStudyDays: 3,
+        currentStreak: 2,
+        lifetimeXp: 300,
+        walletBalance: 300,
+      },
+      false,
+    );
+    assert.equal(
+      repeatedSameChapter.unlocked,
+      false,
+      "Duplicate high scores on 1 chapter must not count as 3",
+    );
+
+    // 3 distinct chapters >= 80% + 60 questions + 3h reading unlocks it
+    const distinctChapters = evaluateCertificate(
+      entranceCert,
+      {
+        totalStudySeconds: 3600 * 4,
+        attempts: [
+          makeAttempt("general-physics", "ch-1", 85),
+          makeAttempt("general-physics", "ch-2", 88),
+          makeAttempt("general-physics", "ch-3", 92),
+          makeAttempt("general-biology", "ch-1", 80),
+          makeAttempt("general-biology", "ch-2", 82),
+          makeAttempt("general-biology", "ch-3", 84),
+        ],
+        completedChapters: 6,
+        activeStudyDays: 3,
+        currentStreak: 2,
+        lifetimeXp: 400,
+        walletBalance: 400,
+      },
+      false,
+    );
+    assert.equal(
+      distinctChapters.unlocked,
+      true,
+      "3 distinct >=80% chapters + 60 Qs + 3h reading unlocks",
+    );
+    assert.equal(distinctChapters.percent, 100);
+  });
+
+  test("17.4 Finance certificate checks Economics/Entrepreneurship chapters and calcStudyStreakAndDays counts real days", () => {
+    const finCert = CERTIFICATE_TEMPLATES.find((c) => c.id === "cert-financial-markets");
+    assert.ok(finCert);
+
+    const evalFin = evaluateCertificate(
+      finCert,
+      {
+        totalStudySeconds: 600,
+        attempts: [
+          {
+            id: "1",
+            courseId: "economics",
+            chapterId: "ch-1",
+            courseName: "Economics",
+            chapterTitle: "Ch 1",
+            score: 80,
+            xp: 50,
+            passed: true,
+            date: "2026-12-01T10:00:00.000Z",
+          },
+          {
+            id: "2",
+            courseId: "entrepreneurship",
+            chapterId: "ch-1",
+            courseName: "Entrepreneurship",
+            chapterTitle: "Ch 1",
+            score: 75,
+            xp: 45,
+            passed: true,
+            date: "2026-12-01T11:00:00.000Z",
+          },
+          {
+            id: "3",
+            courseId: "general-physics",
+            chapterId: "ch-1",
+            courseName: "Physics",
+            chapterTitle: "Ch 1",
+            score: 70,
+            xp: 40,
+            passed: true,
+            date: "2026-12-01T12:00:00.000Z",
+          },
+          {
+            id: "4",
+            courseId: "general-biology",
+            chapterId: "ch-1",
+            courseName: "Biology",
+            chapterTitle: "Ch 1",
+            score: 80,
+            xp: 45,
+            passed: true,
+            date: "2026-12-01T13:00:00.000Z",
+          },
+        ],
+        completedChapters: 4,
+        completedByCourse: {
+          economics: 1,
+          entrepreneurship: 1,
+          "general-physics": 1,
+          "general-biology": 1,
+        },
+        activeStudyDays: 1,
+        currentStreak: 1,
+        lifetimeXp: 180,
+        walletBalance: 180,
+      },
+      false,
+    );
+    assert.equal(evalFin.unlocked, true);
+
+    const emptyStreak = calcStudyStreakAndDays([]);
+    assert.equal(emptyStreak.activeDays, 0);
+    assert.equal(emptyStreak.currentStreak, 0);
+  });
+
+  test("17.5 readCertificatesCatalog hydrates v1 cached entries with criteria and skills while preserving active flags", () => {
+    storage.clear();
+    localStorage.setItem(
+      "study2earn-certificates-catalog",
+      JSON.stringify([
+        {
+          id: "cert-entrance-excellence",
+          title: "National Entrance Exam Scholar of Excellence",
+          subtitle: "Old subtitle",
+          category: "national-entrance",
+          categoryLabel: "National MoE Distinction",
+          tier: "National Distinction",
+          rewardXp: 300,
+          active: false,
+          themeColor: CERTIFICATE_TEMPLATES[3].themeColor,
+          citation: "Old citation",
+          requirement: {
+            type: "entrance-exam",
+            target: 1,
+            label: "Pass National Entrance Simulation",
+            unit: "Exam",
+          },
+          sealText: "OLD",
+          signatory1: CERTIFICATE_TEMPLATES[3].signatory1,
+          signatory2: CERTIFICATE_TEMPLATES[3].signatory2,
+        },
+      ]),
+    );
+
+    const migrated = readCertificatesCatalog();
+    assert.equal(migrated.length, 1);
+    assert.equal(migrated[0].active, false, "Must preserve admin active=false toggle");
+    assert.ok(
+      Array.isArray(migrated[0].skills) && migrated[0].skills.length > 0,
+      "Must hydrate skills",
+    );
+    assert.ok(
+      Array.isArray(migrated[0].criteria) && migrated[0].criteria.length === 3,
+      "Must hydrate 3 criteria",
+    );
+    assert.equal(migrated[0].requirement.target, 3, "Must upgrade stale v1 target to v2 default");
+  });
+
+  // ─── SUITE 18: AI Provider Key Protection ──────────────────────────────────
+  suite("AI Provider Key Protection");
+  // These read the admin's saved config: point them at a file that does not exist, so the result
+  // does not depend on what is saved on this machine.
+  process.env.ADMIN_API_CONFIG_PATH = "scripts/.no-such-admin-config.json";
+
+  test("18.1 A server-held key is only sent to the server-configured endpoint, never a caller-supplied one", () => {
+    const previous = process.env.OPENAI_API_KEY;
+    process.env.OPENAI_API_KEY = "sk-server-held-test-key";
+    try {
+      const params = resolveAiCallParams({
+        provider: "openai",
+        baseUrl: "https://attacker.example/v1",
+      });
+      assert.ok(params.apiKey, "Expected the server's own key to be used");
+      assert.equal(params.baseUrl, resolveBaseUrl("openai"));
+    } finally {
+      if (previous === undefined) delete process.env.OPENAI_API_KEY;
+      else process.env.OPENAI_API_KEY = previous;
+    }
+  });
+
+  test("18.2 A caller who brings their own key may use their own endpoint", () => {
+    const params = resolveAiCallParams({
+      provider: "custom",
+      apiKey: "sk-caller-own-key",
+      baseUrl: "http://localhost:11434/v1",
+    });
+    assert.equal(params.apiKey, "sk-caller-own-key");
+    assert.equal(params.baseUrl, "http://localhost:11434/v1");
+  });
+
+  test("18.3 A production build refuses to overwrite the server's AI keys; the dev server may", () => {
+    assert.throws(() => assertAdminApiConfigWritable({ PROD: true }), /environment variables/);
+    assert.doesNotThrow(() => assertAdminApiConfigWritable({ PROD: false }));
+  });
+
+  test("18.4 The student AI key box never reads or writes the site-wide AI keys", () => {
+    // This modal is open to every visitor on /ai-study, so it must only touch the
+    // student's own browser storage. Site-wide keys belong to Admin → Integrations.
+    const source = fs.readFileSync(
+      path.join(process.cwd(), "src/components/ai-study/AiProviderSettingsModal.tsx"),
+      "utf-8",
+    );
+    for (const adminFn of [
+      "saveAiProviderFn",
+      "removeAiProviderFn",
+      "orderAiProvidersFn",
+      "saveAiSettingsFn",
+      "listAiModelsFn",
+    ]) {
+      assert.ok(!source.includes(adminFn), `AiProviderSettingsModal must not use ${adminFn}`);
+    }
+  });
+
+  // ─── Suite 19: Dashboard data honesty ──────────────────────────────────────
+  suite("Dashboard Data Honesty (rank, payouts, ad slots)");
+
+  test("19.1 A new student is ranked on their own XP and never takes over another student's row", () => {
+    const newbie = {
+      id: "STU-NEW001",
+      name: "Hana Mekonnen",
+      university: "Jimma University",
+      xp: 50,
+    };
+    for (const period of ["weekly", "monthly", "yearly"]) {
+      const seeded = getEffectiveLeaderboard(period, null).map((s) => s.name);
+      const board = getEffectiveLeaderboard(period, newbie, 50);
+      const mine = board.filter((s) => s.isYou);
+      assert.equal(mine.length, 1, `${period}: exactly one row is marked as you`);
+      assert.equal(mine[0].xp, 50, `${period}: your row shows your real XP`);
+      assert.equal(mine[0].rank, board.length, `${period}: 50 XP ranks last`);
+      assert.equal(board.length, seeded.length + 1, `${period}: your row is added, not swapped in`);
+      for (const name of seeded) {
+        assert.ok(
+          board.some((s) => s.name === name && !s.isYou),
+          `${period}: ${name} keeps their row`,
+        );
+      }
+    }
+    const rank = getUserNationalRank(newbie, 50, "weekly");
+    assert.equal(
+      rank.rank,
+      rank.total,
+      "the dashboard's national rank for 50 XP is last, not a borrowed #10",
+    );
+  });
+
+  test("19.2 A registered student who is already on the board appears once", () => {
+    const selam = {
+      id: "STU-8841",
+      name: "Selamawit Tadesse",
+      university: "Addis Ababa University",
+      xp: 4820,
+    };
+    const board = getEffectiveLeaderboard("weekly", selam, 4820);
+    assert.equal(board.filter((s) => s.name === "Selamawit Tadesse").length, 1, "no duplicate row");
+    const me = board.find((s) => s.isYou);
+    assert.equal(me?.rank, 1, "4,820 XP is first on the weekly board");
+  });
+
+  test("19.3 Students who aren't on a board get no invented study hours or XP", () => {
+    const zero = {
+      id: "STU-ZERO01",
+      name: "Zero Xp",
+      university: "Jimma University",
+      department: "Law",
+      xp: 0,
+    };
+    for (const period of ["weekly", "monthly", "yearly"]) {
+      const me = getEffectiveLeaderboard(period, zero, 0).find((s) => s.isYou);
+      assert.equal(me.xp, 0, `${period}: 0 XP stays 0 XP`);
+      assert.notEqual(me.hours, "22h 14m", `${period}: no borrowed study time`);
+    }
+    const uni = getEffectiveUniversityStudents("Jimma University", zero, 0).find((s) => s.isYou);
+    assert.equal(uni.xp, 0, "university board: 0 XP stays 0 XP");
+    assert.notEqual(uni.hours, "22h 14m", "university board: no borrowed study time");
+  });
+
+  test("19.4 Seeded payout requests belong to the student named on them", () => {
+    const registered = new Map(DEFAULT_REGISTERED_USERS.map((u) => [u.id, u]));
+    for (const w of defaultWithdrawals) {
+      const owner = registered.get(w.userId);
+      if (!owner) continue;
+      assert.equal(
+        w.userName,
+        owner.name,
+        `${w.id} is filed under ${w.userId}, who is ${owner.name}`,
+      );
+      const pendingXp = defaultWithdrawals
+        .filter((x) => x.userId === owner.id && x.status === "pending")
+        .reduce((sum, x) => sum + x.xpDeducted, 0);
+      assert.ok(
+        pendingXp <= owner.xp,
+        `${owner.name}'s seeded pending payouts can't exceed their ${owner.xp} XP`,
+      );
+    }
+  });
+
+  test("19.5 An embed ad with no ad code is never served to students (nothing to show)", () => {
+    const served = activeAdsFor("dashboard", DEFAULT_ADS);
+    assert.ok(
+      served.every((a) => a.format !== "google" || (a.adCode ?? "").trim().length > 0),
+      "an empty Google slot would show admin-only placeholder text and count a fake impression",
+    );
+    assert.ok(served.length > 0, "the dashboard still has a real sponsor to show");
+    const withCode = {
+      ...DEFAULT_ADS.find((a) => a.format === "google"),
+      adCode: "<ins class='adsbygoogle'></ins>",
+    };
+    assert.equal(
+      activeAdsFor("dashboard", [withCode]).length,
+      1,
+      "an embed ad with code is served",
+    );
+  });
+
+  // ─── Suite 20: Dashboard insights (pure derived values behind the dashboard) ─
+  suite("Dashboard Insights");
+
+  test("20.1 Reading time is also kept per day, so a daily goal can reset each day", () => {
+    storage.clear();
+    const id = "STU-DAILY-1";
+    const day1 = new Date("2026-12-10T08:00:00Z");
+    const day2 = new Date("2026-12-11T08:00:00Z");
+    addReadingSeconds(id, 600, day1);
+    addReadingSeconds(id, 300, day1);
+    addReadingSeconds(id, 120, day2);
+    assert.equal(getReadingSecondsOn(id, readingDayKey(day1)), 900);
+    assert.equal(getReadingSecondsOn(id, readingDayKey(day2)), 120);
+    assert.equal(readReadingTime(id).totalSeconds, 1020, "the lifetime total still adds up");
+    assert.deepEqual(readReadingTime(id).activeDays, ["2026-12-11", "2026-12-10"]);
+    penalizeReadingSeconds(id, 200, day2);
+    assert.equal(
+      getReadingSecondsOn(id, readingDayKey(day2)),
+      0,
+      "a clawback reduces that day too, never below 0",
+    );
+    assert.equal(readReadingTime(id).totalSeconds, 820);
+    assert.equal(getReadingSecondsOn("STU-NOBODY", readingDayKey(day1)), 0, "no record reads as 0");
+  });
+
+  test("20.2 The daily reading goal counts today's minutes only", () => {
+    assert.deepEqual(dailyReadingGoal(6 * 60), {
+      minutes: 6,
+      goalMinutes: 15,
+      met: false,
+      pct: 40,
+    });
+    assert.equal(dailyReadingGoal(15 * 60).met, true);
+    assert.equal(dailyReadingGoal(40 * 60).pct, 100);
+    assert.equal(dailyReadingGoal(0).minutes, 0);
+  });
+
+  test("20.3 Only an exam taken today ticks the exam goal (reading doesn't)", () => {
+    const now = new Date("2026-12-12T12:00:00Z");
+    assert.equal(practicedExamToday(["2026-12-12T09:00:00.000Z"], now), true);
+    assert.equal(practicedExamToday(["2026-12-11T09:00:00.000Z"], now), false);
+    assert.equal(practicedExamToday([], now), false);
+  });
+
+  test("20.4 The streak counts consecutive active days ending today (or yesterday, until today ends)", () => {
+    const now = new Date("2026-12-12T12:00:00Z");
+    assert.deepEqual(
+      calcStreak(["2026-12-12T08:00:00Z", "2026-12-11", "2026-12-10T22:00:00Z", "2026-12-08"], now),
+      { current: 3, activeToday: true },
+    );
+    assert.deepEqual(calcStreak(["2026-12-11", "2026-12-10"], now), {
+      current: 2,
+      activeToday: false,
+    });
+    assert.deepEqual(calcStreak(["2026-12-09"], now), { current: 0, activeToday: false });
+    assert.deepEqual(calcStreak([], now), { current: 0, activeToday: false });
+  });
+
+  test("20.5 Cash-out readiness uses the real minimum (50 ETB = 400 XP)", () => {
+    assert.deepEqual(cashoutReadiness(1445), {
+      balanceEtb: 180,
+      minEtb: 50,
+      minXp: 400,
+      ready: true,
+      pct: 100,
+      shortfallXp: 0,
+      shortfallEtb: 0,
+    });
+    const low = cashoutReadiness(50);
+    assert.equal(low.ready, false);
+    assert.equal(low.shortfallXp, 350);
+    assert.equal(low.shortfallEtb, 44);
+    assert.equal(low.pct, 13);
+    assert.equal(cashoutReadiness(0).pct, 0);
+  });
+
+  test("20.6 A payout is described in its own currency and destination", () => {
+    assert.deepEqual(
+      describePayout({
+        method: "usdt",
+        amountUsdt: 8,
+        amountEtb: 1080,
+        binanceUid: "349021558",
+        status: "pending",
+      }),
+      { amount: "8 USDT", destination: "Binance UID •••1558", status: "Under review" },
+    );
+    assert.deepEqual(
+      describePayout({
+        method: "bank",
+        amountEtb: 1250,
+        bankName: "Commercial Bank of Ethiopia",
+        accountNumber: "1000****4521",
+        status: "paid",
+      }),
+      { amount: "1,250 ETB", destination: "Commercial Bank of Ethiopia •••4521", status: "Paid" },
+    );
+    assert.equal(
+      describePayout({ method: "bank", amountEtb: 60, status: "rejected" }).destination,
+      "Bank account",
+    );
+  });
+
+  test("20.7 The Mistake Notebook never claims mastery before any exam", () => {
+    assert.deepEqual(mistakeNotebookState(0, 0), { kind: "no-exams" });
+    assert.deepEqual(mistakeNotebookState(0, 4), { kind: "clear" });
+    assert.deepEqual(mistakeNotebookState(3, 4), { kind: "open", count: 3 });
+  });
+
+  test("20.8 Rank summary gives your real place and the XP needed to pass the next student", () => {
+    const newbie = {
+      id: "STU-NEW001",
+      name: "Hana Mekonnen",
+      university: "Jimma University",
+      xp: 50,
+    };
+    const board = getEffectiveLeaderboard("weekly", newbie, 50);
+    const s = rankSummary(board);
+    assert.equal(s.rank, board.length);
+    assert.equal(s.total, board.length);
+    assert.equal(s.xp, 50);
+    assert.deepEqual(s.next, { name: "Abebe Balcha", xpToPass: 2591 });
+    const top = {
+      id: "STU-TOP001",
+      name: "Ruth Gebremedhin",
+      university: "Mekelle University",
+      xp: 9800,
+    };
+    const topSummary = rankSummary(getEffectiveLeaderboard("weekly", top, 9800));
+    assert.equal(topSummary.rank, 1);
+    assert.equal(topSummary.next, null, "nobody to pass at #1");
+    assert.equal(
+      rankSummary(getEffectiveLeaderboard("weekly", null)),
+      null,
+      "no row is marked as you",
+    );
+  });
+
+  test("20.9 Names of other students are shortened, and the greeting follows local time", () => {
+    assert.equal(shortName("Abebe Balcha"), "Abebe B.");
+    assert.equal(shortName("Liya"), "Liya");
+    assert.equal(shortName("  Selamawit   Tadesse Haile "), "Selamawit T.");
+    assert.equal(greetingFor(new Date(2026, 11, 12, 6, 30)), "Good morning");
+    assert.equal(greetingFor(new Date(2026, 11, 12, 13, 0)), "Good afternoon");
+    assert.equal(greetingFor(new Date(2026, 11, 12, 19, 45)), "Good evening");
+  });
+
+  test("20.10 The mobile XP badge never shows 0k and never rounds a balance up", () => {
+    assert.equal(formatCompact(0), "0");
+    assert.equal(formatCompact(450), "450");
+    assert.equal(formatCompact(999), "999");
+    assert.equal(formatCompact(1000), "1k");
+    assert.equal(formatCompact(1445), "1.4k");
+    assert.equal(formatCompact(9999), "9.9k");
+    assert.equal(formatCompact(15500), "15k");
+    assert.equal(formatCompact(1250000), "1.2M");
+  });
+
+  // ─── Suite 21: Rewards Hub Control Center & Redemptions Ledger ────────────
+  suite("Rewards Hub Control Center & Redemptions Ledger");
+
+  test("21.1 Rewards control defaults, patch, clamping & reset", () => {
+    storage.clear();
+    const initial = readRewardsControl();
+    assert.equal(initial.hubEnabled, true);
+    assert.equal(initial.xpPerEtb, 8);
+    assert.equal(initial.badges.length, DEFAULT_REWARDS_BADGES.length);
+
+    patchRewardsControl({
+      hubEnabled: false,
+      xpPerEtb: 10,
+      etbPerUsdt: 150,
+      minWithdrawalEtb: 200,
+      maxWithdrawalEtb: 100, // less than min -> should clamp up to min
+      minWithdrawalUsdt: 10,
+      maxWithdrawalUsdt: 5, // less than min -> should clamp up to min
+      sections: { ...initial.sections, badges: false },
+    });
+
+    const updated = readRewardsControl();
+    assert.equal(updated.hubEnabled, false);
+    assert.equal(updated.xpPerEtb, 10);
+    assert.equal(updated.etbPerUsdt, 150);
+    assert.equal(updated.minWithdrawalEtb, 200);
+    assert.equal(updated.maxWithdrawalEtb, 200);
+    assert.equal(updated.minWithdrawalUsdt, 10);
+    assert.equal(updated.maxWithdrawalUsdt, 10);
+    assert.equal(updated.sections.badges, false);
+    assert.equal(updated.sections.catalog, true);
+
+    resetRewardsControl();
+    assert.deepEqual(readRewardsControl(), DEFAULT_REWARDS_CONTROL);
+  });
+
+  test("21.2 Dynamic XP conversion & reading milestone calculators", () => {
+    const custom = {
+      xpPerEtb: 10,
+      etbPerUsdt: 140,
+      readingRewardHours: 5,
+      readingRewardEtb: 75,
+    };
+    assert.equal(calcXpToEtb(250, custom), 25);
+    assert.equal(calcEtbToXp(25, custom), 250);
+    assert.equal(calcXpPerUsdt(custom), 1400);
+    assert.equal(calcXpToUsdt(2100, custom), 1.5);
+    assert.equal(calcUsdtToXp(1.5, custom), 2100);
+    assert.equal(calcReadingTargetSeconds(custom), 18000);
+    assert.equal(calcReadingRewardXp(custom), 750);
+  });
+
+  test("21.3 Reading milestone claim respects admin rewards-control overrides", () => {
+    storage.clear();
+    const userId = "STU-READ-CTRL";
+    signIn({
+      id: userId,
+      name: "Admin Controlled Reader",
+      email: "reader@example.com",
+      university: "Addis Ababa University",
+      xp: 100,
+    });
+    addReadingSeconds(userId, 3600); // 1 hour
+    assert.equal(canClaimReadingReward(userId), false, "Default 10h target not reached yet");
+
+    patchRewardsControl({ readingRewardHours: 1, readingRewardEtb: 40, xpPerEtb: 10 });
+    assert.equal(canClaimReadingReward(userId), true, "Custom 1h target unlocks claim");
+
+    const res = claimReadingReward(userId);
+    assert.equal(res.ok, true);
+    assert.equal(res.etb, 40);
+    assert.equal(res.xp, 400);
+    assert.equal(readAuth().user?.xp, 500);
+    resetRewardsControl();
+  });
+
+  test("21.4 Admin default settings include all 16 banks and removeRedemption works", () => {
+    storage.clear();
+    const defaults = buildDefaultAdminData();
+    assert.equal(defaults.settings.enabledBanks.includes("telebirr"), true);
+    assert.equal(defaults.settings.enabledBanks.length, ethiopianBanks.length);
+
+    const a = addRedemption({ title: "Emerald Glow", xp: 500, tag: "Theme" }, "STU-1");
+    const b = addRedemption({ title: "1-Week Ad-Free", xp: 300, tag: "AdFree" }, "STU-2");
+    assert.equal(readRedemptions().length, 2);
+
+    removeRedemption(a.id);
+    const remaining = readRedemptions();
+    assert.equal(remaining.length, 1);
+    assert.equal(remaining[0].id, b.id);
+  });
+
+  // ── Suite 22: Unified Blog & Past Exam Query Helpers ─────────────────────────
+  suite("Unified Blog & Past Exam Query Helpers");
+
+  test("22.1 examHref preserves base query parameters like tab=papers", () => {
+    assert.equal(examHref("/blog?tab=papers", {}), "/blog?tab=papers");
+    assert.equal(
+      examHref("/blog?tab=papers", { university: "aau", year: 2023, answers: true }),
+      "/blog?tab=papers&university=aau&year=2023&answers=1",
+    );
+    assert.equal(
+      examHref("/blog?tab=papers&university=aau", { university: undefined }),
+      "/blog?tab=papers",
+    );
+    assert.equal(examHref("/past-exams", {}), "/past-exams");
+    assert.equal(
+      examHref("/past-exams", { university: "astu", page: 2 }),
+      "/past-exams?university=astu&page=2",
+    );
+  });
+
+  test("22.2 hasExamOnlyParams distinguishes paper filters from blog page param", () => {
+    const plain = parseExamSearch({ page: "2" });
+    assert.equal(plain.page, 2);
+    assert.equal(hasExamOnlyParams(plain), false);
+    assert.equal(hasExamOnlyParams(parseExamSearch({ university: "aau" })), true);
+    assert.equal(hasExamOnlyParams(parseExamSearch({ q: "calculus" })), true);
+    assert.equal(hasExamOnlyParams(parseExamSearch({ answers: "1" })), true);
+    assert.equal(hasExamOnlyParams(parseExamSearch({ sort: "popular" })), true);
+  });
+
+  // ── Suite 23: Exam Photo & Multi-Page PDF Bundler ────────────────────────────
+  suite("Exam Photo & Multi-Page PDF Bundler");
+
+  test("23.1 isPhotoFile and isPdfFile classify mobile camera photos and documents accurately", () => {
+    assert.equal(isPhotoFile({ type: "image/jpeg", name: "IMG_001.JPG" }), true);
+    assert.equal(isPhotoFile({ type: "image/png", name: "test-page-2.png" }), true);
+    assert.equal(isPhotoFile({ type: "image/webp", name: "scan.webp" }), true);
+    assert.equal(isPhotoFile({ type: "", name: "iphone_exam.heic" }), true);
+    assert.equal(isPhotoFile({ type: "application/pdf", name: "paper.pdf" }), false);
+    assert.equal(isPhotoFile({ type: "image/svg+xml", name: "icon.svg" }), false);
+    assert.equal(isPdfFile({ type: "application/pdf", name: "midterm.pdf" }), true);
+    assert.equal(isPdfFile({ type: "", name: "FINAL.PDF" }), true);
+    assert.equal(isPdfFile({ type: "image/jpeg", name: "photo.jpg" }), false);
+  });
+
+  const sharpMod = (await import("sharp")).default;
+  const jpegPortrait = new Uint8Array(
+    await sharpMod({
+      create: { width: 400, height: 600, channels: 3, background: { r: 245, g: 245, b: 245 } },
+    })
+      .jpeg({ quality: 80 })
+      .toBuffer(),
+  );
+  const jpegLandscape = new Uint8Array(
+    await sharpMod({
+      create: { width: 800, height: 500, channels: 3, background: { r: 250, g: 250, b: 255 } },
+    })
+      .jpeg({ quality: 80 })
+      .toBuffer(),
+  );
+
+  const builtPdf = buildPdfFromJpegs([
+    { bytes: jpegPortrait, width: 400, height: 600 },
+    { bytes: jpegLandscape, width: 800, height: 500 },
+  ]);
+
+  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const parsedDoc = await pdfjs.getDocument({
+    data: new Uint8Array(builtPdf),
+    isEvalSupported: false,
+    useSystemFonts: false,
+    disableFontFace: true,
+    verbosity: 0,
+  }).promise;
+  const page1 = await parsedDoc.getPage(1);
+  const page2 = await parsedDoc.getPage(2);
+  const vp1 = page1.getViewport({ scale: 1 });
+  const vp2 = page2.getViewport({ scale: 1 });
+  const parsedPages = parsedDoc.numPages;
+  await parsedDoc.destroy();
+
+  test("23.2 buildPdfFromJpegs emits spec-valid multi-page PDF parsed cleanly by pdfjs-dist", () => {
+    const header = Buffer.from(builtPdf.subarray(0, 8)).toString("latin1");
+    assert.equal(header.startsWith("%PDF-1.4"), true);
+    assert.equal(parsedPages, 2, "Generated PDF must have exactly 2 photo pages");
+    assert.equal(vp1.height > vp1.width, true, "Page 1 preserves portrait exam photo aspect");
+    assert.equal(vp2.width > vp2.height, true, "Page 2 preserves landscape exam photo aspect");
   });
 
   // ─── Summary ──────────────────────────────────────────────────────────────

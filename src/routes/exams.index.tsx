@@ -1,50 +1,54 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
-  AlertTriangle,
   ArrowRight,
-  Award,
-  BookOpen,
+  ArrowUpDown,
   Brain,
   CheckCircle2,
   ChevronRight,
   CircleDot,
   ClipboardList,
   Clock,
+  Coins,
+  Compass,
   Flame,
-  Lock,
+  GraduationCap,
+  Layers,
+  LayoutGrid,
+  LayoutList,
   Play,
+  RotateCcw,
   Search,
   Sparkles,
   Star,
   Target,
-  Trophy,
   TrendingUp,
+  Trophy,
   X,
   Zap,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
-import { SiteHeader, SiteFooter, BackToTop } from "@/components/site-chrome";
-import { CourseCover } from "@/components/course-cover";
 import { ComingSoonGate } from "@/components/coming-soon-gate";
-import { examCourses, type ExamCourse } from "@/lib/exam-data";
-import { STUDY_TRACK_LABELS } from "@/lib/auth-data";
+import { CourseCover } from "@/components/course-cover";
+import { BackToTop, SiteFooter, SiteHeader } from "@/components/site-chrome";
 import { useAuth } from "@/hooks/use-auth";
 import { useExamProgress } from "@/hooks/use-exam-progress";
+import { useExamsCatalog, type EnrichedExamCourse } from "@/hooks/use-exams-catalog";
 import { useMistakes } from "@/hooks/use-mistakes";
+import { STUDY_TRACK_LABELS } from "@/lib/auth-data";
+import { buildBreadcrumbSchema, buildSeoHead, JsonLd } from "@/lib/seo-metadata";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/exams/")({
-  head: () => ({
-    meta: [
-      { title: "Mock Exams — Study2Earn" },
-      {
-        name: "description",
-        content:
-          "Practice chapter mock exams for all freshman core courses — timed MCQ with instant scoring.",
-      },
-    ],
-  }),
+  head: () =>
+    buildSeoHead({
+      title: "MoE Exit Exam Practice Arena — Ethiopian University Mock Exams",
+      description:
+        "Official Ethiopian University Exit Exam simulations, timed chapter mock exams, and verified cash rewards. Pass exams, earn XP, and withdraw real ETB cash.",
+      path: "/exams",
+      keywords:
+        "Ethiopian exit exam practice, MoE university exit exam questions, natural science exit exam, social science exit exam, Ethiopian university past questions",
+    }),
   component: ExamsPage,
 });
 
@@ -52,580 +56,1116 @@ export const Route = createFileRoute("/exams/")({
 
 const CATEGORY_META: Record<
   string,
-  { pill: string; bg: string; border: string; text: string; icon: typeof Target }
+  { pill: string; badge: string; accent: string; icon: typeof Target }
 > = {
   "Natural Science": {
-    pill: "bg-blue-600 text-white",
-    bg: "bg-blue-50",
-    border: "border-blue-200",
-    text: "text-blue-700",
+    pill: "bg-sky-500 text-white",
+    badge:
+      "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800/80",
+    accent: "text-sky-600 dark:text-sky-400",
     icon: CircleDot,
   },
   "Social Science": {
-    pill: "bg-violet-600 text-white",
-    bg: "bg-violet-50",
-    border: "border-violet-200",
-    text: "text-violet-700",
-    icon: BookOpen,
+    pill: "bg-blue-500 text-white",
+    badge:
+      "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800/80",
+    accent: "text-blue-600 dark:text-blue-400",
+    icon: Compass,
   },
   Common: {
-    pill: "bg-amber-500 text-white",
-    bg: "bg-amber-50",
-    border: "border-amber-200",
-    text: "text-amber-700",
+    pill: "bg-amber-400 text-slate-950",
+    badge:
+      "bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/80",
+    accent: "text-amber-600 dark:text-amber-400",
     icon: Star,
   },
 };
 
 const CATEGORIES = ["All", "Natural Science", "Social Science", "Common"] as const;
 
+type GameMode = "all" | "speed" | "national" | "in-progress" | "mastered" | "mistakes";
+type SortOption = "recommended" | "etb" | "duration" | "pass-rate" | "progress";
+
 const SCORE_GRADE = (score: number) => {
-  if (score >= 90) return { label: "A+", color: "text-emerald-600 bg-emerald-50 border-emerald-200" };
-  if (score >= 80) return { label: "A", color: "text-emerald-600 bg-emerald-50 border-emerald-200" };
-  if (score >= 70) return { label: "B", color: "text-blue-600 bg-blue-50 border-blue-200" };
-  if (score >= 60) return { label: "C", color: "text-amber-600 bg-amber-50 border-amber-200" };
-  return { label: "F", color: "text-red-600 bg-red-50 border-red-200" };
+  if (score >= 90) {
+    return {
+      label: "A+",
+      color:
+        "text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800",
+    };
+  }
+  if (score >= 80) {
+    return {
+      label: "A",
+      color:
+        "text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800",
+    };
+  }
+  if (score >= 70) {
+    return {
+      label: "B",
+      color:
+        "text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/60 border-sky-200 dark:border-sky-800",
+    };
+  }
+  if (score >= 60) {
+    return {
+      label: "C",
+      color:
+        "text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800",
+    };
+  }
+  return {
+    label: "F",
+    color:
+      "text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border-red-200 dark:border-red-800",
+  };
 };
 
-// ─── Page ────────────────────────────────────────────────────────────────────
+const LIVE_STUDENT_PULSES = [
+  { name: "Kenenisa T.", univ: "AAU", course: "Maths 1011", reward: "150 ETB", time: "Just now" },
+  { name: "Bilen M.", univ: "Hawassa", course: "Physics", reward: "125 ETB", time: "2m ago" },
+  { name: "Dawit A.", univ: "Jimma Univ", course: "Logic", reward: "100 ETB", time: "4m ago" },
+  {
+    name: "Yonas B.",
+    univ: "Gondar Univ",
+    course: "Emerging Tech",
+    reward: "200 ETB",
+    time: "9m ago",
+  },
+];
+
+/** Formats remaining time until midnight East Africa Time (UTC+3). */
+function getSprintCountdown(): string {
+  const now = new Date();
+  const eatOffsetMs = 3 * 60 * 60 * 1000;
+  const eatNow = new Date(now.getTime() + eatOffsetMs);
+  const secondsPassed =
+    eatNow.getUTCHours() * 3600 + eatNow.getUTCMinutes() * 60 + eatNow.getUTCSeconds();
+  const remaining = Math.max(0, 86400 - secondsPassed);
+  const h = String(Math.floor(remaining / 3600)).padStart(2, "0");
+  const m = String(Math.floor((remaining % 3600) / 60)).padStart(2, "0");
+  const s = String(remaining % 60).padStart(2, "0");
+  return `${h}:${m}:${s}`;
+}
+
+function formatRelativeAttempt(iso: string): string {
+  const diffMin = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  if (diffMin < 1) return "Just now";
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.round(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+// ─── Main Exams Page ──────────────────────────────────────────────────────────
 
 function ExamsPage() {
   const { user } = useAuth();
-  const { getCourseStats, getOverallStats, getRecentAttempts, getNextChapter } = useExamProgress();
-  const { unresolvedCount } = useMistakes();
+  const { courses, totalAvailableEtb } = useExamsCatalog();
+  const { getCourseStats, getOverallStats, getRecentAttempts, getNextChapter, isChapterCompleted } =
+    useExamProgress();
+  const { unresolvedCount, mistakes } = useMistakes();
+
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<(typeof CATEGORIES)[number]>("All");
+  const [gameMode, setGameMode] = useState<GameMode>("all");
+  const [sortBy, setSortBy] = useState<SortOption>("recommended");
+  const [displayMode, setDisplayMode] = useState<"grid" | "list">("grid");
+  const [sprintCountdown, setSprintCountdown] = useState("--:--:--");
+
+  useEffect(() => {
+    setSprintCountdown(getSprintCountdown());
+    const id = window.setInterval(() => setSprintCountdown(getSprintCountdown()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const overall = getOverallStats();
-  const recentAttempts = getRecentAttempts(5);
+  const recentAttempts = getRecentAttempts(6);
   const nextChapter = getNextChapter();
   const trackCategory = user?.studyTrack ? STUDY_TRACK_LABELS[user.studyTrack] : null;
+
+  const sprintTarget = useMemo(() => {
+    const speedCourse = courses.find((c) => c.durationMinutes <= 20 && c.chapters.length > 0);
+    if (!speedCourse) return nextChapter;
+    const ch =
+      speedCourse.chapters.find((c) => !isChapterCompleted(speedCourse.id, c.id)) ??
+      speedCourse.chapters[0];
+    return { course: speedCourse, chapter: ch };
+  }, [courses, isChapterCompleted, nextChapter]);
+
+  const averageScore = useMemo(() => {
+    if (recentAttempts.length === 0) return null;
+    const total = recentAttempts.reduce((sum, a) => sum + a.score, 0);
+    return Math.round(total / recentAttempts.length);
+  }, [recentAttempts]);
+
+  const studyStreakDays = useMemo(() => {
+    const days = new Set(recentAttempts.map((a) => new Date(a.date).toDateString()));
+    return days.size;
+  }, [recentAttempts]);
+
+  const mistakeCourseIds = useMemo(
+    () => new Set(mistakes.filter((m) => !m.resolved).map((m) => m.courseId)),
+    [mistakes],
+  );
+
+  const statsByCourse = useMemo(() => {
+    const map = new Map<string, { completed: number; total: number; percent: number }>();
+    for (const c of courses) {
+      map.set(c.id, getCourseStats(c.id, c.chapters.length));
+    }
+    return map;
+  }, [courses, getCourseStats]);
+
+  const activeCourse = useMemo(() => {
+    const started = courses.find((c) => {
+      const s = statsByCourse.get(c.id);
+      return s && s.completed > 0 && s.completed < s.total;
+    });
+    return started ?? null;
+  }, [courses, statsByCourse]);
 
   const categoryCounts = useMemo(
     () =>
       Object.fromEntries(
         CATEGORIES.map((cat) => [
           cat,
-          cat === "All"
-            ? examCourses.length
-            : examCourses.filter((c) => c.category === cat).length,
+          cat === "All" ? courses.length : courses.filter((c) => c.category === cat).length,
         ]),
       ),
-    [],
+    [courses],
   );
+
+  const modeCounts = useMemo(() => {
+    let speed = 0;
+    let national = 0;
+    let inProgress = 0;
+    let mastered = 0;
+    let mistakeCourses = 0;
+    for (const c of courses) {
+      const s = statsByCourse.get(c.id);
+      if (c.durationMinutes <= 20) speed++;
+      if (c.category === "Natural Science" || c.short.includes("Demo") || c.durationMinutes >= 25) {
+        national++;
+      }
+      if (s && s.completed > 0 && s.completed < s.total) inProgress++;
+      if (s && s.total > 0 && s.completed === s.total) mastered++;
+      if (mistakeCourseIds.has(c.id)) mistakeCourses++;
+    }
+    return {
+      all: courses.length,
+      speed,
+      national,
+      "in-progress": inProgress,
+      mastered,
+      mistakes: mistakeCourses,
+    };
+  }, [courses, statsByCourse, mistakeCourseIds]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const matches = examCourses.filter((course) => {
+    const matches = courses.filter((course) => {
+      const stats = statsByCourse.get(course.id);
       const matchesCategory = category === "All" || course.category === category;
       const matchesQuery =
-        !q || course.name.toLowerCase().includes(q) || course.short.toLowerCase().includes(q);
-      return matchesCategory && matchesQuery;
+        !q ||
+        course.name.toLowerCase().includes(q) ||
+        course.short.toLowerCase().includes(q) ||
+        course.category.toLowerCase().includes(q) ||
+        course.chapters.some((ch) => ch.title.toLowerCase().includes(q));
+
+      if (!matchesCategory || !matchesQuery) return false;
+
+      if (gameMode === "speed") return course.durationMinutes <= 20;
+      if (gameMode === "national") {
+        return (
+          course.category === "Natural Science" ||
+          course.short.includes("Demo") ||
+          course.durationMinutes >= 25
+        );
+      }
+      if (gameMode === "in-progress") {
+        return Boolean(stats && stats.completed > 0 && stats.completed < stats.total);
+      }
+      if (gameMode === "mastered") {
+        return Boolean(stats && stats.total > 0 && stats.completed === stats.total);
+      }
+      if (gameMode === "mistakes") {
+        return mistakeCourseIds.size === 0 || mistakeCourseIds.has(course.id);
+      }
+      return true;
     });
-    if (!trackCategory) return matches;
-    const rank = (course: ExamCourse) =>
-      course.category === trackCategory ? 0 : course.category === "Common" ? 1 : 2;
-    return [...matches].sort((a, b) => rank(a) - rank(b));
-  }, [query, category, trackCategory]);
 
-  // Derive a streak from recent attempts on distinct calendar days
-  const studyStreakDays = useMemo(() => {
-    const days = new Set(
-      recentAttempts.map((a) => new Date(a.date).toDateString()),
-    );
-    return days.size;
-  }, [recentAttempts]);
+    const sorted = [...matches];
+    if (sortBy === "etb") {
+      sorted.sort((a, b) => b.maxEtb - a.maxEtb);
+    } else if (sortBy === "duration") {
+      sorted.sort((a, b) => a.durationMinutes - b.durationMinutes);
+    } else if (sortBy === "pass-rate") {
+      sorted.sort((a, b) => (b.passRate ?? 0) - (a.passRate ?? 0));
+    } else if (sortBy === "progress") {
+      sorted.sort(
+        (a, b) => (statsByCourse.get(b.id)?.percent ?? 0) - (statsByCourse.get(a.id)?.percent ?? 0),
+      );
+    } else if (trackCategory) {
+      const rank = (course: EnrichedExamCourse) =>
+        course.category === trackCategory ? 0 : course.category === "Common" ? 1 : 2;
+      sorted.sort((a, b) => rank(a) - rank(b));
+    }
 
-  const initials = useMemo(
-    () =>
-      (user?.name ?? "ST")
-        .split(" ")
-        .map((n) => n[0])
-        .join("")
-        .slice(0, 2)
-        .toUpperCase(),
-    [user?.name],
-  );
+    return sorted;
+  }, [courses, query, category, gameMode, sortBy, trackCategory, mistakeCourseIds, statsByCourse]);
+
+  const hasActiveFilter = query.trim().length > 0 || category !== "All" || gameMode !== "all";
 
   return (
     <ComingSoonGate pageKey="exams">
-      <div className="flex min-h-screen flex-col bg-slate-50">
+      <div className="flex min-h-screen flex-col bg-slate-50 dark:bg-[color:var(--s2e-night-1,#090e1a)] text-slate-900 dark:text-slate-100 transition-colors">
+        <JsonLd
+          data={buildBreadcrumbSchema([
+            { name: "Home", path: "/" },
+            { name: "Exam Arena", path: "/exams" },
+          ])}
+        />
         <SiteHeader />
+
+        {/* ═════════════════════════════════════════════════════
+            LIVE CAMPUS ARENA PULSE BAR (White-Blue / Midnight)
+            ═════════════════════════════════════════════════════ */}
+        <div className="border-b border-sky-200/80 dark:border-slate-800/80 bg-sky-50/90 dark:bg-[color:var(--s2e-night-deep,#060b16)] py-2 px-4 text-slate-700 dark:text-slate-200 text-xs">
+          <div className="mx-auto max-w-7xl flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5">
+              <span className="relative flex size-2">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                <span className="relative inline-flex size-2 rounded-full bg-emerald-500" />
+              </span>
+              <span className="font-medium text-slate-700 dark:text-slate-300">
+                <strong className="text-slate-900 dark:text-white font-bold">438 Scholars</strong>{" "}
+                Taking Mock Exams Now
+              </span>
+              <span className="text-sky-300 dark:text-slate-600 hidden sm:inline">•</span>
+              <span className="font-bold text-sky-700 dark:text-sky-300 hidden sm:inline-flex items-center gap-1.5">
+                <Coins className="size-3.5 text-amber-500" /> 18,750 ETB Paid Out This Week
+              </span>
+            </div>
+
+            <div className="hidden lg:flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-300">
+              {LIVE_STUDENT_PULSES.slice(0, 2).map((p, i) => (
+                <div
+                  key={i}
+                  className="flex items-center gap-1.5 rounded-full bg-white dark:bg-white/5 border border-sky-200/80 dark:border-white/10 px-2.5 py-0.5 shadow-2xs"
+                >
+                  <span className="font-bold text-slate-900 dark:text-white">{p.name}</span>
+                  <span className="text-slate-400">({p.univ})</span>
+                  <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                    +{p.reward}
+                  </span>
+                  <span className="text-slate-400 text-[10px]">{p.time}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
         <main className="flex-1">
-
           {/* ═══════════════════════════════════════════════════
-              HERO COMMAND BANNER
+              LUMINOUS WHITE-BLUE COMMAND HERO
               ═══════════════════════════════════════════════════ */}
-          <div className="relative overflow-hidden bg-gradient-to-br from-slate-900 via-brand-navy to-slate-800">
-            {/* Decorative blobs */}
-            <div className="absolute -right-24 -top-24 h-72 w-72 rounded-full bg-brand-gold/10 blur-3xl pointer-events-none" />
-            <div className="absolute -left-16 bottom-0 h-56 w-56 rounded-full bg-blue-500/10 blur-3xl pointer-events-none" />
-            <div className="absolute right-1/3 top-1/2 h-40 w-40 rounded-full bg-violet-500/8 blur-2xl pointer-events-none" />
+          <section className="relative overflow-hidden bg-gradient-to-br from-white/88 via-sky-50/82 to-blue-100/70 dark:from-[color:var(--s2e-night-1,#090e1a)]/90 dark:via-[color:var(--s2e-night-2,#0d172e)]/88 dark:to-[color:var(--s2e-night-3,#0c1c38)]/90 text-slate-900 dark:text-white border-b border-sky-200/80 dark:border-slate-800/80">
+            <div
+              className="pointer-events-none absolute inset-0 opacity-80"
+              style={{ backgroundImage: "var(--s2e-pattern)" }}
+              aria-hidden="true"
+            />
+            {/* Soft white-blue ambient highlights */}
+            <div className="pointer-events-none absolute -right-24 -top-24 size-96 rounded-full bg-sky-300/30 dark:bg-sky-400/12 blur-3xl" />
+            <div className="pointer-events-none absolute -left-20 bottom-0 size-80 rounded-full bg-blue-300/25 dark:bg-blue-500/12 blur-3xl" />
+            <div
+              className="pointer-events-none absolute inset-0 opacity-[0.2] dark:opacity-[0.05]"
+              style={{
+                backgroundImage:
+                  "radial-gradient(color-mix(in oklab, var(--s2e-deco-1, #38bdf8) 42%, transparent) 1px, transparent 1px)",
+                backgroundSize: "24px 24px",
+              }}
+            />
 
-            <div className="mx-auto max-w-7xl px-6 py-12 lg:py-16">
-              <div className="flex flex-col gap-8 lg:flex-row lg:items-center lg:justify-between">
-
-                {/* Left: Title & Quick Stats */}
-                <div className="space-y-5">
-                  <div className="inline-flex items-center gap-2 rounded-full border border-brand-gold/30 bg-brand-gold/10 px-3 py-1 text-xs font-bold text-brand-gold">
-                    <ClipboardList className="size-3.5" />
-                    Exam Center · {examCourses.length} Core Courses
+            <div className="relative mx-auto max-w-7xl px-4 sm:px-6 py-9 lg:py-12">
+              <div className="grid gap-8 lg:grid-cols-12 lg:items-center">
+                {/* Left Column */}
+                <div className="space-y-5 lg:col-span-7">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-300/80 dark:border-sky-400/35 bg-white/90 dark:bg-sky-400/12 px-3 py-1 text-xs font-bold text-sky-700 dark:text-sky-300 shadow-2xs backdrop-blur-sm">
+                      <Sparkles className="size-3.5 text-sky-500 dark:text-sky-300" />
+                      MoE Exit Exam Blueprint • {courses.length} Courses
+                    </span>
+                    {trackCategory && (
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 dark:border-blue-400/30 bg-blue-50/90 dark:bg-blue-500/15 px-3 py-1 text-xs font-semibold text-blue-700 dark:text-blue-200">
+                        <GraduationCap className="size-3.5 text-blue-600 dark:text-blue-300" />
+                        {trackCategory} Track
+                      </span>
+                    )}
                   </div>
 
                   <div>
-                    <h1 className="font-serif text-4xl font-bold text-white md:text-5xl">
-                      Mock Exit Exams
+                    <h1 className="font-serif text-3xl font-black text-slate-900 dark:text-white sm:text-4xl lg:text-[44px] leading-[1.12] tracking-tight">
+                      Ethiopian Exit Exam Arena.{" "}
+                      <span className="block sm:inline bg-gradient-to-r from-sky-600 via-blue-600 to-cyan-500 dark:from-sky-300 dark:via-blue-300 dark:to-cyan-200 bg-clip-text text-transparent">
+                        Take Exam. Master. Get Paid.
+                      </span>
                     </h1>
-                    <p className="mt-3 max-w-lg text-slate-300 text-sm leading-relaxed">
-                      Timed chapter-by-chapter MCQs for every freshman course. Score{" "}
-                      <span className="text-brand-gold font-semibold">60%+</span> to complete a
-                      chapter and earn XP toward cash rewards.
+                    <p className="mt-3 max-w-xl text-slate-600 dark:text-slate-300 text-sm sm:text-base leading-relaxed">
+                      Simulated university exit exams across every freshman chapter. Score{" "}
+                      <strong className="text-sky-700 dark:text-sky-300">60%+</strong> to pass, earn{" "}
+                      <strong className="text-slate-900 dark:text-white">XP</strong>, and convert
+                      directly into{" "}
+                      <strong className="text-emerald-600 dark:text-emerald-400">
+                        ETB payouts
+                      </strong>{" "}
+                      via Telebirr or CBE.
                     </p>
-                    {trackCategory && (
-                      <p className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-brand-gold/80">
-                        <Sparkles className="size-3.5" />
-                        Personalized for your {trackCategory} track — your courses surface first.
-                      </p>
-                    )}
                   </div>
 
-                  {/* Hero stat pills */}
-                  <div className="flex flex-wrap gap-3">
-                    {[
-                      {
-                        icon: Trophy,
-                        label: "Chapters Done",
-                        value: overall.completed,
-                        color: "text-brand-gold",
-                      },
-                      {
-                        icon: Target,
-                        label: "Total Chapters",
-                        value: overall.total,
-                        color: "text-slate-300",
-                      },
-                      {
-                        icon: Zap,
-                        label: "XP Earned",
-                        value: `${overall.totalXp.toLocaleString()} XP`,
-                        color: "text-emerald-400",
-                      },
-                      {
-                        icon: Flame,
-                        label: "Active Days",
-                        value: studyStreakDays,
-                        color: "text-orange-400",
-                      },
-                    ].map((s) => (
-                      <div
-                        key={s.label}
-                        className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3.5 py-2 backdrop-blur-sm"
+                  {/* Action Buttons */}
+                  <div className="flex flex-wrap items-center gap-3 pt-1">
+                    {nextChapter && (
+                      <Link
+                        to="/exams/$courseId/$chapterId"
+                        params={{
+                          courseId: nextChapter.course.id,
+                          chapterId: nextChapter.chapter.id,
+                        }}
+                        className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 px-5 py-3 text-xs sm:text-sm font-black text-white shadow-md shadow-sky-500/25 transition-all hover:-translate-y-0.5 active:scale-95"
                       >
-                        <s.icon className={cn("size-3.5 shrink-0", s.color)} />
-                        <div>
-                          <p className="text-[10px] font-medium text-slate-400 leading-none">
-                            {s.label}
-                          </p>
-                          <p className="text-sm font-bold text-white tabular-nums leading-tight">
-                            {s.value}
-                          </p>
-                        </div>
+                        <Play className="size-4 fill-white" />
+                        <span>Take Exam: {nextChapter.course.short}</span>
+                        <ArrowRight className="size-4" />
+                      </Link>
+                    )}
+
+                    {unresolvedCount > 0 && (
+                      <Link
+                        to="/exams/mistakes"
+                        className="inline-flex items-center gap-2 rounded-xl border border-red-200 dark:border-red-400/40 bg-red-50 dark:bg-red-500/15 hover:bg-red-100 dark:hover:bg-red-500/25 px-4 py-3 text-xs sm:text-sm font-bold text-red-700 dark:text-red-200 transition"
+                      >
+                        <Brain className="size-4 text-red-500 dark:text-red-300" />
+                        <span>Drill Mistakes ({unresolvedCount})</span>
+                      </Link>
+                    )}
+
+                    <a
+                      href="#courses-catalog"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 dark:border-white/15 bg-white/90 dark:bg-white/8 hover:bg-white dark:hover:bg-white/15 px-4 py-3 text-xs sm:text-sm font-semibold text-sky-900 dark:text-white/90 shadow-2xs transition"
+                    >
+                      <Layers className="size-4 text-sky-600 dark:text-sky-300" />
+                      Browse {courses.length} Courses
+                    </a>
+                  </div>
+
+                  {/* 4-Metric HUD Strip */}
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 pt-2">
+                    <div className="rounded-2xl border border-sky-200/80 dark:border-white/10 bg-white/90 dark:bg-white/[0.06] p-3.5 shadow-2xs backdrop-blur-md">
+                      <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-300 text-[11px] font-medium">
+                        <Trophy className="size-3.5 text-sky-500 dark:text-sky-400" />
+                        <span>Exams Done</span>
                       </div>
-                    ))}
+                      <p className="mt-1 text-xl font-black text-slate-900 dark:text-white tabular-nums">
+                        {overall.completed}
+                        <span className="text-xs font-semibold text-slate-400">
+                          {" "}
+                          / {overall.total}
+                        </span>
+                      </p>
+                    </div>
+
+                    <div className="rounded-2xl border border-emerald-200/90 dark:border-emerald-400/25 bg-white/90 dark:bg-emerald-500/10 p-3.5 shadow-2xs backdrop-blur-md">
+                      <div className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-300 text-[11px] font-medium">
+                        <Coins className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+                        <span>Cash Pool</span>
+                      </div>
+                      <p className="mt-1 text-xl font-black text-emerald-700 dark:text-emerald-300 tabular-nums">
+                        {totalAvailableEtb.toLocaleString()} <span className="text-xs">ETB</span>
+                      </p>
+                    </div>
+
+                    <div className="rounded-2xl border border-sky-200/80 dark:border-white/10 bg-white/90 dark:bg-white/[0.06] p-3.5 shadow-2xs backdrop-blur-md">
+                      <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-300 text-[11px] font-medium">
+                        <Zap className="size-3.5 text-amber-500 dark:text-amber-400" />
+                        <span>XP Earned</span>
+                      </div>
+                      <p className="mt-1 text-xl font-black text-slate-900 dark:text-white tabular-nums">
+                        {overall.totalXp.toLocaleString()} <span className="text-xs">XP</span>
+                      </p>
+                    </div>
+
+                    <div className="rounded-2xl border border-orange-200/80 dark:border-orange-400/25 bg-white/90 dark:bg-orange-500/10 p-3.5 shadow-2xs backdrop-blur-md">
+                      <div className="flex items-center gap-1.5 text-orange-600 dark:text-orange-300 text-[11px] font-medium">
+                        <Flame className="size-3.5 text-orange-500 dark:text-orange-400" />
+                        <span>Avg / Streak</span>
+                      </div>
+                      <div className="mt-1 flex items-baseline gap-1.5">
+                        <p className="text-xl font-black text-orange-600 dark:text-orange-300 tabular-nums">
+                          {averageScore !== null ? `${averageScore}%` : `${studyStreakDays}d`}
+                        </p>
+                        {studyStreakDays >= 1 && averageScore !== null && (
+                          <span className="rounded bg-orange-100 dark:bg-orange-500/25 px-1.5 py-0.5 text-[10px] font-bold text-orange-700 dark:text-orange-200">
+                            {studyStreakDays}d
+                          </span>
+                        )}
+                      </div>
+                    </div>
                   </div>
                 </div>
 
-                {/* Right: Progress Ring + Quick Start */}
-                <div className="flex flex-col items-center gap-4 lg:items-end">
-                  {/* Animated SVG readiness ring */}
-                  <div className="relative flex size-36 shrink-0 items-center justify-center">
-                    <svg viewBox="0 0 144 144" className="absolute inset-0 size-full -rotate-90">
-                      <circle
-                        cx="72" cy="72" r="60"
-                        fill="none" stroke="rgba(255,255,255,0.07)" strokeWidth="10"
-                      />
-                      <circle
-                        cx="72" cy="72" r="60"
-                        fill="none"
-                        stroke={
-                          overall.percent >= 80
-                            ? "#10b981"
-                            : overall.percent >= 40
-                              ? "#d97706"
-                              : "#3b82f6"
-                        }
-                        strokeWidth="10"
-                        strokeLinecap="round"
-                        strokeDasharray={String(2 * Math.PI * 60)}
-                        strokeDashoffset={String(
-                          2 * Math.PI * 60 * (1 - (overall.total > 0 ? overall.percent / 100 : 0)),
-                        )}
-                        className="transition-all duration-700"
-                      />
-                    </svg>
-                    <div className="z-10 text-center">
-                      <p className="font-serif text-3xl font-bold text-white">
-                        {overall.total > 0 ? `${overall.percent}%` : "—"}
+                {/* Right Column: Speed Sprint & Curriculum Readiness */}
+                <div className="space-y-3.5 lg:col-span-5">
+                  {/* Daily Speed Sprint Card */}
+                  <div className="relative overflow-hidden rounded-3xl border border-sky-200/90 dark:border-sky-500/30 bg-white/95 dark:bg-slate-900/90 p-5 sm:p-6 shadow-lg shadow-sky-900/5 dark:shadow-2xl backdrop-blur-xl">
+                    <div className="pointer-events-none absolute -right-12 -top-12 size-40 rounded-full bg-sky-200/35 dark:bg-sky-500/15 blur-2xl" />
+                    <div className="relative flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-500 px-3 py-1 text-[10px] font-black uppercase tracking-wider text-white shadow-xs">
+                        <Flame className="size-3 fill-white" /> Daily Speed Sprint
+                      </span>
+                      <span
+                        className="font-mono text-xs font-bold text-sky-700 dark:text-sky-200 flex items-center gap-1.5 bg-sky-50 dark:bg-slate-800 px-2.5 py-1 rounded-lg border border-sky-200/80 dark:border-slate-700"
+                        aria-label="Time remaining in daily sprint"
+                      >
+                        <Clock className="size-3 text-sky-500 dark:text-sky-400" />{" "}
+                        {sprintCountdown}
+                      </span>
+                    </div>
+
+                    <div className="relative mt-4">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-sky-600 dark:text-sky-300">
+                        {sprintTarget ? sprintTarget.course.name : "Featured Challenge"}
                       </p>
-                      <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
-                        Readiness
+                      <h2 className="mt-0.5 font-serif text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
+                        {sprintTarget
+                          ? sprintTarget.chapter.title
+                          : "Freshman Mathematics & Logic Sprint"}
+                      </h2>
+                      <p className="text-xs text-slate-600 dark:text-slate-300 mt-1.5 leading-relaxed">
+                        {sprintTarget ? sprintTarget.course.questionsPerExam : 10} MCQs •{" "}
+                        {sprintTarget ? sprintTarget.course.durationMinutes : 15} Minutes • Score
+                        80%+ to claim today&apos;s bonus prize multiplier.
                       </p>
+                    </div>
+
+                    <div className="relative mt-4 flex items-center justify-between border-t border-slate-100 dark:border-slate-800 pt-3.5">
+                      <div>
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                          Sprint Bonus Pool
+                        </p>
+                        <p className="text-base sm:text-lg font-black text-sky-600 dark:text-sky-300">
+                          1,000 ETB + 500 XP
+                        </p>
+                      </div>
+
+                      {sprintTarget && (
+                        <Link
+                          to="/exams/$courseId/$chapterId"
+                          params={{
+                            courseId: sprintTarget.course.id,
+                            chapterId: sprintTarget.chapter.id,
+                          }}
+                          className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 px-4 py-2.5 text-xs font-black text-white shadow-md shadow-sky-500/20 transition active:scale-95"
+                        >
+                          <Play className="size-3.5 fill-white" /> Take Exam
+                        </Link>
+                      )}
                     </div>
                   </div>
 
-                  {/* Readiness tag */}
-                  <span
-                    className={cn(
-                      "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold",
-                      overall.percent >= 80
-                        ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
+                  {/* Curriculum Readiness Ring Card */}
+                  <div className="flex items-center justify-between rounded-2xl border border-sky-200/80 dark:border-white/12 bg-white/90 dark:bg-white/[0.06] p-4 shadow-2xs backdrop-blur-md">
+                    <div className="flex items-center gap-3.5">
+                      <div className="relative flex size-12 shrink-0 items-center justify-center">
+                        <svg viewBox="0 0 48 48" className="size-full -rotate-90">
+                          <circle
+                            cx="24"
+                            cy="24"
+                            r="20"
+                            fill="none"
+                            stroke="currentColor"
+                            className="text-sky-100 dark:text-white/12"
+                            strokeWidth="4"
+                          />
+                          <circle
+                            cx="24"
+                            cy="24"
+                            r="20"
+                            fill="none"
+                            stroke={
+                              overall.percent >= 75
+                                ? "#10b981"
+                                : overall.percent >= 40
+                                  ? "#f59e0b"
+                                  : "#0ea5e9"
+                            }
+                            strokeWidth="4"
+                            strokeLinecap="round"
+                            strokeDasharray={String(2 * Math.PI * 20)}
+                            strokeDashoffset={String(
+                              2 * Math.PI * 20 * (1 - (overall.percent / 100 || 0)),
+                            )}
+                          />
+                        </svg>
+                        <span className="absolute font-bold text-xs text-slate-900 dark:text-white tabular-nums">
+                          {overall.percent}%
+                        </span>
+                      </div>
+                      <div>
+                        <p className="text-xs font-bold text-slate-900 dark:text-white">
+                          National Exam Readiness
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {overall.completed} of {overall.total} chapter exams mastered
+                        </p>
+                      </div>
+                    </div>
+
+                    <span
+                      className={cn(
+                        "rounded-full px-2.5 py-1 text-[10px] font-bold border",
+                        overall.percent >= 80
+                          ? "bg-emerald-50 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/35"
+                          : overall.percent >= 40
+                            ? "bg-amber-50 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/35"
+                            : "bg-sky-50 dark:bg-sky-500/20 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-500/35",
+                      )}
+                    >
+                      {overall.percent >= 80
+                        ? "Exam Ready"
                         : overall.percent >= 40
-                          ? "bg-amber-500/20 text-amber-300 border border-amber-500/30"
-                          : "bg-blue-500/20 text-blue-300 border border-blue-500/30",
-                    )}
+                          ? "On Track"
+                          : "Starting Out"}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* ═══════════════════════════════════════════════════
+              MAIN EXAM ARENA CONTENT
+              ═══════════════════════════════════════════════════ */}
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 py-8 sm:py-10 space-y-8">
+            {/* ── Resume & Mistakes Priority Row ── */}
+            {(activeCourse || unresolvedCount > 0) && (
+              <div
+                className={cn(
+                  "grid gap-4",
+                  activeCourse && unresolvedCount > 0 ? "lg:grid-cols-2" : "grid-cols-1",
+                )}
+              >
+                {activeCourse &&
+                  (() => {
+                    const s = statsByCourse.get(activeCourse.id) ?? {
+                      completed: 0,
+                      total: activeCourse.chapters.length,
+                      percent: 0,
+                    };
+                    const resumeChapter =
+                      activeCourse.chapters.find(
+                        (ch) => !isChapterCompleted(activeCourse.id, ch.id),
+                      ) ?? activeCourse.chapters[0];
+                    return (
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-sky-200/90 dark:border-sky-800/70 bg-white dark:bg-slate-900/90 p-5 shadow-xs">
+                        <div className="flex items-center gap-3.5 min-w-0">
+                          <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-sky-50 dark:bg-sky-950/70 text-sky-600 dark:text-sky-400 border border-sky-200/70 dark:border-sky-800">
+                            <Play className="size-5 fill-current" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-sky-600 dark:text-sky-400">
+                                Continue Course
+                              </span>
+                              <span className="rounded-full bg-sky-50 dark:bg-sky-950 px-2 py-0.5 text-[10px] font-bold text-sky-700 dark:text-sky-300">
+                                {s.completed}/{s.total} Done
+                              </span>
+                            </div>
+                            <p className="font-bold text-slate-900 dark:text-white truncate mt-0.5">
+                              {activeCourse.name}
+                            </p>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                              Next up: {resumeChapter.title}
+                            </p>
+                          </div>
+                        </div>
+                        <Link
+                          to="/exams/$courseId/$chapterId"
+                          params={{ courseId: activeCourse.id, chapterId: resumeChapter.id }}
+                          className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 px-4 py-2.5 text-xs font-bold text-white shadow-xs transition"
+                        >
+                          <Play className="size-3.5 fill-current" /> Take Exam
+                        </Link>
+                      </div>
+                    );
+                  })()}
+
+                {unresolvedCount > 0 && (
+                  <Link
+                    to="/exams/mistakes"
+                    className="group flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-red-200/90 dark:border-red-900/60 bg-white dark:bg-slate-900/90 p-5 shadow-xs transition-all hover:-translate-y-0.5 hover:shadow-md"
                   >
-                    {overall.percent >= 80 ? (
-                      <><Trophy className="size-3" /> Exam Ready!</>
-                    ) : overall.percent >= 40 ? (
-                      <><TrendingUp className="size-3" /> Good Progress</>
-                    ) : (
-                      <><Target className="size-3" /> Getting Started</>
+                    <div className="flex items-center gap-3.5">
+                      <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-red-50 dark:bg-red-950/70 text-red-600 dark:text-red-400 border border-red-200/70 dark:border-red-800">
+                        <Brain className="size-5" />
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <p className="font-bold text-slate-900 dark:text-white">
+                            Mistakes Notebook Drill
+                          </p>
+                          <span className="rounded-full bg-red-100 dark:bg-red-950/80 px-2 py-0.5 text-[11px] font-bold text-red-700 dark:text-red-300">
+                            {unresolvedCount} Open
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                          Turn missed questions into passing accuracy before taking your next mock
+                          exam.
+                        </p>
+                      </div>
+                    </div>
+                    <span className="inline-flex shrink-0 items-center gap-1.5 self-start sm:self-auto rounded-xl border border-red-200 dark:border-red-800/80 bg-red-50 dark:bg-red-950/50 px-3.5 py-2 text-xs font-bold text-red-700 dark:text-red-300 group-hover:bg-red-100 dark:group-hover:bg-red-900/60 transition-colors">
+                      Drill Mistakes{" "}
+                      <ChevronRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+                    </span>
+                  </Link>
+                )}
+              </div>
+            )}
+
+            {/* ── Unified Command Filter Bar ── */}
+            <section id="courses-catalog" className="space-y-4">
+              <div className="rounded-2xl border border-sky-200/70 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-4 shadow-xs space-y-4">
+                {/* Mode Switcher Tabs */}
+                <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-3.5">
+                  {[
+                    {
+                      id: "all",
+                      label: "All Courses",
+                      count: modeCounts.all,
+                      icon: Target,
+                    },
+                    {
+                      id: "speed",
+                      label: "Speed Sprints (≤20m)",
+                      count: modeCounts.speed,
+                      icon: Zap,
+                    },
+                    {
+                      id: "national",
+                      label: "National Exit Prep",
+                      count: modeCounts.national,
+                      icon: Trophy,
+                    },
+                    {
+                      id: "in-progress",
+                      label: "In Progress",
+                      count: modeCounts["in-progress"],
+                      icon: TrendingUp,
+                    },
+                    {
+                      id: "mastered",
+                      label: "Mastered",
+                      count: modeCounts.mastered,
+                      icon: CheckCircle2,
+                    },
+                    {
+                      id: "mistakes",
+                      label: "Mistakes Drill",
+                      count: unresolvedCount > 0 ? modeCounts.mistakes : 0,
+                      icon: Brain,
+                    },
+                  ].map((tab) => {
+                    const Icon = tab.icon;
+                    const active = gameMode === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setGameMode(tab.id as GameMode)}
+                        className={cn(
+                          "inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-all cursor-pointer border",
+                          active
+                            ? "bg-gradient-to-r from-sky-500 to-blue-600 text-white border-sky-500 shadow-xs"
+                            : "bg-sky-50/50 dark:bg-slate-800/60 border-slate-200/80 dark:border-slate-700/70 text-slate-600 dark:text-slate-300 hover:border-sky-300 dark:hover:border-slate-600 hover:text-sky-900 dark:hover:text-white",
+                        )}
+                      >
+                        <Icon
+                          className={cn(
+                            "size-3.5",
+                            active ? "text-white" : "text-sky-500 dark:text-slate-400",
+                          )}
+                        />
+                        <span>{tab.label}</span>
+                        <span
+                          className={cn(
+                            "rounded-full px-1.5 py-px text-[10px] font-bold tabular-nums",
+                            active
+                              ? "bg-white/25 text-white"
+                              : "bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200/60 dark:border-transparent",
+                          )}
+                        >
+                          {tab.count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Search + Category Pills + Sort */}
+                <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                  <div className="flex flex-col sm:flex-row gap-3 flex-1">
+                    {/* Search Input */}
+                    <div className="relative flex-1 max-w-sm">
+                      <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-sky-500 dark:text-slate-400" />
+                      <input
+                        id="exams-search"
+                        name="examsSearch"
+                        aria-label="Search exam courses and chapters"
+                        type="text"
+                        placeholder="Search courses, codes, or topics…"
+                        value={query}
+                        onChange={(e) => setQuery(e.target.value)}
+                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-sky-50/40 dark:bg-slate-800/70 py-2 pl-9 pr-8 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:border-sky-500 dark:focus:border-sky-400 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-1 focus:ring-sky-500 transition"
+                      />
+                      {query && (
+                        <button
+                          type="button"
+                          aria-label="Clear course search"
+                          onClick={() => setQuery("")}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                        >
+                          <X className="size-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Category Filter Chips */}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {CATEGORIES.map((cat) => {
+                        const isActive = category === cat;
+                        const count = categoryCounts[cat] ?? 0;
+                        return (
+                          <button
+                            key={cat}
+                            type="button"
+                            onClick={() => setCategory(cat)}
+                            className={cn(
+                              "inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer",
+                              isActive
+                                ? "border-sky-500 bg-gradient-to-r from-sky-500 to-blue-600 text-white shadow-xs"
+                                : "border-slate-200 dark:border-slate-700 bg-sky-50/50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 hover:border-sky-300 dark:hover:border-slate-600 hover:text-sky-900 dark:hover:text-white",
+                            )}
+                          >
+                            {cat}
+                            <span
+                              className={cn(
+                                "rounded-full px-1.5 py-px text-[10px] font-bold tabular-nums",
+                                isActive
+                                  ? "bg-white/25 text-white"
+                                  : "bg-white dark:bg-slate-700 text-slate-500 dark:text-slate-400",
+                              )}
+                            >
+                              {count}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Sort + Display Toggle + Reset */}
+                  <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0">
+                    <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+                      <ArrowUpDown className="size-3.5 text-sky-500" />
+                      <select
+                        aria-label="Sort courses"
+                        value={sortBy}
+                        onChange={(e) => setSortBy(e.target.value as SortOption)}
+                        className="rounded-lg border border-slate-200 dark:border-slate-700 bg-sky-50/50 dark:bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 focus:border-sky-500 focus:outline-none cursor-pointer"
+                      >
+                        <option value="recommended">Recommended</option>
+                        <option value="etb">Highest Cash (ETB)</option>
+                        <option value="duration">Shortest Time</option>
+                        <option value="pass-rate">Highest Pass Rate</option>
+                        <option value="progress">Most Completed</option>
+                      </select>
+                    </div>
+
+                    {/* Grid / List View Switcher */}
+                    <div
+                      className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-sky-50/50 dark:bg-slate-800 p-0.5"
+                      role="group"
+                      aria-label="Catalog layout view"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setDisplayMode("grid")}
+                        aria-label="Grid view"
+                        aria-pressed={displayMode === "grid"}
+                        className={cn(
+                          "inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold transition cursor-pointer",
+                          displayMode === "grid"
+                            ? "bg-white dark:bg-slate-700 text-sky-700 dark:text-white shadow-2xs"
+                            : "text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white",
+                        )}
+                      >
+                        <LayoutGrid className="size-3.5" />
+                        <span className="hidden sm:inline">Grid</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDisplayMode("list")}
+                        aria-label="List view"
+                        aria-pressed={displayMode === "list"}
+                        className={cn(
+                          "inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold transition cursor-pointer",
+                          displayMode === "list"
+                            ? "bg-white dark:bg-slate-700 text-sky-700 dark:text-white shadow-2xs"
+                            : "text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white",
+                        )}
+                      >
+                        <LayoutList className="size-3.5" />
+                        <span className="hidden sm:inline">List</span>
+                      </button>
+                    </div>
+
+                    {hasActiveFilter && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQuery("");
+                          setCategory("All");
+                          setGameMode("all");
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-sky-50 dark:hover:bg-slate-800 transition cursor-pointer"
+                      >
+                        <RotateCcw className="size-3" /> Reset
+                      </button>
                     )}
-                  </span>
+                  </div>
                 </div>
               </div>
 
-              {/* Quick-Start bar */}
-              {nextChapter && (
-                <div className="mt-8 flex flex-col gap-3 rounded-2xl border border-white/10 bg-white/5 p-4 sm:flex-row sm:items-center sm:justify-between backdrop-blur-sm">
-                  <div className="flex items-center gap-3">
-                    <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand-gold/20 text-brand-gold">
-                      <Play className="size-4" />
-                    </div>
-                    <div>
-                      <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
-                        Continue where you left off
-                      </p>
-                      <p className="text-sm font-bold text-white">
-                        {nextChapter.course.short} · {nextChapter.chapter.title}
-                      </p>
-                    </div>
+              {/* ── Courses Grid ── */}
+              {filtered.length === 0 ? (
+                <div className="rounded-3xl border-2 border-dashed border-sky-200 dark:border-slate-800 bg-white dark:bg-slate-900 py-16 text-center">
+                  <div className="mx-auto mb-4 flex size-14 items-center justify-center rounded-2xl bg-sky-50 dark:bg-slate-800 text-sky-500">
+                    <Search className="size-6" />
                   </div>
-                  <Link
-                    to="/exams/$courseId/$chapterId"
-                    params={{
-                      courseId: nextChapter.course.id,
-                      chapterId: nextChapter.chapter.id,
+                  <h3 className="font-serif text-xl font-bold text-slate-900 dark:text-white">
+                    No matching exam courses
+                  </h3>
+                  <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                    Try another search term or switch filters to see all available mock exams.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuery("");
+                      setCategory("All");
+                      setGameMode("all");
                     }}
-                    className="flex shrink-0 items-center gap-2 rounded-xl bg-brand-gold px-5 py-2.5 text-sm font-bold text-brand-navy shadow-lg hover:brightness-110 transition-all active:scale-95"
+                    className="mt-4 inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:opacity-95 cursor-pointer"
                   >
-                    <Zap className="size-4" />
-                    Start Exam
-                  </Link>
+                    <RotateCcw className="size-3.5" /> Show All Courses
+                  </button>
+                </div>
+              ) : displayMode === "list" ? (
+                <div className="space-y-3">
+                  {filtered.map((course) => (
+                    <CourseListRow
+                      key={course.id}
+                      course={course}
+                      stats={
+                        statsByCourse.get(course.id) ?? {
+                          completed: 0,
+                          total: course.chapters.length,
+                          percent: 0,
+                        }
+                      }
+                      isChapterCompleted={isChapterCompleted}
+                      recommended={trackCategory !== null && course.category === trackCategory}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                  {filtered.map((course) => (
+                    <CourseCard
+                      key={course.id}
+                      course={course}
+                      stats={
+                        statsByCourse.get(course.id) ?? {
+                          completed: 0,
+                          total: course.chapters.length,
+                          percent: 0,
+                        }
+                      }
+                      isChapterCompleted={isChapterCompleted}
+                      recommended={trackCategory !== null && course.category === trackCategory}
+                    />
+                  ))}
                 </div>
               )}
-            </div>
-          </div>
+            </section>
 
-          {/* ═══════════════════════════════════════════════════
-              MAIN CONTENT
-              ═══════════════════════════════════════════════════ */}
-          <div className="mx-auto max-w-7xl px-6 py-10 space-y-8">
-
-            {/* ── Mistakes Bank alert ── */}
-            {unresolvedCount > 0 && (
-              <Link
-                to="/exams/mistakes"
-                className="group flex items-center gap-4 rounded-2xl border border-red-200/80 bg-gradient-to-r from-red-50 via-white to-red-50/30 p-5 shadow-sm transition-all hover:shadow-md hover:-translate-y-0.5"
-              >
-                <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-red-100">
-                  <Brain className="size-5 text-red-500" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="font-bold text-brand-navy">
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-red-100 px-2 py-0.5 text-xs font-bold text-red-700 mr-2">
-                      <AlertTriangle className="size-3" />
-                      {unresolvedCount} question{unresolvedCount !== 1 ? "s" : ""}
-                    </span>
-                    need attention in your Mistakes Bank
-                  </p>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Practice only what you got wrong — the fastest way to raise your score.
-                  </p>
-                </div>
-                <span className="flex shrink-0 items-center gap-1 rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-600 group-hover:bg-red-100 transition-colors">
-                  Drill now <ChevronRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
-                </span>
-              </Link>
-            )}
-
-            {/* ── Top row: Recent Activity + Quick Stats ── */}
-            <div className="grid gap-4 lg:grid-cols-3">
-
-              {/* Recent Attempts feed */}
-              <div className="lg:col-span-2 rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden">
-                <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-                  <div className="flex items-center gap-2">
-                    <ClipboardList className="size-4 text-slate-400" />
-                    <h2 className="text-sm font-bold text-slate-900">Recent Exam Activity</h2>
+            {/* ── Recent Exam Attempts & Arena Insights Row ── */}
+            <div className="grid gap-6 lg:grid-cols-3 pt-2">
+              {/* Recent Activity Table */}
+              <div className="lg:col-span-2 rounded-3xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/90 shadow-xs overflow-hidden flex flex-col">
+                <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 px-6 py-4">
+                  <div className="flex items-center gap-2.5">
+                    <div className="flex size-8 items-center justify-center rounded-xl bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 border border-sky-200/70 dark:border-sky-800">
+                      <Trophy className="size-4" />
+                    </div>
+                    <div>
+                      <h3 className="font-serif font-bold text-slate-900 dark:text-white text-base leading-tight">
+                        Recent Exam Attempts
+                      </h3>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Click any attempt to retake and improve your score
+                      </p>
+                    </div>
                   </div>
                   {recentAttempts.length > 0 && (
-                    <span className="text-[10px] font-semibold text-slate-400">Last {recentAttempts.length} attempts</span>
+                    <span className="rounded-full bg-sky-50 dark:bg-slate-800 px-2.5 py-1 text-[11px] font-bold text-sky-700 dark:text-slate-300 border border-sky-200/70 dark:border-transparent">
+                      {recentAttempts.length} recent
+                    </span>
                   )}
                 </div>
+
                 {recentAttempts.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center py-12 text-center px-6">
-                    <div className="flex size-14 items-center justify-center rounded-full bg-slate-100 mb-3">
-                      <Play className="size-6 text-slate-400" />
+                  <div className="flex-1 flex flex-col items-center justify-center py-12 text-center px-6">
+                    <div className="mb-3 flex size-12 items-center justify-center rounded-2xl bg-sky-50 dark:bg-slate-800 text-sky-500">
+                      <Play className="size-5" />
                     </div>
-                    <p className="font-bold text-slate-700">No attempts yet</p>
-                    <p className="text-xs text-slate-400 mt-1">
-                      Start your first chapter exam below to track your progress here.
+                    <p className="font-bold text-slate-800 dark:text-slate-200 text-sm">
+                      No exam attempts recorded yet
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-sm">
+                      Select any course above and click <strong>Take Exam</strong> to start earning
+                      XP and tracking accuracy.
                     </p>
                   </div>
                 ) : (
-                  <div className="divide-y divide-slate-50">
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800">
                     {recentAttempts.map((attempt) => {
                       const grade = SCORE_GRADE(attempt.score);
                       return (
-                        <div
+                        <Link
                           key={attempt.id}
-                          className="flex items-center gap-3 px-5 py-3.5 hover:bg-slate-50/80 transition-colors"
+                          to="/exams/$courseId/$chapterId"
+                          params={{ courseId: attempt.courseId, chapterId: attempt.chapterId }}
+                          className="group flex items-center gap-3.5 px-6 py-3.5 hover:bg-sky-50/50 dark:hover:bg-slate-800/50 transition-colors"
                         >
                           <div
                             className={cn(
-                              "flex size-9 shrink-0 items-center justify-center rounded-xl text-[11px] font-bold border",
+                              "flex size-9 shrink-0 items-center justify-center rounded-xl text-xs font-black border",
                               grade.color,
                             )}
                           >
                             {grade.label}
                           </div>
                           <div className="flex-1 min-w-0">
-                            <p className="text-sm font-semibold text-slate-900 truncate">
+                            <p className="text-sm font-bold text-slate-900 dark:text-white truncate group-hover:text-sky-600 dark:group-hover:text-sky-400 transition-colors">
                               {attempt.chapterTitle}
                             </p>
-                            <p className="text-[11px] text-slate-400 truncate">
-                              {attempt.courseName}
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                              {attempt.courseName} · {formatRelativeAttempt(attempt.date)}
                             </p>
                           </div>
                           <div className="shrink-0 text-right">
-                            <p className="text-sm font-bold text-slate-900 tabular-nums">
+                            <p className="text-sm font-black text-slate-900 dark:text-white tabular-nums">
                               {attempt.score}%
                             </p>
-                            <p className="text-[10px] font-medium text-emerald-600 tabular-nums">
+                            <p className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
                               +{attempt.xp} XP
                             </p>
                           </div>
                           <span
                             className={cn(
-                              "shrink-0 flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold",
+                              "shrink-0 hidden sm:inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold border",
                               attempt.passed
-                                ? "bg-emerald-50 text-emerald-700"
-                                : "bg-red-50 text-red-600",
+                                ? "bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800"
+                                : "bg-red-50 dark:bg-red-950/60 text-red-600 dark:text-red-300 border-red-200 dark:border-red-800",
                             )}
                           >
                             {attempt.passed ? (
-                              <><CheckCircle2 className="size-2.5" /> Passed</>
+                              <>
+                                <CheckCircle2 className="size-2.5" /> Passed
+                              </>
                             ) : (
-                              <><X className="size-2.5" /> Failed</>
+                              <>
+                                <X className="size-2.5" /> Retry
+                              </>
                             )}
                           </span>
-                        </div>
+                          <ChevronRight className="size-4 text-slate-300 dark:text-slate-600 group-hover:text-sky-500 transition-colors shrink-0" />
+                        </Link>
                       );
                     })}
                   </div>
                 )}
               </div>
 
-              {/* Quick Stats column */}
-              <div className="flex flex-col gap-4">
-                {/* Streak card */}
-                <div className="rounded-2xl border border-orange-200/60 bg-gradient-to-br from-orange-50 to-white p-5 shadow-xs">
-                  <div className="flex items-center gap-2 mb-3">
-                    <Flame className="size-4 text-orange-500" />
-                    <span className="text-xs font-bold uppercase tracking-wider text-orange-600">
-                      Study Streak
+              {/* Streak & Cashout Stack */}
+              <div className="space-y-4">
+                <div className="rounded-3xl border border-orange-200/80 dark:border-orange-900/50 bg-white dark:bg-slate-900/90 p-6 shadow-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-orange-600 dark:text-orange-400">
+                      <Flame className="size-4 text-orange-500 fill-orange-500" /> Exam Streak
+                    </span>
+                    <span className="rounded-full bg-orange-50 dark:bg-orange-950/70 border border-orange-200 dark:border-orange-800 px-2.5 py-0.5 text-[10px] font-bold text-orange-700 dark:text-orange-300">
+                      {studyStreakDays >= 3 ? "1.25x Active" : "Up to 1.5x"}
                     </span>
                   </div>
-                  <p className="font-serif text-4xl font-bold text-slate-900">
-                    {studyStreakDays}
-                    <span className="ml-1 text-lg font-normal text-slate-400">day{studyStreakDays !== 1 ? "s" : ""}</span>
-                  </p>
-                  <p className="mt-1 text-xs text-slate-500">
-                    {studyStreakDays === 0
-                      ? "Start your first exam to begin a streak!"
-                      : studyStreakDays >= 5
-                        ? "🔥 You're on fire — keep it up!"
-                        : "Keep going to build momentum!"}
+                  <div className="mt-3 flex items-baseline gap-2">
+                    <span className="font-serif text-4xl font-black text-slate-900 dark:text-white tabular-nums">
+                      {studyStreakDays}
+                    </span>
+                    <span className="text-sm font-semibold text-slate-500 dark:text-slate-400">
+                      Active Day{studyStreakDays !== 1 ? "s" : ""}
+                    </span>
+                  </div>
+                  <p className="mt-2 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                    Pass at least one mock exam daily to build your streak multiplier up to{" "}
+                    <strong className="text-slate-900 dark:text-white">1.5x XP &amp; ETB</strong>.
                   </p>
                 </div>
 
-                {/* XP from exams */}
-                <div className="rounded-2xl border border-emerald-200/60 bg-gradient-to-br from-emerald-50 to-white p-5 shadow-xs">
-                  <div className="flex items-center gap-2 mb-3">
-                    <Zap className="size-4 text-emerald-600" />
-                    <span className="text-xs font-bold uppercase tracking-wider text-emerald-700">
-                      Exam XP Earned
+                <div className="rounded-3xl border border-emerald-200/80 dark:border-emerald-900/50 bg-white dark:bg-slate-900/90 p-6 shadow-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                      <Coins className="size-4 text-emerald-600 dark:text-emerald-400" /> Cash
+                      Withdrawals
+                    </span>
+                    <span className="rounded-full bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200 dark:border-emerald-800 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800 dark:text-emerald-300">
+                      Telebirr &amp; CBE
                     </span>
                   </div>
-                  <p className="font-serif text-4xl font-bold text-slate-900 tabular-nums">
-                    {overall.totalXp.toLocaleString()}
+                  <p className="mt-3 font-serif text-2xl font-bold text-slate-900 dark:text-white">
+                    8 XP = 1 ETB
                   </p>
-                  <p className="mt-1 text-xs text-slate-500">
-                    {overall.totalAttempts} attempt{overall.totalAttempts !== 1 ? "s" : ""} recorded
+                  <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                    Zero transaction fees. Convert exam winnings directly to your Ethiopian bank or
+                    mobile wallet.
                   </p>
-                </div>
-
-                {/* Potential left to earn */}
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-                  <div className="flex items-center gap-2 mb-3">
-                    <Award className="size-4 text-brand-gold" />
-                    <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                      XP Still Available
-                    </span>
-                  </div>
-                  <p className="font-serif text-4xl font-bold text-slate-900 tabular-nums">
-                    {examCourses
-                      .reduce((s, c) => s + c.chapters.length * 75, 0)
-                      .toLocaleString()}
-                  </p>
-                  <p className="mt-1 text-xs text-slate-500">
-                    across all {examCourses.length} courses
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {/* ── Search + Filter ── */}
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              {/* Search */}
-              <div className="relative max-w-sm w-full">
-                <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  placeholder="Search courses…"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-8 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-navy focus:outline-none focus:ring-1 focus:ring-brand-navy"
-                />
-                {query && (
-                  <button
-                    type="button"
-                    onClick={() => setQuery("")}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  <Link
+                    to="/rewards"
+                    className="mt-4 inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:underline"
                   >
-                    <X className="size-3.5" />
-                  </button>
-                )}
-              </div>
-
-              {/* Category filter chips */}
-              <div className="-mx-1 flex flex-wrap gap-1.5 px-1">
-                {CATEGORIES.map((cat) => {
-                  const isActive = category === cat;
-                  const meta = CATEGORY_META[cat];
-                  const count = categoryCounts[cat] ?? 0;
-                  return (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => setCategory(cat)}
-                      className={cn(
-                        "flex shrink-0 items-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-xs font-semibold transition-all",
-                        isActive
-                          ? "border-brand-navy bg-brand-navy text-white shadow-sm"
-                          : "border-slate-200 bg-white text-slate-600 hover:border-brand-navy/30 hover:text-brand-navy",
-                      )}
-                    >
-                      {cat !== "All" && meta && (
-                        <span
-                          className={cn(
-                            "size-2 rounded-full",
-                            cat === "Natural Science"
-                              ? "bg-blue-500"
-                              : cat === "Social Science"
-                                ? "bg-violet-500"
-                                : "bg-amber-500",
-                          )}
-                        />
-                      )}
-                      {cat}
-                      <span
-                        className={cn(
-                          "rounded-full px-1.5 py-px text-[10px] font-bold",
-                          isActive ? "bg-white/20 text-white" : "bg-slate-100 text-slate-500",
-                        )}
-                      >
-                        {count}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* ── Course Grid ── */}
-            {filtered.length === 0 ? (
-              <div className="rounded-3xl border-2 border-dashed border-slate-200 bg-white py-16 text-center">
-                <div className="mx-auto mb-4 flex size-16 items-center justify-center rounded-full bg-slate-100">
-                  <Search className="size-7 text-slate-400" />
+                    Open Reward Hub <ArrowRight className="size-3.5" />
+                  </Link>
                 </div>
-                <p className="font-serif text-xl font-bold text-brand-navy">No courses found</p>
-                <p className="mt-2 text-sm text-slate-500">
-                  Try a different search term or switch the category filter.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => { setQuery(""); setCategory("All"); }}
-                  className="mt-5 inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-5 py-2 text-sm font-bold text-slate-700 shadow-xs hover:border-slate-300"
-                >
-                  <X className="size-3.5" /> Reset Filters
-                </button>
-              </div>
-            ) : (
-              <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                {filtered.map((course) => (
-                  <CourseCard
-                    key={course.id}
-                    course={course}
-                    getCourseStats={getCourseStats}
-                    recommended={trackCategory !== null && course.category === trackCategory}
-                  />
-                ))}
-              </div>
-            )}
-
-            {/* ── Bottom CTA banner ── */}
-            <div className="rounded-3xl bg-gradient-to-br from-brand-navy via-slate-800 to-slate-900 p-8 text-center">
-              <div className="mx-auto mb-4 flex size-14 items-center justify-center rounded-2xl bg-brand-gold/20">
-                <Trophy className="size-7 text-brand-gold" />
-              </div>
-              <h2 className="font-serif text-2xl font-bold text-white">
-                Score 80%+ on every chapter to become <span className="text-brand-gold">Exam Ready</span>
-              </h2>
-              <p className="mt-2 text-sm text-slate-400 max-w-lg mx-auto">
-                Each passing attempt earns XP you can withdraw as real ETB cash. Completing all
-                chapters in a course unlocks a bonus XP award.
-              </p>
-              <div className="mt-6 flex flex-wrap items-center justify-center gap-4">
-                <Link
-                  to="/exams"
-                  className="inline-flex items-center gap-2 rounded-xl bg-brand-gold px-6 py-3 text-sm font-bold text-brand-navy shadow-lg hover:brightness-110 transition-all"
-                >
-                  <Play className="size-4" /> Start Studying
-                </Link>
-                <Link
-                  to="/rewards"
-                  className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-6 py-3 text-sm font-bold text-white hover:bg-white/20 transition-all"
-                >
-                  <Zap className="size-4" /> View Rewards
-                  <ArrowRight className="size-4" />
-                </Link>
               </div>
             </div>
-
           </div>
         </main>
+
         <SiteFooter />
         <BackToTop />
       </div>
@@ -633,173 +1173,288 @@ function ExamsPage() {
   );
 }
 
-// ─── Course Card ──────────────────────────────────────────────────────────────
+// ─── Redesigned Course Card (Take Exam Only) ─────────────────────────────────
 
 function CourseCard({
   course,
-  getCourseStats,
+  stats,
+  isChapterCompleted,
   recommended = false,
 }: {
-  course: ExamCourse;
-  getCourseStats: (
-    courseId: string,
-    total: number,
-  ) => { completed: number; total: number; percent: number };
+  course: EnrichedExamCourse;
+  stats: { completed: number; total: number; percent: number };
+  isChapterCompleted: (courseId: string, chapterId: string) => boolean;
   recommended?: boolean;
 }) {
-  const stats = getCourseStats(course.id, course.chapters.length);
+  const nextIndex = course.chapters.findIndex((ch) => !isChapterCompleted(course.id, ch.id));
+  const resolvedIndex = nextIndex >= 0 ? nextIndex : 0;
+  const nextChapter = course.chapters[resolvedIndex];
+
   const catMeta = CATEGORY_META[course.category] ?? {
-    pill: "bg-slate-600 text-white",
-    bg: "bg-slate-50",
-    border: "border-slate-200",
-    text: "text-slate-700",
+    pill: "bg-sky-500 text-white",
+    badge: "bg-sky-50 text-sky-700 border-sky-200",
+    accent: "text-sky-600",
+    icon: Target,
   };
 
   const isComplete = stats.completed === stats.total && stats.total > 0;
   const isStarted = stats.completed > 0 && !isComplete;
 
-  const statusLabel = isComplete ? "Mastered" : isStarted ? "In Progress" : "Not Started";
-  const statusColor = isComplete
-    ? "text-emerald-700 bg-emerald-50 border-emerald-200"
+  const statusLabel = isComplete ? "Mastered" : isStarted ? "In Progress" : "Ready";
+  const statusStyle = isComplete
+    ? "text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800"
     : isStarted
-      ? "text-amber-700 bg-amber-50 border-amber-200"
-      : "text-slate-500 bg-slate-50 border-slate-200";
-
-  const maxXp = course.chapters.length * 75;
+      ? "text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/60 border-sky-200 dark:border-sky-800"
+      : "text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700";
 
   return (
-    <Link
-      to="/exams/$courseId"
-      params={{ courseId: course.id }}
-      className="group flex flex-col rounded-3xl border bg-white shadow-xs overflow-hidden transition-all duration-300 hover:-translate-y-1.5 hover:shadow-xl hover:shadow-slate-200/70 relative"
-      style={{
-        borderColor: isComplete
-          ? "#10b981"
+    <article
+      className={cn(
+        "group flex flex-col rounded-3xl border bg-white dark:bg-slate-900/90 shadow-xs overflow-hidden transition-all duration-300 hover:-translate-y-1 hover:shadow-xl",
+        isComplete
+          ? "border-emerald-400/80 dark:border-emerald-600/80"
           : isStarted
-            ? "#f59e0b"
-            : "#e2e8f0",
-      }}
+            ? "border-sky-400/80 dark:border-sky-500/80"
+            : "border-slate-200/90 dark:border-slate-800/90 hover:border-sky-300 dark:hover:border-slate-700",
+      )}
     >
-      {/* Cover with overlaid badges */}
-      <CourseCover
-        courseId={course.id}
-        name={course.name}
-        coverUrl={course.coverUrl}
-        className="h-44 sm:h-48"
-      >
-        {/* Rarity-style top gradient strip based on completion */}
-        <div
-          className={cn(
-            "absolute inset-x-0 top-0 h-1 z-20",
-            isComplete
-              ? "bg-gradient-to-r from-emerald-400 to-teal-400"
-              : isStarted
-                ? "bg-gradient-to-r from-amber-400 to-yellow-400"
-                : "bg-gradient-to-r from-white/20 via-white/40 to-transparent",
-          )}
-        />
-
-        <div className="absolute inset-x-0 bottom-0 flex flex-wrap items-center gap-1.5 p-3.5 z-10">
-          <span
+      {/* Course Cover Header */}
+      <Link to="/exams/$courseId" params={{ courseId: course.id }} className="block">
+        <CourseCover
+          courseId={course.id}
+          name={course.name}
+          coverUrl={course.coverUrl}
+          className="h-40 sm:h-44"
+        >
+          {/* Status Accent Bar */}
+          <div
             className={cn(
-              "text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full shadow-sm backdrop-blur-md",
-              catMeta.pill,
+              "absolute inset-x-0 top-0 h-1 z-20",
+              isComplete
+                ? "bg-gradient-to-r from-emerald-400 to-teal-400"
+                : isStarted
+                  ? "bg-gradient-to-r from-sky-400 to-blue-500"
+                  : "bg-white/25",
             )}
-          >
-            {course.category}
-          </span>
-          {recommended && (
-            <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full border border-brand-gold/60 bg-brand-gold text-brand-navy shadow-sm backdrop-blur-md flex items-center gap-1">
-              <Sparkles className="size-2.5" /> Track Match
-            </span>
-          )}
-          {isComplete && (
-            <span className="flex items-center gap-1 text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500 text-white shadow-sm backdrop-blur-md">
-              <CheckCircle2 className="size-2.5" /> Mastered
-            </span>
-          )}
-          <span className="ml-auto inline-flex items-center gap-1 text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-black/40 text-white/90 border border-white/20 backdrop-blur-md shadow-xs">
-            <BookOpen className="size-2.5 text-white/70" />
-            {course.chapters.length} Ch
-          </span>
-        </div>
-      </CourseCover>
+          />
 
-      {/* Body */}
-      <div className="flex flex-col flex-1 p-4.5">
-        {/* Title row */}
-        <div className="flex items-start justify-between gap-2 mb-2">
-          <h3 className="font-serif text-base font-bold leading-snug text-brand-navy group-hover:text-blue-900 transition-colors flex-1 line-clamp-2">
-            {course.name}
-          </h3>
-          <span
-            className={cn(
-              "shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-md border",
-              statusColor,
+          {/* Overlay Metadata Row */}
+          <div className="absolute inset-x-0 bottom-0 flex flex-wrap items-center gap-1.5 p-3 z-10">
+            <span
+              className={cn(
+                "text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full shadow-xs",
+                catMeta.pill,
+              )}
+            >
+              {course.category}
+            </span>
+
+            {recommended && (
+              <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-white text-sky-800 shadow-xs">
+                <Sparkles className="size-2.5 text-sky-500" /> For You
+              </span>
             )}
-          >
+
+            <span className="ml-auto inline-flex items-center gap-1 text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full bg-black/60 text-white border border-white/15 backdrop-blur-md">
+              <ClipboardList className="size-2.5 text-white/80" />
+              {course.chapters.length} Exams
+            </span>
+          </div>
+        </CourseCover>
+      </Link>
+
+      {/* Card Body */}
+      <div className="flex flex-col flex-1 p-5">
+        {/* Bounty + Status Row */}
+        <div className="flex items-center justify-between gap-2 mb-2.5">
+          <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/80 dark:border-emerald-800 px-2 py-0.5 text-[11px] font-black text-emerald-700 dark:text-emerald-300">
+            <Coins className="size-3 text-emerald-600 dark:text-emerald-400" />
+            Up to {course.maxEtb} ETB
+          </span>
+
+          <span className={cn("text-[10px] font-bold px-2 py-0.5 rounded-md border", statusStyle)}>
             {statusLabel}
           </span>
         </div>
 
-        {/* Meta tags */}
-        <div className="flex flex-wrap items-center gap-1.5 mb-3.5">
-          <span className="flex items-center gap-1 rounded-lg bg-slate-50 border border-slate-100 px-2 py-1 text-[11px] font-medium text-slate-600">
-            <ClipboardList className="size-3 text-slate-400" />
-            {course.questionsPerExam} Q
+        {/* Title */}
+        <Link to="/exams/$courseId" params={{ courseId: course.id }} className="block">
+          <h3 className="font-serif text-base font-bold leading-snug text-slate-900 dark:text-white group-hover:text-sky-600 dark:group-hover:text-sky-400 transition-colors line-clamp-2 min-h-[2.75rem]">
+            {course.name}
+          </h3>
+        </Link>
+
+        {/* Metrics Pills */}
+        <div className="mt-3 flex flex-wrap items-center gap-1.5 text-slate-600 dark:text-slate-300">
+          <span className="inline-flex items-center gap-1 rounded-lg bg-sky-50/60 dark:bg-slate-800/80 border border-sky-100 dark:border-slate-700/70 px-2 py-1 text-[11px] font-medium">
+            <Clock className="size-3 text-sky-500" />
+            {course.durationMinutes}m · {course.questionsPerExam} Qs
           </span>
-          <span className="flex items-center gap-1 rounded-lg bg-slate-50 border border-slate-100 px-2 py-1 text-[11px] font-medium text-slate-600">
-            <Clock className="size-3 text-slate-400" />
-            {course.durationMinutes}m
+          <span className="inline-flex items-center gap-1 rounded-lg bg-sky-50/60 dark:bg-slate-800/80 border border-sky-100 dark:border-slate-700/70 px-2 py-1 text-[11px] font-medium">
+            <TrendingUp className="size-3 text-sky-500" />
+            {course.passRate}% Pass
           </span>
-          <span className="flex items-center gap-1 rounded-lg bg-emerald-50/70 border border-emerald-100 px-2 py-1 text-[11px] font-bold text-emerald-700">
-            <Zap className="size-3 text-emerald-600" />
-            +{maxXp} XP
+          <span className="inline-flex items-center gap-1 rounded-lg bg-amber-50 dark:bg-amber-950/60 border border-amber-200/70 dark:border-amber-800 px-2 py-1 text-[11px] font-bold text-amber-800 dark:text-amber-300">
+            <Zap className="size-3 text-amber-600 dark:text-amber-400" />+{course.maxXp} XP
           </span>
         </div>
 
-        {/* Progress bar */}
-        <div className="mt-auto space-y-1.5 pt-1">
+        {/* Course Exam Progress Track */}
+        <div className="mt-auto pt-4 space-y-2 border-t border-slate-100 dark:border-slate-800">
           <div className="flex items-center justify-between text-[11px]">
-            <span className="text-slate-400 font-medium">Chapter Progress</span>
-            <span className="font-mono font-bold text-slate-700">
-              {stats.completed}/{stats.total} ({stats.percent}%)
+            <span className="text-slate-500 dark:text-slate-400 font-medium truncate pr-2">
+              {nextChapter
+                ? isComplete
+                  ? "All exams passed"
+                  : `Next: Exam ${resolvedIndex + 1} · ${nextChapter.title}`
+                : "Exam Progress"}
+            </span>
+            <span className="font-mono font-bold text-slate-700 dark:text-slate-200 shrink-0 tabular-nums">
+              {stats.completed}/{stats.total}
             </span>
           </div>
-          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100 p-0.5 border border-slate-100">
+
+          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700/80">
             <div
               className={cn(
-                "h-full rounded-full bg-gradient-to-r transition-all duration-700",
-                isComplete
-                  ? "from-emerald-400 to-teal-500"
-                  : isStarted
-                    ? "from-amber-400 to-yellow-500"
-                    : "from-slate-300 to-slate-400",
+                "h-full rounded-full transition-all",
+                isComplete ? "bg-emerald-500" : "bg-sky-500",
               )}
               style={{ width: `${stats.percent}%` }}
             />
           </div>
         </div>
 
-        {/* Footer */}
-        <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
-          <span className="flex items-center gap-1 text-xs font-bold text-brand-navy group-hover:text-blue-900 transition-colors">
-            {isComplete ? (
-              <span className="flex items-center gap-1 text-emerald-600">
-                <Trophy className="size-3.5" /> Exam Complete
-              </span>
-            ) : (
-              <>
-                Practice Chapters
-                <ChevronRight className="size-3.5 transition-transform group-hover:translate-x-1" />
-              </>
-            )}
-          </span>
-          <span className="text-[11px] font-semibold text-slate-400 group-hover:text-slate-600">
-            {course.short}
-          </span>
+        {/* Actions: Take Exam Only */}
+        <div className="mt-4 flex items-center gap-1.5">
+          {nextChapter && (
+            <Link
+              to="/exams/$courseId/$chapterId"
+              params={{ courseId: course.id, chapterId: nextChapter.id }}
+              className={cn(
+                "flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-bold shadow-xs transition cursor-pointer",
+                isComplete
+                  ? "bg-emerald-600 hover:bg-emerald-700 text-white"
+                  : "bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 text-white",
+              )}
+            >
+              <Play className="size-3.5 fill-current" />
+              <span>{isComplete ? "Retake Exam" : isStarted ? "Continue" : "Take Exam"}</span>
+            </Link>
+          )}
+
+          <Link
+            to="/exams/$courseId"
+            params={{ courseId: course.id }}
+            aria-label={`All ${course.short} exams`}
+            className="inline-flex items-center justify-center rounded-xl border border-sky-200/80 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2.5 text-xs font-semibold text-sky-800 dark:text-slate-200 hover:bg-sky-50 dark:hover:border-slate-600 transition"
+          >
+            <ChevronRight className="size-3.5" />
+          </Link>
         </div>
       </div>
-    </Link>
+    </article>
+  );
+}
+
+// ─── Compact Horizontal List Row (Take Exam Only) ────────────────────────────
+
+function CourseListRow({
+  course,
+  stats,
+  isChapterCompleted,
+  recommended = false,
+}: {
+  course: EnrichedExamCourse;
+  stats: { completed: number; total: number; percent: number };
+  isChapterCompleted: (courseId: string, chapterId: string) => boolean;
+  recommended?: boolean;
+}) {
+  const nextIndex = course.chapters.findIndex((ch) => !isChapterCompleted(course.id, ch.id));
+  const resolvedIndex = nextIndex >= 0 ? nextIndex : 0;
+  const nextChapter = course.chapters[resolvedIndex];
+  const isComplete = stats.completed === stats.total && stats.total > 0;
+  const catMeta = CATEGORY_META[course.category] ?? {
+    pill: "bg-sky-500 text-white",
+    badge: "bg-sky-50 text-sky-700 border-sky-200",
+    accent: "text-sky-600",
+    icon: Target,
+  };
+
+  return (
+    <article className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-4 sm:p-5 shadow-xs hover:border-sky-300 dark:hover:border-slate-700 transition">
+      <div className="flex items-start gap-4 min-w-0 flex-1">
+        <Link to="/exams/$courseId" params={{ courseId: course.id }} className="shrink-0">
+          <CourseCover
+            courseId={course.id}
+            name={course.name}
+            coverUrl={course.coverUrl}
+            showCourseCode={false}
+            className="size-20 sm:size-24 rounded-xl"
+          />
+        </Link>
+
+        <div className="min-w-0 flex-1 space-y-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span
+              className={cn("text-[10px] font-bold px-2 py-0.5 rounded-full border", catMeta.badge)}
+            >
+              {course.category}
+            </span>
+            {recommended && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 px-2 py-0.5 text-[10px] font-bold text-sky-700 dark:text-sky-300">
+                <Sparkles className="size-2.5" /> Track Match
+              </span>
+            )}
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+              <Coins className="size-2.5" /> Up to {course.maxEtb} ETB · +{course.maxXp} XP
+            </span>
+          </div>
+
+          <Link to="/exams/$courseId" params={{ courseId: course.id }} className="block">
+            <h3 className="font-serif text-base sm:text-lg font-bold text-slate-900 dark:text-white hover:text-sky-600 dark:hover:text-sky-400 transition-colors">
+              {course.name}
+            </h3>
+          </Link>
+
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+            <span>
+              {course.chapters.length} Exams · {course.questionsPerExam} Qs ·{" "}
+              {course.durationMinutes}m
+            </span>
+            <span>{course.passRate}% Avg Pass</span>
+            <span className="font-mono font-bold text-slate-700 dark:text-slate-200">
+              {stats.completed}/{stats.total} Done ({stats.percent}%)
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-2 shrink-0 lg:self-center">
+        {nextChapter && (
+          <Link
+            to="/exams/$courseId/$chapterId"
+            params={{ courseId: course.id, chapterId: nextChapter.id }}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold shadow-xs transition",
+              isComplete
+                ? "bg-emerald-600 hover:bg-emerald-700 text-white"
+                : "bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 text-white",
+            )}
+          >
+            <Play className="size-3.5 fill-current" />
+            <span>{isComplete ? "Retake Exam" : `Take Exam ${resolvedIndex + 1}`}</span>
+          </Link>
+        )}
+        <Link
+          to="/exams/$courseId"
+          params={{ courseId: course.id }}
+          className="inline-flex items-center gap-1 rounded-xl border border-sky-200 dark:border-slate-700 bg-sky-50/70 dark:bg-slate-800 px-3 py-2.5 text-xs font-semibold text-sky-800 dark:text-slate-200 hover:bg-sky-100 transition"
+        >
+          All Exams
+          <ChevronRight className="size-3.5" />
+        </Link>
+      </div>
+    </article>
   );
 }

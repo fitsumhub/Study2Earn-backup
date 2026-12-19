@@ -23,6 +23,10 @@ import {
   X,
   XCircle,
   Zap,
+  FileCheck2,
+  GraduationCap,
+  QrCode,
+  Palette,
 } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -58,8 +62,12 @@ import { getUserNationalRank } from "@/lib/leaderboard-store";
 import { useReadingTime } from "@/hooks/use-reading-time";
 import { useWallet } from "@/hooks/use-wallet";
 import { useFrames } from "@/hooks/use-frames";
+import { useEvaluatedCertificates } from "@/hooks/use-certificates-catalog";
+import { generateCertificateCode } from "@/lib/certificate-data";
 import { ProfileFrameAvatar } from "@/components/frames/ProfileFrameAvatar";
+import { DefaultStudentAvatar } from "@/components/frames/DefaultStudentAvatar";
 import { cn } from "@/lib/utils";
+import { AppearancePreference } from "@/components/theme/AppearancePreference";
 
 export const Route = createFileRoute("/profile")({
   head: () => ({
@@ -76,7 +84,7 @@ export const Route = createFileRoute("/profile")({
 
 function ProfilePage() {
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
       <SiteHeader />
       <RequireAuthClient redirectTo="/profile">
         <ProfileContent />
@@ -183,6 +191,7 @@ function ProfileContent() {
   const wallet = useWallet();
   const { owned: ownedGlows, active: activeGlow, setActive: setActiveGlow } = useCosmetics();
   const { equipped: equippedFrame } = useFrames();
+  const { activeCertificates, evaluatedCertificates } = useEvaluatedCertificates();
 
   const { prefs: notifs, togglePref: toggleNotif } = useNotificationPrefs();
 
@@ -212,6 +221,10 @@ function ProfileContent() {
     .filter((b) => !b.earned)
     .sort((a, b) => b.current / b.target - a.current / a.target)[0];
   const nationalRank = getUserNationalRank(user, wallet.lifetimeEarned).rank;
+  const userClaimedCerts = evaluatedCertificates.filter((c) => c.claimed).map((c) => c.template);
+  const userUnlockedCerts = evaluatedCertificates
+    .filter((c) => c.unlocked && !c.claimed)
+    .map((c) => c.template);
 
   const handleSignOut = () => {
     signOut();
@@ -387,7 +400,7 @@ function ProfileContent() {
 
   return (
     <main className="flex-1">
-      <div className="mx-auto max-w-5xl px-6 py-12">
+      <div className="mx-auto max-w-5xl px-4 sm:px-6 py-6 sm:py-12">
         {/* ── Profile header ── */}
         <header className="mb-10 flex flex-col sm:flex-row items-start sm:items-center gap-6 section-enter">
           <div className="relative shrink-0">
@@ -411,7 +424,11 @@ function ProfileContent() {
                 {avatarSrc ? (
                   <img src={avatarSrc} alt={user.name} className="size-full object-cover" />
                 ) : (
-                  <span className="font-serif text-2xl font-bold text-white">{avatarInitials}</span>
+                  <DefaultStudentAvatar
+                    initials={avatarInitials}
+                    showInitials
+                    className="size-full"
+                  />
                 )}
               </div>
             )}
@@ -424,6 +441,7 @@ function ProfileContent() {
               type="button"
               onClick={() => photoInputRef.current?.click()}
               disabled={uploadingPhoto}
+              aria-label="Change profile photo"
               title="Change profile photo"
               className="absolute -bottom-1 -right-1 size-8 rounded-full bg-brand-navy text-white border-2 border-white shadow grid place-items-center hover:bg-brand-navy/90 transition disabled:opacity-60"
             >
@@ -437,6 +455,7 @@ function ProfileContent() {
               <button
                 type="button"
                 onClick={handleRemovePhoto}
+                aria-label="Remove profile photo"
                 title="Remove photo"
                 className="absolute -bottom-1 -left-1 size-6 rounded-full bg-white text-slate-400 border-2 border-slate-100 shadow grid place-items-center hover:text-red-500 hover:border-red-200 transition"
               >
@@ -444,6 +463,9 @@ function ProfileContent() {
               </button>
             )}
             <input
+              id="profile-photo-upload"
+              name="profilePhoto"
+              aria-label="Upload profile photo"
               ref={photoInputRef}
               type="file"
               accept="image/*"
@@ -460,9 +482,7 @@ function ProfileContent() {
               {user.department ? ` · ${user.department}` : ""} · {user.email}
             </p>
             {user.bio && (
-              <p className="mt-1 text-slate-600 text-xs italic line-clamp-2">
-                "{user.bio}"
-              </p>
+              <p className="mt-1 text-slate-600 text-xs italic line-clamp-2">"{user.bio}"</p>
             )}
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-brand-gold/10 text-brand-gold font-bold rounded-full text-xs border border-brand-gold/20">
@@ -811,6 +831,89 @@ function ProfileContent() {
             )}
           </Card>
 
+          {/* ── Academic Honors & Official Credentials ── */}
+          <Card title="Academic Honors & Credentials" icon={GraduationCap}>
+            <div className="flex items-center justify-between mb-3 pt-1">
+              <p className="text-xs text-slate-500">
+                {userClaimedCerts.length} of {activeCertificates.length} credentials claimed &
+                verified
+              </p>
+              <Link
+                to="/certificates"
+                className="text-xs font-bold text-brand-navy hover:underline decoration-brand-gold underline-offset-2 flex items-center gap-1"
+              >
+                <span>Browse All</span>
+                <ArrowRight className="size-3" />
+              </Link>
+            </div>
+
+            {userClaimedCerts.length > 0 ? (
+              <div className="space-y-2.5">
+                {userClaimedCerts.map((cert) => {
+                  const serialCode = generateCertificateCode(cert.id, user.id);
+                  return (
+                    <div
+                      key={cert.id}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-slate-50/60 p-3 hover:bg-slate-50 transition-colors"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div
+                          className="size-8 rounded-lg grid place-items-center shrink-0 border shadow-xs"
+                          style={{
+                            backgroundColor: "#fff",
+                            borderColor: cert.themeColor.accent,
+                          }}
+                        >
+                          <Award className="size-4" style={{ color: cert.themeColor.accent }} />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-bold text-brand-navy truncate">{cert.title}</p>
+                          <div className="flex items-center gap-1.5 text-[10px] font-mono text-slate-500">
+                            <span className="text-emerald-700 font-bold bg-emerald-100 px-1.5 py-0.2 rounded text-[9px]">
+                              Verified
+                            </span>
+                            <span>{serialCode}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <Link
+                        to="/certificates"
+                        search={{ cert: serialCode }}
+                        className="inline-flex items-center gap-1 rounded-lg bg-brand-navy text-white px-2.5 py-1 text-xs font-semibold hover:bg-brand-navy/90 transition shadow-2xs shrink-0"
+                      >
+                        <FileCheck2 className="size-3" />
+                        <span>Print</span>
+                      </Link>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="rounded-xl border border-dashed border-slate-200 p-4 text-center space-y-2">
+                <div className="mx-auto size-10 rounded-full bg-amber-50 text-brand-gold grid place-items-center">
+                  <Award className="size-5" />
+                </div>
+                <div>
+                  <p className="text-xs font-bold text-slate-700">No Credentials Claimed Yet</p>
+                  <p className="text-[11px] text-slate-500 max-w-xs mx-auto">
+                    {userUnlockedCerts.length > 0
+                      ? `You have ${userUnlockedCerts.length} certificate(s) unlocked and ready to claim!`
+                      : "Complete study reading hours and exit exams to unlock your first accredited certificate."}
+                  </p>
+                </div>
+                <Link
+                  to="/certificates"
+                  className="inline-flex items-center gap-1 rounded-lg bg-brand-gold text-brand-navy font-bold px-3 py-1 text-xs shadow-xs hover:brightness-105 transition"
+                >
+                  {userUnlockedCerts.length > 0
+                    ? "Claim Unlocked Certificates →"
+                    : "View Requirements →"}
+                </Link>
+              </div>
+            )}
+          </Card>
+
           {/* ── Account info ── */}
           <Card title="Account" icon={User}>
             {editingAccount ? (
@@ -871,10 +974,7 @@ function ProfileContent() {
                   </Select>
                 </div>
                 <div className="space-y-1.5">
-                  <Label
-                    htmlFor="profile-bio"
-                    className="text-xs font-semibold text-slate-500"
-                  >
+                  <Label htmlFor="profile-bio" className="text-xs font-semibold text-slate-500">
                     Bio / Goal
                   </Label>
                   <Input
@@ -899,10 +999,7 @@ function ProfileContent() {
                 <Field label="Full name" value={user.name} />
                 <Field label="Email" value={user.email} />
                 <Field label="University" value={user.university} />
-                <Field
-                  label="Department / Major"
-                  value={user.department ?? "General Freshman"}
-                />
+                <Field label="Department / Major" value={user.department ?? "General Freshman"} />
                 <Field
                   label="Study track"
                   value={user.studyTrack ? STUDY_TRACK_LABELS[user.studyTrack] : "Not set"}
@@ -927,6 +1024,11 @@ function ProfileContent() {
             )}
           </Card>
 
+          {/* ── Appearance ── */}
+          <Card title="Appearance" icon={Palette}>
+            <AppearancePreference />
+          </Card>
+
           {/* ── Notifications ── */}
           <Card title="Notifications" icon={Bell}>
             {(
@@ -948,6 +1050,7 @@ function ProfileContent() {
                 <button
                   type="button"
                   role="switch"
+                  aria-label={label}
                   aria-checked={notifs[key]}
                   onClick={() => toggleNotif(key)}
                   className={cn(

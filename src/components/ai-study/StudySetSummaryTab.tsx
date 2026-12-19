@@ -29,9 +29,10 @@ import { cn } from "@/lib/utils";
 interface StudySetSummaryTabProps {
   studySet: StudySet;
   onStudySetUpdated?: () => void;
+  onNavigateTab?: (tab: string) => void;
 }
 
-export function StudySetSummaryTab({ studySet, onStudySetUpdated }: StudySetSummaryTabProps) {
+export function StudySetSummaryTab({ studySet, onStudySetUpdated, onNavigateTab }: StudySetSummaryTabProps) {
   const { config: integrations } = useIntegrations();
   const [copied, setCopied] = useState(false);
   const [copiedFormulaIndex, setCopiedFormulaIndex] = useState<number | null>(null);
@@ -153,7 +154,7 @@ ${notes.studyTips.map((t) => `• ${t}`).join("\n")}
   };
 
   return (
-    <div className="mx-auto max-w-4xl space-y-8 animate-in fade-in duration-200">
+    <div className="w-full space-y-6 sm:space-y-8 animate-in fade-in duration-200">
       {/* ── Top Bar with Distinct Identity ── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-3xl border border-orange-200/80 bg-gradient-to-r from-orange-50/50 via-white to-amber-50/30 p-5 shadow-xs dark:border-orange-950/60 dark:from-slate-900 dark:via-slate-900 dark:to-orange-950/20">
         <div className="space-y-1">
@@ -582,6 +583,34 @@ ${notes.studyTips.map((t) => `• ${t}`).join("\n")}
           ))}
         </div>
       </section>
+
+      {/* ── Quick Navigation Bridge ── */}
+      {onNavigateTab && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-900/40 text-xs">
+          <span className="font-semibold text-slate-600 dark:text-slate-400">
+            Ready to test your recall on these formulas and axioms?
+          </span>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => onNavigateTab("flashcards")}
+              className="text-xs rounded-xl"
+            >
+              Drill Flashcards
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => onNavigateTab("quiz")}
+              className="bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold rounded-xl shadow-xs"
+            >
+              Take Practice Quiz
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

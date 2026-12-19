@@ -19,7 +19,7 @@ function generateVoucherCode() {
 }
 
 function buildClaimUrl(id: string) {
-  if (typeof window !== "undefined") {
+  if (typeof window !== "undefined" && window.location?.origin) {
     return `${window.location.origin}/rewards/claim/${id}`;
   }
   return `/rewards/claim/${id}`;
@@ -89,7 +89,7 @@ export function addRedemption(
   record: Omit<RedemptionRecord, "id" | "redeemedAt" | "voucherCode" | "claimUrl">,
 ) {
   const current = readRedemptions();
-  const id = `RD-${Date.now()}`;
+  const id = `RD-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   const next = normalizeRecord({
     ...record,
     id,
@@ -108,4 +108,12 @@ export function addRedemption(
 export function openRedemptionInBrowser(record: Pick<RedemptionRecord, "claimUrl">) {
   if (typeof window === "undefined") return;
   window.open(record.claimUrl, "_blank", "noopener,noreferrer");
+}
+
+export function removeRedemption(id: string) {
+  const current = readRedemptions();
+  const next = current.filter((r) => r.id !== id);
+  if (next.length !== current.length) {
+    writeRedemptions(next);
+  }
 }

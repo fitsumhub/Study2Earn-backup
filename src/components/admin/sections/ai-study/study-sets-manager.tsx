@@ -50,17 +50,11 @@ import {
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { useAdminAiStudy, type AdminStudySetRow } from "@/lib/admin-ai-study-store";
 import {
-  createStudySet,
-  deleteStudySet,
-  duplicateStudySet,
-  exportAllStudySetsJson,
-  getStudySets,
-  importStudySetsJson,
-  resetToDefaultSeedStudySets,
-  subscribeStudySets,
-  toggleFavoriteStudySet,
-  updateStudySet,
+  SEED_STUDY_SETS,
+  synthesizeDefaultCheatSheet,
+  synthesizeDefaultOverview,
   type StudySet,
 } from "@/lib/study-set-store";
 import { cn } from "@/lib/utils";
@@ -78,17 +72,17 @@ const SUBJECT_OPTIONS = [
 ];
 
 export function StudySetsManager() {
-  const [studySets, setStudySets] = useState<StudySet[]>(() => getStudySets());
+  const { sets: studySets, loading, refresh, saveSet, deleteSet } = useAdminAiStudy();
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedSubject, setSelectedSubject] = useState("All");
-  const [viewMode, setViewMode] = useState<"grid" | "table">("grid");
+  const [saving, setSaving] = useState(false);
 
   // Detail / Preview modal state
-  const [previewSet, setPreviewSet] = useState<StudySet | null>(null);
+  const [previewSet, setPreviewSet] = useState<AdminStudySetRow | null>(null);
   const [previewTab, setPreviewTab] = useState<"overview" | "flashcards" | "quizzes" | "written" | "fillblanks" | "sources">("overview");
 
   // Edit modal state
-  const [editingSet, setEditingSet] = useState<StudySet | null>(null);
+  const [editingSet, setEditingSet] = useState<AdminStudySetRow | null>(null);
   const [editTitle, setEditTitle] = useState("");
   const [editCourseCode, setEditCourseCode] = useState("");
   const [editSubject, setEditSubject] = useState("");
@@ -103,20 +97,13 @@ export function StudySetsManager() {
   const [newInitialCardFront, setNewInitialCardFront] = useState("");
   const [newInitialCardBack, setNewInitialCardBack] = useState("");
 
-  // Import JSON modal state
+  // Import JSON & Seed confirm modals
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [importJsonText, setImportJsonText] = useState("");
+  const [isSeedConfirmOpen, setIsSeedConfirmOpen] = useState(false);
 
   // Delete confirm modal state
   const [deletingSetId, setDeletingSetId] = useState<string | null>(null);
-
-  // Subscribe to changes in the store
-  useEffect(() => {
-    const unsub = subscribeStudySets(() => {
-      setStudySets(getStudySets());
-    });
-    return unsub;
-  }, []);
 
   // Filter study sets
   const filteredSets = useMemo(() => {
@@ -155,7 +142,7 @@ export function StudySetsManager() {
   );
 
   // Handlers
-  const handleOpenEdit = (set: StudySet) => {
+  const handleOpenEdit = (set: AdminStudySetRow) => {
     setEditingSet(set);
     setEditTitle(set.title);
     setEditCourseCode(set.courseCode);
@@ -163,83 +150,147 @@ export function StudySetsManager() {
     setEditDescription(set.description);
   };
 
-  const handleSaveEdit = () => {
+  const handleSaveEdit = async () => {
     if (!editingSet) return;
     if (!editTitle.trim()) {
       toast.error("Please enter a title for the study set.");
       return;
     }
 
-    updateStudySet(editingSet.id, {
-      title: editTitle.trim(),
-      courseCode: editCourseCode.trim() || "GEN 1000",
-      subject: editSubject.trim() || "General",
-      description: editDescription.trim(),
-    });
-
-    toast.success("Study set updated successfully!");
-    setEditingSet(null);
-  };
-
-  const handleDuplicate = (id: string) => {
-    const copy = duplicateStudySet(id);
-    if (copy) {
-      toast.success(`Duplicated "${copy.title}"`);
+    setSaving(true);
+    try {
+      const res = await saveSet({
+        ...editingSet,
+        title: editTitle.trim(),
+        courseCode: editCourseCode.trim() || "GEN 1000",
+        subject: editSubject.trim() || "General",
+        description: editDescription.trim(),
+        updatedAt: new Date().toISOString(),
+      });
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success("Study set updated in Postgres!");
+      setEditingSet(null);
+    } finally {
+      setSaving(false);
     }
   };
 
-  const handleDeleteConfirm = () => {
-    if (!deletingSetId) return;
-    deleteStudySet(deletingSetId);
-    toast.success("Study set deleted.");
-    setDeletingSetId(null);
+  const handleDuplicate = async (id: string) => {
+    const orig = studySets.find((s) => s.id === id);
+    if (!orig) return;
+    const now = new Date().toISOString();
+    const copy: StudySet = {
+      ...orig,
+      id: `set-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      title: `${orig.title} (Copy)`,
+      createdAt: now,
+      updatedAt: now,
+      lastStudiedAt: now,
+    };
+    const res = await saveSet(copy);
+    if (res.ok) toast.success(`Duplicated "${copy.title}" in Postgres`);
+    else toast.error(res.error);
   };
 
-  const handleCreateNew = () => {
+  const handleToggleFavorite = async (set: AdminStudySetRow) => {
+    const res = await saveSet({
+      ...set,
+      isFavorite: !set.isFavorite,
+      updatedAt: new Date().toISOString(),
+    });
+    if (!res.ok) toast.error(res.error);
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!deletingSetId) return;
+    setSaving(true);
+    try {
+      const res = await deleteSet(deletingSetId);
+      if (res.ok) {
+        toast.success("Study set and linked documents removed from Postgres.");
+        setDeletingSetId(null);
+      } else {
+        toast.error(res.error);
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleCreateNew = async () => {
     if (!newTitle.trim()) {
       toast.error("Please enter a title for the study set.");
       return;
     }
 
-    const created = createStudySet({
-      title: newTitle.trim(),
-      courseCode: newCourseCode.trim() || "GEN 1000",
+    const now = new Date().toISOString();
+    const titleTrim = newTitle.trim();
+    const codeTrim = newCourseCode.trim() || "GEN 1000";
+    const descTrim = newDescription.trim() || "Official University Study Set created by Admin.";
+    const notes: StudySet["notes"] = {
+      summary: descTrim,
+      keyConcepts: [
+        {
+          concept: titleTrim,
+          explanation: `Foundational study set covering core principles of ${newSubject}.`,
+        },
+      ],
+      definitions: [
+        {
+          term: titleTrim,
+          definition: `Official curriculum domain in ${newSubject}.`,
+        },
+      ],
+      formulasAndRules: [],
+      studyTips: [
+        "Review flashcards daily using spaced repetition.",
+        "Practice written test rubrics for full exam marks.",
+      ],
+    };
+    const created: StudySet = {
+      id: `set-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      title: titleTrim,
+      courseCode: codeTrim,
       subject: newSubject,
-      description: newDescription.trim() || "Official University Study Set created by Admin.",
+      description: descTrim,
       sources: [
         {
           id: `src-${Date.now()}`,
-          title: `${newTitle.trim()} Curriculum Reference`,
+          title: `${titleTrim} Curriculum Reference`,
           type: "notes",
-          contentSnippet: newDescription.trim() || "Admin created curriculum reference source.",
-          uploadedAt: new Date().toISOString(),
+          contentSnippet: descTrim,
+          uploadedAt: now,
         },
       ],
-      flashcards: newInitialCardFront.trim() && newInitialCardBack.trim()
-        ? [
-            {
-              id: `fc-${Date.now()}`,
-              front: newInitialCardFront.trim(),
-              back: newInitialCardBack.trim(),
-              topic: "Core Fundamentals",
-              mastery: "unfamiliar",
-              reviewCount: 0,
-            },
-          ]
-        : [
-            {
-              id: `fc-${Date.now()}`,
-              front: `What is the primary scope of ${newTitle.trim()}?`,
-              back: `Foundational study of key principles, models, and exam problem-solving in ${newSubject}.`,
-              topic: "Overview",
-              mastery: "unfamiliar",
-              reviewCount: 0,
-            },
-          ],
+      flashcards:
+        newInitialCardFront.trim() && newInitialCardBack.trim()
+          ? [
+              {
+                id: `fc-${Date.now()}`,
+                front: newInitialCardFront.trim(),
+                back: newInitialCardBack.trim(),
+                topic: "Core Fundamentals",
+                mastery: "unfamiliar",
+                reviewCount: 0,
+              },
+            ]
+          : [
+              {
+                id: `fc-${Date.now()}`,
+                front: `What is the primary scope of ${titleTrim}?`,
+                back: `Foundational study of key principles, models, and exam problem-solving in ${newSubject}.`,
+                topic: "Overview",
+                mastery: "unfamiliar",
+                reviewCount: 0,
+              },
+            ],
       quizzes: [
         {
           id: `qz-${Date.now()}`,
-          question: `Which fundamental principle is central to ${newTitle.trim()}?`,
+          question: `Which fundamental principle is central to ${titleTrim}?`,
           options: [
             "Rigorous empirical verification and structured models",
             "Random trial and uncontrolled observation",
@@ -255,7 +306,7 @@ export function StudySetsManager() {
       writtenTests: [
         {
           id: `wt-${Date.now()}`,
-          prompt: `Explain the fundamental importance of ${newTitle.trim()} in ${newSubject}. Provide at least two key applications.`,
+          prompt: `Explain the fundamental importance of ${titleTrim} in ${newSubject}. Provide at least two key applications.`,
           modelAnswer: `Understanding this core topic provides theoretical grounding and practical frameworks required for university level exit exams. Key applications include systematic problem decomposition and rigorous analysis.`,
           keyRubricPoints: [
             "Clear conceptual definition",
@@ -269,66 +320,88 @@ export function StudySetsManager() {
       fillBlanks: [
         {
           id: `fb-${Date.now()}`,
-          sentenceWithBlank: `In ${newSubject}, the foundational study of ${newTitle.trim()} establishes [blank] for subsequent advanced topics.`,
+          sentenceWithBlank: `In ${newSubject}, the foundational study of ${titleTrim} establishes [blank] for subsequent advanced topics.`,
           blankAnswer: "principles",
           acceptedAlternatives: ["core principles", "fundamentals", "the basis"],
           explanation: "Foundational topics establish the core principles for future advanced coursework.",
           topic: "Terminology",
         },
       ],
-      notes: {
-        summary: newDescription.trim() || `Official academic study set for ${newTitle.trim()} (${newCourseCode.trim() || newSubject}).`,
-        keyConcepts: [
-          {
-            concept: newTitle.trim(),
-            explanation: `Foundational study set covering core principles of ${newSubject}.`,
-          },
-        ],
-        definitions: [
-          {
-            term: newTitle.trim(),
-            definition: `Official curriculum domain in ${newSubject}.`,
-          },
-        ],
-        formulasAndRules: [],
-        studyTips: [
-          "Review flashcards daily using spaced repetition.",
-          "Practice written test rubrics for full exam marks.",
-        ],
-      },
+      notes,
+      overview: synthesizeDefaultOverview({ title: titleTrim, courseCode: codeTrim, subject: newSubject, notes }),
+      cheatSheet: synthesizeDefaultCheatSheet({ title: titleTrim, subject: newSubject, notes }),
       podcast: {
-        title: `${newTitle.trim()} Audio Masterclass`,
+        title: `${titleTrim} Audio Masterclass`,
         hosts: ["Alex (Tutor)", "Jordan (Student)"],
         durationEstimate: "5 mins",
         dialogue: [
           {
-            id: `pod-1`,
+            id: "pod-1",
             speaker: "Alex (Tutor)",
             role: "Academic AI Tutor",
-            text: `Welcome to our review of ${newTitle.trim()}. Let's break down the most essential concepts!`,
+            text: `Welcome to our review of ${titleTrim}. Let's break down the most essential concepts!`,
           },
         ],
       },
-    });
+      weakTopics: [],
+      progress: {
+        overallPct: 0,
+        flashcardsMastered: 0,
+        quizAccuracyPct: 0,
+        writtenTestsCompleted: 0,
+        fillBlanksCompleted: 0,
+        lastStudiedMode: "notes",
+      },
+      isFavorite: false,
+      isArchived: false,
+      isShared: false,
+      createdAt: now,
+      updatedAt: now,
+      lastStudiedAt: now,
+    };
 
-    toast.success(`Created study set "${created.title}"!`);
-    setIsCreateOpen(false);
-    setNewTitle("");
-    setNewCourseCode("");
-    setNewDescription("");
-    setNewInitialCardFront("");
-    setNewInitialCardBack("");
+    setSaving(true);
+    try {
+      const res = await saveSet(created);
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success(`Created study set "${created.title}" in Postgres!`);
+      setIsCreateOpen(false);
+      setNewTitle("");
+      setNewCourseCode("");
+      setNewDescription("");
+      setNewInitialCardFront("");
+      setNewInitialCardBack("");
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleResetSeeds = () => {
-    if (window.confirm("Restore official Ethiopian University exit exam seed study sets? This will ensure all standard verified courses are available.")) {
-      resetToDefaultSeedStudySets();
-      toast.success("Restored official Ethiopian MoE university seed curricula!");
+    setIsSeedConfirmOpen(true);
+  };
+
+  const confirmResetSeeds = async () => {
+    setSaving(true);
+    try {
+      for (const seed of SEED_STUDY_SETS) {
+        const res = await saveSet(seed);
+        if (!res.ok) {
+          toast.error(res.error);
+          return;
+        }
+      }
+      toast.success("Restored official Ethiopian MoE seed curricula in Postgres!");
+      setIsSeedConfirmOpen(false);
+    } finally {
+      setSaving(false);
     }
   };
 
   const handleExportAll = () => {
-    const jsonStr = exportAllStudySetsJson();
+    const jsonStr = JSON.stringify(studySets, null, 2);
     const blob = new Blob([jsonStr], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -338,7 +411,7 @@ export function StudySetsManager() {
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-    toast.success("All study sets exported as JSON file.");
+    toast.success("All Postgres study sets exported as JSON file.");
   };
 
   const handleExportSingle = (set: StudySet) => {
@@ -355,18 +428,77 @@ export function StudySetsManager() {
     toast.success(`Exported "${set.title}" as JSON.`);
   };
 
-  const handleImportSubmit = () => {
+  const handleImportSubmit = async () => {
     if (!importJsonText.trim()) {
       toast.error("Please paste JSON text or select a valid file.");
       return;
     }
-    const res = importStudySetsJson(importJsonText);
-    if (res.success) {
-      toast.success(`Successfully imported ${res.count} study sets!`);
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(importJsonText);
+    } catch {
+      toast.error("Invalid JSON format.");
+      return;
+    }
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      toast.error("Expected a non-empty JSON array of study sets.");
+      return;
+    }
+    setSaving(true);
+    let imported = 0;
+    try {
+      for (const item of parsed) {
+        if (!item || typeof item !== "object" || !("title" in item)) continue;
+        const raw = item as Partial<StudySet>;
+        const now = new Date().toISOString();
+        const candidate: StudySet = {
+          id: raw.id || `set-${Date.now().toString(36)}-${imported}`,
+          title: String(raw.title || "Imported Study Set"),
+          subject: String(raw.subject || "General"),
+          courseCode: String(raw.courseCode || "GEN 1000"),
+          description: String(raw.description || ""),
+          sources: Array.isArray(raw.sources) ? raw.sources : [],
+          flashcards: Array.isArray(raw.flashcards) ? raw.flashcards : [],
+          quizzes: Array.isArray(raw.quizzes) ? raw.quizzes : [],
+          writtenTests: Array.isArray(raw.writtenTests) ? raw.writtenTests : [],
+          fillBlanks: Array.isArray(raw.fillBlanks) ? raw.fillBlanks : [],
+          notes: raw.notes || {
+            summary: String(raw.description || ""),
+            keyConcepts: [],
+            definitions: [],
+            formulasAndRules: [],
+            studyTips: [],
+          },
+          podcast: raw.podcast || {
+            title: `${String(raw.title || "Imported Study Set")} Audio Overview`,
+            hosts: ["Alex (Tutor)", "Jordan (Student)"],
+            durationEstimate: "3 mins",
+            dialogue: [],
+          },
+          weakTopics: Array.isArray(raw.weakTopics) ? raw.weakTopics : [],
+          progress: raw.progress || {
+            overallPct: 0,
+            flashcardsMastered: 0,
+            quizAccuracyPct: 0,
+            writtenTestsCompleted: 0,
+            fillBlanksCompleted: 0,
+            lastStudiedMode: "notes",
+          },
+          isFavorite: Boolean(raw.isFavorite),
+          isArchived: Boolean(raw.isArchived),
+          isShared: Boolean(raw.isShared),
+          createdAt: raw.createdAt || now,
+          updatedAt: now,
+          lastStudiedAt: raw.lastStudiedAt || now,
+        };
+        const res = await saveSet(candidate);
+        if (res.ok) imported++;
+      }
+      toast.success(`Imported ${imported} study set(s) into Postgres!`);
       setIsImportOpen(false);
       setImportJsonText("");
-    } else {
-      toast.error(`Import failed: ${res.error}`);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -493,12 +625,24 @@ export function StudySetsManager() {
             type="button"
             variant="outline"
             size="sm"
+            onClick={() => void refresh()}
+            disabled={loading}
+            className="gap-1.5 text-xs text-slate-700 hover:bg-slate-50"
+          >
+            <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
+            Refresh
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
             onClick={handleResetSeeds}
             title="Restore official Ethiopian university seed sets"
             className="gap-1.5 text-xs text-slate-700 hover:bg-slate-50"
           >
             <RotateCcw className="size-3.5 text-brand-gold" />
-            Reset MoE Seeds
+            Seed MoE Curricula
           </Button>
 
           <Button
@@ -587,7 +731,7 @@ export function StudySetsManager() {
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
-                        onClick={() => toggleFavoriteStudySet(set.id)}
+                        onClick={() => void handleToggleFavorite(set)}
                         className="rounded-lg p-1 text-slate-400 hover:text-amber-500 transition"
                         title={set.isFavorite ? "Remove favorite" : "Mark favorite"}
                       >
@@ -598,10 +742,15 @@ export function StudySetsManager() {
                     </div>
                   </div>
 
-                  {/* Title & Description */}
+                  {/* Title, Owner & Description */}
                   <h4 className="mt-3 font-serif text-base font-bold text-brand-navy leading-snug group-hover:text-blue-900 transition">
                     {set.title}
                   </h4>
+                  {set.ownerName && (
+                    <p className="mt-0.5 text-[10px] font-medium text-slate-400">
+                      Owner: {set.ownerName} ({set.ownerEmail}) · {set.documentsCount ?? srcCount} docs
+                    </p>
+                  )}
                   <p className="mt-1.5 text-xs text-slate-500 leading-relaxed line-clamp-2">
                     {set.description || "Comprehensive academic study set."}
                   </p>
@@ -1172,7 +1321,32 @@ export function StudySetsManager() {
       </Dialog>
 
       {/* ═════════════════════════════════════════════════════════════════
-          MODAL 5: DELETE CONFIRMATION
+          MODAL 5: RESTORE OFFICIAL MOE SEED SETS CONFIRMATION
+      ═════════════════════════════════════════════════════════════════ */}
+      <Dialog open={isSeedConfirmOpen} onOpenChange={setIsSeedConfirmOpen}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="font-serif text-lg font-bold text-brand-navy flex items-center gap-2">
+              <RotateCcw className="size-5 text-brand-gold" />
+              Seed Official MoE Curricula?
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Upserts the official Ethiopian MoE seed courses into Postgres so students and curators can access them across sessions.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2 mt-2">
+            <Button type="button" variant="outline" size="sm" onClick={() => setIsSeedConfirmOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="button" size="sm" disabled={saving} onClick={() => void confirmResetSeeds()} className="bg-brand-navy text-white">
+              {saving ? "Restoring…" : "Restore MoE Curricula"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ═════════════════════════════════════════════════════════════════
+          MODAL 6: DELETE CONFIRMATION
       ═════════════════════════════════════════════════════════════════ */}
       <Dialog open={Boolean(deletingSetId)} onOpenChange={(open) => !open && setDeletingSetId(null)}>
         <DialogContent className="max-w-sm">
@@ -1182,15 +1356,15 @@ export function StudySetsManager() {
               Delete Study Set?
             </DialogTitle>
             <DialogDescription className="text-xs">
-              This action cannot be undone. All flashcards, quizzes, and rubrics in this set will be removed.
+              This removes the study set and its uploaded documents from Postgres. Cannot be undone.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2 mt-2">
             <Button type="button" variant="outline" size="sm" onClick={() => setDeletingSetId(null)}>
               Cancel
             </Button>
-            <Button type="button" size="sm" onClick={handleDeleteConfirm} className="bg-red-600 text-white hover:bg-red-700">
-              Confirm Delete
+            <Button type="button" size="sm" disabled={saving} onClick={() => void handleDeleteConfirm()} className="bg-red-600 text-white hover:bg-red-700">
+              {saving ? "Deleting…" : "Confirm Delete"}
             </Button>
           </DialogFooter>
         </DialogContent>

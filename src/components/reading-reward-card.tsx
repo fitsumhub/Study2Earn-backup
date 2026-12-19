@@ -31,7 +31,7 @@ export function ReadingRewardCard({
   if (!reading.loggedIn) {
     return (
       <div className={cn("rounded-xl border border-slate-200 bg-white p-5", className)}>
-        <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
           Reading reward
         </p>
         <p className="mt-2 text-sm text-slate-600">
@@ -44,13 +44,13 @@ export function ReadingRewardCard({
 
   if (reading.rewardClaimed) {
     return (
-      <div className={cn("rounded-xl border border-emerald-200 bg-emerald-50/50 p-5", className)}>
-        <div className="flex items-center gap-2 text-emerald-700">
+      <div className={cn("rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-5", className)}>
+        <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
           <CheckCircle2 className="size-5 shrink-0" />
           <p className="text-sm font-semibold">{reading.rewardEtb} ETB reading bonus claimed</p>
         </div>
         {reading.claimedAt && (
-          <p className="mt-2 text-xs text-emerald-600/80">Claimed {reading.claimedAt}</p>
+          <p className="mt-2 text-xs text-emerald-700/80 dark:text-emerald-400/80">Claimed {reading.claimedAt}</p>
         )}
       </div>
     );
@@ -60,7 +60,7 @@ export function ReadingRewardCard({
     <div className={cn("rounded-xl border border-brand-gold/40 bg-white p-5", className)}>
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-brand-gold">
+          <p className="text-xs font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-400">
             {compact ? "10h reading bonus" : "Reading milestone"}
           </p>
           <h3 className="mt-1 text-lg font-bold text-slate-900">
@@ -83,17 +83,21 @@ export function ReadingRewardCard({
           <span className="font-medium text-slate-600">
             {reading.formatted} / {reading.targetFormatted}
           </span>
-          <span className="font-mono text-slate-500">{reading.progressPercent}%</span>
+          <span className="font-medium tabular-nums text-slate-500 dark:text-slate-400">{reading.progressPercent}%</span>
         </div>
         <div className="relative overflow-hidden rounded-full">
-          <Progress value={reading.progressPercent} className="h-2 [&>div]:bg-brand-gold" />
+          <Progress
+            value={reading.progressPercent}
+            aria-label="Progress to the reading bonus"
+            className="h-2 bg-amber-100 [&>div]:bg-brand-gold"
+          />
           {reading.progressPercent > 0 && reading.progressPercent < 100 && (
-            <div className="pointer-events-none absolute inset-0 shimmer opacity-40 rounded-full" />
+            <div className="pointer-events-none absolute inset-0 shimmer opacity-40 rounded-full motion-reduce:hidden" />
           )}
         </div>
         {reading.canClaim ? (
           <Button
-            className="mt-4 w-full bg-brand-gold hover:brightness-110 text-white"
+            className="mt-4 w-full bg-brand-gold hover:bg-brand-gold hover:brightness-110 text-slate-950"
             onClick={handleClaim}
           >
             Claim {reading.rewardEtb} ETB bonus

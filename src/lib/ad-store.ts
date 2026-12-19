@@ -38,7 +38,81 @@ export type SponsorAd = {
   rotateUnit: RotateUnit; // unit for rotateEvery
   impressions: number;
   clicks: number;
+  /** Optional flight dates, "YYYY-MM-DD". The ad only serves inside this window. */
+  startDate?: string;
+  endDate?: string;
+  /** Stop serving after this many impressions (undefined/0 = unlimited). */
+  maxImpressions?: number;
+  /** Private admin notes (campaign owner, invoice, etc.). Never shown to students. */
+  notes?: string;
+  /** Per-day performance, keyed "YYYY-MM-DD" (last ~45 days kept). */
+  daily?: Record<string, { i: number; c: number }>;
 };
+
+export type AdStatus = "live" | "paused" | "scheduled" | "expired" | "capped" | "needs-creative";
+
+export const AD_STATUS_META: Record<AdStatus, { label: string; tone: string; hint: string }> = {
+  live: { label: "Live", tone: "emerald", hint: "Serving to students now" },
+  paused: { label: "Paused", tone: "slate", hint: "Switched off by an admin" },
+  scheduled: { label: "Scheduled", tone: "sky", hint: "Starts on its start date" },
+  expired: { label: "Ended", tone: "rose", hint: "Past its end date" },
+  capped: { label: "Cap reached", tone: "amber", hint: "Hit its impression cap" },
+  "needs-creative": { label: "Needs creative", tone: "amber", hint: "Embed ad has no code yet" },
+};
+
+const todayKey = (now = Date.now()) => new Date(now).toISOString().slice(0, 10);
+
+/** Where this ad is in its lifecycle right now. Only "live" ads are served. */
+export function adStatus(ad: SponsorAd, now = Date.now()): AdStatus {
+  if (!ad.active) return "paused";
+  if (ad.format === "google" && !ad.adCode?.trim()) return "needs-creative";
+  const day = todayKey(now);
+  if (ad.startDate && day < ad.startDate) return "scheduled";
+  if (ad.endDate && day > ad.endDate) return "expired";
+  if (ad.maxImpressions && ad.maxImpressions > 0 && ad.impressions >= ad.maxImpressions)
+    return "capped";
+  return "live";
+}
+
+export function adCtr(ad: Pick<SponsorAd, "impressions" | "clicks">): number {
+  return ad.impressions > 0 ? (ad.clicks / ad.impressions) * 100 : 0;
+}
+
+/** Totals per day for the last `days` days (oldest → newest), summed across ads. */
+export function dailyPerformance(ads: SponsorAd[], days = 14, now = Date.now()) {
+  const out: { date: string; label: string; impressions: number; clicks: number }[] = [];
+  for (let n = days - 1; n >= 0; n--) {
+    const d = new Date(now - n * 86_400_000);
+    const key = d.toISOString().slice(0, 10);
+    let impressions = 0;
+    let clicks = 0;
+    for (const a of ads) {
+      impressions += a.daily?.[key]?.i ?? 0;
+      clicks += a.daily?.[key]?.c ?? 0;
+    }
+    out.push({
+      date: key,
+      label: d.toLocaleDateString("en-US", { month: "short", day: "numeric" }),
+      impressions,
+      clicks,
+    });
+  }
+  return out;
+}
+
+/** Adds campaign tracking parameters so sponsors can attribute traffic. */
+export function withUtm(url: string, adId: string): string {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return url;
+    if (!u.searchParams.has("utm_source")) u.searchParams.set("utm_source", "study2earn");
+    if (!u.searchParams.has("utm_medium")) u.searchParams.set("utm_medium", "sponsor");
+    if (!u.searchParams.has("utm_campaign")) u.searchParams.set("utm_campaign", adId);
+    return u.toString();
+  } catch {
+    return url;
+  }
+}
 
 export const AD_PLACEMENTS: { value: AdPlacement; label: string; hint: string }[] = [
   { value: "home", label: "Home page", hint: "Landing page, below the stats strip" },
@@ -224,6 +298,7 @@ function normalize(a: SponsorAd): SponsorAd {
     rotateUnit: UNITS.includes(a.rotateUnit) ? a.rotateUnit : "seconds",
     impressions: Number.isFinite(a.impressions) ? a.impressions : 0,
     clicks: Number.isFinite(a.clicks) ? a.clicks : 0,
+    daily: a.daily && typeof a.daily === "object" ? a.daily : {},
   };
 }
 
@@ -259,15 +334,32 @@ export function resetAds() {
   writeAds(DEFAULT_ADS);
 }
 
-/** Active ads for a placement, in order (the slot rotates through them). */
+/**
+ * Active ads for a placement, in order (the slot rotates through them). An embed
+ * ("google") ad with no ad code has nothing to show a student, so it isn't served;
+ * the admin preview still renders its placeholder.
+ */
 export function activeAdsFor(placement: AdPlacement, ads: SponsorAd[] = readAds()): SponsorAd[] {
-  return ads.filter((a) => a.active && a.placement === placement);
+  const now = Date.now();
+  return ads.filter((a) => a.placement === placement && adStatus(a, now) === "live");
 }
 
 /** Bump a counter on an ad in-place and persist. Used for impressions/clicks. */
 function bump(id: string, field: "impressions" | "clicks") {
   const ads = readAds();
-  const next = ads.map((a) => (a.id === id ? { ...a, [field]: a[field] + 1 } : a));
+  const day = todayKey();
+  const next = ads.map((a) => {
+    if (a.id !== id) return a;
+    const daily = { ...a.daily };
+    const cur = daily[day] ?? { i: 0, c: 0 };
+    daily[day] = field === "impressions" ? { ...cur, i: cur.i + 1 } : { ...cur, c: cur.c + 1 };
+    const keep = Object.keys(daily).sort().slice(-45);
+    return {
+      ...a,
+      [field]: a[field] + 1,
+      daily: Object.fromEntries(keep.map((k) => [k, daily[k]])),
+    };
+  });
   writeAds(next);
 }
 

@@ -10,6 +10,8 @@
  * Single-slot store: starting a new exam replaces any unfinished one.
  */
 
+import { isThemePreview } from "./theme/preview";
+
 export type ActiveExamSession = {
   courseId: string;
   chapterId: string;
@@ -38,11 +40,11 @@ export function readExamSession(): ActiveExamSession | null {
 }
 
 export function writeExamSession(session: ActiveExamSession) {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || isThemePreview()) return; // never from a theme preview
   localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
 }
 
 export function clearExamSession() {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || isThemePreview()) return;
   localStorage.removeItem(STORAGE_KEY);
 }

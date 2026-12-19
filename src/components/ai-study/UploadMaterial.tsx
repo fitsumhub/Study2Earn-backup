@@ -16,6 +16,7 @@ import {
   StopCircle,
   Upload,
   Video,
+  Zap,
 } from "lucide-react";
 import React, { useState, useRef, useEffect, type ChangeEvent, type DragEvent, type RefObject } from "react";
 import { toast } from "sonner";
@@ -33,7 +34,7 @@ interface UploadMaterialProps {
   setDragOver: (v: boolean) => void;
   onDrop: (e: DragEvent) => void;
   onFileInput: (e: ChangeEvent<HTMLInputElement>) => void;
-  onDemo: () => void;
+  onDemo?: () => void;
   onTextSubmit: (text: string) => void;
   fileInputRef: RefObject<HTMLInputElement | null>;
   questionCount: number;
@@ -481,7 +482,7 @@ export function UploadMaterial({
                           onClick={(e) => {
                             e.stopPropagation();
                             onChatWithMaterial?.(
-                              `Curriculum Book: ${book.name} (${book.category})\nDescription: ${book.description}\nChapters:\n${book.chapterList.map((c) => `- ${c.title}`).join("\n")}`,
+                              `Curriculum Book: ${book.name} (${book.category})\nDescription: ${book.description}`,
                               book.name,
                               book.name,
                             );
@@ -514,29 +515,26 @@ export function UploadMaterial({
         </div>
       </div>
 
-      {/* Demo Set Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-brand-gold/30 bg-gradient-to-r from-brand-gold/10 via-amber-500/5 to-transparent p-5 shadow-2xs dark:border-brand-gold/20 dark:bg-slate-900">
+      {/* Google Gemini AI Engine Banner */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-blue-500/20 bg-gradient-to-r from-blue-600/10 via-indigo-500/5 to-transparent p-5 shadow-2xs dark:border-blue-900/40 dark:bg-slate-900">
         <div className="flex items-center gap-3">
-          <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand-gold text-slate-950 font-bold shadow-xs">
-            <Brain className="size-5" />
+          <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white font-bold shadow-xs">
+            <Zap className="size-5" />
           </div>
           <div>
-            <p className="text-sm font-bold text-brand-navy dark:text-white">
-              Want to see the full interactive experience in action?
-            </p>
-            <p className="text-xs text-slate-600 dark:text-slate-300">
-              Instantly load our General Physics study set with 3D flashcards, quiz mode, and AI podcast.
+            <div className="flex items-center gap-2">
+              <p className="text-sm font-bold text-slate-900 dark:text-white">
+                Powered by Google Gemini 2.5 Flash
+              </p>
+              <span className="rounded-full bg-emerald-100 dark:bg-emerald-950/60 px-2 py-0.2 text-[10px] font-bold text-emerald-800 dark:text-emerald-300">
+                Active AI Engine
+              </span>
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+              Upload any lecture PDF, PowerPoint, or text above to synthesize 3D flashcards, practice quizzes, and executive notes.
             </p>
           </div>
         </div>
-        <Button
-          type="button"
-          onClick={onDemo}
-          className="rounded-xl bg-brand-navy px-5 font-bold text-white hover:bg-brand-navy/90 shadow-xs dark:bg-brand-gold dark:text-slate-950 shrink-0"
-        >
-          Try Demo Study Set
-          <ArrowRight className="ml-1.5 size-4" />
-        </Button>
       </div>
 
       {/* Set Size & Difficulty Preferences */}
@@ -571,15 +569,17 @@ export function UploadMaterial({
             Calibrate questions for your exam level
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
-            {[
-              { id: "standard", label: "Exit Exam Standard" },
-              { id: "conceptual", label: "Concept Recall" },
-              { id: "exit-exam", label: "Advanced Problem" },
-            ].map((diff) => (
+            {(
+              [
+                { id: "standard", label: "Exit Exam Standard" },
+                { id: "conceptual", label: "Concept Recall" },
+                { id: "exit-exam", label: "Advanced Problem" },
+              ] as const
+            ).map((diff) => (
               <button
                 key={diff.id}
                 type="button"
-                onClick={() => setSelectedDifficulty(diff.id as any)}
+                onClick={() => setSelectedDifficulty(diff.id)}
                 className={cn(
                   "rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all",
                   selectedDifficulty === diff.id

@@ -30,12 +30,18 @@ export function UserNotificationBell() {
         type="button"
         onClick={() => setOpen(true)}
         aria-label="Open notifications"
-        className="relative rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+        className="s2e-bell-btn relative inline-flex size-9 items-center justify-center rounded-xl text-slate-500 transition-all duration-200 hover:bg-sky-500/15 hover:text-sky-600 hover:ring-1 hover:ring-sky-400/45 hover:scale-110 hover:-translate-y-0.5 hover:shadow-[0_6px_16px_-4px_rgba(14,165,233,0.3)] active:scale-90 dark:text-slate-400 dark:hover:bg-sky-400/20 dark:hover:text-sky-300"
       >
-        <Bell className="size-4" />
+        <Bell className="s2e-bell-icon size-4" />
         {unreadCount > 0 && (
-          <span className="absolute -right-0.5 -top-0.5 flex size-4 items-center justify-center rounded-full bg-brand-gold text-[9px] font-bold text-white shadow-sm">
-            {unreadCount > 9 ? "9+" : unreadCount}
+          <span className="absolute right-0.5 top-0.5 flex size-4 items-center justify-center">
+            <span
+              aria-hidden="true"
+              className="s2e-live-beacon absolute inline-flex h-full w-full rounded-full bg-brand-gold opacity-70"
+            />
+            <span className="relative flex size-4 items-center justify-center rounded-full bg-brand-gold text-[9px] font-bold text-white shadow-sm">
+              {unreadCount > 9 ? "9+" : unreadCount}
+            </span>
           </span>
         )}
       </button>

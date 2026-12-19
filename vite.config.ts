@@ -9,7 +9,16 @@ import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 export default defineConfig({
   nitro: true,
   vite: {
-    server: { port: 3002, strictPort: false },
+    resolve: {
+      preserveSymlinks: true,
+    },
+    server: {
+      port: 3002,
+      strictPort: false,
+      // The embedded dev database and uploaded files live in .data/ and change on every
+      // write — never let the file watcher turn those into page reloads.
+      watch: { ignored: ["**/.data/**", "**/.output/**", "**/.wrangler/**"] },
+    },
     build: {
       // Target modern browsers — smaller, faster output
       target: "es2020",

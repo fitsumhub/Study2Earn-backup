@@ -16,18 +16,34 @@ import {
   Zap,
 } from "lucide-react";
 import React, { useState } from "react";
+import katex from "katex";
 import { cn } from "@/lib/utils";
+
+export function renderKatex(tex: string, displayMode = false): string {
+  try {
+    return katex.renderToString(tex, {
+      displayMode,
+      throwOnError: false,
+      output: "htmlAndMathml",
+      strict: false,
+    });
+  } catch {
+    return tex;
+  }
+}
 
 interface MarkdownRendererProps {
   content: string;
   className?: string;
   highlightKeyPoints?: boolean;
+  compact?: boolean;
 }
 
 export function MarkdownRenderer({
   content,
   className,
   highlightKeyPoints = false,
+  compact = false,
 }: MarkdownRendererProps) {
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
 
@@ -45,127 +61,69 @@ export function MarkdownRenderer({
     const trimmed = rawBoldText.trim();
     const lower = trimmed.toLowerCase();
 
-    // 1. Core Takeaways, Invariants & High-Value Distinctions (Emerald / Mint)
+    // Only style explicit callout label prefixes as compact pills (never arbitrary prose phrases)
+    const isExplicitLabel = trimmed.endsWith(":");
+
     if (
-      lower.includes("takeaway") ||
-      lower.includes("golden rule") ||
-      lower.includes("core principle") ||
-      lower.includes("solution") ||
-      lower.includes("best practice")
+      isExplicitLabel &&
+      (lower.startsWith("core takeaway") ||
+        lower.startsWith("golden rule") ||
+        lower.startsWith("key takeaway"))
     ) {
       return (
         <span
           key={`bold-${keyId}`}
-          className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-2 py-0.5 text-xs font-bold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-500/30 my-0.5 shadow-2xs"
+          className="inline-flex items-center gap-1 rounded-md border border-emerald-500/25 bg-emerald-500/10 px-1.5 py-0.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 my-0.5"
         >
-          <Sparkles className="size-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
-          <span>{trimmed}</span>
+          <Sparkles className="size-3 shrink-0" aria-hidden />
+          <span>{renderFormattedText(trimmed)}</span>
         </span>
       );
     }
 
-    // 2. Exam Tips, High-Yield Scoring, Objectives (Indigo / Violet)
     if (
-      lower.includes("exam tip") ||
-      lower.includes("high-yield") ||
-      lower.includes("exit exam") ||
-      lower.includes("marking criteria") ||
-      lower.includes("objective") ||
-      lower.includes("bloom level")
+      isExplicitLabel &&
+      (lower.startsWith("exam tip") ||
+        lower.startsWith("marking criteria") ||
+        lower.startsWith("high-yield"))
     ) {
       return (
         <span
           key={`bold-${keyId}`}
-          className="inline-flex items-center gap-1 rounded-md bg-indigo-500/15 px-2 py-0.5 text-xs font-bold text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-500/30 my-0.5 shadow-2xs"
+          className="inline-flex items-center gap-1 rounded-md border border-sky-500/25 bg-sky-500/10 px-1.5 py-0.5 text-xs font-semibold text-sky-700 dark:text-sky-300 my-0.5"
         >
-          <GraduationCap className="size-3 text-indigo-600 dark:text-indigo-400 shrink-0" />
-          <span>{trimmed}</span>
+          <GraduationCap className="size-3 shrink-0" aria-hidden />
+          <span>{renderFormattedText(trimmed)}</span>
         </span>
       );
     }
 
-    // 3. Traps, Pitfalls, Common Errors & Warnings (Rose / Crimson)
     if (
-      lower.includes("trap") ||
-      lower.includes("warning") ||
-      lower.includes("pitfall") ||
-      lower.includes("mistake") ||
-      lower.includes("misconception") ||
-      lower.includes("common confusion") ||
-      lower.includes("avoid")
+      isExplicitLabel &&
+      (lower.startsWith("examiner trap") ||
+        lower.startsWith("exam trap") ||
+        lower.startsWith("warning") ||
+        lower.startsWith("pitfall"))
     ) {
       return (
         <span
           key={`bold-${keyId}`}
-          className="inline-flex items-center gap-1 rounded-md bg-rose-500/15 px-2 py-0.5 text-xs font-bold text-rose-800 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-500/30 my-0.5 shadow-2xs"
+          className="inline-flex items-center gap-1 rounded-md border border-rose-500/25 bg-rose-500/10 px-1.5 py-0.5 text-xs font-semibold text-rose-700 dark:text-rose-400 my-0.5"
         >
-          <AlertTriangle className="size-3 text-rose-600 dark:text-rose-400 shrink-0" />
-          <span>{trimmed}</span>
+          <AlertTriangle className="size-3 shrink-0" aria-hidden />
+          <span>{renderFormattedText(trimmed)}</span>
         </span>
       );
     }
 
-    // 4. Formulas, Theorems, Shortcuts & Laws (Amber / Gold)
-    if (
-      lower.includes("formula") ||
-      lower.includes("theorem") ||
-      lower.includes("shortcut") ||
-      lower.includes("equation") ||
-      lower.includes("governing law") ||
-      lower.includes("mnemonic")
-    ) {
-      return (
-        <span
-          key={`bold-${keyId}`}
-          className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 px-2 py-0.5 text-xs font-bold text-amber-900 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-500/30 my-0.5 shadow-2xs"
-        >
-          <Zap className="size-3 text-amber-600 dark:text-amber-400 shrink-0" />
-          <span>{trimmed}</span>
-        </span>
-      );
-    }
-
-    // 5. Definitions, Mechanisms & Key Concepts (Sky / Cyan Blue)
-    if (
-      lower.includes("definition:") ||
-      lower.includes("governing mechanism:") ||
-      lower.includes("key distinction:") ||
-      lower.includes("working principle:") ||
-      lower.includes("assumptions:") ||
-      lower.includes("trade-offs")
-    ) {
-      return (
-        <span
-          key={`bold-${keyId}`}
-          className="inline-flex items-center gap-1 rounded-md bg-sky-500/15 px-2 py-0.5 text-xs font-bold text-sky-800 dark:bg-sky-950/60 dark:text-sky-300 border border-sky-500/30 my-0.5 shadow-2xs"
-        >
-          <Pin className="size-3 text-sky-600 dark:text-sky-400 shrink-0" />
-          <span>{trimmed}</span>
-        </span>
-      );
-    }
-
-    // 6. Sequential Problem Solving Steps (Teal)
-    if (/^step\s+\d+/i.test(lower) || /^protocol\s*#/i.test(lower)) {
-      return (
-        <span
-          key={`bold-${keyId}`}
-          className="inline-flex items-center gap-1 rounded-md bg-teal-500/15 px-2 py-0.5 text-xs font-bold text-teal-800 dark:bg-teal-950/60 dark:text-teal-300 border border-teal-500/30 my-0.5 shadow-2xs"
-        >
-          <Compass className="size-3 text-teal-600 dark:text-teal-400 shrink-0" />
-          <span>{trimmed}</span>
-        </span>
-      );
-    }
-
-    // Default Bold with Highlight Mode or High-Contrast Emphasis
+    // Default Bold with Highlight Mode or clean editorial strong emphasis
     if (highlightKeyPoints) {
       return (
         <mark
           key={`bold-${keyId}`}
-          className="rounded px-1.5 py-0.5 font-bold tracking-tight bg-amber-200/90 dark:bg-amber-500/25 text-amber-950 dark:text-amber-200 border-b-2 border-amber-400 dark:border-amber-500/60 shadow-2xs inline-block"
+          className="rounded px-1 py-0.5 font-semibold bg-amber-500/20 text-foreground border-b border-amber-500/50"
         >
-          {trimmed}
+          {renderFormattedText(trimmed)}
         </mark>
       );
     }
@@ -173,9 +131,9 @@ export function MarkdownRenderer({
     return (
       <strong
         key={`bold-${keyId}`}
-        className="font-extrabold text-slate-950 dark:text-white tracking-tight drop-shadow-2xs"
+        className="font-semibold text-foreground"
       >
-        {trimmed}
+        {renderFormattedText(trimmed)}
       </strong>
     );
   };
@@ -189,15 +147,15 @@ export function MarkdownRenderer({
 
     while (remaining.length > 0) {
       // Inline math $...$
-      const mathMatch = remaining.match(/^\$([^$]+)\$/);
+      const mathMatch = remaining.match(/^\$([^$\n]+)\$/);
       if (mathMatch) {
+        const mathExpr = mathMatch[1].trim();
         parts.push(
           <span
             key={`math-${key++}`}
-            className="inline-flex items-center rounded-md bg-amber-500/15 px-1.5 py-0.5 font-mono text-xs font-bold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-400/30"
-          >
-            {mathMatch[1]}
-          </span>,
+            className="inline-katex inline-block align-baseline rounded bg-muted/50 px-1 py-0.25 font-medium text-foreground"
+            dangerouslySetInnerHTML={{ __html: renderKatex(mathExpr, false) }}
+          />,
         );
         remaining = remaining.slice(mathMatch[0].length);
         continue;
@@ -209,7 +167,7 @@ export function MarkdownRenderer({
         parts.push(
           <code
             key={`code-${key++}`}
-            className="rounded-md bg-indigo-50 px-1.5 py-0.5 font-mono text-xs font-semibold text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-900/60"
+            className="rounded-md border border-border/70 bg-muted px-1.5 py-0.5 font-mono text-[0.86em] font-medium text-sky-700 dark:text-sky-300"
           >
             {codeMatch[1]}
           </code>,
@@ -241,8 +199,26 @@ export function MarkdownRenderer({
         continue;
       }
 
+      // Markdown Link [text](url)
+      const linkMatch = remaining.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/);
+      if (linkMatch) {
+        parts.push(
+          <a
+            key={`link-${key++}`}
+            href={linkMatch[2]}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 font-semibold text-indigo-600 underline underline-offset-2 hover:text-indigo-800 dark:text-indigo-400 dark:hover:text-indigo-300 transition-colors"
+          >
+            <span>{linkMatch[1]}</span>
+          </a>,
+        );
+        remaining = remaining.slice(linkMatch[0].length);
+        continue;
+      }
+
       // Plain character
-      const nextSpecial = remaining.search(/[\$`\*]/);
+      const nextSpecial = remaining.search(/[$`*[]/);
       if (nextSpecial === -1) {
         parts.push(remaining);
         break;
@@ -313,7 +289,7 @@ export function MarkdownRenderer({
       <div
         key={`h2-banner-${keyId}`}
         className={cn(
-          "mt-8 mb-4 rounded-2xl border-l-4 p-4 sm:p-5 transition-colors border border-slate-200/60 dark:border-slate-800/80 shadow-xs",
+          "mt-10 mb-4 rounded-xl border-l-4 p-4 sm:p-5 transition-colors border border-slate-200/70 dark:border-slate-800 shadow-2xs scroll-mt-36",
           borderAccent,
           bgTint,
         )}
@@ -389,36 +365,56 @@ export function MarkdownRenderer({
       continue;
     }
 
-    // Math block $$
-    if (line.trim().startsWith("$$") && line.trim().endsWith("$$") && line.trim().length > 4) {
-      const mathContent = line.trim().slice(2, -2).trim();
-      blocks.push(
-        <div
-          key={`math-block-${blockKey++}`}
-          className="my-4 overflow-x-auto rounded-2xl border-2 border-amber-300/60 bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-amber-500/10 p-5 text-center shadow-xs dark:border-amber-500/30 dark:bg-amber-950/20"
-        >
-          <div className="flex items-center justify-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400 mb-2">
-            <Zap className="size-3.5" />
-            <span>Mathematical Axiom / Derivation</span>
-          </div>
-          <div className="font-mono text-base sm:text-lg font-bold tracking-wide text-amber-950 dark:text-amber-200">
-            {mathContent}
-          </div>
-        </div>,
-      );
-      i++;
+    // Math block $$ (single-line or multi-line)
+    if (line.trim().startsWith("$$")) {
+      let mathContent = "";
+      if (line.trim().endsWith("$$") && line.trim().length > 4) {
+        mathContent = line.trim().slice(2, -2).trim();
+        i++;
+      } else {
+        const mathLines: string[] = [];
+        const firstLine = line.trim().slice(2).trim();
+        if (firstLine) mathLines.push(firstLine);
+        i++;
+        while (i < lines.length && !lines[i].trim().endsWith("$$")) {
+          mathLines.push(lines[i]);
+          i++;
+        }
+        if (i < lines.length) {
+          const lastLine = lines[i].trim().replace(/\$\$$/, "").trim();
+          if (lastLine) mathLines.push(lastLine);
+          i++;
+        }
+        mathContent = mathLines.join("\n").trim();
+      }
+
+      if (mathContent) {
+        blocks.push(
+          <div
+            key={`math-block-${blockKey++}`}
+            className="my-4 overflow-x-auto rounded-2xl border-2 border-amber-300/70 bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-amber-500/10 p-5 text-center shadow-xs dark:border-amber-500/40 dark:bg-amber-950/20"
+          >
+            <div className="flex items-center justify-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400 mb-2.5">
+              <Zap className="size-3.5 text-amber-500" />
+              <span>Mathematical Axiom / Derivation</span>
+            </div>
+            <div
+              className="flex justify-center overflow-x-auto py-1 text-slate-900 dark:text-amber-100"
+              dangerouslySetInnerHTML={{
+                __html: renderKatex(mathContent, true),
+              }}
+            />
+          </div>,
+        );
+      }
       continue;
     }
 
     // Headings
     if (line.startsWith("# ")) {
       blocks.push(
-        <div key={`h1-${blockKey++}`} className="mt-8 mb-6 border-b-2 border-slate-200 dark:border-slate-800 pb-4">
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-3 py-1 text-xs font-bold text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-900/60 mb-2">
-            <GraduationCap className="size-3.5" />
-            <span>Oxford / Harvard Scholarly Monograph</span>
-          </div>
-          <h1 className="font-serif text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+        <div key={`h1-${blockKey++}`} className="mt-2 mb-5 border-b border-border pb-3 scroll-mt-36">
+          <h1 className="font-serif text-2xl sm:text-3xl font-bold tracking-tight text-foreground leading-tight">
             {renderFormattedText(line.slice(2))}
           </h1>
         </div>,
@@ -583,7 +579,7 @@ export function MarkdownRenderer({
       }
     }
 
-    // List item (Unordered: * or -) with Main Point Illuminated Dot
+    // List item (Unordered: * or -)
     if (line.trim().startsWith("* ") || line.trim().startsWith("- ")) {
       const itemContent = line.trim().slice(2);
       const isBoldStart = itemContent.startsWith("**");
@@ -591,17 +587,20 @@ export function MarkdownRenderer({
       blocks.push(
         <div
           key={`li-${blockKey++}`}
-          className="flex items-start gap-2.5 my-2 text-sm sm:text-base text-slate-800 dark:text-slate-200 leading-relaxed"
+          className={cn(
+            "flex items-start gap-2.5 my-1.5 leading-relaxed text-slate-700 dark:text-slate-200",
+            compact ? "text-xs sm:text-[13px]" : "text-sm",
+          )}
         >
           <span
             className={cn(
-              "mt-2 size-2 shrink-0 rounded-full",
+              "mt-2 size-1.5 shrink-0 rounded-full",
               isBoldStart
-                ? "bg-indigo-600 ring-2 ring-indigo-300 dark:bg-indigo-400 dark:ring-indigo-900"
-                : "bg-slate-400 dark:bg-slate-600",
+                ? "bg-sky-600 dark:bg-sky-400"
+                : "bg-slate-400 dark:bg-slate-500",
             )}
           />
-          <div className="flex-1">
+          <div className="min-w-0 flex-1">
             {renderFormattedText(itemContent)}
           </div>
         </div>,
@@ -616,12 +615,15 @@ export function MarkdownRenderer({
       blocks.push(
         <div
           key={`oli-${blockKey++}`}
-          className="flex items-start gap-3 my-2 text-sm sm:text-base text-slate-800 dark:text-slate-200 leading-relaxed"
+          className={cn(
+            "flex items-start gap-2.5 my-1.5 leading-relaxed text-slate-700 dark:text-slate-200",
+            compact ? "text-xs sm:text-[13px]" : "text-sm",
+          )}
         >
-          <span className="size-5 rounded-full bg-indigo-100 dark:bg-indigo-950 font-bold text-xs text-indigo-700 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-800 flex items-center justify-center shrink-0 mt-0.5">
+          <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border border-sky-500/25 bg-sky-500/10 text-[11px] font-semibold tabular-nums text-sky-700 dark:text-sky-300">
             {orderedMatch[1]}
           </span>
-          <div className="flex-1">
+          <div className="min-w-0 flex-1">
             {renderFormattedText(orderedMatch[2])}
           </div>
         </div>,
@@ -632,7 +634,7 @@ export function MarkdownRenderer({
 
     // Empty line
     if (!line.trim()) {
-      blocks.push(<div key={`spacer-${blockKey++}`} className="h-3" />);
+      blocks.push(<div key={`spacer-${blockKey++}`} className="h-2" />);
       i++;
       continue;
     }
@@ -641,7 +643,10 @@ export function MarkdownRenderer({
     blocks.push(
       <p
         key={`p-${blockKey++}`}
-        className="my-2.5 text-sm sm:text-base leading-relaxed text-slate-800 dark:text-slate-200 font-sans"
+        className={cn(
+          "my-2 leading-relaxed font-sans text-slate-700 dark:text-slate-200",
+          compact ? "text-xs sm:text-[13px]" : "text-sm",
+        )}
       >
         {renderFormattedText(line)}
       </p>,
@@ -652,7 +657,7 @@ export function MarkdownRenderer({
   return (
     <div
       className={cn(
-        "space-y-1.5 text-slate-800 dark:text-slate-200 leading-relaxed font-sans selection:bg-amber-300 selection:text-amber-950",
+        "space-y-1 text-slate-700 dark:text-slate-200 leading-relaxed font-sans selection:bg-amber-300/60 selection:text-slate-950",
         className,
       )}
     >

@@ -2,6 +2,7 @@ import { BookOpen, FolderTree, Pencil, Plus, RotateCcw, Trash2 } from "lucide-re
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import { AdminKpiCard, AdminSectionBanner } from "@/components/admin/admin-ui";
 import { CategoryDialog, type CategoryDialogState } from "@/components/admin/category-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -48,77 +49,61 @@ export function CategoriesSection({ admin }: { admin: AdminDashboardState }) {
 
   return (
     <div className="space-y-6">
+      <AdminSectionBanner
+        variant="navy"
+        eyebrow="Library Taxonomy"
+        eyebrowIcon={FolderTree}
+        title="Library Categories & Book Tracks"
+        description="Add, rename, recolor, or organize the academic filter tracks shown across /library."
+        actions={
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-9 gap-2 rounded-xl border-white/20 bg-white/10 text-white hover:bg-white/20 hover:text-white cursor-pointer"
+              onClick={() => {
+                resetToDefaults();
+                toast.success("Categories reset to defaults");
+              }}
+            >
+              <RotateCcw className="size-3.5" />
+              Reset
+            </Button>
+            <Button
+              size="sm"
+              className="admin-3d-btn h-9 gap-2 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:brightness-110 text-white font-semibold cursor-pointer"
+              onClick={() => setEditState({ mode: "create" })}
+            >
+              <Plus className="size-4" />
+              Add category
+            </Button>
+          </div>
+        }
+      />
+
       {/* Stats */}
       <div className="grid gap-4 sm:grid-cols-3">
-        <Card className="shadow-sm">
-          <CardContent className="flex items-center gap-4 p-5">
-            <div className="flex size-11 items-center justify-center rounded-xl bg-brand-navy/5 text-brand-navy">
-              <FolderTree className="size-5" />
-            </div>
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Categories
-              </p>
-              <p className="font-serif text-2xl font-bold text-brand-navy">{categories.length}</p>
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="shadow-sm">
-          <CardContent className="flex items-center gap-4 p-5">
-            <div className="flex size-11 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
-              <BookOpen className="size-5" />
-            </div>
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Categorized books
-              </p>
-              <p className="font-serif text-2xl font-bold text-brand-navy">{totalBooks}</p>
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="shadow-sm">
-          <CardContent className="flex items-center gap-4 p-5">
-            <div className="flex size-11 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
-              <FolderTree className="size-5" />
-            </div>
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Empty categories
-              </p>
-              <p className="font-serif text-2xl font-bold text-brand-navy">
-                {categories.filter((c) => !bookCounts[c.name]).length}
-              </p>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Toolbar */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="font-serif text-lg font-bold text-brand-navy">Library categories</h2>
-          <p className="text-sm text-muted-foreground">
-            Add, rename, recolor, or remove the tracks students filter the library by.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            className="gap-2"
-            onClick={() => {
-              resetToDefaults();
-              toast.success("Categories reset to defaults");
-            }}
-          >
-            <RotateCcw className="size-3.5" />
-            Reset
-          </Button>
-          <Button className="gap-2" onClick={() => setEditState({ mode: "create" })}>
-            <Plus className="size-4" />
-            Add category
-          </Button>
-        </div>
+        <AdminKpiCard
+          label="Categories"
+          value={categories.length}
+          sub="Curriculum filter tracks"
+          icon={FolderTree}
+          accent="blue"
+        />
+        <AdminKpiCard
+          label="Categorized books"
+          value={totalBooks}
+          sub="Assigned textbooks & slides"
+          icon={BookOpen}
+          accent="emerald"
+        />
+        <AdminKpiCard
+          label="Empty categories"
+          value={categories.filter((c) => !bookCounts[c.name]).length}
+          sub="Tracks awaiting uploads"
+          icon={FolderTree}
+          accent="amber"
+        />
       </div>
 
       {/* Grid */}
@@ -127,23 +112,29 @@ export function CategoriesSection({ admin }: { admin: AdminDashboardState }) {
           const color = CATEGORY_COLORS[cat.color];
           const count = bookCounts[cat.name] ?? 0;
           return (
-            <Card key={cat.id} className="group shadow-sm transition-shadow hover:shadow-md">
+            <Card
+              key={cat.id}
+              className="admin-3d-card admin-3d-card-hover group bg-card rounded-2xl"
+            >
               <CardContent className="p-5">
                 <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
                     <span className={cn("size-9 shrink-0 rounded-xl", color.swatch)} />
-                    <div>
-                      <p className="font-bold text-brand-navy">{cat.name}</p>
+                    <div className="min-w-0">
+                      <p className="truncate font-bold text-slate-900 dark:text-white">
+                        {cat.name}
+                      </p>
                       <Badge variant="secondary" className={cn("mt-1 text-[10px]", color.badge)}>
                         {count} book{count !== 1 ? "s" : ""}
                       </Badge>
                     </div>
                   </div>
-                  <div className="flex gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+                  <div className="flex gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 transition-opacity shrink-0">
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="size-8"
+                      className="size-8 cursor-pointer"
+                      aria-label={`Edit ${cat.name}`}
                       onClick={() => setEditState({ mode: "edit", category: cat })}
                     >
                       <Pencil className="size-3.5" />
@@ -151,7 +142,8 @@ export function CategoriesSection({ admin }: { admin: AdminDashboardState }) {
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="size-8 text-destructive"
+                      className="size-8 text-destructive cursor-pointer"
+                      aria-label={`Delete ${cat.name}`}
                       onClick={() => setPendingDelete(cat)}
                     >
                       <Trash2 className="size-3.5" />
@@ -159,7 +151,9 @@ export function CategoriesSection({ admin }: { admin: AdminDashboardState }) {
                   </div>
                 </div>
                 {cat.description && (
-                  <p className="mt-3 text-xs leading-relaxed text-slate-500">{cat.description}</p>
+                  <p className="mt-3 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                    {cat.description}
+                  </p>
                 )}
               </CardContent>
             </Card>

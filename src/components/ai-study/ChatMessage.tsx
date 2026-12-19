@@ -1,6 +1,7 @@
 import { Bot, Sparkles, User as UserIcon } from "lucide-react";
 import React from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { DefaultStudentAvatar } from "@/components/frames/DefaultStudentAvatar";
 import { useAuth } from "@/hooks/use-auth";
 import type { ChatMessage as ChatMessageType } from "@/lib/ai-chat-store";
 import { cn } from "@/lib/utils";
@@ -14,12 +15,7 @@ interface ChatMessageProps {
   onRegenerate?: () => void;
 }
 
-export function ChatMessage({
-  message,
-  course,
-  onFeedback,
-  onRegenerate,
-}: ChatMessageProps) {
+export function ChatMessage({ message, course, onFeedback, onRegenerate }: ChatMessageProps) {
   const { user } = useAuth();
   const isUser = message.sender === "user";
 
@@ -43,8 +39,8 @@ export function ChatMessage({
       {isUser ? (
         <Avatar className="size-8 shrink-0 border border-brand-navy/20 shadow-xs">
           {user?.avatarUrl && <AvatarImage src={user.avatarUrl} alt={user.name} />}
-          <AvatarFallback className="bg-brand-navy text-[11px] font-bold text-white">
-            {userInitials}
+          <AvatarFallback className="p-0 overflow-hidden">
+            <DefaultStudentAvatar initials={userInitials} className="size-full" />
           </AvatarFallback>
         </Avatar>
       ) : (
@@ -63,7 +59,7 @@ export function ChatMessage({
         {/* Header metadata */}
         <div className="flex items-center gap-2 px-1 text-[11px] text-slate-400">
           <span className="font-semibold text-slate-700 dark:text-slate-300">
-            {isUser ? user?.name || "Student" : "Studley AI"}
+            {isUser ? user?.name || "Scholar" : "Study2Earn AI Tutor"}
           </span>
           {!isUser && message.course && (
             <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-medium text-slate-600 dark:text-slate-300">
@@ -105,4 +101,3 @@ export function ChatMessage({
     </div>
   );
 }
-

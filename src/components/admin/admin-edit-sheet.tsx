@@ -32,7 +32,7 @@ const editMeta: Record<
   { title: string; description: string }
 > = {
   student: { title: "Edit student", description: "Update student profile and account status." },
-  content: { title: "Edit book", description: "Update library book metadata, chapters, and media." },
+  content: { title: "Edit book", description: "Update library book metadata and media." },
   reward: { title: "Edit reward", description: "Update reward catalog item." },
 };
 

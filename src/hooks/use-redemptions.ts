@@ -4,6 +4,7 @@ import { useAuth } from "@/hooks/use-auth";
 import {
   addRedemption,
   readRedemptions,
+  removeRedemption,
   subscribeRedemptions,
   type RedemptionRecord,
 } from "@/lib/redemption-store";
@@ -53,8 +54,7 @@ export function useRedemptions() {
       }
       // Ad-Free is designed to stack (redeeming again extends the perk);
       // permanent one-time rewards (cosmetics & frames) can only be purchased once.
-      const isOneTime =
-        item.tag.toLowerCase() === "theme" || item.tag.toLowerCase() === "frame";
+      const isOneTime = item.tag.toLowerCase() === "theme" || item.tag.toLowerCase() === "frame";
       if (isOneTime && records.some((r) => r.title === item.title)) {
         return { ok: false as const, error: "Already redeemed" };
       }
@@ -64,10 +64,16 @@ export function useRedemptions() {
     [userId, records],
   );
 
+  const remove = useCallback((id: string) => {
+    removeRedemption(id);
+  }, []);
+
   return {
     records,
+    allRecords: all,
     redemptionCount: records.length,
     totalRedeemedXp,
     redeem,
+    remove,
   };
 }

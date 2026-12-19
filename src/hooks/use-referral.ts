@@ -51,7 +51,7 @@ export function useReferral() {
     .filter((t) => completed >= t.count)
     .reduce((sum, t) => sum + t.xpBonus, 0);
 
-  const totalReferralXp = referralXp + tierBonuses;
+  const totalReferralXp = referralXp + tierBonuses + (store.adminBonusXp ?? 0);
   const nextTier = referralTiers.find((t) => completed < t.count) ?? null;
   const currentTier =
     [...referralTiers].reverse().find((t) => completed >= t.count) ?? referralTiers[0];

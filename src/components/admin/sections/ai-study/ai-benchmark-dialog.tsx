@@ -1,16 +1,10 @@
 import {
   Activity,
-  AlertCircle,
   CheckCircle2,
-  Cpu,
-  Flame,
   Loader2,
   Play,
-  RotateCcw,
-  Sparkles,
-  Zap,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -23,70 +17,85 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Progress } from "@/components/ui/progress";
-import { useIntegrations } from "@/hooks/use-integrations";
-import { testAiConnection } from "@/lib/api/ai-study.functions";
-import type { AiStudyProvider } from "@/lib/integrations-store";
+import { AI_PROVIDER_IDS, AI_PROVIDERS_META, type AiProviderId } from "@/lib/ai-providers";
+import {
+  getAiProvidersFn,
+  saveAiProviderFn,
+  testAiProviderFn,
+} from "@/lib/api/admin-api-config.functions";
+import type { AiProvidersView } from "@/components/admin/ai-providers-panel";
 import { cn } from "@/lib/utils";
 
 interface BenchmarkResult {
-  providerId: AiStudyProvider;
+  providerId: AiProviderId;
   name: string;
+  model: string;
   ok: boolean;
   latencyMs?: number;
   message?: string;
   testedAt?: string;
 }
 
-const PROVIDER_INFO: { id: AiStudyProvider; name: string; model: string }[] = [
-  { id: "gemini", name: "Google Gemini", model: "gemini-flash-lite-latest" },
-  { id: "groq", name: "Groq LPU", model: "llama-3.3-70b-versatile" },
-  { id: "deepseek", name: "DeepSeek", model: "deepseek-chat" },
-  { id: "openai", name: "OpenAI", model: "gpt-4o-mini" },
-  { id: "anthropic", name: "Anthropic Claude", model: "claude-3-5-sonnet" },
-  { id: "custom", name: "Custom / Ollama", model: "Local / Endpoint" },
-];
-
 export function AiBenchmarkDialog({
   open,
   onOpenChange,
+  onProviderOrderUpdated,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onProviderOrderUpdated?: () => void;
 }) {
-  const { config, setAiStudy } = useIntegrations();
+  const [view, setView] = useState<AiProvidersView | null>(null);
   const [isRunning, setIsRunning] = useState(false);
-  const [results, setResults] = useState<Record<AiStudyProvider, BenchmarkResult | null>>({
-    openai: null,
-    anthropic: null,
-    deepseek: null,
-    groq: null,
-    gemini: null,
-    custom: null,
-  });
+  const [results, setResults] = useState<Partial<Record<AiProviderId, BenchmarkResult>>>({});
+
+  useEffect(() => {
+    if (!open) return;
+    void getAiProvidersFn()
+      .then(setView)
+      .catch(() => {});
+  }, [open]);
+
+  const primaryId = view?.providers.find((p) => p.usable && p.health?.state !== "down")?.id;
+
+  /** Make an engine the server's first choice; the order there is what every student request uses. */
+  const promoteProvider = async (id: AiProviderId, name: string) => {
+    try {
+      const next = await saveAiProviderFn({ data: { id, enabled: true, makePrimary: true } });
+      setView(next);
+      if (!next.providers.find((p) => p.id === id)?.usable) {
+        toast.error(`${name} has no key on the server yet. Add one under Engines & Keys.`);
+        return;
+      }
+      onProviderOrderUpdated?.();
+      toast.success(`${name} is now set as primary AI provider.`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not change the engine.");
+    }
+  };
 
   const runBenchmark = async () => {
     setIsRunning(true);
-    toast.info("Pinging all 6 AI provider endpoints in parallel…");
+    toast.info("Benchmarking all configured AI providers via server keys…");
 
-    const promises = PROVIDER_INFO.map(async (info) => {
-      const provSettings = config.aiStudy.providers?.[info.id];
-      const apiKey = provSettings?.apiKey || (config.aiStudy.provider === info.id ? config.aiStudy.apiKey : undefined);
-      const baseUrl = provSettings?.baseUrl;
-      const model = provSettings?.model;
+    const latestView = view ?? (await getAiProvidersFn().catch(() => null));
+    if (latestView) setView(latestView);
+
+    const providerIds = latestView
+      ? latestView.providers.map((p) => p.id)
+      : [...AI_PROVIDER_IDS];
+
+    const promises = providerIds.map(async (id): Promise<BenchmarkResult> => {
+      const meta = AI_PROVIDERS_META[id];
+      const serverRow = latestView?.providers.find((p) => p.id === id);
+      const model = serverRow?.model || meta.defaultModel || "configured model";
 
       try {
-        const res = await testAiConnection({
-          data: {
-            provider: info.id,
-            apiKey: apiKey || undefined,
-            baseUrl: baseUrl || undefined,
-            model: model || undefined,
-          },
-        });
+        const res = await testAiProviderFn({ data: { id } });
         return {
-          providerId: info.id,
-          name: info.name,
+          providerId: id,
+          name: meta.label,
+          model,
           ok: res.ok,
           latencyMs: res.latencyMs,
           message: res.message,
@@ -94,134 +103,144 @@ export function AiBenchmarkDialog({
         };
       } catch (err: unknown) {
         return {
-          providerId: info.id,
-          name: info.name,
+          providerId: id,
+          name: meta.label,
+          model,
           ok: false,
-          message: err instanceof Error ? err.message : "Connection timed out",
+          message: err instanceof Error ? err.message : "Connection failed",
           testedAt: new Date().toLocaleTimeString(),
         };
       }
     });
 
     const settled = await Promise.all(promises);
-    const updatedMap: Record<AiStudyProvider, BenchmarkResult | null> = { ...results };
+    const nextMap: Partial<Record<AiProviderId, BenchmarkResult>> = {};
     for (const item of settled) {
-      updatedMap[item.providerId] = item;
+      nextMap[item.providerId] = item;
     }
-    setResults(updatedMap);
+    setResults(nextMap);
     setIsRunning(false);
 
     const online = settled.filter((s) => s.ok);
     if (online.length > 0) {
-      toast.success(`Benchmark complete! ${online.length} providers responding live.`);
+      toast.success(`Benchmark complete: ${online.length} live provider(s) responding.`);
     } else {
-      toast.warning("Benchmark complete: No live AI responses received. Fallback mode is ready.");
+      toast.warning("No live AI responses received. Check server API keys in Engines & Keys.");
     }
   };
 
   const successfulResults = Object.values(results)
-    .filter((r): r is BenchmarkResult => r !== null && r.ok && r.latencyMs !== undefined)
+    .filter((r): r is BenchmarkResult => Boolean(r && r.ok && r.latencyMs !== undefined))
     .sort((a, b) => (a.latencyMs || 0) - (b.latencyMs || 0));
 
   const fastest = successfulResults[0];
+  const displayOrder = view ? view.providers.map((p) => p.id) : [...AI_PROVIDER_IDS];
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
-          <div className="flex items-center justify-between">
-            <DialogTitle className="font-serif text-lg font-bold text-brand-navy flex items-center gap-2">
-              <Activity className="size-5 text-brand-gold" />
-              Live Multi-Provider Speed & Latency Benchmark
-            </DialogTitle>
-          </div>
+          <DialogTitle className="font-serif text-lg font-bold text-brand-navy dark:text-white flex items-center gap-2">
+            <Activity className="size-5 text-brand-gold" />
+            Live Multi-Provider Speed &amp; Latency Benchmark
+          </DialogTitle>
           <DialogDescription className="text-xs">
-            Ping all AI API endpoints simultaneously to verify health and compare real-world response latency.
+            Ping all 7 server-configured AI provider endpoints in parallel using stored server keys to measure real latency.
           </DialogDescription>
         </DialogHeader>
 
-        {/* Fastest Recommendation Banner */}
         {fastest && (
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50/80 p-3 flex items-center justify-between">
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/80 dark:border-emerald-900/60 dark:bg-emerald-950/30 p-3 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
-              <CheckCircle2 className="size-5 text-emerald-600 shrink-0" />
+              <CheckCircle2 className="size-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
               <div>
-                <p className="text-xs font-bold text-emerald-900">
-                  Fastest Responding Engine: {fastest.name} ({fastest.latencyMs}ms)
+                <p className="text-xs font-bold text-emerald-900 dark:text-emerald-200">
+                  Fastest Responding Engine: {fastest.name} ({fastest.latencyMs} ms)
                 </p>
-                <p className="text-[11px] text-emerald-700">
-                  Sub-second response time ideal for real-time exam question synthesis.
+                <p className="text-[11px] text-emerald-700 dark:text-emerald-300">
+                  Model: <code className="font-mono">{fastest.model}</code>
                 </p>
               </div>
             </div>
-            {config.aiStudy.provider !== fastest.providerId && (
+            {primaryId !== fastest.providerId && (
               <Button
                 type="button"
                 size="sm"
-                onClick={() => {
-                  setAiStudy({ provider: fastest.providerId });
-                  toast.success(`Active engine switched to ${fastest.name}!`);
-                }}
+                onClick={() => void promoteProvider(fastest.providerId, fastest.name)}
                 className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shrink-0"
               >
-                Switch to {fastest.name.split(" ")[0]}
+                Make Primary
               </Button>
             )}
           </div>
         )}
 
-        {/* Benchmark Results List */}
-        <div className="space-y-2.5 py-2">
-          {PROVIDER_INFO.map((info) => {
-            const res = results[info.id];
-            const isCurrentActive = config.aiStudy.provider === info.id;
+        <div className="space-y-2 py-1 max-h-[55vh] overflow-y-auto pr-1">
+          {displayOrder.map((id) => {
+            const meta = AI_PROVIDERS_META[id];
+            const row = view?.providers.find((p) => p.id === id);
+            const res = results[id];
+            const isCurrentActive = primaryId === id;
 
             return (
               <div
-                key={info.id}
+                key={id}
                 className={cn(
-                  "flex items-center justify-between rounded-xl border p-3 transition",
-                  isCurrentActive ? "border-brand-navy/60 bg-blue-50/20" : "border-slate-200 bg-white",
+                  "flex items-center justify-between gap-2 rounded-xl border p-3 transition",
+                  isCurrentActive
+                    ? "border-sky-500/50 bg-sky-500/5"
+                    : "border-border bg-card",
                 )}
               >
-                <div className="flex items-center gap-3">
-                  <div className="flex size-8 items-center justify-center rounded-lg bg-slate-100 text-brand-navy font-bold text-xs">
-                    {info.name.slice(0, 2)}
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground font-bold text-xs">
+                    {meta.label.slice(0, 2).toUpperCase()}
                   </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <p className="text-xs font-bold text-brand-navy">{info.name}</p>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="text-xs font-bold text-foreground">{meta.label}</p>
                       {isCurrentActive && (
                         <Badge className="bg-brand-navy text-white text-[9px] py-0 px-1.5">
-                          Active Engine
+                          Primary
                         </Badge>
                       )}
+                      {row?.keyHint && (
+                        <span className="text-[10px] font-mono text-muted-foreground">
+                          {row.keyHint}
+                        </span>
+                      )}
                     </div>
-                    <p className="text-[10px] text-slate-400 font-mono">{info.model}</p>
+                    <p className="truncate text-[10px] text-muted-foreground font-mono">
+                      {row?.model || meta.defaultModel || "Not configured"}
+                    </p>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2 shrink-0">
                   {res ? (
                     res.ok ? (
                       <div className="flex items-center gap-2">
-                        <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 font-mono text-[10px] font-bold">
+                        <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-200 font-mono text-[10px] font-bold">
                           {res.latencyMs} ms
                         </Badge>
-                        <span className="text-[10px] text-emerald-600 font-semibold">Online</span>
+                        <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold">
+                          Online
+                        </span>
                       </div>
                     ) : (
                       <div className="text-right">
-                        <Badge variant="outline" className="bg-red-50 text-red-700 border-red-200 text-[10px]">
-                          Failed
+                        <Badge variant="outline" className="bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 text-[10px]">
+                          Unavailable
                         </Badge>
-                        <p className="text-[9px] text-slate-400 max-w-[140px] truncate" title={res.message}>
-                          {res.message || "No Key / Quota"}
+                        <p className="text-[10px] text-muted-foreground max-w-[170px] truncate" title={res.message}>
+                          {res.message || "No key configured"}
                         </p>
                       </div>
                     )
                   ) : (
-                    <span className="text-[11px] text-slate-400 italic">Not tested yet</span>
+                    <span className="text-[11px] text-muted-foreground italic">
+                      {row?.keySource ? "Ready to test" : "No server key"}
+                    </span>
                   )}
 
                   {!isCurrentActive && res?.ok && (
@@ -229,13 +248,10 @@ export function AiBenchmarkDialog({
                       type="button"
                       size="sm"
                       variant="ghost"
-                      onClick={() => {
-                        setAiStudy({ provider: info.id });
-                        toast.success(`Switched active engine to ${info.name}!`);
-                      }}
-                      className="h-7 text-xs text-brand-navy hover:bg-slate-100 font-semibold"
+                      onClick={() => void promoteProvider(id, meta.label)}
+                      className="h-7 text-xs font-semibold"
                     >
-                      Use
+                      Use First
                     </Button>
                   )}
                 </div>
@@ -258,7 +274,7 @@ export function AiBenchmarkDialog({
             type="button"
             size="sm"
             disabled={isRunning}
-            onClick={runBenchmark}
+            onClick={() => void runBenchmark()}
             className="gap-1.5 bg-brand-navy text-white hover:bg-brand-navy/90 text-xs font-semibold"
           >
             {isRunning ? (

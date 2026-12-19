@@ -66,7 +66,7 @@ export function getEffectiveLeaderboard(
 
   const list: LeaderboardStudent[] = source.map((item) => ({
     ...item,
-    isYou: user ? item.id === user.id || (user.id === "STU-8842" && item.id === "STU-8842") : false,
+    isYou: user ? item.id === user.id : false,
   }));
 
   if (user) {
@@ -75,13 +75,9 @@ export function getEffectiveLeaderboard(
       user.department ||
       (user.studyTrack ? STUDY_TRACK_LABELS[user.studyTrack] : undefined);
 
-    // Look for existing user entry in this period
-    const idx = list.findIndex(
-      (s) =>
-        s.id === user.id ||
-        (user.id === "STU-8842" && s.id === "STU-8842") ||
-        (period === "weekly" && s.id === "STU-8842"),
-    );
+    // The student's own seeded row, if they have one (matched by account id only:
+    // a student must never take over someone else's row).
+    const idx = list.findIndex((s) => s.id === user.id);
 
     if (idx >= 0) {
       list[idx] = {
@@ -96,14 +92,15 @@ export function getEffectiveLeaderboard(
       };
     } else {
       // User is not in mock seed data (e.g. admin, dev, or new student) -> insert them
+      // with their real XP. Study time isn't tracked by this board, so it's shown as unknown.
       list.push({
         id: user.id,
         rank: list.length + 1,
         name: user.name,
         uni: user.university,
-        hours: "22h 14m",
-        xp: effectiveXp > 0 ? effectiveXp : 1240,
-        trend: "▲ Up 1",
+        hours: "—",
+        xp: effectiveXp,
+        trend: "New",
         avatarUrl: user.avatarUrl,
         department: userDept || "Freshman",
         isYou: true,
@@ -169,8 +166,8 @@ export function getEffectiveUniversityStudents(
         rank: baseList.length + 1,
         name: user.name,
         department: userDept,
-        hours: "22h 14m",
-        xp: effectiveXp > 0 ? effectiveXp : 2640,
+        hours: "—",
+        xp: effectiveXp,
         trend: "▲ New",
         avatarUrl: user.avatarUrl,
         isYou: true,

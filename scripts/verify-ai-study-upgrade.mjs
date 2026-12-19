@@ -26,8 +26,8 @@ const summarizeOutput = generateSmartCurriculumResponse(
   "summarize",
   "en",
 );
-assert.ok(summarizeOutput.includes("High-Yield Study Summary"), "Includes summary heading");
-assert.ok(summarizeOutput.includes("Top 5 High-Yield Concepts"), "Includes top concepts");
+assert.ok(summarizeOutput.includes("Deep Academic Study Monograph"), "Includes monograph heading");
+assert.ok(summarizeOutput.includes("Core Theoretical Pillars"), "Includes theoretical pillars");
 console.log("✓ Summarize notes generation verified");
 
 // 3. Test Flashcards Tool

@@ -8,6 +8,8 @@ import {
   Languages,
   Loader2,
   Menu,
+  Mic,
+  MicOff,
   Paperclip,
   RotateCcw,
   Settings,
@@ -40,7 +42,9 @@ import {
   type ChatMessage as ChatMessageType,
 } from "@/lib/ai-chat-store";
 import { chatWithAiStudy } from "@/lib/api/ai-study.functions";
+import { getBookPdfUrl, hasDedicatedPdf } from "@/lib/book-pdfs";
 import { libraryBooks, type LibraryBook } from "@/lib/mock-data";
+import { extractPdfFromUrl } from "./text-extraction";
 import { cn } from "@/lib/utils";
 import { AiProviderSettingsModal } from "./AiProviderSettingsModal";
 import { ChatMessage } from "./ChatMessage";
@@ -97,6 +101,80 @@ export function AIChat({ initialPrompt, initialCourse, initialTool, className }:
   } | null>(null);
   const [isExtractingFile, setIsExtractingFile] = useState(false);
   const [selectedBook, setSelectedBook] = useState<LibraryBook | null>(null);
+  const [bookExcerpt, setBookExcerpt] = useState<{ bookId: string; text: string } | null>(null);
+  const selectedBookReqRef = useRef(0);
+  const [isListening, setIsListening] = useState(false);
+  const recognitionRef = useRef<{ stop: () => void } | null>(null);
+
+  const toggleSpeechRecognition = () => {
+    if (typeof window === "undefined") return;
+    interface SpeechRecognitionResultEventLike {
+      results: ArrayLike<ArrayLike<{ transcript: string }>>;
+    }
+    interface SpeechRecognitionInstanceLike {
+      continuous: boolean;
+      interimResults: boolean;
+      lang: string;
+      onstart: (() => void) | null;
+      onresult: ((event: SpeechRecognitionResultEventLike) => void) | null;
+      onerror: ((e: unknown) => void) | null;
+      onend: (() => void) | null;
+      start: () => void;
+      stop: () => void;
+    }
+    type SpeechRecognitionCtor = new () => SpeechRecognitionInstanceLike;
+    const navWindow = window as unknown as {
+      SpeechRecognition?: SpeechRecognitionCtor;
+      webkitSpeechRecognition?: SpeechRecognitionCtor;
+    };
+    const SpeechRecognition = navWindow.SpeechRecognition || navWindow.webkitSpeechRecognition;
+
+    if (!SpeechRecognition) {
+      toast.error("Speech recognition is not supported in this browser.");
+      return;
+    }
+
+    if (isListening) {
+      recognitionRef.current?.stop();
+      setIsListening(false);
+      return;
+    }
+
+    try {
+      const recognition = new SpeechRecognition();
+      recognition.continuous = false;
+      recognition.interimResults = true;
+      recognition.lang = activeLanguage === "am" ? "am-ET" : "en-US";
+
+      recognition.onstart = () => {
+        setIsListening(true);
+        toast.info("Listening... Speak your study question!");
+      };
+
+      recognition.onresult = (event) => {
+        let transcript = "";
+        for (let i = 0; i < event.results.length; i++) {
+          transcript += event.results[i][0].transcript;
+        }
+        setInput(transcript);
+      };
+
+      recognition.onerror = (e) => {
+        console.warn("Speech recognition error:", e);
+        setIsListening(false);
+      };
+
+      recognition.onend = () => {
+        setIsListening(false);
+      };
+
+      recognition.start();
+      recognitionRef.current = recognition;
+    } catch (err) {
+      console.warn("Failed to start speech recognition:", err);
+      setIsListening(false);
+    }
+  };
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -218,7 +296,11 @@ export function AIChat({ initialPrompt, initialCourse, initialTool, className }:
     if (attachedFile) {
       apiPrompt = `[SOURCE MATERIAL FILE: "${attachedFile.name}"]\n${attachedFile.text.slice(0, 10000)}\n\nSTUDENT QUESTION / INSTRUCTION:\n${rawText}`;
     } else if (selectedBook) {
-      apiPrompt = `[CURRICULUM TEXTBOOK: "${selectedBook.name}" (${selectedBook.category})]\nOverview: ${selectedBook.description}\nSyllabus Units:\n${selectedBook.chapterList.map((c) => `- ${c.title}`).join("\n")}\n\nSTUDENT QUESTION / INSTRUCTION:\n${rawText}`;
+      const pdfSnippet =
+        bookExcerpt && bookExcerpt.bookId === selectedBook.id && bookExcerpt.text
+          ? `\n\nExtracted PDF Content:\n${bookExcerpt.text.slice(0, 9000)}`
+          : "";
+      apiPrompt = `[CURRICULUM TEXTBOOK: "${selectedBook.name}" (${selectedBook.category})]\nOverview: ${selectedBook.description}${pdfSnippet}\n\nSTUDENT QUESTION / INSTRUCTION:\n${rawText}`;
     }
 
     // Prepare API call
@@ -399,7 +481,7 @@ export function AIChat({ initialPrompt, initialCourse, initialTool, className }:
               </div>
               <div className="min-w-0">
                 <h3 className="truncate font-serif text-sm font-bold text-brand-navy dark:text-white">
-                  {activeConversation?.title || "Studley AI Tutor"}
+                  {activeConversation?.title || "Study2Earn AI Tutor"}
                 </h3>
                 {/* Clickable AI status pill that opens AI Provider Settings */}
                 <button
@@ -449,12 +531,25 @@ export function AIChat({ initialPrompt, initialCourse, initialTool, className }:
               <Select
                 value={selectedBook?.id || "none"}
                 onValueChange={(val) => {
+                  const reqId = (selectedBookReqRef.current += 1);
                   if (val === "none") {
                     setSelectedBook(null);
+                    setBookExcerpt(null);
                   } else {
-                    const b = libraryBooks.find((item) => item.id === val);
-                    setSelectedBook(b || null);
-                    if (b) toast.success(`AI Tutor grounded on "${b.name}"!`);
+                    const b = libraryBooks.find((item) => item.id === val) ?? null;
+                    setSelectedBook(b);
+                    setBookExcerpt(null);
+                    if (b) {
+                      toast.success(`AI Tutor grounded on "${b.name}"!`);
+                      if (hasDedicatedPdf(b)) {
+                        void extractPdfFromUrl(getBookPdfUrl(b), { maxPages: 12 }).then((res) => {
+                          if (selectedBookReqRef.current !== reqId) return;
+                          if (res.text.trim().length >= 80) {
+                            setBookExcerpt({ bookId: b.id, text: res.text.slice(0, 9000) });
+                          }
+                        });
+                      }
+                    }
                   }
                 }}
               >
@@ -526,7 +621,7 @@ export function AIChat({ initialPrompt, initialCourse, initialTool, className }:
                 <span className="size-2 rounded-full bg-brand-gold animate-bounce [animation-delay:0.2s]" />
                 <span className="size-2 rounded-full bg-brand-gold animate-bounce [animation-delay:0.4s]" />
                 <span className="text-xs font-semibold ml-1 text-brand-navy dark:text-white">
-                  Studley is analyzing Ethiopian exam materials...
+                  AI Tutor is analyzing Ethiopian exam materials...
                 </span>
                 <button
                   type="button"
@@ -635,6 +730,21 @@ export function AIChat({ initialPrompt, initialCourse, initialTool, className }:
               className="sr-only"
             />
 
+            {/* Mic / Voice Speech Dictation */}
+            <button
+              type="button"
+              onClick={toggleSpeechRecognition}
+              className={cn(
+                "p-1.5 transition rounded-xl cursor-pointer",
+                isListening
+                  ? "bg-rose-500 text-white animate-pulse"
+                  : "text-slate-400 hover:text-brand-navy dark:hover:text-brand-gold hover:bg-slate-200/50"
+              )}
+              title={isListening ? "Listening... click to stop" : "Voice dictation (speech-to-text)"}
+            >
+              {isListening ? <MicOff className="size-4" /> : <Mic className="size-4" />}
+            </button>
+
             <textarea
               ref={textareaRef}
               value={input}
@@ -642,8 +752,8 @@ export function AIChat({ initialPrompt, initialCourse, initialTool, className }:
               onKeyDown={handleKeyDown}
               placeholder={
                 attachedFile
-                  ? `Ask Studley anything about ${attachedFile.name}...`
-                  : `Ask Studley anything about ${selectedCourse} (Press Enter to send)...`
+                  ? `Ask anything about ${attachedFile.name}...`
+                  : `Ask anything about ${selectedCourse} (Press Enter to send)...`
               }
               rows={2}
               className="max-h-32 flex-1 resize-none bg-transparent px-2 py-1 text-sm text-slate-900 outline-none placeholder:text-slate-400 dark:text-slate-100"

@@ -28,6 +28,10 @@ export type AdInput = {
   active: boolean;
   rotateEvery: number;
   rotateUnit: RotateUnit;
+  startDate?: string;
+  endDate?: string;
+  maxImpressions?: number;
+  notes?: string;
 };
 
 function sanitize(input: AdInput) {
@@ -45,6 +49,13 @@ function sanitize(input: AdInput) {
     active: input.active,
     rotateEvery: Math.max(Math.round(input.rotateEvery) || 30, 1),
     rotateUnit: input.rotateUnit,
+    startDate: input.startDate?.trim() || undefined,
+    endDate: input.endDate?.trim() || undefined,
+    maxImpressions:
+      input.maxImpressions && input.maxImpressions > 0
+        ? Math.round(input.maxImpressions)
+        : undefined,
+    notes: input.notes?.trim() || undefined,
   };
 }
 
@@ -69,6 +80,8 @@ export function useAds() {
   const validate = (input: AdInput) => {
     if (!input.sponsor.trim()) return "Sponsor name is required";
     if (input.format !== "google" && !input.title.trim()) return "Headline is required";
+    if (input.startDate && input.endDate && input.endDate < input.startDate)
+      return "End date must be after the start date";
     return null;
   };
 
@@ -82,6 +95,7 @@ export function useAds() {
         ...clean,
         impressions: 0,
         clicks: 0,
+        daily: {},
       };
       persist([...readAds(), ad]);
       return { ok: true as const, ad };
@@ -128,6 +142,7 @@ export function useAds() {
         active: false,
         impressions: 0,
         clicks: 0,
+        daily: {},
       };
       persist([copy, ...readAds()]);
       return { ok: true as const, ad: copy };
@@ -142,11 +157,22 @@ export function useAds() {
     [persist],
   );
 
+  const resetStats = useCallback(
+    (id?: string) => {
+      persist(
+        readAds().map((a) =>
+          !id || a.id === id ? { ...a, impressions: 0, clicks: 0, daily: {} } : a,
+        ),
+      );
+    },
+    [persist],
+  );
+
   const resetToDefaults = useCallback(() => {
     persist(DEFAULT_ADS);
   }, [persist]);
 
-  return { ads, addAd, updateAd, deleteAd, duplicateAd, toggleActive, resetToDefaults };
+  return { ads, addAd, updateAd, deleteAd, duplicateAd, toggleActive, resetStats, resetToDefaults };
 }
 
 /** Live-synced active ads for a single placement (the slot rotates through them). */

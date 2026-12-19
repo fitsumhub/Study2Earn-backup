@@ -1,8 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import type { CSSProperties } from "react";
+import { useMemo } from "react";
 import {
   AlertCircle,
   ArrowRight,
   ArrowUpRight,
+  Award,
   BookMarked,
   BookOpen,
   Check,
@@ -10,8 +13,10 @@ import {
   ClipboardList,
   Clock,
   Coins,
+  FileCheck2,
   Flame,
   Gift,
+  GraduationCap,
   Landmark,
   RotateCcw,
   ShieldCheck,
@@ -24,6 +29,12 @@ import { Progress } from "@/components/ui/progress";
 
 import { RequireAuthClient } from "@/components/require-auth-client";
 import { ReadingRewardCard } from "@/components/reading-reward-card";
+import {
+  DashboardActionTile,
+  DashboardStatCard,
+  type QuickActionTileSpec,
+  type StatCardSpec,
+} from "@/components/dashboard/tactile-cards";
 import { SponsorAd } from "@/components/sponsor-ad";
 import { SiteHeader, SiteFooter, BookCover } from "@/components/site-chrome";
 import { BankLogo } from "@/components/bank-logo";
@@ -41,6 +52,7 @@ import { resolveMediaUrl } from "@/lib/media-store";
 import { getEffectiveLeaderboard, getUserNationalRank } from "@/lib/leaderboard-store";
 import { getStudySets } from "@/lib/study-set-store";
 import { ethiopianBanks } from "@/lib/ethiopian-banks";
+import { useEvaluatedCertificates } from "@/hooks/use-certificates-catalog";
 import { MIN_WITHDRAWAL_ETB, xpToEtb } from "@/lib/withdrawal-data";
 import { cn } from "@/lib/utils";
 
@@ -108,6 +120,8 @@ function DashboardContent() {
   const { unresolvedCount } = useMistakes();
   const { myRequests } = useWithdrawals();
   const pendingWithdrawal = myRequests.find((r) => r.status === "pending");
+  const { evaluatedCertificates, unlockedCount, claimedCount, readyToClaimCount } =
+    useEvaluatedCertificates();
 
   const firstName = user?.name.split(" ")[0] ?? "Student";
   const rankInfo = getUserNationalRank(user, wallet.lifetimeEarned, "weekly");
@@ -162,49 +176,276 @@ function DashboardContent() {
 
   const studySets = getStudySets();
 
-  const statCards = [
+  const certsSummary = useMemo(() => {
+    const list = evaluatedCertificates.map((item) => ({
+      ...item.template,
+      pct: item.percent,
+      unlocked: item.unlocked,
+      claimed: item.claimed,
+      metCount: item.metCount,
+      totalCriteria: item.totalCriteria,
+    }));
+    return {
+      list,
+      unlockedCount,
+      claimedCount,
+      readyCount: readyToClaimCount,
+    };
+  }, [evaluatedCertificates, unlockedCount, claimedCount, readyToClaimCount]);
+
+  const statCards: StatCardSpec[] = [
     {
+      to: "/rewards",
       label: "Wallet balance",
-      value: totalXp.toLocaleString() + " XP",
-      sub: `≈ ${withdrawableEtb} ETB (8 XP = 1 ETB)`,
-      pill: withdrawalReady ? "✓ Cashout Available" : `${etbShortfall} ETB to 50 ETB min`,
-      pillColor: withdrawalReady ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800",
+      animatedTarget: totalXp,
+      formatValue: (xp) => ({ primary: xp.toLocaleString(), unit: "XP" }),
+      sub: (xp) => `≈ ${xpToEtb(xp).toLocaleString()} ETB · 8 XP = 1 ETB`,
+      pill: withdrawalReady ? "Cashout Available" : `${etbShortfall} ETB to 50 ETB min`,
+      pillColor: withdrawalReady
+        ? "border-emerald-200/85 bg-emerald-50/90 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300"
+        : "border-amber-200/85 bg-amber-50/90 text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-300",
+      actionLabel: "Cashout",
+      progressPct: withdrawalProgressPct,
+      progressLabel: withdrawalReady ? "Cashout unlocked" : "To 50 ETB min",
+      progressValueLabel: `${withdrawalProgressPct}%`,
+      progressTrackClass: "bg-amber-100/80 dark:bg-amber-950/45",
+      progressFillClass: withdrawalReady
+        ? "bg-gradient-to-r from-emerald-400 via-teal-400 to-emerald-500"
+        : "bg-gradient-to-r from-amber-400 via-orange-400 to-amber-500",
+      liveDotClass: withdrawalReady ? "bg-emerald-500" : "bg-amber-500",
+      livePulse: withdrawalReady,
       icon: Coins,
-      iconBg: "bg-amber-100 text-amber-600",
-      accent: "border-l-amber-400",
+      iconBg:
+        "bg-gradient-to-br from-amber-100 via-amber-50 to-amber-200/80 text-amber-700 dark:from-amber-900/70 dark:via-amber-950/75 dark:to-amber-950/90 dark:text-amber-300",
+      topEdgeGradient: "bg-gradient-to-r from-amber-400 via-orange-400 to-emerald-400",
+      glowHex: "#f59e0b",
+      cornerTint: "bg-amber-200/70",
+      unitColorClass: "text-amber-600 dark:text-amber-400",
+      ringStrokeClass: withdrawalReady
+        ? "text-emerald-500 dark:text-emerald-400"
+        : "text-amber-500 dark:text-amber-400",
     },
     {
+      to: "/library",
       label: "Reading time",
-      value: reading.formatted,
+      animatedTarget: currentReadingMins,
+      formatValue: (mins) => {
+        const h = Math.floor(mins / 60);
+        const m = mins % 60;
+        return h > 0 ? { primary: `${h}h ${m}`, unit: "m" } : { primary: `${m}`, unit: "m" };
+      },
       sub: reading.rewardClaimed
         ? "Milestone claimed"
         : `${reading.progressPercent}% to ${reading.rewardEtb} ETB bonus`,
-      pill: readingGoalMet ? "✓ 15m Daily Goal Met" : `${Math.max(0, targetReadingMins - currentReadingMins)}m to 15m goal`,
-      pillColor: readingGoalMet ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600",
+      pill: readingGoalMet
+        ? "15m Daily Goal Met"
+        : `${Math.max(0, targetReadingMins - currentReadingMins)}m to 15m goal`,
+      pillColor: readingGoalMet
+        ? "border-emerald-200/85 bg-emerald-50/90 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300"
+        : "border-slate-200/90 bg-slate-100/90 text-slate-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300",
+      actionLabel: "Read",
+      progressPct: reading.progressPercent,
+      progressLabel: `${reading.rewardEtb} ETB milestone`,
+      progressValueLabel: `${reading.progressPercent}%`,
+      progressTrackClass: "bg-emerald-100/80 dark:bg-emerald-950/45",
+      progressFillClass: "bg-gradient-to-r from-emerald-400 via-teal-400 to-emerald-500",
+      liveDotClass: readingGoalMet ? "bg-emerald-500" : "bg-slate-400",
+      livePulse: readingGoalMet,
       icon: Clock,
-      iconBg: "bg-green-100 text-green-600",
-      accent: "border-l-green-400",
+      iconBg:
+        "bg-gradient-to-br from-emerald-100 via-emerald-50 to-green-200/80 text-emerald-700 dark:from-emerald-900/70 dark:via-emerald-950/75 dark:to-emerald-950/90 dark:text-emerald-300",
+      topEdgeGradient: "bg-gradient-to-r from-emerald-400 via-teal-400 to-cyan-400",
+      glowHex: "#10b981",
+      cornerTint: "bg-emerald-200/70",
+      unitColorClass: "text-emerald-600 dark:text-emerald-400",
+      ringStrokeClass: "text-emerald-500 dark:text-emerald-400",
     },
     {
+      to: "/exams",
       label: "Chapters done",
-      value: `${examStats.completed} / ${examStats.total || "—"}`,
+      animatedTarget: examStats.completed,
+      formatValue: (done) => ({
+        primary: `${done}`,
+        unit: examStats.total > 0 ? `/ ${examStats.total}` : undefined,
+      }),
       sub:
         examStats.total > 0 ? `${examStats.percent}% of core courses` : "Take a mock exam to begin",
-      pill: examGoalMet ? "✓ Practiced Today" : "1 exam pending today",
-      pillColor: examGoalMet ? "bg-blue-50 text-blue-700" : "bg-slate-100 text-slate-600",
+      pill: examGoalMet ? "Practiced Today" : "1 exam pending today",
+      pillColor: examGoalMet
+        ? "border-blue-200/85 bg-blue-50/90 text-blue-700 dark:border-blue-800/70 dark:bg-blue-950/50 dark:text-blue-300"
+        : "border-slate-200/90 bg-slate-100/90 text-slate-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300",
+      actionLabel: "Practice",
+      progressPct: examStats.percent,
+      progressLabel: "Course mastery",
+      progressValueLabel: `${examStats.percent}%`,
+      progressTrackClass: "bg-sky-100/85 dark:bg-blue-950/45",
+      progressFillClass: "bg-gradient-to-r from-sky-400 via-blue-500 to-indigo-500",
+      liveDotClass: examGoalMet ? "bg-blue-500" : "bg-sky-400",
+      livePulse: examGoalMet,
       icon: CheckCircle2,
-      iconBg: "bg-blue-100 text-blue-600",
-      accent: "border-l-blue-400",
+      iconBg:
+        "bg-gradient-to-br from-sky-100 via-blue-50 to-blue-200/80 text-blue-700 dark:from-blue-900/70 dark:via-blue-950/75 dark:to-blue-950/90 dark:text-blue-300",
+      topEdgeGradient: "bg-gradient-to-r from-sky-400 via-blue-500 to-indigo-500",
+      glowHex: "#3b82f6",
+      cornerTint: "bg-sky-200/70",
+      unitColorClass: "text-slate-400 dark:text-slate-400",
+      ringStrokeClass: "text-blue-500 dark:text-blue-400",
     },
     {
+      to: "/leaderboard",
       label: "Leaderboard",
-      value: rankDisplay,
+      animatedTarget: rankInfo.rank ?? undefined,
+      formatValue: (r) => ({ prefix: "#", primary: r.toLocaleString() }),
+      fallbackValue: { primary: rankDisplay },
       sub: rankSub,
       pill: user?.university ?? "Ethiopian National",
-      pillColor: "bg-brand-gold/15 text-amber-900",
+      pillColor:
+        "border-amber-200/85 bg-amber-50/95 text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-200",
+      actionLabel: "Rankings",
+      shimmerAccent: true,
+      progressLabel: rankInfo.rank && rankInfo.rank <= 3 ? "National podium" : "Weekly standing",
+      progressValueLabel: rankInfo.rank ? `Rank #${rankInfo.rank}` : "Unranked",
+      progressTrackClass: "bg-amber-100/80 dark:bg-amber-950/45",
+      progressFillClass: "bg-gradient-to-r from-orange-400 via-amber-400 to-yellow-400",
+      liveDotClass: rankInfo.rank ? "bg-amber-500" : "bg-slate-400",
+      livePulse: rankInfo.rank === 1,
       icon: Trophy,
-      iconBg: "bg-brand-gold/15 text-brand-gold",
-      accent: "border-l-brand-gold",
+      iconBg:
+        "bg-gradient-to-br from-amber-100 via-orange-50 to-amber-200/80 text-amber-700 dark:from-amber-900/70 dark:via-orange-950/75 dark:to-orange-950/90 dark:text-amber-300",
+      topEdgeGradient: "bg-gradient-to-r from-orange-400 via-amber-400 to-yellow-400",
+      glowHex: "#ea580c",
+      cornerTint: "bg-orange-200/70",
+      unitColorClass: "text-amber-600 dark:text-amber-400",
+      ringStrokeClass: "text-amber-500 dark:text-amber-400",
+    },
+  ];
+
+  const quickActions: QuickActionTileSpec[] = [
+    {
+      to: "/exams",
+      icon: ClipboardList,
+      label: "Mock Exams",
+      sub: "Timed Exit Exam tests",
+      statusPill:
+        examStats.total > 0
+          ? `${Math.max(0, examStats.total - examStats.completed)} left`
+          : "Start",
+      statusPillClass:
+        "border-blue-200/80 bg-blue-50/90 text-blue-700 dark:border-blue-800/60 dark:bg-blue-950/60 dark:text-blue-300",
+      surfaceClass:
+        "from-white/95 via-blue-50/60 to-blue-100/50 dark:from-slate-900/95 dark:via-slate-900 dark:to-blue-950/55",
+      borderClass: "border-blue-200/80 dark:border-blue-800/60",
+      iconWellClass:
+        "bg-gradient-to-br from-white via-blue-50 to-blue-100 dark:from-blue-900/70 dark:via-blue-950/75 dark:to-blue-950/90",
+      iconColorClass: "text-blue-700 dark:text-blue-300",
+      titleColorClass: "text-slate-900 dark:text-blue-100",
+      subColorClass: "text-blue-700/80 dark:text-blue-300/80",
+      accentBarClass: "bg-gradient-to-r from-sky-400 via-blue-500 to-indigo-500",
+      glowHex: "#2563eb",
+    },
+    {
+      to: "/library",
+      icon: BookOpen,
+      label: "MoE Library",
+      sub: "Curriculum textbooks",
+      statusPill: books.length > 0 ? `${books.length} books` : "Browse",
+      statusPillClass:
+        "border-emerald-200/80 bg-emerald-50/90 text-emerald-700 dark:border-emerald-800/60 dark:bg-emerald-950/60 dark:text-emerald-300",
+      surfaceClass:
+        "from-white/95 via-emerald-50/60 to-emerald-100/50 dark:from-slate-900/95 dark:via-slate-900 dark:to-emerald-950/55",
+      borderClass: "border-emerald-200/80 dark:border-emerald-800/60",
+      iconWellClass:
+        "bg-gradient-to-br from-white via-emerald-50 to-emerald-100 dark:from-emerald-900/70 dark:via-emerald-950/75 dark:to-emerald-950/90",
+      iconColorClass: "text-emerald-700 dark:text-emerald-300",
+      titleColorClass: "text-slate-900 dark:text-emerald-100",
+      subColorClass: "text-emerald-700/80 dark:text-emerald-300/80",
+      accentBarClass: "bg-gradient-to-r from-emerald-400 via-teal-500 to-green-500",
+      glowHex: "#059669",
+    },
+    {
+      to: "/ai-study",
+      icon: Sparkles,
+      label: "AI Study Sets",
+      sub: "3D cards & quizzes",
+      statusPill: studySets.length > 0 ? `${studySets.length} sets` : "AI 3D",
+      statusPillClass:
+        "border-amber-200/80 bg-amber-50/90 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/60 dark:text-amber-300",
+      surfaceClass:
+        "from-white/95 via-amber-50/65 to-amber-100/55 dark:from-slate-900/95 dark:via-slate-900 dark:to-amber-950/55",
+      borderClass: "border-amber-200/85 dark:border-amber-800/60",
+      iconWellClass:
+        "bg-gradient-to-br from-white via-amber-50 to-amber-100 dark:from-amber-900/70 dark:via-amber-950/75 dark:to-amber-950/90",
+      iconColorClass: "text-amber-700 dark:text-amber-300",
+      titleColorClass: "text-slate-900 dark:text-amber-100",
+      subColorClass: "text-amber-800/80 dark:text-amber-300/80",
+      accentBarClass: "bg-gradient-to-r from-amber-400 via-orange-400 to-amber-500",
+      glowHex: "#d97706",
+    },
+    {
+      to: "/rewards",
+      icon: Landmark,
+      label: "Bank Rewards",
+      sub: "Cashout to CBE & more",
+      statusPill: withdrawalReady
+        ? `${withdrawableEtb.toLocaleString()} ETB`
+        : `${withdrawalProgressPct}%`,
+      statusDotClass: withdrawalReady ? "bg-emerald-500" : undefined,
+      statusPulse: withdrawalReady,
+      statusPillClass: withdrawalReady
+        ? "border-emerald-200/90 bg-emerald-50/95 text-emerald-700 dark:border-emerald-800/60 dark:bg-emerald-950/60 dark:text-emerald-300"
+        : "border-purple-200/80 bg-purple-50/90 text-purple-700 dark:border-purple-800/60 dark:bg-purple-950/60 dark:text-purple-300",
+      surfaceClass:
+        "from-white/95 via-purple-50/60 to-purple-100/50 dark:from-slate-900/95 dark:via-slate-900 dark:to-purple-950/55",
+      borderClass: "border-purple-200/80 dark:border-purple-800/60",
+      iconWellClass:
+        "bg-gradient-to-br from-white via-purple-50 to-purple-100 dark:from-purple-900/70 dark:via-purple-950/75 dark:to-purple-950/90",
+      iconColorClass: "text-purple-700 dark:text-purple-300",
+      titleColorClass: "text-slate-900 dark:text-purple-100",
+      subColorClass: "text-purple-700/80 dark:text-purple-300/80",
+      accentBarClass: "bg-gradient-to-r from-purple-400 via-fuchsia-500 to-violet-500",
+      glowHex: "#9333ea",
+    },
+    {
+      to: "/exams/mistakes",
+      icon: AlertCircle,
+      label: "Mistake Notebook",
+      sub: unresolvedCount > 0 ? `${unresolvedCount} to master` : "Targeted re-practice",
+      statusPill: unresolvedCount > 0 ? `${unresolvedCount} due` : "Cleared",
+      statusDotClass: unresolvedCount > 0 ? "bg-rose-500" : "bg-emerald-500",
+      statusPulse: unresolvedCount > 0,
+      statusPillClass:
+        unresolvedCount > 0
+          ? "border-rose-200/90 bg-rose-50/95 text-rose-700 dark:border-rose-800/60 dark:bg-rose-950/60 dark:text-rose-300"
+          : "border-emerald-200/80 bg-emerald-50/90 text-emerald-700 dark:border-emerald-800/60 dark:bg-emerald-950/60 dark:text-emerald-300",
+      surfaceClass:
+        "from-white/95 via-rose-50/60 to-rose-100/50 dark:from-slate-900/95 dark:via-slate-900 dark:to-rose-950/55",
+      borderClass: "border-rose-200/80 dark:border-rose-800/60",
+      iconWellClass:
+        "bg-gradient-to-br from-white via-rose-50 to-rose-100 dark:from-rose-900/70 dark:via-rose-950/75 dark:to-rose-950/90",
+      iconColorClass: "text-rose-700 dark:text-rose-300",
+      titleColorClass: "text-slate-900 dark:text-rose-100",
+      subColorClass: "text-rose-700/80 dark:text-rose-300/80",
+      accentBarClass: "bg-gradient-to-r from-rose-400 via-pink-500 to-rose-500",
+      glowHex: "#e11d48",
+    },
+    {
+      to: "/leaderboard",
+      icon: Trophy,
+      label: "Leaderboard",
+      sub: "National ranking",
+      statusPill: rankInfo.rank ? `#${rankInfo.rank} Weekly` : "National",
+      statusPillClass:
+        "border-violet-200/80 bg-violet-50/90 text-violet-700 dark:border-violet-800/60 dark:bg-violet-950/60 dark:text-violet-300",
+      surfaceClass:
+        "from-white/95 via-violet-50/60 to-violet-100/50 dark:from-slate-900/95 dark:via-slate-900 dark:to-violet-950/55",
+      borderClass: "border-violet-200/80 dark:border-violet-800/60",
+      iconWellClass:
+        "bg-gradient-to-br from-white via-violet-50 to-violet-100 dark:from-violet-900/70 dark:via-violet-950/75 dark:to-violet-950/90",
+      iconColorClass: "text-violet-700 dark:text-violet-300",
+      titleColorClass: "text-slate-900 dark:text-violet-100",
+      subColorClass: "text-violet-700/80 dark:text-violet-300/80",
+      accentBarClass: "bg-gradient-to-r from-violet-400 via-indigo-500 to-purple-500",
+      glowHex: "#7c3aed",
     },
   ];
 
@@ -219,11 +460,11 @@ function DashboardContent() {
                 initials={
                   user?.name
                     ? user.name
-                        .split(" ")
-                        .map((n) => n[0])
-                        .join("")
-                        .slice(0, 2)
-                        .toUpperCase()
+                      .split(" ")
+                      .map((n) => n[0])
+                      .join("")
+                      .slice(0, 2)
+                      .toUpperCase()
                     : "ST"
                 }
                 avatarUrl={resolveMediaUrl(user?.avatarUrl)}
@@ -260,7 +501,7 @@ function DashboardContent() {
                   {examStats.total > 0 ? (
                     <>
                       {" · "}
-                      <span className="font-semibold text-brand-navy">
+                      <span className="font-semibold text-brand-navy tabular-nums">
                         {examStats.completed}/{examStats.total} chapters
                       </span>{" "}
                       done ({examStats.percent}%)
@@ -307,130 +548,45 @@ function DashboardContent() {
         </header>
 
         {/* ── Stat cards ── */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-6 mb-8 sm:mb-10">
-          {statCards.map((s) => (
-            <div
-              key={s.label}
-              className={cn(
-                "rounded-2xl bg-white p-5 sm:p-6 border border-slate-100 shadow-sm card-lift border-l-4 flex flex-col justify-between",
-                s.accent,
-              )}
-            >
-              <div>
-                <div className="flex items-center justify-between mb-3">
-                  <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                    {s.label}
-                  </p>
-                  <div className={cn("size-8 rounded-full grid place-items-center", s.iconBg)}>
-                    <s.icon className="size-4" />
-                  </div>
-                </div>
-                <p className="font-serif text-2xl md:text-3xl font-bold text-brand-navy">{s.value}</p>
-                <p className="mt-1 text-xs text-slate-500">{s.sub}</p>
-              </div>
-              <div className="mt-3 pt-3 border-t border-slate-100">
-                <span className={cn("inline-block rounded-md px-2 py-0.5 text-[10px] font-bold", s.pillColor)}>
-                  {s.pill}
-                </span>
-              </div>
-            </div>
+        <div className="mb-6 grid grid-cols-2 gap-3.5 sm:mb-7 sm:gap-5 md:grid-cols-4">
+          {statCards.map((s, i) => (
+            <DashboardStatCard key={s.label} stat={s} index={i} />
           ))}
         </div>
 
         {/* ── Quick Actions ── */}
-        <div className="mb-8 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-          {[
-            {
-              to: "/exams",
-              icon: ClipboardList,
-              label: "Mock Exams",
-              sub: "Timed Exit Exam tests",
-              color: "bg-blue-50 text-blue-700 hover:bg-blue-100",
-              ring: "border-blue-100",
-            },
-            {
-              to: "/library",
-              icon: BookOpen,
-              label: "MoE Library",
-              sub: "Curriculum textbooks",
-              color: "bg-emerald-50 text-emerald-700 hover:bg-emerald-100",
-              ring: "border-emerald-100",
-            },
-            {
-              to: "/ai-study",
-              icon: Sparkles,
-              label: "AI Study Sets",
-              sub: "3D cards & quizzes",
-              color: "bg-amber-50 text-amber-700 hover:bg-amber-100",
-              ring: "border-amber-100",
-            },
-            {
-              to: "/rewards",
-              icon: Landmark,
-              label: "Bank Rewards",
-              sub: "Cashout to CBE & more",
-              color: "bg-purple-50 text-purple-700 hover:bg-purple-100",
-              ring: "border-purple-100",
-            },
-            {
-              to: "/exams/mistakes",
-              icon: AlertCircle,
-              label: "Mistake Notebook",
-              sub: unresolvedCount > 0 ? `${unresolvedCount} to master` : "Targeted re-practice",
-              color: "bg-rose-50 text-rose-700 hover:bg-rose-100",
-              ring: "border-rose-100",
-            },
-            {
-              to: "/leaderboard",
-              icon: Trophy,
-              label: "Leaderboard",
-              sub: "National ranking",
-              color: "bg-violet-50 text-violet-700 hover:bg-violet-100",
-              ring: "border-violet-100",
-            },
-          ].map((a) => (
-            <Link
-              key={a.to}
-              to={a.to}
-              className={cn(
-                "group flex flex-col gap-2 rounded-2xl border p-4 transition-all duration-150 hover:shadow-sm hover:-translate-y-0.5",
-                a.color,
-                a.ring,
-              )}
-            >
-              <div className="flex items-center justify-between">
-                <a.icon className="size-5" />
-                <ArrowRight className="size-3.5 opacity-0 transition-opacity group-hover:opacity-60" />
-              </div>
-              <div>
-                <p className="font-bold text-sm leading-tight">{a.label}</p>
-                <p className="text-[11px] opacity-75 mt-0.5 truncate">{a.sub}</p>
-              </div>
-            </Link>
+        <div className="mb-8 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-3.5 lg:grid-cols-6">
+          {quickActions.map((a, i) => (
+            <DashboardActionTile key={a.to} action={a} index={i} />
           ))}
         </div>
 
         {/* ── Official Ethiopian Bank Cashout Hub ── */}
-        <div className="mb-8 rounded-2xl bg-gradient-to-br from-slate-900 via-brand-navy to-slate-900 p-6 sm:p-7 text-white border border-slate-800 shadow-xl relative overflow-hidden">
-          {/* Subtle golden ambient glow */}
-          <div className="pointer-events-none absolute -right-20 -top-20 size-60 rounded-full bg-brand-gold/15 blur-3xl" />
-          <div className="pointer-events-none absolute -left-20 -bottom-20 size-60 rounded-full bg-blue-600/10 blur-3xl" />
+        <div className="mb-8 rounded-2xl bg-gradient-to-br from-white/90 via-sky-50/88 to-blue-100/75 dark:from-[color:var(--s2e-night-1,#090e1a)]/92 dark:via-[color:var(--s2e-night-2,#0d172e)]/90 dark:to-[color:var(--s2e-night-3,#0c1c38)]/92 p-6 sm:p-7 text-slate-900 dark:text-white border border-sky-200/90 dark:border-slate-800 shadow-lg shadow-sky-900/5 relative overflow-hidden">
+          <div
+            className="pointer-events-none absolute inset-0 opacity-75"
+            style={{ backgroundImage: "var(--s2e-pattern)" }}
+            aria-hidden="true"
+          />
+          {/* Subtle theme-tinted ambient glow */}
+          <div className="pointer-events-none absolute -right-20 -top-20 size-60 rounded-full bg-sky-300/25 dark:bg-sky-400/15 blur-3xl" />
+          <div className="pointer-events-none absolute -left-20 -bottom-20 size-60 rounded-full bg-blue-300/20 dark:bg-blue-600/10 blur-3xl" />
 
           <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-6">
             {/* Left side: Balance & Progress */}
             <div className="space-y-3 max-w-xl">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 text-brand-gold border border-brand-gold/30 px-3 py-1 text-xs font-bold uppercase tracking-wider">
-                  <Landmark className="size-3.5" />
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-100/90 dark:bg-sky-500/20 text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-500/30 px-3 py-1 text-xs font-bold uppercase tracking-wider">
+                  <Landmark className="size-3.5 text-sky-600 dark:text-sky-400" />
                   Ethiopian Bank Cashout Hub
                 </span>
                 {withdrawalReady ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-2.5 py-0.5 text-xs font-bold">
-                    <CheckCircle2 className="size-3 text-emerald-400" />
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 px-2.5 py-0.5 text-xs font-bold">
+                    <CheckCircle2 className="size-3 text-emerald-500 dark:text-emerald-400" />
                     Ready to Withdraw ({withdrawableEtb} ETB)
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-white/10 text-white/80 border border-white/20 px-2.5 py-0.5 text-xs font-semibold">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-white dark:bg-white/10 text-slate-700 dark:text-white/80 border border-sky-200 dark:border-white/20 px-2.5 py-0.5 text-xs font-semibold">
                     {etbShortfall} ETB until min cashout
                   </span>
                 )}
@@ -438,41 +594,45 @@ function DashboardContent() {
 
               <div>
                 <div className="flex items-baseline gap-3">
-                  <p className="font-serif text-3xl sm:text-4xl font-bold text-white">
-                    {withdrawableEtb} <span className="text-xl sm:text-2xl text-brand-gold">ETB</span>
+                  <p className="font-serif text-3xl sm:text-4xl font-bold text-slate-900 dark:text-white">
+                    {withdrawableEtb}{" "}
+                    <span className="text-xl sm:text-2xl text-sky-600 dark:text-sky-300">ETB</span>
                   </p>
-                  <p className="text-xs text-white/60 font-mono">
+                  <p className="text-xs text-slate-500 dark:text-white/60 font-mono">
                     ({totalXp.toLocaleString()} XP · Fixed rate: 8 XP = 1 ETB)
                   </p>
                 </div>
-                <p className="text-xs text-white/70 mt-1">
-                  Cash out earnings directly to Commercial Bank of Ethiopia, Awash, Dashen, Bank of Abyssinia, Telebirr, or any supported local bank with 0% transaction fee.
+                <p className="text-xs text-slate-600 dark:text-white/70 mt-1">
+                  Cash out earnings directly to Commercial Bank of Ethiopia, Awash, Dashen, Bank of
+                  Abyssinia, Telebirr, or any supported local bank with 0% transaction fee.
                 </p>
               </div>
 
               {/* Progress to minimum withdrawal */}
               <div>
-                <div className="flex items-center justify-between text-[11px] text-white/60 mb-1.5">
+                <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-white/60 mb-1.5">
                   <span>Minimum withdrawal: 50 ETB (400 XP)</span>
-                  <span className="font-mono text-brand-gold font-bold">{withdrawalProgressPct}% reached</span>
+                  <span className="font-mono text-sky-700 dark:text-sky-300 font-bold">
+                    {withdrawalProgressPct}% reached
+                  </span>
                 </div>
                 <Progress
                   value={withdrawalProgressPct}
-                  className="h-2 bg-white/10 [&>div]:bg-gradient-to-r [&>div]:from-amber-400 [&>div]:to-brand-gold"
+                  className="h-2 bg-sky-100 dark:bg-white/10 [&>div]:bg-gradient-to-r [&>div]:from-sky-500 [&>div]:to-blue-600"
                 />
               </div>
 
               {/* Pending withdrawal alert if student has one */}
               {pendingWithdrawal && (
-                <div className="rounded-xl bg-amber-500/15 border border-amber-500/30 p-3 text-xs text-amber-200 flex items-center justify-between gap-2">
+                <div className="rounded-xl bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30 p-3 text-xs text-amber-800 dark:text-amber-200 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
-                    <Clock className="size-4 text-brand-gold shrink-0 animate-spin" />
+                    <Clock className="size-4 text-amber-600 dark:text-brand-gold shrink-0 animate-spin" />
                     <span className="truncate">
                       Pending Payout: <strong>{pendingWithdrawal.amountEtb} ETB</strong> to{" "}
                       {pendingWithdrawal.bankName || "Bank"} ({pendingWithdrawal.accountNumber})
                     </span>
                   </div>
-                  <span className="shrink-0 rounded bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-brand-gold border border-amber-400/30">
+                  <span className="shrink-0 rounded bg-amber-100 dark:bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-brand-gold border border-amber-300 dark:border-amber-400/30">
                     Under Review
                   </span>
                 </div>
@@ -482,18 +642,25 @@ function DashboardContent() {
             {/* Right side: Bank partner logos & CTA */}
             <div className="flex flex-col items-start lg:items-end gap-4 shrink-0">
               <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-white/50 mb-2 lg:text-right">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-white/50 mb-2 lg:text-right">
                   Supported Ethiopian Banks:
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
                   {featuredBanks.map((bank) => (
                     <div
                       key={bank.id}
-                      className="group flex items-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 px-2.5 py-1.5 transition"
+                      style={{ "--s2e-card-glow": bank.color } as CSSProperties}
+                      className="bank-pill-3d group flex items-center gap-1.5 rounded-xl bg-white dark:bg-white/10 hover:bg-sky-50/80 dark:hover:bg-white/15 border border-sky-200/80 dark:border-white/15 px-2.5 py-1.5 shadow-2xs"
                       title={bank.name}
                     >
-                      <BankLogo bank={bank} size="sm" className="size-6 p-0.5 border-0 shadow-none bg-white rounded-md" />
-                      <span className="text-[11px] font-bold text-white/90">{bank.short}</span>
+                      <BankLogo
+                        bank={bank}
+                        size="sm"
+                        className="h-6 w-9 px-1 py-0.5 border-0 shadow-none bg-white rounded-md transition-transform duration-300 group-hover:scale-110"
+                      />
+                      <span className="text-[11px] font-bold text-slate-700 dark:text-white/90">
+                        {bank.short}
+                      </span>
                     </div>
                   ))}
                 </div>
@@ -502,7 +669,7 @@ function DashboardContent() {
               <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
                 <Link
                   to="/rewards"
-                  className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-brand-gold via-amber-400 to-amber-500 px-6 py-3 font-bold text-slate-950 hover:brightness-110 shadow-lg shadow-brand-gold/25 transition text-sm group"
+                  className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 px-6 py-3 font-bold text-white hover:brightness-110 shadow-lg shadow-sky-500/25 transition text-sm group"
                 >
                   <Landmark className="size-4" />
                   <span>Withdraw to Bank Account</span>
@@ -510,7 +677,7 @@ function DashboardContent() {
                 </Link>
                 <Link
                   to="/rewards"
-                  className="inline-flex w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl border border-white/20 bg-white/5 px-4 py-3 text-xs font-semibold text-white hover:bg-white/10 transition"
+                  className="inline-flex w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl border border-sky-200 dark:border-white/20 bg-white dark:bg-white/5 px-4 py-3 text-xs font-semibold text-sky-900 dark:text-white hover:bg-sky-50 dark:hover:bg-white/10 transition"
                 >
                   <span>Reward History</span>
                   <ArrowUpRight className="size-3.5 opacity-60" />
@@ -521,7 +688,7 @@ function DashboardContent() {
         </div>
 
         {/* ── Daily Study Goals & Streak Tracker ── */}
-        <div className="mb-6 rounded-2xl bg-gradient-to-r from-orange-50 via-amber-50 to-orange-50/60 border border-orange-200/90 p-5 shadow-xs">
+        <div className="mb-6 rounded-2xl bg-gradient-to-r from-orange-50 via-amber-50 to-orange-50/60 dark:from-orange-950/40 dark:via-amber-950/30 dark:to-slate-900 border border-orange-200/90 dark:border-orange-500/30 p-5 shadow-xs">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-4">
               <div className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-orange-500 to-amber-500 text-white shadow-md shadow-orange-500/25">
@@ -595,23 +762,25 @@ function DashboardContent() {
 
         <div className="grid lg:grid-cols-3 gap-6">
           {/* Next exam hero */}
-          <div className="lg:col-span-2 rounded-2xl bg-brand-navy p-8 text-white relative overflow-hidden">
-            <div className="absolute -right-20 -top-20 size-64 bg-brand-gold/20 rounded-full blur-3xl" />
+          <div className="lg:col-span-2 rounded-2xl bg-gradient-to-br from-white via-sky-50/90 to-blue-100/80 dark:from-[color:var(--s2e-night-1,#090e1a)] dark:via-[color:var(--s2e-night-2,#0d172e)] dark:to-[color:var(--s2e-night-3,#0c1c38)] p-8 text-slate-900 dark:text-white border border-sky-200/90 dark:border-slate-800 shadow-xs relative overflow-hidden">
+            <div className="absolute -right-20 -top-20 size-64 bg-sky-300/25 dark:bg-sky-500/15 rounded-full blur-3xl" />
             <div className="relative">
               <div className="flex items-center gap-2 mb-1">
-                <span className="inline-block px-3 py-1 bg-white/10 text-[10px] font-bold uppercase tracking-widest rounded-full border border-white/20">
+                <span className="inline-block px-3 py-1 bg-white dark:bg-white/10 text-[10px] font-bold uppercase tracking-widest rounded-full border border-sky-200 dark:border-white/20 text-sky-700 dark:text-sky-300">
                   {nextIncomplete ? "Next up" : next ? "Continue practice" : "Get started"}
                 </span>
                 {next && (
-                  <span className="inline-flex px-2 py-0.5 rounded bg-brand-gold/20 text-xs font-mono text-brand-gold border border-brand-gold/30">
+                  <span className="inline-flex px-2 py-0.5 rounded bg-sky-100 dark:bg-sky-500/20 text-xs font-mono text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-500/30">
                     {next.course.short}
                   </span>
                 )}
               </div>
               {next ? (
                 <>
-                  <h2 className="font-serif text-3xl font-bold mt-4">{next.chapter.title}</h2>
-                  <p className="text-white/70 mt-2">
+                  <h2 className="font-serif text-3xl font-bold mt-4 text-slate-900 dark:text-white">
+                    {next.chapter.title}
+                  </h2>
+                  <p className="text-slate-600 dark:text-slate-300 mt-2">
                     {next.course.name} • {next.course.questionsPerExam} Questions •{" "}
                     {next.course.durationMinutes} Minutes
                   </p>
@@ -619,9 +788,9 @@ function DashboardContent() {
                   <div className="mt-3 mb-6">
                     <Progress
                       value={Math.round((examStats.completed / Math.max(examStats.total, 1)) * 100)}
-                      className="h-1 bg-white/10 [&>div]:bg-brand-gold/70"
+                      className="h-1.5 bg-sky-100 dark:bg-white/10 [&>div]:bg-sky-500"
                     />
-                    <p className="mt-1 text-[10px] text-white/40">
+                    <p className="mt-1 text-[10px] text-slate-500 dark:text-white/50">
                       {examStats.completed} of {examStats.total} chapters complete
                     </p>
                   </div>
@@ -632,13 +801,13 @@ function DashboardContent() {
                         courseId: next.course.id,
                         chapterId: next.chapter.id,
                       }}
-                      className="inline-block bg-brand-gold px-6 py-3 rounded-lg font-bold text-white text-sm hover:scale-105 hover:brightness-110 transition-all shadow-lg shadow-brand-gold/25"
+                      className="inline-block bg-gradient-to-r from-sky-500 to-blue-600 px-6 py-3 rounded-xl font-bold text-white text-sm hover:brightness-110 transition-all shadow-md shadow-sky-500/25"
                     >
                       {nextIncomplete ? "Start Exam Now" : "Retake Chapter"}
                     </Link>
                     <Link
                       to="/library"
-                      className="inline-block rounded-lg border border-white/30 px-6 py-3 text-sm font-semibold text-white hover:bg-white/10 transition"
+                      className="inline-block rounded-xl border border-sky-200 dark:border-white/20 bg-white dark:bg-white/10 px-6 py-3 text-sm font-semibold text-sky-900 dark:text-white hover:bg-sky-50 dark:hover:bg-white/15 transition"
                     >
                       Open Library
                     </Link>
@@ -646,13 +815,15 @@ function DashboardContent() {
                 </>
               ) : (
                 <>
-                  <h2 className="font-serif text-3xl font-bold mt-4">All chapters complete!</h2>
-                  <p className="text-white/70 mt-2 mb-8">
+                  <h2 className="font-serif text-3xl font-bold mt-4 text-slate-900 dark:text-white">
+                    All chapters complete!
+                  </h2>
+                  <p className="text-slate-600 dark:text-slate-300 mt-2 mb-8">
                     Retake any chapter to improve your score.
                   </p>
                   <Link
                     to="/exams"
-                    className="inline-block bg-brand-gold px-6 py-3 rounded-lg font-bold text-white text-sm hover:scale-105 transition-transform"
+                    className="inline-block bg-gradient-to-r from-sky-500 to-blue-600 px-6 py-3 rounded-xl font-bold text-white text-sm hover:brightness-110 transition-all"
                   >
                     Browse Courses
                   </Link>
@@ -662,39 +833,42 @@ function DashboardContent() {
           </div>
 
           {/* Reading reward */}
-          <div className="rounded-2xl bg-white p-6 border border-slate-100">
+          <div className="rounded-2xl bg-white dark:bg-slate-900 p-6 border border-slate-100 dark:border-slate-800">
             <ReadingRewardCard reading={reading} compact />
           </div>
 
           {/* AI Study Sets Hub */}
-          <div className="lg:col-span-3 rounded-2xl bg-linear-to-r from-brand-navy via-slate-900 to-brand-navy p-6 text-white border border-slate-800 shadow-md">
+          <div className="lg:col-span-3 rounded-2xl bg-gradient-to-r from-white via-sky-50/95 to-blue-100/80 dark:from-[color:var(--s2e-night-1,#090e1a)] dark:via-[color:var(--s2e-night-2,#0d172e)] dark:to-[color:var(--s2e-night-3,#0c1c38)] p-6 text-slate-900 dark:text-white border border-sky-200/90 dark:border-slate-800 shadow-sm">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
               <div className="flex items-center gap-2.5">
-                <div className="flex size-10 items-center justify-center rounded-xl bg-amber-500/20 text-brand-gold border border-brand-gold/30">
+                <div className="flex size-10 items-center justify-center rounded-xl bg-sky-100 dark:bg-sky-500/20 text-sky-600 dark:text-sky-300 border border-sky-200 dark:border-sky-500/30">
                   <Sparkles className="size-5" />
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <h3 className="font-serif text-lg font-bold text-white">AI Study Sets</h3>
-                    <span className="rounded-full bg-linear-to-r from-amber-500 to-amber-600 px-2 py-0.5 text-[10px] font-bold text-white shadow-2xs">
+                    <h3 className="font-serif text-lg font-bold text-slate-900 dark:text-white">
+                      AI Study Sets
+                    </h3>
+                    <span className="rounded-full bg-gradient-to-r from-sky-500 to-blue-600 px-2 py-0.5 text-[10px] font-bold text-white shadow-2xs">
                       NEW
                     </span>
                   </div>
-                  <p className="text-xs text-white/70">
-                    Upload documents, audio recordings, images, or paste links to generate 3D flashcards, quizzes & cheat sheets.
+                  <p className="text-xs text-slate-600 dark:text-slate-300">
+                    Upload documents, audio recordings, images, or paste links to generate 3D
+                    flashcards, quizzes & cheat sheets.
                   </p>
                 </div>
               </div>
               <div className="flex items-center gap-2">
                 <Link
                   to="/ai-study"
-                  className="rounded-xl bg-brand-gold px-4 py-2 text-xs font-bold text-slate-950 hover:brightness-110 transition shadow-xs"
+                  className="rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 px-4 py-2 text-xs font-bold text-white hover:brightness-110 transition shadow-xs"
                 >
                   Create Study Set +
                 </Link>
                 <Link
                   to="/ai-study"
-                  className="rounded-xl border border-white/20 px-3 py-2 text-xs font-semibold text-white hover:bg-white/10 transition"
+                  className="rounded-xl border border-sky-200 dark:border-white/20 bg-white dark:bg-white/10 px-3 py-2 text-xs font-semibold text-sky-900 dark:text-white hover:bg-sky-50 dark:hover:bg-white/15 transition"
                 >
                   View Library →
                 </Link>
@@ -706,22 +880,145 @@ function DashboardContent() {
                 <Link
                   key={st.id}
                   to="/ai-study"
-                  search={{ set: st.id, tab: "overview" }}
-                  className="rounded-xl bg-white/5 p-3.5 border border-white/10 hover:border-amber-400/50 hover:bg-white/10 transition group"
+                  search={{ set: st.id, tab: "notes" }}
+                  className="rounded-xl bg-white/90 dark:bg-white/5 p-3.5 border border-sky-200/80 dark:border-white/10 hover:border-sky-400 dark:hover:border-sky-400/50 hover:bg-white dark:hover:bg-white/10 transition group"
                 >
-                  <div className="flex items-center justify-between text-[11px] text-white/60 mb-1">
-                    <span className="font-mono text-brand-gold font-bold">{st.courseCode || st.subject}</span>
+                  <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-white/60 mb-1">
+                    <span className="font-mono text-sky-600 dark:text-sky-300 font-bold">
+                      {st.courseCode || st.subject}
+                    </span>
                     <span>{st.flashcards.length} cards</span>
                   </div>
-                  <p className="font-semibold text-xs text-white truncate group-hover:text-brand-gold transition-colors">
+                  <p className="font-semibold text-xs text-slate-900 dark:text-white truncate group-hover:text-sky-600 dark:group-hover:text-sky-300 transition-colors">
                     {st.title}
                   </p>
-                  <div className="mt-2.5 flex items-center justify-between text-[10px] text-white/50">
+                  <div className="mt-2.5 flex items-center justify-between text-[10px] text-slate-500 dark:text-white/50">
                     <span>Mastery: {st.progress.overallPct}%</span>
-                    <span className="text-brand-gold font-bold group-hover:translate-x-0.5 transition-transform">Practice →</span>
+                    <span className="text-sky-600 dark:text-sky-300 font-bold group-hover:translate-x-0.5 transition-transform">
+                      Practice →
+                    </span>
                   </div>
                 </Link>
               ))}
+            </div>
+          </div>
+
+          {/* Academic Certificates & Honors Showcase */}
+          <div className="lg:col-span-3 rounded-2xl bg-gradient-to-br from-white via-sky-50/90 to-blue-100/80 dark:from-[color:var(--s2e-night-1,#090e1a)] dark:via-[color:var(--s2e-night-2,#0d172e)] dark:to-[color:var(--s2e-night-3,#0c1c38)] p-6 text-slate-900 dark:text-white border border-sky-200/90 dark:border-slate-800 shadow-lg relative overflow-hidden">
+            <div className="pointer-events-none absolute -right-20 -top-20 size-64 rounded-full bg-sky-300/20 dark:bg-sky-400/15 blur-3xl" />
+            <div className="pointer-events-none absolute -left-16 -bottom-16 size-56 rounded-full bg-blue-300/20 dark:bg-blue-600/15 blur-2xl" />
+
+            <div className="relative">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5">
+                <div className="space-y-1">
+                  <div className="inline-flex items-center gap-1.5 rounded-full border border-sky-200 dark:border-sky-400/35 bg-white/90 dark:bg-sky-400/15 px-3 py-0.5 text-xs font-bold text-sky-700 dark:text-sky-300 backdrop-blur-md">
+                    <GraduationCap className="size-3.5" />
+                    <span>MoE Curriculum Alliance Credentials</span>
+                  </div>
+                  <h3 className="font-serif text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
+                    Academic Certificates & Honors
+                  </h3>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 max-w-xl">
+                    Earn verified Ministry of Education & Study2Earn accredited certificates for
+                    your study hours, chapter mastery, and question milestones.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="rounded-xl border border-sky-200/80 dark:border-white/10 bg-white/90 dark:bg-white/5 px-3 py-1.5 backdrop-blur-md text-center">
+                    <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">
+                      Claimed
+                    </span>
+                    <p className="font-serif text-lg font-black text-emerald-600 dark:text-emerald-400 leading-tight">
+                      {certsSummary.claimedCount} / {certsSummary.list.length}
+                    </p>
+                  </div>
+                  {certsSummary.readyCount > 0 && (
+                    <div className="rounded-xl border border-amber-300 dark:border-amber-400/40 bg-amber-50 dark:bg-amber-400/15 px-3 py-1.5 backdrop-blur-md text-center animate-pulse">
+                      <span className="text-[10px] text-amber-700 dark:text-amber-300 font-bold uppercase tracking-wider">
+                        Ready to Claim
+                      </span>
+                      <p className="font-serif text-lg font-black text-amber-700 dark:text-brand-gold leading-tight">
+                        {certsSummary.readyCount} Available
+                      </p>
+                    </div>
+                  )}
+                  <Link
+                    to="/certificates"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 px-4 py-2 text-xs font-bold text-white hover:brightness-110 shadow-md transition"
+                  >
+                    <FileCheck2 className="size-4" />
+                    <span>All Certificates →</span>
+                  </Link>
+                </div>
+              </div>
+
+              {/* 3 Featured Certificate Teaser Cards */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {certsSummary.list.slice(0, 3).map((cert) => (
+                  <Link
+                    key={cert.id}
+                    to="/certificates"
+                    className="group relative flex flex-col justify-between rounded-xl bg-white/90 dark:bg-white/5 p-4 border border-sky-200/80 dark:border-white/10 hover:border-sky-400 dark:hover:border-sky-400/60 hover:bg-white dark:hover:bg-white/10 transition-all duration-200"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-1 mb-2">
+                        <span className="text-[10px] font-bold text-slate-500 dark:text-slate-300 truncate">
+                          {cert.tier}
+                        </span>
+                        <span
+                          className={cn(
+                            "rounded-full px-2 py-0.5 text-[9px] font-bold",
+                            cert.claimed
+                              ? "bg-emerald-50 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30"
+                              : cert.unlocked
+                                ? "bg-amber-50 dark:bg-amber-400/20 text-amber-700 dark:text-brand-gold border border-amber-200 dark:border-amber-400/30 animate-pulse"
+                                : "bg-sky-50 dark:bg-white/10 text-slate-500 dark:text-slate-400",
+                          )}
+                        >
+                          {cert.claimed
+                            ? "✓ Claimed"
+                            : cert.unlocked
+                              ? `Ready (+${cert.rewardXp} XP)`
+                              : `${cert.pct}%`}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-2.5 mb-2">
+                        <div
+                          className="size-8 rounded-lg grid place-items-center shrink-0 border"
+                          style={{
+                            backgroundColor: `${cert.themeColor.primary}80`,
+                            borderColor: cert.themeColor.accent,
+                          }}
+                        >
+                          <Award className="size-4" style={{ color: cert.themeColor.accent }} />
+                        </div>
+                        <p className="font-serif text-xs font-bold text-white line-clamp-1 group-hover:text-brand-gold transition-colors">
+                          {cert.title}
+                        </p>
+                      </div>
+
+                      <p className="text-[11px] text-slate-400 line-clamp-1 mb-2">
+                        {cert.requirement.label}
+                      </p>
+                    </div>
+
+                    <div className="space-y-1.5 pt-2 border-t border-white/10">
+                      <Progress
+                        value={cert.pct}
+                        className="h-1.5 bg-white/10 [&>div]:bg-gradient-to-r [&>div]:from-amber-400 [&>div]:to-brand-gold"
+                      />
+                      <div className="flex items-center justify-between text-[10px] text-slate-400">
+                        <span>
+                          {cert.metCount}/{cert.totalCriteria} criteria met
+                        </span>
+                        <span className="font-mono font-bold text-brand-gold">{cert.pct}%</span>
+                      </div>
+                    </div>
+                  </Link>
+                ))}
+              </div>
             </div>
           </div>
 
@@ -786,7 +1083,11 @@ function DashboardContent() {
                       {String(s.rank).padStart(2, "0")}
                     </span>
                     <ProfileFrameAvatar
-                      initials={s.name.split(" ").map((n) => n[0]).join("").slice(0, 2)}
+                      initials={s.name
+                        .split(" ")
+                        .map((n) => n[0])
+                        .join("")
+                        .slice(0, 2)}
                       avatarUrl={resolveMediaUrl(s.avatarUrl)}
                       frameId={s.isYou ? equippedFrame : undefined}
                       size="xs"
@@ -816,10 +1117,10 @@ function DashboardContent() {
                       initials={
                         user?.name
                           ? user.name
-                              .split(" ")
-                              .map((n) => n[0])
-                              .join("")
-                              .slice(0, 2)
+                            .split(" ")
+                            .map((n) => n[0])
+                            .join("")
+                            .slice(0, 2)
                           : "ST"
                       }
                       avatarUrl={resolveMediaUrl(user?.avatarUrl)}
@@ -839,14 +1140,14 @@ function DashboardContent() {
           </div>
 
           {/* Mistake Notebook Banner */}
-          <div className="lg:col-span-3 rounded-2xl bg-gradient-to-r from-rose-50 via-amber-50/60 to-white border border-rose-200/90 p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="lg:col-span-3 rounded-2xl bg-gradient-to-r from-rose-50 via-amber-50/60 to-white dark:from-rose-950/35 dark:via-slate-900 dark:to-slate-950 border border-rose-200/90 dark:border-rose-500/30 p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3.5">
-              <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-rose-100 text-rose-600 border border-rose-200">
+              <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-rose-100 dark:bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-500/30">
                 <AlertCircle className="size-5" />
               </div>
               <div>
                 <div className="flex items-center gap-2">
-                  <h3 className="font-serif font-bold text-base text-rose-950">
+                  <h3 className="font-serif font-bold text-base text-rose-950 dark:text-rose-200">
                     {unresolvedCount > 0
                       ? `Mistake Notebook: ${unresolvedCount} Question${unresolvedCount !== 1 ? "s" : ""} to Master`
                       : "Mistake Notebook: 100% Cleared"}
@@ -874,7 +1175,11 @@ function DashboardContent() {
                 className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white px-5 py-2.5 text-xs font-bold transition shadow-xs"
               >
                 <RotateCcw className="size-3.5" />
-                <span>{unresolvedCount > 0 ? `Practice Mistakes (${unresolvedCount}) →` : "Open Mistake Log →"}</span>
+                <span>
+                  {unresolvedCount > 0
+                    ? `Practice Mistakes (${unresolvedCount}) →`
+                    : "Open Mistake Log →"}
+                </span>
               </Link>
             </div>
           </div>

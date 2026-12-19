@@ -1,7 +1,7 @@
 {
-  "name": "Study2Earn — Ethiopian Exit Exam Prep",
+  "name": "Study2Earn — Ethiopian University Exit Exam Prep & Rewards",
   "short_name": "Study2Earn",
-  "description": "Gamified Exit Exam preparation for Ethiopian freshman university students. Study, compete, earn rewards.",
+  "description": "Gamified Exit Exam preparation for Ethiopian freshman university students. Study MoE curriculum, compete, and earn cash rewards.",
   "start_url": "/dashboard",
   "id": "/dashboard",
   "scope": "/",
@@ -11,6 +11,37 @@
   "theme_color": "#1e3a8a",
   "lang": "en",
   "dir": "ltr",
+  "categories": ["education", "books", "productivity"],
+  "shortcuts": [
+    {
+      "name": "Mock Exam Arena",
+      "short_name": "Exams",
+      "description": "Practice MoE Exit Exam multiple choice questions",
+      "url": "/exams",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Curriculum Library",
+      "short_name": "Library",
+      "description": "Read verified Ethiopian freshman textbooks",
+      "url": "/library",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "AI Study Sets",
+      "short_name": "AI Study",
+      "description": "Interactive flashcards, summaries, and quizzes",
+      "url": "/ai-study",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Cash Rewards",
+      "short_name": "Rewards",
+      "description": "Withdraw XP to Telebirr and Ethiopian banks",
+      "url": "/rewards",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    }
+  ],
   "icons": [
     {
       "src": "/icons/icon-192.png",

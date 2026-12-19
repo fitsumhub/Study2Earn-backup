@@ -9,6 +9,7 @@ import {
   Layers,
   LayoutGrid,
   Plus,
+  RotateCcw,
   RotateCw,
   Search,
   Shuffle,
@@ -32,11 +33,13 @@ import type { Flashcard, FlashcardMastery } from "./types";
 export function FlashcardsMode({
   initialFlashcards,
   subjectTitle,
+  onNavigateTab,
   onMasteryChange,
   onCardAdd,
 }: {
   initialFlashcards: Flashcard[];
   subjectTitle: string;
+  onNavigateTab?: (tab: string) => void;
   onMasteryChange?: (cardId: string, mastery: FlashcardMastery) => void;
   onCardAdd?: (card: { front: string; back: string; topic: string }) => void;
 }) {
@@ -51,6 +54,18 @@ export function FlashcardsMode({
   const [newBack, setNewBack] = useState("");
   const [newTopic, setNewTopic] = useState("");
 
+  // AI Flashcards Generation Modal
+  const [isGenModalOpen, setIsGenModalOpen] = useState(false);
+  const [genQuantity, setGenQuantity] = useState<number>(10);
+  const [customQuantity, setCustomQuantity] = useState<string>("15");
+  const [genDifficulty, setGenDifficulty] = useState<"easy" | "intermediate" | "advanced" | "mixed">("mixed");
+
+  // Session Completion State
+  const [sessionFinished, setSessionFinished] = useState(false);
+  const [cardsReviewedInSession, setCardsReviewedInSession] = useState<Set<string>>(new Set());
+  const [sessionKnownCards, setSessionKnownCards] = useState<Set<string>>(new Set());
+  const [sessionReviewCards, setSessionReviewCards] = useState<Set<string>>(new Set());
+
   const { config: integrations } = useIntegrations();
   const [isAiGenerating, setIsAiGenerating] = useState(false);
 
@@ -61,10 +76,15 @@ export function FlashcardsMode({
       const settings = integrations.aiStudy.providers?.[activeProvider];
       const apiKey = settings?.apiKey?.trim() || integrations.aiStudy.apiKey?.trim();
 
+      const targetCount =
+        genQuantity === -1
+          ? Math.max(10, Math.min(50, parseInt(customQuantity, 10) || 10))
+          : Math.max(10, genQuantity);
+
       const res = await generateMoreFlashcardsFn({
         data: {
-          topic: subjectTitle,
-          count: 5,
+          topic: `${subjectTitle} (Difficulty: ${genDifficulty})`,
+          count: targetCount, // strictly at least 10 cards
           provider: activeProvider,
           apiKey: apiKey || undefined,
           baseUrl: settings?.baseUrl || undefined,
@@ -85,6 +105,9 @@ export function FlashcardsMode({
         newCards.forEach((c) =>
           onCardAdd?.({ front: c.front, back: c.back, topic: c.topic || subjectTitle }),
         );
+        setIsGenModalOpen(false);
+        setSessionFinished(false);
+        setCurrentIndex(0);
         toast.success(`Generated ${newCards.length} flashcards with Google Gemini!`);
       }
     } catch (err) {
@@ -176,10 +199,15 @@ export function FlashcardsMode({
   // Keyboard navigation
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Don't trigger if user is typing in an input
+      // Don't trigger if modal is open or user is typing in an input/select
+      if (isAddingCard || isGenModalOpen) return;
+
+      const target = document.activeElement as HTMLElement | null;
       if (
-        document.activeElement?.tagName === "INPUT" ||
-        document.activeElement?.tagName === "TEXTAREA"
+        target?.tagName === "INPUT" ||
+        target?.tagName === "TEXTAREA" ||
+        target?.tagName === "SELECT" ||
+        target?.isContentEditable
       ) {
         return;
       }
@@ -210,7 +238,7 @@ export function FlashcardsMode({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [currentIndex, activeCards.length, currentCard?.id]);
+  }, [currentIndex, activeCards.length, currentCard?.id, isAddingCard, isGenModalOpen]);
 
   const handleNext = () => {
     if (activeCards.length === 0) return;
@@ -250,7 +278,7 @@ export function FlashcardsMode({
       );
       try {
         const storageKey = `study2earn_fc_progress_${subjectTitle}`;
-        const map = updated.reduce<Record<string, any>>((acc, item) => {
+        const map = updated.reduce<Record<string, unknown>>((acc, item) => {
           if (item.lastRating || item.mastery) {
             acc[item.id] = {
               mastery: item.mastery,
@@ -263,15 +291,39 @@ export function FlashcardsMode({
           return acc;
         }, {});
         localStorage.setItem(storageKey, JSON.stringify(map));
-      } catch {}
+      } catch {
+        // ignore storage error
+      }
       return updated;
     });
 
+    // Track session stats
+    setCardsReviewedInSession((prev) => new Set([...prev, id]));
+    if (rating === "good" || rating === "easy") {
+      setSessionKnownCards((prev) => new Set([...prev, id]));
+      setSessionReviewCards((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+    } else {
+      setSessionReviewCards((prev) => new Set([...prev, id]));
+      setSessionKnownCards((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+    }
+
     onMasteryChange?.(id, mastery);
 
-    // Auto advance on rating in slideshow mode
-    if (viewMode === "slideshow" && currentIndex < activeCards.length - 1) {
-      setTimeout(() => handleNext(), 160);
+    // Auto advance on rating in slideshow mode, or show session completion on last card
+    if (viewMode === "slideshow") {
+      if (currentIndex < activeCards.length - 1) {
+        setTimeout(() => handleNext(), 160);
+      } else {
+        setTimeout(() => setSessionFinished(true), 250);
+      }
     }
   };
 
@@ -307,7 +359,9 @@ export function FlashcardsMode({
     );
     try {
       localStorage.removeItem(`study2earn_fc_progress_${subjectTitle}`);
-    } catch {}
+    } catch {
+      // ignore storage error
+    }
     setCurrentIndex(0);
     setIsFlipped(false);
   };
@@ -433,7 +487,7 @@ export function FlashcardsMode({
           <Button
             type="button"
             size="sm"
-            onClick={handleGenerateAiCards}
+            onClick={() => setIsGenModalOpen(true)}
             disabled={isAiGenerating}
             className="rounded-xl bg-gradient-to-r from-amber-600 to-orange-600 font-semibold text-white hover:from-amber-700 hover:to-orange-700 shadow-xs cursor-pointer"
           >
@@ -549,6 +603,162 @@ export function FlashcardsMode({
         </div>
       )}
 
+      {/* ── AI FLASHCARD DECK GENERATOR MODAL ── */}
+      {isGenModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs animate-in fade-in duration-200">
+          <div className="w-full max-w-lg rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xl space-y-5">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="flex size-9 items-center justify-center rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400">
+                  <Sparkles className="size-5" />
+                </div>
+                <div>
+                  <h3 className="font-serif text-lg font-bold text-slate-900 dark:text-white">
+                    Generate Flashcards with Google Gemini
+                  </h3>
+                  <p className="text-xs text-slate-500">Synthesizes targeted active-recall cards from chapter notes</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsGenModalOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              {/* Card Quantity Selection */}
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1.5">
+                  Card Quantity
+                </label>
+                <div className="grid grid-cols-4 gap-2">
+                  {[
+                    { count: 10, label: "10 cards (Min)" },
+                    { count: 20, label: "20 cards" },
+                    { count: 30, label: "30 cards" },
+                    { count: -1, label: "Custom (10-50)" },
+                  ].map((opt) => (
+                    <button
+                      key={opt.count}
+                      type="button"
+                      onClick={() => setGenQuantity(opt.count)}
+                      className={cn(
+                        "rounded-xl py-2 px-3 text-xs font-bold transition-all border cursor-pointer",
+                        genQuantity === opt.count
+                          ? "border-amber-500 bg-amber-50 text-amber-900 dark:bg-amber-950/70 dark:text-amber-200 shadow-2xs"
+                          : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50",
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+                {genQuantity === -1 && (
+                  <div className="mt-2 flex items-center gap-2">
+                    <span className="text-xs text-slate-500">Custom amount:</span>
+                    <Input
+                      type="number"
+                      min={10}
+                      max={50}
+                      value={customQuantity}
+                      onChange={(e) => setCustomQuantity(e.target.value)}
+                      onBlur={() => {
+                        const val = parseInt(customQuantity, 10);
+                        if (isNaN(val) || val < 10) setCustomQuantity("10");
+                        else if (val > 50) setCustomQuantity("50");
+                      }}
+                      className="w-24 text-xs h-8 rounded-lg"
+                    />
+                    <span className="text-xs font-semibold text-amber-600 dark:text-amber-400">
+                      (Min 10, Max 50)
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Difficulty Selection */}
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1.5">
+                  Curriculum Difficulty
+                </label>
+                <div className="grid grid-cols-4 gap-2">
+                  {(
+                    [
+                      { id: "easy", label: "Easy" },
+                      { id: "intermediate", label: "Intermediate" },
+                      { id: "advanced", label: "Advanced" },
+                      { id: "mixed", label: "Mixed" },
+                    ] as const
+                  ).map((d) => (
+                    <button
+                      key={d.id}
+                      type="button"
+                      onClick={() => setGenDifficulty(d.id)}
+                      className={cn(
+                        "rounded-xl py-2 px-3 text-xs font-bold transition-all border cursor-pointer",
+                        genDifficulty === d.id
+                          ? "border-indigo-500 bg-indigo-50 text-indigo-900 dark:bg-indigo-950/70 dark:text-indigo-200 shadow-2xs"
+                          : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50",
+                      )}
+                    >
+                      {d.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/50 p-3.5 border border-slate-100 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 space-y-1">
+                <p className="font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                  <CheckCircle2 className="size-3.5 text-emerald-500" /> Grounded in Chapter Material
+                </p>
+                <p>
+                  Flashcards are generated strictly from the current course concepts, verified definitions, and high-yield exit exam items.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setIsGenModalOpen(false)}
+                disabled={isAiGenerating}
+                className="rounded-xl"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleGenerateAiCards}
+                disabled={isAiGenerating}
+                className="bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-xl shadow-xs"
+              >
+                {isAiGenerating ? (
+                  <>
+                    <Loader2 className="size-3.5 mr-1.5 animate-spin" />
+                    Generating with Gemini...
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="size-3.5 mr-1.5 text-amber-200" />
+                    Generate{" "}
+                    {genQuantity === -1
+                      ? Math.max(10, Math.min(50, parseInt(customQuantity, 10) || 10))
+                      : genQuantity}{" "}
+                    Cards (Min 10)
+                  </>
+                )}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ── EMPTY STATE ── */}
       {activeCards.length === 0 && (
         <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-6 py-16 text-center">
@@ -579,6 +789,87 @@ export function FlashcardsMode({
 
       {/* ── MODE 1: SLIDESHOW VIEW (The Studley 3D Flip Experience) ── */}
       {viewMode === "slideshow" && currentCard && (
+        sessionFinished ? (
+          /* ── SESSION COMPLETION SUMMARY ── */
+          <div className="mx-auto max-w-xl rounded-3xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 text-center shadow-xl space-y-6 animate-in fade-in zoom-in-95 duration-200">
+            <div className="mx-auto flex size-16 items-center justify-center rounded-3xl bg-emerald-50 text-emerald-600 dark:bg-emerald-950/70 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 shadow-sm">
+              <CheckCircle2 className="size-8 text-emerald-600 dark:text-emerald-400" />
+            </div>
+            <div className="space-y-1">
+              <h3 className="font-serif text-2xl font-bold text-slate-900 dark:text-white">
+                Flashcard Session Complete!
+              </h3>
+              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+                You reviewed the core active recall concepts for <strong>{subjectTitle}</strong>.
+              </p>
+            </div>
+
+            {/* Metrics 3-box */}
+            <div className="grid grid-cols-3 gap-2.5 sm:gap-3 text-left">
+              <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/60 p-3 sm:p-4 border border-slate-100 dark:border-slate-800">
+                <span className="block text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-400">Studied</span>
+                <span className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white mt-0.5 block">
+                  {cardsReviewedInSession.size || activeCards.length}
+                </span>
+                <span className="text-[10px] sm:text-[11px] text-slate-500">Cards</span>
+              </div>
+              <div className="rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/40 p-3 sm:p-4 border border-emerald-100 dark:border-emerald-900/40">
+                <span className="block text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">Known</span>
+                <span className="text-xl sm:text-2xl font-extrabold text-emerald-700 dark:text-emerald-300 mt-0.5 block">
+                  {sessionKnownCards.size}
+                </span>
+                <span className="text-[10px] sm:text-[11px] text-emerald-600/80">Remembered</span>
+              </div>
+              <div className="rounded-2xl bg-rose-50/70 dark:bg-rose-950/40 p-3 sm:p-4 border border-rose-100 dark:border-rose-900/40">
+                <span className="block text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400">Needs Review</span>
+                <span className="text-xl sm:text-2xl font-extrabold text-rose-700 dark:text-rose-300 mt-0.5 block">
+                  {sessionReviewCards.size}
+                </span>
+                <span className="text-[10px] sm:text-[11px] text-rose-600/80">To revise</span>
+              </div>
+            </div>
+
+            {/* Mastery Progress Bar */}
+            <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/40 p-4 border border-slate-100 dark:border-slate-800 text-left space-y-2">
+              <div className="flex justify-between text-xs font-bold">
+                <span className="text-slate-700 dark:text-slate-300">Overall Topic Mastery</span>
+                <span className="text-emerald-600 dark:text-emerald-400">{masteredPct}% Mastered</span>
+              </div>
+              <Progress value={masteredPct} className="h-2.5" />
+            </div>
+
+            {/* Action Buttons */}
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setSessionFinished(false);
+                  setCurrentIndex(0);
+                  setIsFlipped(false);
+                  setCardsReviewedInSession(new Set());
+                  setSessionKnownCards(new Set());
+                  setSessionReviewCards(new Set());
+                }}
+                className="w-full sm:w-auto rounded-xl text-xs font-semibold"
+              >
+                <RotateCcw className="size-3.5 mr-1.5" />
+                Restart Session
+              </Button>
+
+              {onNavigateTab && (
+                <Button
+                  type="button"
+                  onClick={() => onNavigateTab("quiz")}
+                  className="w-full sm:w-auto bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white rounded-xl text-xs font-bold shadow-md shadow-purple-500/20"
+                >
+                  <Sparkles className="size-3.5 mr-1.5 text-amber-300" />
+                  Proceed to Practice Quiz
+                </Button>
+              )}
+            </div>
+          </div>
+        ) : (
         <div className="flex flex-col items-center space-y-6">
           {/* Card counter header */}
           <div className="flex w-full max-w-2xl items-center justify-between px-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
@@ -713,6 +1004,29 @@ export function FlashcardsMode({
             </div>
           </div>
 
+          {/* ── Two Primary Quick Action Buttons (Mark as Known / Needs Review) ── */}
+          <div className="flex flex-wrap items-center justify-center gap-3 w-full max-w-2xl">
+            <button
+              type="button"
+              onClick={() => handleRateCard(currentCard.id, "again")}
+              className="flex-1 min-w-[160px] flex items-center justify-center gap-2 rounded-2xl border-2 border-rose-300/80 bg-rose-50/90 hover:bg-rose-100 text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:hover:bg-rose-950/60 dark:text-rose-200 py-2.5 px-4 font-bold text-xs sm:text-sm transition-all shadow-xs cursor-pointer active:scale-98"
+              title="Mark as Needs Review (Shortcut: 1)"
+            >
+              <X className="size-4 text-rose-600 dark:text-rose-400" />
+              <span>Mark as Needs Review</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleRateCard(currentCard.id, "good")}
+              className="flex-1 min-w-[160px] flex items-center justify-center gap-2 rounded-2xl border-2 border-emerald-300/80 bg-emerald-50/90 hover:bg-emerald-100 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:hover:bg-emerald-950/60 dark:text-emerald-200 py-2.5 px-4 font-bold text-xs sm:text-sm transition-all shadow-xs cursor-pointer active:scale-98"
+              title="Mark as Known (Shortcut: 3 or 4)"
+            >
+              <Check className="size-4 text-emerald-600 dark:text-emerald-400" />
+              <span>Mark as Known</span>
+            </button>
+          </div>
+
           {/* ── Navigation & Spaced Repetition 4-Grade Rating Buttons ── */}
           <div className="flex w-full max-w-2xl flex-col items-center gap-4 sm:flex-row sm:justify-between">
             {/* Prev / Next controls */}
@@ -822,6 +1136,7 @@ export function FlashcardsMode({
             </div>
           </div>
         </div>
+        )
       )}
 
       {/* ── MODE 2: GRID VIEW (Browse all flashcards with search) ── */}

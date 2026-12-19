@@ -1,18 +1,23 @@
 import { useState, useCallback } from "react";
 import {
   CheckCircle2,
-  XCircle,
+  ClipboardCopy,
+  Clock,
+  FlaskConical,
   Loader2,
   PlayCircle,
   RotateCcw,
-  FlaskConical,
-  ShieldCheck,
-  Zap,
-  Wallet,
-  UserPlus,
-  Database,
+  XCircle,
 } from "lucide-react";
 
+import {
+  AdminEmptyState,
+  AdminKpiCard,
+  AdminSectionBanner,
+  AdminSegmentedControl,
+} from "@/components/admin/admin-ui";
+import { ShieldCheck, Zap, Wallet, UserPlus, Database } from "lucide-react";
+import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -224,14 +229,9 @@ const suites: TestSuite[] = [
         log,
       );
       assert(
-        [
-          "openai",
-          "anthropic",
-          "deepseek",
-          "groq",
-          "gemini",
-          "custom",
-        ].includes(integrations.aiStudy.provider),
+        ["openai", "anthropic", "deepseek", "groq", "gemini", "custom"].includes(
+          integrations.aiStudy.provider,
+        ),
         `AI provider setting is valid: ${integrations.aiStudy.provider}`,
         log,
       );
@@ -305,11 +305,7 @@ const suites: TestSuite[] = [
       );
       await wait(100);
       const prompt = integrations.aiStudy.systemPrompt || "";
-      assert(
-        prompt.length >= 30,
-        `System prompt is configured (${prompt.length} chars)`,
-        log,
-      );
+      assert(prompt.length >= 30, `System prompt is configured (${prompt.length} chars)`, log);
       await wait(100);
       const temp = integrations.aiStudy.temperature ?? 0.3;
       assert(
@@ -335,6 +331,7 @@ export function TestsSection() {
   const [statuses, setStatuses] = useState<Record<string, TestStatus>>({});
   const [logs, setLogs] = useState<Record<string, LogEntry[]>>({});
   const [runningAll, setRunningAll] = useState(false);
+  const [filter, setFilter] = useState<"all" | "pass" | "fail" | "idle">("all");
 
   const appendLog = useCallback((id: string, msg: string, ok: boolean) => {
     setLogs((prev) => ({
@@ -374,59 +371,140 @@ export function TestsSection() {
   const allDone = suites.every((s) => statuses[s.id] === "pass" || statuses[s.id] === "fail");
   const passCount = suites.filter((s) => statuses[s.id] === "pass").length;
   const failCount = suites.filter((s) => statuses[s.id] === "fail").length;
+  const idleCount = suites.filter((s) => !statuses[s.id] || statuses[s.id] === "idle").length;
+  const totalAssertions = Object.values(logs).reduce((n, list) => n + list.length, 0);
+
+  const visibleSuites = suites.filter((s) => {
+    const st = statuses[s.id] ?? "idle";
+    if (filter === "all") return true;
+    return st === filter;
+  });
+
+  const copyLogs = () => {
+    const text = suites
+      .map((s) => {
+        const list = logs[s.id] ?? [];
+        const header = `=== ${s.label} [${(statuses[s.id] ?? "idle").toUpperCase()}] ===`;
+        const lines = list.map((l) => `${l.ts} ${l.ok ? "PASS" : "FAIL"} ${l.msg}`);
+        return [header, ...lines].join("\n");
+      })
+      .join("\n\n");
+    void navigator.clipboard.writeText(text).then(
+      () => toast.success("Diagnostic logs copied"),
+      () => toast.error("Could not copy logs"),
+    );
+  };
 
   return (
     <div className="space-y-6">
       {/* Header bar */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="flex size-10 items-center justify-center rounded-xl bg-brand-navy text-white">
-            <FlaskConical className="size-5" />
-          </div>
-          <div>
-            <p className="font-serif text-lg font-bold text-brand-navy">E2E Test Runner</p>
-            <p className="text-xs text-muted-foreground">
-              {suites.length} test suites · runs entirely in the browser
-            </p>
-          </div>
-        </div>
-        <div className="flex gap-2">
-          {allDone && (
-            <Button variant="outline" size="sm" className="gap-2" onClick={resetAll}>
-              <RotateCcw className="size-4" />
-              Reset
-            </Button>
-          )}
-          <Button
-            size="sm"
-            className="gap-2 bg-brand-navy hover:bg-brand-navy/90"
-            disabled={runningAll}
-            onClick={runAll}
-          >
-            {runningAll ? (
-              <Loader2 className="size-4 animate-spin" />
-            ) : (
-              <PlayCircle className="size-4" />
+      <AdminSectionBanner
+        variant="navy"
+        eyebrow="In-Browser QA Harness"
+        eyebrowIcon={FlaskConical}
+        title="E2E Test Runner"
+        description={`${suites.length} automated client test suites validating store and domain invariants live in the browser.`}
+        badges={
+          passCount + failCount > 0 ? (
+            <span
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold",
+                failCount === 0
+                  ? "border-emerald-400/30 bg-emerald-400/15 text-emerald-200"
+                  : "border-rose-400/30 bg-rose-400/15 text-rose-200",
+              )}
+            >
+              {passCount} passed · {failCount} failed
+            </span>
+          ) : undefined
+        }
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            {totalAssertions > 0 && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-9 gap-2 rounded-xl border-white/20 bg-white/10 text-white hover:bg-white/20 hover:text-white cursor-pointer"
+                onClick={copyLogs}
+              >
+                <ClipboardCopy className="size-3.5" />
+                Copy log
+              </Button>
             )}
-            Run all tests
-          </Button>
-        </div>
+            {(passCount > 0 || failCount > 0) && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-9 gap-2 rounded-xl border-white/20 bg-white/10 text-white hover:bg-white/20 hover:text-white cursor-pointer"
+                onClick={resetAll}
+              >
+                <RotateCcw className="size-3.5" />
+                Reset
+              </Button>
+            )}
+            <Button
+              size="sm"
+              className="admin-3d-btn h-9 gap-2 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:brightness-110 text-white font-semibold cursor-pointer"
+              disabled={runningAll}
+              onClick={runAll}
+            >
+              {runningAll ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <PlayCircle className="size-4" />
+              )}
+              Run all tests
+            </Button>
+          </div>
+        }
+      />
+
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <AdminKpiCard
+          label="Test suites"
+          value={suites.length}
+          sub={`${totalAssertions} assertions logged`}
+          icon={FlaskConical}
+          accent="blue"
+        />
+        <AdminKpiCard
+          label="Passed"
+          value={passCount}
+          sub="Invariants verified"
+          icon={CheckCircle2}
+          accent="emerald"
+        />
+        <AdminKpiCard
+          label="Failed"
+          value={failCount}
+          sub={failCount > 0 ? "Needs attention" : "No failures"}
+          icon={XCircle}
+          accent="rose"
+          pulseDot={failCount > 0}
+        />
+        <AdminKpiCard
+          label="Idle / queued"
+          value={idleCount}
+          sub="Awaiting execution"
+          icon={Clock}
+          accent="amber"
+        />
       </div>
 
       {/* Results summary */}
       {allDone && (
         <div
           className={cn(
-            "flex items-center gap-4 rounded-xl border p-4 text-sm font-semibold",
+            "flex items-center gap-4 rounded-2xl border p-4 text-sm font-semibold",
             failCount === 0
-              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-              : "border-red-200 bg-red-50 text-red-800",
+              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+              : "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300",
           )}
         >
           {failCount === 0 ? (
-            <CheckCircle2 className="size-5 shrink-0 text-emerald-600" />
+            <CheckCircle2 className="size-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
           ) : (
-            <XCircle className="size-5 shrink-0 text-red-600" />
+            <XCircle className="size-5 shrink-0 text-rose-600 dark:text-rose-400" />
           )}
           <span>
             {failCount === 0
@@ -436,103 +514,130 @@ export function TestsSection() {
         </div>
       )}
 
+      <AdminSegmentedControl
+        value={filter}
+        onChange={setFilter}
+        options={[
+          { key: "all", label: "All Suites", count: suites.length },
+          { key: "pass", label: "Passed", count: passCount },
+          { key: "fail", label: "Failed", count: failCount },
+          { key: "idle", label: "Idle", count: idleCount },
+        ]}
+      />
+
       {/* Suite cards */}
-      <div className="grid gap-5 lg:grid-cols-2">
-        {suites.map((suite) => {
-          const status = statuses[suite.id] ?? "idle";
-          const suiteLogs = logs[suite.id] ?? [];
-          const Icon = suite.icon;
+      {visibleSuites.length === 0 ? (
+        <AdminEmptyState
+          icon={FlaskConical}
+          title="No suites in this view"
+          description="Try another filter or run all test suites to generate results."
+          action={
+            <Button variant="outline" size="sm" onClick={() => setFilter("all")}>
+              Show all suites
+            </Button>
+          }
+        />
+      ) : (
+        <div className="grid gap-5 lg:grid-cols-2">
+          {visibleSuites.map((suite) => {
+            const status = statuses[suite.id] ?? "idle";
+            const suiteLogs = logs[suite.id] ?? [];
+            const Icon = suite.icon;
 
-          return (
-            <Card
-              key={suite.id}
-              className={cn(
-                "shadow-sm transition-shadow",
-                status === "pass" && "border-emerald-200",
-                status === "fail" && "border-red-300",
-                status === "running" && "border-brand-gold/40",
-              )}
-            >
-              <CardHeader className="pb-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <div
-                      className={cn(
-                        "flex size-9 shrink-0 items-center justify-center rounded-lg border text-sm",
-                        suite.color,
-                      )}
+            return (
+              <Card
+                key={suite.id}
+                className={cn(
+                  "admin-3d-card bg-card rounded-2xl transition-all",
+                  status === "pass" && "border-emerald-500/35",
+                  status === "fail" && "border-rose-500/40",
+                  status === "running" && "border-amber-500/40",
+                )}
+              >
+                <CardHeader className="pb-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div
+                        className={cn(
+                          "flex size-9 shrink-0 items-center justify-center rounded-lg border text-sm",
+                          suite.color,
+                        )}
+                      >
+                        <Icon className="size-4" />
+                      </div>
+                      <div>
+                        <CardTitle className="text-sm font-bold text-slate-900 dark:text-white">
+                          {suite.label}
+                        </CardTitle>
+                        <CardDescription className="text-[11px] mt-0.5">
+                          {suite.description}
+                        </CardDescription>
+                      </div>
+                    </div>
+                    <StatusBadge status={status} />
+                  </div>
+                </CardHeader>
+
+                <CardContent className="pt-0">
+                  <div className="flex justify-end mb-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-7 gap-1.5 text-xs border-border bg-card cursor-pointer"
+                      disabled={status === "running" || runningAll}
+                      onClick={() => runSuite(suite)}
                     >
-                      <Icon className="size-4" />
-                    </div>
-                    <div>
-                      <CardTitle className="text-sm font-bold text-brand-navy">
-                        {suite.label}
-                      </CardTitle>
-                      <CardDescription className="text-[11px] mt-0.5">
-                        {suite.description}
-                      </CardDescription>
-                    </div>
+                      {status === "running" ? (
+                        <Loader2 className="size-3 animate-spin" />
+                      ) : (
+                        <PlayCircle className="size-3" />
+                      )}
+                      Run
+                    </Button>
                   </div>
-                  <StatusBadge status={status} />
-                </div>
-              </CardHeader>
 
-              <CardContent className="pt-0">
-                <div className="flex justify-end mb-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-7 gap-1.5 text-xs"
-                    disabled={status === "running" || runningAll}
-                    onClick={() => runSuite(suite)}
-                  >
-                    {status === "running" ? (
-                      <Loader2 className="size-3 animate-spin" />
-                    ) : (
-                      <PlayCircle className="size-3" />
-                    )}
-                    Run
-                  </Button>
-                </div>
+                  {suiteLogs.length > 0 && (
+                    <ScrollArea className="h-36 rounded-xl border border-slate-800 bg-slate-950 font-mono text-[11px]">
+                      <div className="space-y-1 px-3.5 py-2.5">
+                        {suiteLogs.map((entry, i) => (
+                          <div key={i} className="flex gap-2">
+                            <span className="shrink-0 text-slate-500">{entry.ts}</span>
+                            {entry.ok ? (
+                              <CheckCircle2 className="size-3 shrink-0 mt-0.5 text-emerald-400" />
+                            ) : (
+                              <XCircle className="size-3 shrink-0 mt-0.5 text-rose-400" />
+                            )}
+                            <span className={entry.ok ? "text-slate-200" : "text-rose-300"}>
+                              {entry.msg}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </ScrollArea>
+                  )}
 
-                {suiteLogs.length > 0 && (
-                  <ScrollArea className="h-36 rounded-lg border bg-slate-950 p-3 font-mono text-[11px]">
-                    <div className="space-y-1">
-                      {suiteLogs.map((entry, i) => (
-                        <div key={i} className="flex gap-2">
-                          <span className="shrink-0 text-slate-500">{entry.ts}</span>
-                          {entry.ok ? (
-                            <CheckCircle2 className="size-3 shrink-0 mt-0.5 text-emerald-400" />
-                          ) : (
-                            <XCircle className="size-3 shrink-0 mt-0.5 text-red-400" />
-                          )}
-                          <span className={entry.ok ? "text-slate-200" : "text-red-300"}>
-                            {entry.msg}
-                          </span>
-                        </div>
-                      ))}
+                  {suiteLogs.length === 0 && status === "idle" && (
+                    <div className="flex h-12 items-center justify-center rounded-xl border border-dashed border-border bg-muted/30 text-xs text-muted-foreground">
+                      Click &ldquo;Run&rdquo; to execute this suite
                     </div>
-                  </ScrollArea>
-                )}
-
-                {suiteLogs.length === 0 && status === "idle" && (
-                  <div className="flex h-12 items-center justify-center rounded-lg border border-dashed bg-slate-50 text-xs text-muted-foreground">
-                    Click &ldquo;Run&rdquo; to execute this suite
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          );
-        })}
-      </div>
+                  )}
+                </CardContent>
+              </Card>
+            );
+          })}
+        </div>
+      )}
 
       {/* Info note */}
-      <Card className="border-brand-gold/20 bg-brand-gold/5 shadow-none">
-        <CardContent className="p-4 text-xs text-slate-600">
-          <strong className="text-brand-navy">Note:</strong> These tests simulate business logic and
-          localStorage state transitions entirely in-browser — no network calls. For HTTP route
-          coverage run <code className="rounded bg-slate-100 px-1 py-0.5">npm run test:e2e</code> in
-          your terminal (15/15 routes verified).
+      <Card className="border-amber-500/25 bg-amber-500/5 rounded-2xl shadow-none">
+        <CardContent className="p-4 text-xs text-slate-600 dark:text-slate-300">
+          <strong className="text-slate-900 dark:text-white">Note:</strong> These tests simulate
+          business logic and localStorage state transitions entirely in-browser — no network calls.
+          For HTTP route coverage run{" "}
+          <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-foreground">
+            npm run test:e2e
+          </code>{" "}
+          in your terminal.
         </CardContent>
       </Card>
     </div>
@@ -548,20 +653,20 @@ function StatusBadge({ status }: { status: TestStatus }) {
     );
   if (status === "running")
     return (
-      <Badge className="shrink-0 bg-brand-gold/20 text-brand-gold text-[10px]">
+      <Badge className="shrink-0 bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px]">
         <Loader2 className="mr-1 size-3 animate-spin" />
         Running
       </Badge>
     );
   if (status === "pass")
     return (
-      <Badge className="shrink-0 bg-emerald-100 text-emerald-700 text-[10px]">
+      <Badge className="shrink-0 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 text-[10px]">
         <CheckCircle2 className="mr-1 size-3" />
         Passed
       </Badge>
     );
   return (
-    <Badge className="shrink-0 bg-red-100 text-red-700 text-[10px]">
+    <Badge className="shrink-0 bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/25 text-[10px]">
       <XCircle className="mr-1 size-3" />
       Failed
     </Badge>

@@ -41,3 +41,9 @@ dist-ssr
 # Admin API config (contains API keys � never commit)
 .admin-api-config.json
 .vercel
+
+# AI request counts and error messages (no keys, no prompts)
+.ai-usage.json
+
+# Local platform database, uploads and caches (never commit)
+.data/

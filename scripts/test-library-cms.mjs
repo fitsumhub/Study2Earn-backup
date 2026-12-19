@@ -38,7 +38,6 @@ const pptBook = {
   id: "bk-test-ppt-101",
   name: "Computer Architecture Lecture Slides",
   short: "CompArch",
-  chapters: 10,
   students: "1.2k",
   category: "Computer Science",
   description: "Official slide deck covering pipelining, cache hierarchies, and RISC-V instructions.",
@@ -49,18 +48,12 @@ const pptBook = {
   progress: 0,
   xpEarned: 0,
   rating: 4.8,
-  chapterList: Array.from({ length: 10 }, (_, i) => ({
-    title: `Slide Deck ${i + 1}`,
-    pages: 5,
-    done: false,
-  })),
 };
 
 const docBook = {
   id: "bk-test-doc-202",
   name: "Introduction to Law & Civics Monograph",
   short: "Law",
-  chapters: 6,
   students: "850",
   category: "Law",
   description: "Comprehensive Word syllabus monograph for legal fundamentals.",
@@ -71,11 +64,6 @@ const docBook = {
   progress: 0,
   xpEarned: 0,
   rating: 4.6,
-  chapterList: Array.from({ length: 6 }, (_, i) => ({
-    title: `Section ${i + 1}`,
-    pages: 15,
-    done: false,
-  })),
 };
 
 writeLibraryCatalog([pptBook, docBook, ...initialCatalog]);

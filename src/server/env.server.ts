@@ -1,0 +1,62 @@
+/**
+ * Server-only environment access. Always read inside functions (never at module scope) so the
+ * values are resolved per request on every runtime.
+ */
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import process from "node:process";
+
+export function env(name: string): string | undefined {
+  const v = process.env[name];
+  return v && v.trim() ? v.trim() : undefined;
+}
+
+export const isProd = () => process.env.NODE_ENV === "production";
+
+/** Where the embedded dev database, uploads and caches live. Override with S2E_DATA_DIR. */
+export function dataDir(): string {
+  const dir = env("S2E_DATA_DIR") ?? join(process.cwd(), ".data");
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+/**
+ * Secret used to hash IPs for privacy-preserving rate limiting/analytics. Production should set
+ * APP_SECRET; otherwise it is derived from DATABASE_URL, and in development a random value is
+ * kept in .data/ so hashes stay stable across restarts.
+ */
+export function appSecret(): string {
+  const explicit = env("APP_SECRET");
+  if (explicit) return explicit;
+  const dbUrl = env("DATABASE_URL");
+  if (dbUrl) return createHash("sha256").update(`s2e-secret:${dbUrl}`).digest("hex");
+  const file = join(dataDir(), "app-secret");
+  try {
+    if (existsSync(file)) return readFileSync(file, "utf8").trim();
+    const secret = randomBytes(32).toString("hex");
+    writeFileSync(file, secret, { mode: 0o600 });
+    return secret;
+  } catch {
+    // Read-only filesystem (serverless without DATABASE_URL): process-lifetime secret.
+    const g = globalThis as { __s2eSecret?: string };
+    return (g.__s2eSecret ??= randomBytes(32).toString("hex"));
+  }
+}
+
+export function hashValue(value: string, len = 24): string {
+  return createHash("sha256").update(`${appSecret()}:${value}`).digest("hex").slice(0, len);
+}
+
+/** Canonical public origin used in sitemaps, feeds and absolute links. */
+export function siteUrl(request?: Request): string {
+  const configured = env("SITE_URL") ?? env("VITE_SITE_URL");
+  if (configured) return configured.replace(/\/+$/, "");
+  if (request) {
+    const u = new URL(request.url);
+    const proto = request.headers.get("x-forwarded-proto") ?? u.protocol.replace(":", "");
+    const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? u.host;
+    return `${proto}://${host}`;
+  }
+  return "https://study2earn.et";
+}

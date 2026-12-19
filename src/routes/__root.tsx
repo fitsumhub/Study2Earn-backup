@@ -13,15 +13,43 @@ import { useEffect, type ReactNode } from "react";
 import appCss from "../styles.css?url";
 import { AdSenseLoader } from "../components/adsense-loader";
 import { NotificationWatcher } from "../components/notification-watcher";
+import { AuthDialogHost } from "../components/platform/auth-dialog";
+import { SessionBridge } from "../components/platform/session-bridge";
 import { PwaRegister } from "../components/pwa-register";
 import { Toaster } from "../components/ui/sonner";
+import { THEME_STYLE_ID, ThemeProvider } from "../components/theme/ThemeProvider";
+import { ThemeGlobalDecor } from "../components/theme/ThemeDecorations";
 import { reportLovableError } from "../lib/lovable-error-reporting";
+import { getPublicSiteConfigFn } from "../lib/api/cms.functions";
+import { getPublicThemeFn } from "../lib/api/theme.functions";
+import { unwrap } from "../lib/api/client";
+import { buildThemeCss, fontsHref, themeColorMeta } from "../lib/theme/engine";
+import { isThemePreview } from "../lib/theme/preview";
+import type { PublicTheme } from "../lib/theme/types";
+import {
+  defaultShareImage,
+  ga4HeadScripts,
+  siteVerificationMeta,
+  twitterHandle,
+  type PublicSiteConfig,
+} from "../lib/platform/site-head";
+import { SiteAnalytics } from "../components/platform/site-analytics";
+import {
+  SITE_URL,
+  SITE_NAME,
+  DEFAULT_SEO_TITLE,
+  DEFAULT_SEO_DESCRIPTION,
+  PRIMARY_KEYWORDS,
+  buildWebSiteSchema,
+  buildEducationalOrgSchema,
+  buildWebApplicationSchema,
+} from "../lib/seo-metadata";
 
 function NotFoundComponent() {
   return (
-    <div className="flex min-h-screen flex-col bg-slate-50">
+    <div className="flex min-h-screen flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       {/* Minimal inline header */}
-      <div className="border-b border-slate-200 bg-white/90 px-6 py-4">
+      <div className="border-b border-slate-200 dark:border-slate-800 bg-white/90 dark:bg-slate-900/90 px-6 py-4">
         <Link to="/" className="flex w-fit items-center gap-2">
           <div className="grid size-8 place-items-center rounded bg-brand-navy font-serif text-xl font-bold text-white">
             S
@@ -98,6 +126,11 @@ function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
         <p className="mt-2 text-sm text-muted-foreground">
           Something went wrong on our end. You can try refreshing or head back home.
         </p>
+        {error?.message && (
+          <p className="mt-2 font-mono text-xs text-red-500 bg-red-50 rounded p-2 max-w-sm mx-auto overflow-hidden text-ellipsis">
+            {error.message}
+          </p>
+        )}
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           <button
             onClick={() => {
@@ -120,41 +153,89 @@ function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
   );
 }
 
+/** Studio-controlled head extras (GA4, verification tags). Never lets a settings hiccup break a page. */
+async function loadSiteConfig(): Promise<PublicSiteConfig | null> {
+  try {
+    return await unwrap(getPublicSiteConfigFn());
+  } catch {
+    return null;
+  }
+}
+
+/** The platform theme for the first paint. A database hiccup just means the classic look. */
+async function loadTheme(): Promise<PublicTheme | null> {
+  try {
+    return await unwrap(getPublicThemeFn());
+  } catch {
+    return null;
+  }
+}
+
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-  head: () => ({
+  loader: async () => {
+    const [site, theme] = await Promise.all([loadSiteConfig(), loadTheme()]);
+    return { site, theme };
+  },
+  staleTime: Infinity,
+  shouldReload: false,
+  head: ({ loaderData }) => ({
     meta: [
       { charSet: "utf-8" },
-      { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Study2Earn — Ethiopian Freshman Exit Exam Prep" },
+      { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
+      { title: DEFAULT_SEO_TITLE },
       {
         name: "description",
-        content:
-          "Gamified Exit Exam preparation for Ethiopian freshman university students. Study, compete, earn rewards.",
+        content: DEFAULT_SEO_DESCRIPTION,
       },
+      { name: "keywords", content: PRIMARY_KEYWORDS },
       { name: "author", content: "Study2Earn" },
-      { property: "og:title", content: "Study2Earn — Ethiopian Freshman Exit Exam Prep" },
+      {
+        name: "robots",
+        content: "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1",
+      },
+      // Open Graph
+      { property: "og:site_name", content: loaderData?.site?.siteName || SITE_NAME },
+      { property: "og:title", content: DEFAULT_SEO_TITLE },
       {
         property: "og:description",
-        content:
-          "Gamified Exit Exam preparation for Ethiopian freshman university students. Study, compete, earn rewards.",
+        content: DEFAULT_SEO_DESCRIPTION,
       },
       { property: "og:type", content: "website" },
+      { property: "og:url", content: SITE_URL },
+      { property: "og:image", content: defaultShareImage(loaderData?.site, SITE_URL) },
+      { property: "og:image:alt", content: "Study2Earn Ethiopian University Exit Exam Prep" },
+      { property: "og:locale", content: "en_US" },
+      { property: "og:locale:alternate", content: "am_ET" },
+      // Twitter
       { name: "twitter:card", content: "summary_large_image" },
-      { name: "twitter:title", content: "Study2Earn — Ethiopian Freshman Exit Exam Prep" },
+      { name: "twitter:site", content: twitterHandle(loaderData?.site) },
+      { name: "twitter:creator", content: twitterHandle(loaderData?.site) },
+      { name: "twitter:title", content: DEFAULT_SEO_TITLE },
       {
         name: "twitter:description",
-        content:
-          "Gamified Exit Exam preparation for Ethiopian freshman university students. Study, compete, earn rewards.",
+        content: DEFAULT_SEO_DESCRIPTION,
       },
-      { property: "og:image", content: "/og-image.jpg" },
-      { name: "twitter:image", content: "/og-image.jpg" },
-      { name: "theme-color", content: "#1e3a8a" },
+      { name: "twitter:image", content: defaultShareImage(loaderData?.site, SITE_URL) },
+      // Regional Geo Targeting (Ethiopia)
+      { name: "geo.region", content: "ET" },
+      { name: "geo.placename", content: "Addis Ababa" },
+      { name: "target-country", content: "Ethiopia" },
+      // Mobile & PWA Theme
+      {
+        name: "theme-color",
+        content: loaderData?.theme ? themeColorMeta(loaderData.theme.config) : "#1e3a8a",
+      },
       { name: "mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
       { name: "apple-mobile-web-app-title", content: "Study2Earn" },
+      ...siteVerificationMeta(loaderData?.site),
     ],
+    scripts: ga4HeadScripts(loaderData?.site),
     links: [
+      { rel: "canonical", href: SITE_URL },
+      { rel: "alternate", href: SITE_URL, hrefLang: "x-default" },
+      { rel: "alternate", href: SITE_URL, hrefLang: "en" },
       { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },
       { rel: "apple-touch-icon", href: "/icons/apple-touch-icon.png" },
       { rel: "manifest", href: "/manifest.json" },
@@ -166,12 +247,16 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       {
         rel: "preload",
         as: "style",
-        href: "https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap",
+        href: "https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Inter:wght@400;500;600;700&family=Noto+Sans+Ethiopic:wght@400;600;700&display=swap",
       },
       {
         rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap",
+        href: "https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Inter:wght@400;500;600;700&family=Noto+Sans+Ethiopic:wght@400;600;700&display=swap",
       },
+      // Extra fonts of the active platform theme, if it uses any.
+      ...(loaderData?.theme && fontsHref(loaderData.theme.config)
+        ? [{ rel: "stylesheet", href: fontsHref(loaderData.theme.config)! }]
+        : []),
     ],
   }),
   shellComponent: RootShell,
@@ -180,14 +265,37 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   errorComponent: ErrorComponent,
 });
 
-const THEME_SCRIPT = `try{if(localStorage.getItem('study2earn-theme')==='dark')document.documentElement.classList.add('dark')}catch(e){}`;
+// Dark or light before first paint: the visitor's own choice, else the active study/platform default.
+const THEME_SCRIPT = `try{var d=document.documentElement,p=localStorage.getItem('study2earn-theme'),s=localStorage.getItem('study2earn-study-theme');if(p==='dark'||(p!=='light'&&(s==='study-midnight'||(!s&&d.getAttribute('data-s2e-default-mode')==='dark'))))d.classList.add('dark')}catch(e){}`;
+
+const ROOT_STRUCTURED_DATA = [
+  buildWebSiteSchema(),
+  buildEducationalOrgSchema(),
+  buildWebApplicationSchema(),
+];
 
 function RootShell({ children }: { children: ReactNode }) {
+  const theme = useRouterState({
+    select: (s) =>
+      (s.matches[0]?.loaderData as { theme?: PublicTheme | null } | undefined)?.theme ?? null,
+  });
+  const themeCss = theme ? buildThemeCss(theme.config) : "";
   return (
-    <html lang="en">
+    <html
+      lang="en"
+      suppressHydrationWarning
+      data-s2e-theme={themeCss ? theme!.slug : undefined}
+      data-s2e-default-mode={theme?.config.defaultMode ?? "light"}
+    >
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(ROOT_STRUCTURED_DATA) }}
+        />
         <HeadContent />
+        {/* ThemeProvider rewrites this block when the platform theme changes. */}
+        <style id={THEME_STYLE_ID} dangerouslySetInnerHTML={{ __html: themeCss }} />
       </head>
       <body>
         {children}
@@ -207,16 +315,31 @@ function ScrollToTop() {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  const data = Route.useLoaderData();
+  const site = data?.site ?? null;
+  // Pages shown inside a studio theme preview must not record or prompt anything. (These render
+  // nothing, so skipping them in the preview can't upset hydration.)
+  const previewing = isThemePreview();
 
   return (
     <QueryClientProvider client={queryClient}>
-      <ScrollToTop />
-      <NotificationWatcher />
-      <AdSenseLoader />
-      <PwaRegister />
-      {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <Outlet />
-      <Toaster richColors position="top-right" />
+      <ThemeProvider initial={data?.theme ?? null}>
+        <ScrollToTop />
+        {!previewing && (
+          <>
+            <NotificationWatcher />
+            <AdSenseLoader />
+            <SiteAnalytics measurementId={site?.ga4MeasurementId} />
+            <PwaRegister />
+          </>
+        )}
+        {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
+        <Outlet />
+        <ThemeGlobalDecor />
+        <Toaster richColors position="top-right" />
+        <AuthDialogHost />
+        <SessionBridge />
+      </ThemeProvider>
     </QueryClientProvider>
   );
 }

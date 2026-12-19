@@ -176,30 +176,30 @@ function HelpPage() {
   }, [query, activeCategory]);
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
       <SiteHeader />
       <main className="flex-1">
         {/* ── Hero banner ── */}
-        <div className="relative overflow-hidden bg-brand-navy px-6 py-14 text-white">
-          <div className="pointer-events-none absolute -right-16 -top-16 size-64 rounded-full bg-brand-gold/10 blur-3xl" />
-          <div className="pointer-events-none absolute -left-10 bottom-0 size-48 rounded-full bg-white/5 blur-2xl" />
+        <div className="relative overflow-hidden bg-gradient-to-br from-white via-sky-50/95 to-blue-100/80 dark:from-[color:var(--s2e-night-1,#090e1a)] dark:via-[color:var(--s2e-night-2,#0d172e)] dark:to-[color:var(--s2e-night-3,#0c1c38)] px-6 py-14 text-slate-900 dark:text-white border-b border-sky-200/80 dark:border-slate-800">
+          <div className="pointer-events-none absolute -right-16 -top-16 size-64 rounded-full bg-sky-300/25 dark:bg-sky-500/15 blur-3xl" />
+          <div className="pointer-events-none absolute -left-10 bottom-0 size-48 rounded-full bg-blue-300/20 dark:bg-white/5 blur-2xl" />
           <div className="relative mx-auto max-w-3xl">
-            <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-1.5 text-xs font-bold uppercase tracking-widest text-brand-gold">
+            <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-sky-200 dark:border-white/20 bg-white/90 dark:bg-white/10 px-4 py-1.5 text-xs font-bold uppercase tracking-widest text-sky-700 dark:text-sky-300">
               <MessageCircle className="size-3.5" /> Help Center
             </div>
-            <h1 className="font-serif text-4xl font-bold">How can we help you?</h1>
-            <p className="mt-2 text-white/60 max-w-lg">
+            <h1 className="font-serif text-4xl font-bold text-slate-900 dark:text-white">How can we help you?</h1>
+            <p className="mt-2 text-slate-600 dark:text-slate-300 max-w-lg">
               Answers to the most common questions about studying, earning XP, and redeeming rewards
               on Study2Earn.
             </p>
             {/* Search bar */}
             <div className="relative mt-6 max-w-lg">
-              <Search className="absolute left-4 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
+              <Search className="absolute left-4 top-1/2 size-4 -translate-y-1/2 text-sky-500" />
               <Input
                 placeholder="Search questions…"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                className="pl-10 h-12 bg-white text-slate-800 border-0 shadow-lg text-sm"
+                className="pl-10 h-12 bg-white dark:bg-slate-900 text-slate-800 dark:text-white border border-sky-200 dark:border-slate-700 shadow-md text-sm"
               />
             </div>
           </div>
@@ -343,18 +343,18 @@ function HelpPage() {
           </section>
 
           {/* Contact CTA */}
-          <div className="rounded-2xl bg-brand-navy p-6 text-white flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div className="rounded-2xl bg-gradient-to-br from-white via-sky-50/95 to-blue-100/80 dark:from-[color:var(--s2e-night-1,#090e1a)] dark:via-[color:var(--s2e-night-2,#0d172e)] dark:to-[color:var(--s2e-night-3,#0c1c38)] border border-sky-200/90 dark:border-slate-800 p-6 text-slate-900 dark:text-white flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm">
             <div className="flex items-center gap-4">
-              <div className="size-12 rounded-xl bg-white/10 grid place-items-center shrink-0">
-                <Mail className="size-6 text-brand-gold" />
+              <div className="size-12 rounded-xl bg-sky-100 dark:bg-white/10 border border-sky-200 dark:border-transparent grid place-items-center shrink-0">
+                <Mail className="size-6 text-sky-600 dark:text-sky-400" />
               </div>
               <div>
-                <p className="font-serif text-xl font-bold">Still need help?</p>
-                <p className="mt-0.5 text-sm text-white/70">
+                <p className="font-serif text-xl font-bold text-slate-900 dark:text-white">Still need help?</p>
+                <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-300">
                   Email us at{" "}
                   <a
                     href="mailto:support@study2earn.et"
-                    className="font-semibold text-brand-gold hover:underline"
+                    className="font-semibold text-sky-600 dark:text-sky-400 hover:underline"
                   >
                     support@study2earn.et
                   </a>{" "}
@@ -365,7 +365,7 @@ function HelpPage() {
             <Link
               to="/register"
               search={{ ref: undefined, redirect: undefined }}
-              className="shrink-0 rounded-lg bg-brand-gold px-5 py-2.5 text-sm font-bold text-white hover:brightness-110 transition"
+              className="shrink-0 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 px-5 py-2.5 text-sm font-bold text-white hover:brightness-110 transition shadow-sm"
             >
               Create free account
             </Link>

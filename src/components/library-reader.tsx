@@ -1,0 +1,39 @@
+import { lazy, Suspense } from "react";
+
+import { BookDocumentViewer, BookUnavailable } from "@/components/library-document-viewer";
+import { PageLoader } from "@/components/page-loader";
+import { isBookAvailable } from "@/lib/library-store";
+import { getDocumentFormat } from "@/lib/media-store";
+import type { LibraryBook } from "@/lib/mock-data";
+
+const BookPdfViewer = lazy(() =>
+  import("@/components/book-pdf-viewer").then((m) => ({ default: m.BookPdfViewer })),
+);
+
+/**
+ * Opens a library book in the right reader: the PDF reader for PDFs, the document viewer (text
+ * preview, table, image / audio / video player, or a download panel) for every other file type,
+ * and a plain "coming soon" page for entries with no file.
+ */
+export function LibraryReader({ book, onClose }: { book: LibraryBook; onClose: () => void }) {
+  if (!isBookAvailable(book)) return <BookUnavailable book={book} onClose={onClose} />;
+
+  const format = getDocumentFormat(book.pdfUrl);
+  // Everything except a PDF (and an unrecognised URL, which is treated as one) opens in the
+  // document viewer: slides / Word / EPUB text, spreadsheet tables, text, image, audio and video.
+  if (format !== "pdf" && format !== "other") {
+    return <BookDocumentViewer book={book} onClose={onClose} />;
+  }
+
+  return (
+    <Suspense
+      fallback={
+        <div className="fixed inset-0 z-50 bg-[#f3f4f8]">
+          <PageLoader label="Preparing your reader…" fullScreen />
+        </div>
+      }
+    >
+      <BookPdfViewer book={book} onClose={onClose} />
+    </Suspense>
+  );
+}

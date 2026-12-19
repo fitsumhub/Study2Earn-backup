@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 
 import {
+  clearIntegrityEvents,
   DEFAULT_RULES,
+  dismissAllIntegrityEvents,
+  downloadIntegrityAuditCsv,
   readIntegrityEvents,
   readIntegrityRules,
+  recordIntegrityEvent,
   resetIntegrityRules,
+  resolveAllIntegrityEvents,
   setIntegrityEventStatus,
   subscribeIntegrity,
   updateIntegrityRule,
@@ -47,6 +52,17 @@ export function useIntegrity() {
     setIntegrityEventStatus(id, status);
   }, []);
 
+  const resolveAll = useCallback(() => resolveAllIntegrityEvents(), []);
+  const dismissAll = useCallback(() => dismissAllIntegrityEvents(), []);
+  const clearAll = useCallback(() => clearIntegrityEvents(), []);
+  const recordEvent = useCallback(
+    (input: Omit<IntegrityEvent, "id" | "at" | "status"> & { status?: IntegrityStatus }) => {
+      recordIntegrityEvent(input);
+    },
+    [],
+  );
+  const exportCsv = useCallback(() => downloadIntegrityAuditCsv(), []);
+
   return {
     rules,
     events,
@@ -56,5 +72,10 @@ export function useIntegrity() {
     toggleRule,
     resetRules,
     setEventStatus,
+    resolveAll,
+    dismissAll,
+    clearAll,
+    recordEvent,
+    exportCsv,
   };
 }

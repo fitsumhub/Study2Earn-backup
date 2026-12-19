@@ -1,0 +1,18 @@
+User-agent: *
+Allow: /
+Allow: /exams
+Allow: /library
+Allow: /ai-study
+Allow: /leaderboard
+Allow: /rewards
+Allow: /certificates
+Allow: /help
+Allow: /privacy
+Allow: /terms
+Disallow: /admin
+Disallow: /dashboard
+Disallow: /profile
+Disallow: /rewards/claim/
+Disallow: /exams/mistakes
+
+Sitemap: https://study2earn.et/sitemap.xml

@@ -29,9 +29,14 @@ import { cn } from "@/lib/utils";
 interface StudySetFillBlanksTabProps {
   studySet: StudySet;
   onStudySetUpdated?: () => void;
+  onNavigateTab?: (tab: string) => void;
 }
 
-export function StudySetFillBlanksTab({ studySet, onStudySetUpdated }: StudySetFillBlanksTabProps) {
+export function StudySetFillBlanksTab({
+  studySet,
+  onStudySetUpdated,
+  onNavigateTab,
+}: StudySetFillBlanksTabProps) {
   const { config: integrations } = useIntegrations();
   const [currentIndex, setCurrentIndex] = useState(0);
   const [userInput, setUserInput] = useState("");
@@ -87,6 +92,14 @@ export function StudySetFillBlanksTab({ studySet, onStudySetUpdated }: StudySetF
     }
   };
 
+  React.useEffect(() => {
+    if (!currentB) return;
+    setUserInput(currentB.userAnswer || "");
+    setIsChecked(currentB.isCorrect !== undefined);
+    setIsCorrect(Boolean(currentB.isCorrect));
+    setShowHint(false);
+  }, [currentIndex, currentB]);
+
   if (total === 0) {
     return (
       <div className="rounded-3xl border border-slate-200/90 bg-white p-12 text-center dark:border-slate-800 dark:bg-slate-900 shadow-sm space-y-4">
@@ -121,13 +134,6 @@ export function StudySetFillBlanksTab({ studySet, onStudySetUpdated }: StudySetF
     );
   }
 
-  React.useEffect(() => {
-    setUserInput(currentB.userAnswer || "");
-    setIsChecked(currentB.isCorrect !== undefined);
-    setIsCorrect(Boolean(currentB.isCorrect));
-    setShowHint(false);
-  }, [currentIndex, currentB]);
-
   const handleCheck = () => {
     if (!userInput.trim()) return;
 
@@ -148,6 +154,7 @@ export function StudySetFillBlanksTab({ studySet, onStudySetUpdated }: StudySetF
     setIsChecked(true);
 
     recordFillBlankAttempt(studySet.id, currentB.id, userInput.trim(), matched);
+    onStudySetUpdated?.();
   };
 
   const handleNext = () => {
@@ -161,7 +168,7 @@ export function StudySetFillBlanksTab({ studySet, onStudySetUpdated }: StudySetF
   const parts = sentence.split(/\[.*?\]/);
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6 animate-in fade-in duration-200">
+    <div className="mx-auto max-w-3xl space-y-6 animate-in fade-in duration-200">
       {/* ── Top Header Bar ── */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 shadow-xs">
         <div className="flex items-center gap-2">

@@ -26,7 +26,7 @@ function RewardClaimPage() {
   }, [redemptionId]);
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
       <SiteHeader />
       <main className="flex-1 py-12 px-6">
         <div className="mx-auto max-w-lg">

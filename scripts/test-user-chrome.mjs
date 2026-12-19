@@ -160,10 +160,10 @@ async function runUserTester() {
     const landingTitle = await cdp.eval("document.title");
     console.log(`  ✓ Title: "${landingTitle}"`);
 
-    const has3dButtons = await cdp.eval(`
-      Boolean(document.querySelector('.btn-3d-navy') && document.querySelector('.btn-3d-gold'))
+    const hasHeroCtas = await cdp.eval(`
+      Boolean(document.querySelector('a[href="/register"], a[href="/dashboard"]') && document.querySelector('a[href="/exams"], a[href="/library"]'))
     `);
-    console.log(`  ✓ 3D Tactile Buttons rendered: ${has3dButtons}`);
+    console.log(`  ✓ Primary Hero CTAs rendered: ${hasHeroCtas}`);
 
     const hasCoinStack = await cdp.eval(`
       Boolean(document.querySelector('.preserve-3d'))
@@ -318,7 +318,7 @@ async function runUserTester() {
     const studySetsCount = await cdp.eval(`
       (() => {
         const text = document.body.innerText;
-        const setNames = ['General Physics', 'Calculus', 'Network', 'Psychology'];
+        const setNames = ['General Physics', 'Freshman Mathematics', 'Network Design', 'Database Systems'];
         return setNames.filter(name => text.includes(name)).length;
       })()
     `);

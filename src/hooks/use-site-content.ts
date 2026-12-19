@@ -2,6 +2,7 @@ import { useCallback, useSyncExternalStore } from "react";
 
 import {
   DEFAULT_SITE_CONTENT,
+  normalizeSiteContent,
   readSiteContent,
   subscribeSiteContent,
   writeSiteContent,
@@ -97,7 +98,42 @@ export function useSiteContent() {
     writeSiteContent(DEFAULT_SITE_CONTENT);
   }, []);
 
+  const updateSection = useCallback(
+    <K extends "payoutStat" | "exitExam" | "finalCta">(key: K, patch: Partial<SiteContent[K]>) => {
+      const current = readSiteContent();
+      writeSiteContent({ ...current, [key]: { ...current[key], ...patch } });
+    },
+    [],
+  );
+
+  const updateHowItWorks = useCallback(
+    (patch: { title?: string; subtitle?: string }) => {
+      const current = readSiteContent();
+      writeSiteContent({ ...current, howItWorks: { ...current.howItWorks, ...patch } });
+    },
+    [],
+  );
+
+  const updateHowStep = useCallback(
+    (index: 0 | 1 | 2, patch: Partial<SiteContent["howItWorks"]["steps"][number]>) => {
+      const current = readSiteContent();
+      const steps = [...current.howItWorks.steps] as SiteContent["howItWorks"]["steps"];
+      steps[index] = { ...steps[index], ...patch };
+      writeSiteContent({ ...current, howItWorks: { ...current.howItWorks, steps } });
+    },
+    [],
+  );
+
+  /** Replace everything from an exported JSON backup (validated against defaults). */
+  const importContent = useCallback((raw: unknown) => {
+    writeSiteContent(normalizeSiteContent(raw as Partial<SiteContent>));
+  }, []);
+
   return {
+    updateSection,
+    updateHowItWorks,
+    updateHowStep,
+    importContent,
     content,
     updateHero,
     updateTrustStripItem,

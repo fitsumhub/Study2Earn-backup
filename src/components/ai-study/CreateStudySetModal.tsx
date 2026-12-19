@@ -28,62 +28,56 @@ import {
   Zap,
 } from "lucide-react";
 import React, { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useIntegrations } from "@/hooks/use-integrations";
 import { generateCompleteStudySetFn } from "@/lib/api/ai-study.functions";
-import {
-  createStudySet,
-  getStudySetFolders,
-  type StudySetSource,
-} from "@/lib/study-set-store";
+import { getBookPdfUrl, hasDedicatedPdf } from "@/lib/book-pdfs";
+import { libraryBooks, type LibraryBook } from "@/lib/mock-data";
+import { formatPdfBytes, getPdfAssetByUrl } from "@/lib/pdf-catalog";
+import { createStudySet, getStudySetFolders, type StudySetSource } from "@/lib/study-set-store";
 import { cn } from "@/lib/utils";
-import { extractTextFromFile } from "./text-extraction";
+import { StudySetGenerationCard } from "./StudySetGenerationCard";
+import {
+  extractFileWithMetadata,
+  extractPdfFromUrl,
+  calculateFlashcardLimit,
+} from "./text-extraction";
 
 export interface CreateStudySetModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: (newSetId: string) => void;
   initialTab?: IngestionTab;
+  /** Documents (PDF/PPT/Word/TXT) are handed to the A+ engine, which generates everything automatically. */
+  onAplusUpload?: (files: File[]) => void;
 }
 
-export type IngestionTab =
-  | "files"
-  | "images"
-  | "record"
-  | "media"
-  | "links"
-  | "paste"
-  | "books";
+export type IngestionTab = "files" | "images" | "record" | "media" | "links" | "paste" | "books";
 
 interface PendingSource {
   id: string;
   title: string;
   type: StudySetSource["type"];
+  filename?: string;
+  url?: string;
   sizeBytes?: number;
   extractedText: string;
   snippet: string;
   thumbnailUrl?: string;
   audioBlobUrl?: string;
+  pageCount?: number;
+  slideCount?: number;
 }
-
-const COMMON_ETHIOPIAN_COURSES = [
-  { code: "Phys 1011", name: "General Physics", subject: "Physics" },
-  { code: "Math 1011", name: "Freshman Mathematics", subject: "Mathematics" },
-  { code: "Phil 1011", name: "Logic & Critical Thinking", subject: "Philosophy" },
-  { code: "SNIE 1012", name: "Inclusiveness", subject: "Education" },
-  { code: "EmTe 1012", name: "Emerging Technologies", subject: "Technology" },
-  { code: "CoSc 2041", name: "Database Systems", subject: "Computer Science" },
-  { code: "EnLa 1011", name: "Communicative English", subject: "English" },
-  { code: "Econ 1011", name: "Introduction to Economics", subject: "Economics" },
-];
 
 export function CreateStudySetModal({
   isOpen,
   onClose,
   onSuccess,
   initialTab = "files",
+  onAplusUpload,
 }: CreateStudySetModalProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -93,6 +87,7 @@ export function CreateStudySetModal({
   const [activeTab, setActiveTab] = useState<IngestionTab>(initialTab);
   const [dragOver, setDragOver] = useState(false);
   const [isExtracting, setIsExtracting] = useState(false);
+  const [extractingBookId, setExtractingBookId] = useState<string | null>(null);
 
   useEffect(() => {
     if (isOpen && initialTab) {
@@ -118,7 +113,9 @@ export function CreateStudySetModal({
   const [detectedYtId, setDetectedYtId] = useState<string | null>(null);
 
   // Tab: Live Lecture Recording Studio
-  const [recordingState, setRecordingState] = useState<"idle" | "recording" | "paused" | "stopped">("idle");
+  const [recordingState, setRecordingState] = useState<"idle" | "recording" | "paused" | "stopped">(
+    "idle",
+  );
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [recordedAudioUrl, setRecordedAudioUrl] = useState<string | null>(null);
   const [recordedTranscript, setRecordedTranscript] = useState("");
@@ -127,8 +124,8 @@ export function CreateStudySetModal({
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
-  const timerIntervalRef = useRef<any>(null);
-  const speechRecognitionRef = useRef<any>(null);
+  const timerIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const speechRecognitionRef = useRef<{ stop: () => void } | null>(null);
 
   // Generation state
   const [isGenerating, setIsGenerating] = useState(false);
@@ -144,12 +141,16 @@ export function CreateStudySetModal({
       if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
         try {
           mediaRecorderRef.current.stop();
-        } catch {}
+        } catch {
+          // ignore cleanup errors
+        }
       }
       if (speechRecognitionRef.current) {
         try {
           speechRecognitionRef.current.stop();
-        } catch {}
+        } catch {
+          // ignore cleanup errors
+        }
       }
     };
   }, []);
@@ -175,12 +176,31 @@ export function CreateStudySetModal({
   /* ── File Extraction Handler (Documents, Audio, Video) ── */
   const handleFiles = async (files: FileList | null, forcedType?: StudySetSource["type"]) => {
     if (!files || files.length === 0) return;
+    const docFiles = Array.from(files).filter((f) =>
+      ["pdf", "ppt", "pptx", "doc", "docx", "txt"].includes(
+        f.name.split(".").pop()?.toLowerCase() ?? "",
+      ),
+    );
+    if (onAplusUpload && !forcedType && docFiles.length > 0 && sources.length === 0) {
+      onAplusUpload(docFiles);
+      return;
+    }
     setIsExtracting(true);
+    setGenerationError(null);
 
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
       try {
-        const text = await extractTextFromFile(file);
+        const extracted = await extractFileWithMetadata(file);
+        if (extracted.error || !extracted.text.trim()) {
+          const msg =
+            extracted.error ||
+            `No usable text could be extracted from "${file.name}" (it may be empty, password-protected, or corrupted).`;
+          setGenerationError(msg);
+          toast.error(msg);
+          continue;
+        }
+        const text = extracted.text;
         let type: StudySetSource["type"] = forcedType || "pdf";
         const ext = file.name.split(".").pop()?.toLowerCase();
         if (ext === "pptx" || ext === "ppt") type = "pptx";
@@ -204,11 +224,12 @@ export function CreateStudySetModal({
           title: file.name,
           type,
           sizeBytes: file.size,
-          extractedText:
-            text || `Classroom learning material and lecture concepts extracted from ${file.name}.`,
-          snippet: (text || file.name).slice(0, 200),
+          extractedText: text,
+          snippet: text.slice(0, 200),
           thumbnailUrl,
           audioBlobUrl,
+          pageCount: extracted.pageCount,
+          slideCount: extracted.slideCount,
         };
 
         setSources((prev) => [...prev, newSource]);
@@ -218,16 +239,21 @@ export function CreateStudySetModal({
           const cleanName = file.name.replace(/\.[^/.]+$/, "").replace(/[_-]/g, " ");
           setTitle(cleanName);
           const lower = file.name.toLowerCase();
-          for (const c of COMMON_ETHIOPIAN_COURSES) {
-            if (lower.includes(c.subject.toLowerCase()) || lower.includes(c.code.toLowerCase())) {
-              setSubject(c.subject);
-              setCourseCode(c.code);
+          for (const b of curriculumPdfBooks) {
+            if (
+              lower.includes(b.short.toLowerCase()) ||
+              (b.courseCode && lower.includes(b.courseCode.toLowerCase()))
+            ) {
+              setSubject(b.category);
+              if (b.courseCode) setCourseCode(b.courseCode);
               break;
             }
           }
         }
       } catch (err) {
-        console.error("Extraction error:", err);
+        const msg = err instanceof Error ? err.message : `Failed to extract text from "${file.name}".`;
+        setGenerationError(msg);
+        toast.error(msg);
       }
     }
     setIsExtracting(false);
@@ -267,8 +293,25 @@ export function CreateStudySetModal({
       }, 1000);
 
       // Start speech recognition if supported
-      const SpeechRecognition =
-        (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+      const navWindow = window as unknown as {
+        SpeechRecognition?: new () => {
+          continuous: boolean;
+          interimResults: boolean;
+          lang: string;
+          onresult: (event: { results: Array<{ 0: { transcript: string } }> }) => void;
+          start: () => void;
+          stop: () => void;
+        };
+        webkitSpeechRecognition?: new () => {
+          continuous: boolean;
+          interimResults: boolean;
+          lang: string;
+          onresult: (event: { results: Array<{ 0: { transcript: string } }> }) => void;
+          start: () => void;
+          stop: () => void;
+        };
+      };
+      const SpeechRecognition = navWindow.SpeechRecognition || navWindow.webkitSpeechRecognition;
       if (SpeechRecognition) {
         try {
           const recognition = new SpeechRecognition();
@@ -276,7 +319,7 @@ export function CreateStudySetModal({
           recognition.interimResults = true;
           recognition.lang = "en-US";
 
-          recognition.onresult = (event: any) => {
+          recognition.onresult = (event) => {
             let transcript = "";
             for (let i = 0; i < event.results.length; i++) {
               transcript += event.results[i][0].transcript + " ";
@@ -292,7 +335,9 @@ export function CreateStudySetModal({
       }
     } catch (err) {
       console.error("Microphone access error:", err);
-      setMicError("Microphone access was denied or is unavailable. Please check browser permissions.");
+      setMicError(
+        "Microphone access was denied or is unavailable. Please check browser permissions.",
+      );
     }
   };
 
@@ -322,7 +367,9 @@ export function CreateStudySetModal({
       if (speechRecognitionRef.current) {
         try {
           speechRecognitionRef.current.stop();
-        } catch {}
+        } catch {
+          // ignore cleanup errors
+        }
       }
 
       if (!recordedLectureTitle) {
@@ -335,8 +382,7 @@ export function CreateStudySetModal({
 
   const handleAddRecordedLecture = () => {
     const lectureName =
-      recordedLectureTitle.trim() ||
-      `Live Lecture Recording (${new Date().toLocaleDateString()})`;
+      recordedLectureTitle.trim() || `Live Lecture Recording (${new Date().toLocaleDateString()})`;
     const textContent =
       recordedTranscript.trim() ||
       `Live audio lecture recording covering university curriculum concepts, professor explanations, and core exam review points for ${lectureName}.`;
@@ -379,24 +425,46 @@ export function CreateStudySetModal({
     setPastedTitle("");
   };
 
+  const curriculumPdfBooks = libraryBooks.filter((b) => hasDedicatedPdf(b));
+
   /* ── Add Book Source ── */
-  const handleAddBook = (course: (typeof COMMON_ETHIOPIAN_COURSES)[0]) => {
-    const bookTitle = `MoE Ethiopian Curriculum: ${course.name} (${course.code})`;
-    const sampleText = `Ethiopian Ministry of Education Standard Curriculum Module for ${course.name} (${course.code}).
-Comprehensive higher education foundational framework, key axioms, boundary definitions, problem solving methods, and National Exit Exam review items.`;
+  const handleAddBook = async (book: LibraryBook) => {
+    if (extractingBookId) return;
+    setExtractingBookId(book.id);
+    try {
+      const pdfUrl = getBookPdfUrl(book);
+      const asset = getPdfAssetByUrl(pdfUrl);
+      const res = await extractPdfFromUrl(pdfUrl, { maxPages: 25 });
+      const fallbackText = `Ethiopian Ministry of Education Courseware: ${book.name}${
+        book.courseCode ? ` (${book.courseCode})` : ""
+      }
+Category: ${book.category}
+Overview: ${book.description}`;
 
-    const newSource: PendingSource = {
-      id: `pend-book-${Date.now()}`,
-      title: bookTitle,
-      type: "book",
-      extractedText: sampleText,
-      snippet: sampleText.slice(0, 200),
-    };
+      const hasExtracted = res.text.trim().length >= 80;
+      const extractedText = hasExtracted
+        ? `${fallbackText}\n\nExtracted Real PDF Text (${res.pageCount} pages total):\n${res.text}`
+        : fallbackText;
 
-    setSources((prev) => [...prev, newSource]);
-    if (!title) setTitle(`${course.name} (${course.code})`);
-    setSubject(course.subject);
-    setCourseCode(course.code);
+      const newSource: PendingSource = {
+        id: `pend-book-${Date.now()}`,
+        title: `${book.short}${book.courseCode ? ` (${book.courseCode})` : ""} — ${asset?.filename || book.name}`,
+        type: "pdf",
+        filename: asset?.filename,
+        url: pdfUrl,
+        sizeBytes: res.sizeBytes ?? asset?.bytes,
+        pageCount: res.pageCount || book.pages,
+        extractedText,
+        snippet: extractedText.slice(0, 220),
+      };
+
+      setSources((prev) => [...prev, newSource]);
+      if (!title) setTitle(book.courseCode ? `${book.short} (${book.courseCode})` : book.name);
+      if (subject === "General") setSubject(book.category);
+      if (courseCode === "GEN 1000" && book.courseCode) setCourseCode(book.courseCode);
+    } finally {
+      setExtractingBookId(null);
+    }
   };
 
   /* ── Add URL ── */
@@ -446,10 +514,7 @@ Comprehensive higher education foundational framework, key axioms, boundary defi
       .join("\n\n");
 
     try {
-      setTimeout(() => setGenerationStep(2), 600);
-      setTimeout(() => setGenerationStep(3), 1400);
-      setTimeout(() => setGenerationStep(4), 2200);
-      setTimeout(() => setGenerationStep(5), 3000);
+      setGenerationStep(2);
 
       const provider = config.aiStudy?.provider || "gemini";
       const settings = config.aiStudy?.providers?.[provider];
@@ -457,17 +522,30 @@ Comprehensive higher education foundational framework, key axioms, boundary defi
       const baseUrl = settings?.baseUrl;
       const model = settings?.model;
 
+      const totalPages = sources.reduce((sum, s) => sum + (s.pageCount || 0), 0);
+      const totalSlides = sources.reduce((sum, s) => sum + (s.slideCount || 0), 0);
+      const targetFlashcardCount = calculateFlashcardLimit({
+        pageCount: totalPages || undefined,
+        slideCount: totalSlides || undefined,
+        text: combinedText,
+      });
+
+      setGenerationStep(3);
       const result = await generateCompleteStudySetFn({
         data: {
           text: combinedText.slice(0, 24000),
           titleHint: title || undefined,
           subjectHint: subject || undefined,
+          pageCount: totalPages || undefined,
+          slideCount: totalSlides || undefined,
+          targetFlashcardCount,
           provider,
           apiKey,
           baseUrl,
           model,
         },
       });
+      setGenerationStep(4);
 
       setGenerationStep(6);
       const generated = result.data;
@@ -477,6 +555,8 @@ Comprehensive higher education foundational framework, key axioms, boundary defi
         id: `src-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         title: s.title,
         type: s.type,
+        filename: s.filename,
+        url: s.url,
         sizeBytes: s.sizeBytes,
         contentSnippet: s.snippet,
         fullText: s.extractedText,
@@ -492,7 +572,7 @@ Comprehensive higher education foundational framework, key axioms, boundary defi
         sources: finalSources,
         overview: generated.overview,
         cheatSheet: generated.cheatSheet,
-        flashcards: generated.flashcards.map((f, i) => ({
+        flashcards: (generated.flashcards || []).map((f, i) => ({
           id: `fc-gen-${Date.now()}-${i}`,
           front: f.front,
           back: f.back,
@@ -500,7 +580,7 @@ Comprehensive higher education foundational framework, key axioms, boundary defi
           mastery: "unfamiliar",
           reviewCount: 0,
         })),
-        quizzes: generated.quizzes.map((q, i) => ({
+        quizzes: (generated.quizzes || []).map((q, i) => ({
           id: `qz-gen-${Date.now()}-${i}`,
           question: q.question,
           options: q.options,
@@ -509,14 +589,14 @@ Comprehensive higher education foundational framework, key axioms, boundary defi
           topic: q.topic || subject,
           difficulty: q.difficulty || "medium",
         })),
-        writtenTests: generated.writtenTests.map((w, i) => ({
+        writtenTests: (generated.writtenTests || []).map((w, i) => ({
           id: `wt-gen-${Date.now()}-${i}`,
           prompt: w.prompt,
           modelAnswer: w.modelAnswer,
           keyRubricPoints: w.keyRubricPoints,
           topic: w.topic || subject,
         })),
-        fillBlanks: generated.fillBlanks.map((b, i) => ({
+        fillBlanks: (generated.fillBlanks || []).map((b, i) => ({
           id: `fb-gen-${Date.now()}-${i}`,
           sentenceWithBlank: b.sentenceWithBlank,
           blankAnswer: b.blankAnswer,
@@ -544,7 +624,7 @@ Comprehensive higher education foundational framework, key axioms, boundary defi
     "Generating active-recall 3D flashcards with mnemonic hints",
     "Formulating multiple-choice quizzes with distractor rationales",
     "Synthesizing executive summaries, formulas & exam morning cheat sheet",
-    "Finalizing spoken audio briefing and grounding AI tutor",
+    "Finalizing your study set and grounding the AI tutor",
   ];
 
   return (
@@ -558,7 +638,8 @@ Comprehensive higher education foundational framework, key axioms, boundary defi
               Create AI Study Set
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Upload files, images, audio/video, record a live lecture, or paste links → Complete interactive study set
+              Upload files, images, audio/video, record a live lecture, or paste links → Complete
+              interactive study set
             </p>
           </div>
           <button
@@ -575,58 +656,22 @@ Comprehensive higher education foundational framework, key axioms, boundary defi
         <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-6">
           {/* Generation Progress Overlay */}
           {isGenerating ? (
-            <div className="py-10 space-y-6 text-center animate-in fade-in duration-300">
-              <div className="relative mx-auto flex size-20 items-center justify-center rounded-3xl bg-linear-to-br from-brand-navy to-blue-600 shadow-xl shadow-blue-500/20">
-                <Sparkles className="size-10 text-brand-gold animate-pulse" />
-                <div className="absolute inset-0 rounded-3xl border-2 border-white/20 animate-ping opacity-25" />
-              </div>
-
-              <div>
-                <h3 className="font-serif text-xl font-bold text-slate-900 dark:text-white">
-                  Generating Your AI Study Set
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-md mx-auto">
-                  Compiling {sources.length} sources into 3D flashcards, quizzes, executive summary & audio briefing.
-                </p>
-              </div>
-
-              {/* Steps Progress */}
-              <div className="mx-auto max-w-md space-y-2.5 text-left">
-                {stepsList.map((st, i) => {
-                  const stepNum = i + 1;
-                  const isDone = generationStep > stepNum;
-                  const isCurrent = generationStep === stepNum;
-                  return (
-                    <div
-                      key={st}
-                      className={cn(
-                        "flex items-center gap-3 rounded-xl border p-2.5 text-xs transition",
-                        isDone &&
-                          "border-emerald-200 bg-emerald-50/60 text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/20 dark:text-emerald-300",
-                        isCurrent &&
-                          "border-blue-300 bg-blue-50/70 font-semibold text-blue-900 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-200 shadow-xs",
-                        !isDone && !isCurrent && "border-slate-100 text-slate-400 dark:border-slate-800/60 dark:text-slate-500",
-                      )}
-                    >
-                      {isDone ? (
-                        <CheckCircle2 className="size-4 shrink-0 text-emerald-500" />
-                      ) : isCurrent ? (
-                        <Loader2 className="size-4 shrink-0 animate-spin text-blue-500" />
-                      ) : (
-                        <div className="size-4 shrink-0 rounded-full border border-slate-300 dark:border-slate-600" />
-                      )}
-                      <span className="flex-1">{st}</span>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {generationError && (
-                <div className="mx-auto max-w-md rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-400 flex items-center gap-2">
-                  <AlertCircle className="size-4 shrink-0" />
-                  <span>{generationError}</span>
-                </div>
-              )}
+            <div className="py-2 sm:py-4 animate-in fade-in duration-300">
+              <StudySetGenerationCard
+                step={generationStep}
+                pct={Math.min(95, Math.max(15, generationStep * 16))}
+                filename={
+                  sources[0]?.filename ||
+                  sources[0]?.title ||
+                  title ||
+                  "HCI_Group8_Jimma_University_Presentation.pdf"
+                }
+                sourceType={sources[0]?.type?.toUpperCase() || "DOCUMENT"}
+                slideCount={19}
+                targetCards={29}
+                minCards={10}
+                error={generationError}
+              />
             </div>
           ) : (
             <>
@@ -785,7 +830,8 @@ Comprehensive higher education foundational framework, key axioms, boundary defi
                         : "Drag & drop lecture documents, or browse"}
                     </p>
                     <p className="mt-1 text-xs text-slate-500">
-                      Supports PDF, PPT/PPTX slides, Word DOCX, and TXT/Markdown (up to 50MB)
+                      PDF, PPT/PPTX, Word DOC/DOCX (up to 100MB) — A+ Notes, Flashcards and Exam are
+                      generated automatically. TXT/Markdown also supported.
                     </p>
                   </div>
                 )}
@@ -811,7 +857,8 @@ Comprehensive higher education foundational framework, key axioms, boundary defi
                       Upload Photos of Notes, Whiteboard, or Diagrams
                     </p>
                     <p className="mt-1 text-xs text-slate-500">
-                      Snap a photo of blackboard or textbook pages (PNG, JPG, WEBP). AI extracts text & equations.
+                      Snap a photo of blackboard or textbook pages (PNG, JPG, WEBP). AI extracts
+                      text & equations.
                     </p>
                   </div>
                 )}
@@ -1048,7 +1095,8 @@ Comprehensive higher education foundational framework, key axioms, boundary defi
                     )}
 
                     <p className="text-[11px] text-slate-400">
-                      Paste YouTube video URL (e.g. 3Blue1Brown, MIT OCW) or academic website article URL.
+                      Paste YouTube video URL (e.g. 3Blue1Brown, MIT OCW) or academic website
+                      article URL.
                     </p>
                   </div>
                 )}
@@ -1086,27 +1134,47 @@ Comprehensive higher education foundational framework, key axioms, boundary defi
                 {activeTab === "books" && (
                   <div className="space-y-2">
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Select official Ethiopian university common freshman courses to generate full study set:
+                      Select any real PDF textbook, MoE module, or exam guide from our library to
+                      extract text and generate a study set:
                     </p>
-                    <div className="grid grid-cols-2 gap-2 max-h-48 overflow-y-auto p-1">
-                      {COMMON_ETHIOPIAN_COURSES.map((course) => (
-                        <button
-                          key={course.code}
-                          type="button"
-                          onClick={() => handleAddBook(course)}
-                          className="flex items-start gap-2.5 rounded-xl border border-slate-200 p-2.5 text-left transition hover:border-blue-500 hover:bg-blue-50/50 dark:border-slate-800 dark:hover:bg-slate-800"
-                        >
-                          <BookOpen className="size-4 shrink-0 text-blue-500 mt-0.5" />
-                          <div className="min-w-0">
-                            <p className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate">
-                              {course.name}
-                            </p>
-                            <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                              {course.code} • {course.subject}
-                            </p>
-                          </div>
-                        </button>
-                      ))}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto p-1">
+                      {curriculumPdfBooks.map((book) => {
+                        const pdfUrl = getBookPdfUrl(book);
+                        const asset = getPdfAssetByUrl(pdfUrl);
+                        const isAdding = extractingBookId === book.id;
+                        const alreadyAdded = sources.some((s) => s.url === pdfUrl);
+                        return (
+                          <button
+                            key={book.id}
+                            type="button"
+                            disabled={Boolean(extractingBookId)}
+                            onClick={() => void handleAddBook(book)}
+                            className={cn(
+                              "flex items-start gap-2.5 rounded-xl border p-2.5 text-left transition disabled:opacity-60",
+                              alreadyAdded
+                                ? "border-emerald-300 bg-emerald-50/40 dark:border-emerald-800 dark:bg-emerald-950/30"
+                                : "border-slate-200 hover:border-blue-500 hover:bg-blue-50/50 dark:border-slate-800 dark:hover:bg-slate-800",
+                            )}
+                          >
+                            {isAdding ? (
+                              <Loader2 className="size-4 shrink-0 animate-spin text-blue-600 mt-0.5" />
+                            ) : alreadyAdded ? (
+                              <Check className="size-4 shrink-0 text-emerald-600 mt-0.5" />
+                            ) : (
+                              <BookOpen className="size-4 shrink-0 text-blue-500 mt-0.5" />
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <p className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate">
+                                {book.name}
+                              </p>
+                              <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                                {book.courseCode || book.short} · {book.pages} pp
+                                {asset ? ` · ${formatPdfBytes(asset.bytes)}` : ""}
+                              </p>
+                            </div>
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
@@ -1153,9 +1221,20 @@ Comprehensive higher education foundational framework, key axioms, boundary defi
                             <p className="font-semibold text-slate-800 dark:text-slate-200 truncate">
                               {s.title}
                             </p>
-                            <span className="rounded-sm bg-slate-200 px-1 py-0.2 text-[9px] font-bold text-slate-600 dark:bg-slate-700 dark:text-slate-300">
-                              {s.type.toUpperCase()}
-                            </span>
+                            <div className="flex items-center gap-1.5 mt-0.5">
+                              <span className="rounded-sm bg-slate-200 px-1 py-0.2 text-[9px] font-bold text-slate-600 dark:bg-slate-700 dark:text-slate-300">
+                                {s.type.toUpperCase()}
+                              </span>
+                              {s.slideCount ? (
+                                <span className="rounded-sm bg-amber-100 dark:bg-amber-950/60 px-1 py-0.2 text-[9px] font-bold text-amber-700 dark:text-amber-300">
+                                  {s.slideCount} slides
+                                </span>
+                              ) : s.pageCount ? (
+                                <span className="rounded-sm bg-blue-100 dark:bg-blue-950/60 px-1 py-0.2 text-[9px] font-bold text-blue-700 dark:text-blue-300">
+                                  {s.pageCount} pages
+                                </span>
+                              ) : null}
+                            </div>
                           </div>
                         </div>
 

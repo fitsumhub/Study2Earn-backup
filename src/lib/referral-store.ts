@@ -1,14 +1,22 @@
+import { readRegisteredUsers } from "@/lib/auth-store";
+import { generateReferralCode, type ReferralRecord } from "@/lib/referral-data";
 import {
-  generateReferralCode,
-  REFERRAL_FRIEND_BONUS,
-  REFERRAL_SIGNUP_XP,
-  type ReferralRecord,
-} from "@/lib/referral-data";
+  appendReferralAward,
+  appendReferralLedger,
+  canUserRefer,
+  evaluateReferralCounting,
+  updateReferralLedgerEntry,
+  readReferralControl,
+  removeReferralLedgerEntry,
+  type ReferralLedgerEntry,
+} from "@/lib/referral-control-store";
 
 export type ReferralStore = {
   code: string;
   referrals: ReferralRecord[];
   tierBonusesClaimed: number[];
+  /** XP handed out by an admin (rank rewards / manual bonuses). */
+  adminBonusXp?: number;
 };
 
 const STORAGE_PREFIX = "study2earn-referrals:";
@@ -76,16 +84,17 @@ export function subscribeReferrals(cb: () => void) {
 }
 
 /**
- * Credits the referral signup bonus to whichever real account owns this
- * code. Returns the new account's own signup bonus if the code resolved to
- * a real, distinct account, or `null` if the code is unknown/self-referral
- * (in which case no XP is credited anywhere).
+ * Credits a referral automatically (no approval step) to whichever real
+ * account owns this code. Returns the new account's signup bonus, or `null`
+ * if the code is unknown, self-referral, or the program/referrer is switched
+ * off by an admin (in which case no XP is credited anywhere).
  */
 export function recordReferralSignup(
   referralCode: string,
   friendName: string,
   friendUniversity: string,
   newAccountId: string,
+  friendEmail?: string,
 ): number | null {
   const code = referralCode.trim().toUpperCase();
   if (!code) return null;
@@ -93,14 +102,22 @@ export function recordReferralSignup(
   const ownerId = resolveOwnerIdByCode(code);
   if (!ownerId || ownerId === newAccountId) return null;
 
+  const control = readReferralControl();
+  if (!canUserRefer(ownerId, control)) return null;
+
+  const verdict = evaluateReferralCounting(ownerId, friendEmail, newAccountId, control);
+  const credited = verdict.counted ? control.referrerXp : 0;
+  const owner = readRegisteredUsers().find((u) => u.id === ownerId);
   const store = readReferralStore(ownerId);
+  const now = Date.now();
+  const id = `ref-${now}`;
   const entry: ReferralRecord = {
-    id: `ref-${Date.now()}`,
+    id,
     name: friendName.trim() || "New student",
     university: friendUniversity.trim() || "Unknown university",
-    status: "signed_up",
-    xpEarned: REFERRAL_SIGNUP_XP,
-    date: new Date().toLocaleDateString("en-US", {
+    status: verdict.counted ? "completed" : "signed_up",
+    xpEarned: credited,
+    date: new Date(now).toLocaleDateString("en-US", {
       month: "short",
       day: "numeric",
       year: "numeric",
@@ -112,5 +129,65 @@ export function recordReferralSignup(
     referrals: [entry, ...store.referrals],
   });
 
-  return REFERRAL_FRIEND_BONUS;
+  const ledgerEntry: ReferralLedgerEntry = {
+    id,
+    referrerId: ownerId,
+    referrerName: owner?.name ?? ownerId,
+    referredId: newAccountId,
+    referredName: entry.name,
+    university: entry.university,
+    ts: now,
+    xp: credited,
+    counted: verdict.counted,
+    reason: verdict.reason,
+    referredEmail: friendEmail?.trim() || undefined,
+    referrerCode: code,
+  };
+  appendReferralLedger(ledgerEntry);
+
+  return verdict.counted ? control.friendBonusXp : null;
+}
+
+/** Admin: remove a credited referral and take its XP back from the referrer. */
+export function revokeReferral(entry: ReferralLedgerEntry) {
+  const store = readReferralStore(entry.referrerId);
+  writeReferralStore(entry.referrerId, {
+    ...store,
+    referrals: store.referrals.filter((r) => r.id !== entry.id),
+  });
+  removeReferralLedgerEntry(entry.id);
+}
+
+/** Admin: hand a user bonus XP (rank reward or manual). Recorded in award history. */
+export function grantReferralBonus(userId: string, xp: number, reason: string) {
+  if (!userId || !Number.isFinite(xp) || xp === 0) return;
+  const user = readRegisteredUsers().find((u) => u.id === userId);
+  const store = readReferralStore(userId);
+  writeReferralStore(userId, { ...store, adminBonusXp: (store.adminBonusXp ?? 0) + xp });
+  appendReferralAward({
+    id: `aw-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    userId,
+    userName: user?.name ?? userId,
+    xp,
+    reason,
+    ts: Date.now(),
+  });
+}
+
+/** Admin: stop or resume counting a single referral (adjusts the referrer's XP and tiers). */
+export function setReferralCounted(entry: ReferralLedgerEntry, counted: boolean) {
+  if (entry.counted === counted) return;
+  const xp = counted ? readReferralControl().referrerXp : 0;
+  const store = readReferralStore(entry.referrerId);
+  writeReferralStore(entry.referrerId, {
+    ...store,
+    referrals: store.referrals.map((r) =>
+      r.id === entry.id ? { ...r, status: counted ? "completed" : "signed_up", xpEarned: xp } : r,
+    ),
+  });
+  updateReferralLedgerEntry(entry.id, {
+    counted,
+    xp,
+    reason: counted ? undefined : "Counting stopped by admin",
+  });
 }

@@ -48,7 +48,7 @@ export function RecentSessions({
           No recent study sessions yet
         </h3>
         <p className="mt-1 text-xs text-slate-400">
-          Generate a study pack or ask Studley AI a question to start your study log.
+          Generate a study pack or ask Study2Earn AI Tutor a question to start your study log.
         </p>
       </div>
     );

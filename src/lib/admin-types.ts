@@ -4,9 +4,13 @@ export type AdminSection =
   | "content"
   | "categories"
   | "siteContent"
+  | "blog"
+  | "pastExams"
   | "exams"
   | "aiStudy"
   | "rewards"
+  | "frames"
+  | "certificates"
   | "ads"
   | "integrations"
   | "withdrawals"
@@ -14,6 +18,7 @@ export type AdminSection =
   | "analytics"
   | "moderation"
   | "settings"
+  | "appearance"
   | "tests";
 
 export type UserStatus = "active" | "pending" | "suspended";
@@ -66,6 +71,8 @@ export type AdminExam = {
   description: string;
   passScore: number;
   xpReward: number;
+  etbReward?: number;
+  badge?: string;
   questionBank: AdminExamQuestion[];
   attempts: number;
 };
@@ -81,16 +88,10 @@ export type AdminReward = {
   description?: string;
 };
 
-export type AdminContentChapter = {
-  title: string;
-  pages: number;
-};
-
 export type AdminContent = {
   id: string;
   name: string;
   short: string;
-  chapters: number;
   students: string;
   synced: boolean;
   published: boolean;
@@ -100,8 +101,6 @@ export type AdminContent = {
   pages: number;
   /** Optional cover image (URL or local: pointer). */
   coverUrl?: string;
-  /** Optional custom chapter breakdown */
-  chapterList?: AdminContentChapter[];
 };
 
 export type ModerationFlag = {
@@ -150,7 +149,7 @@ export type EditEntity =
 export const sectionMeta: Record<AdminSection, { title: string; description: string }> = {
   overview: {
     title: "Platform Overview",
-    description: "Real-time insights across Ethiopian universities — June 14, 2026",
+    description: "Real-time telemetry across Ethiopian partner universities",
   },
   students: {
     title: "Student Management",
@@ -174,11 +173,32 @@ export const sectionMeta: Record<AdminSection, { title: string; description: str
   },
   aiStudy: {
     title: "AI Study & AI API Engine",
-    description: "Configure AI providers, API keys, models, system prompts, test live generation, and manage study packs",
+    description:
+      "Configure AI providers, API keys, models, system prompts, test live generation, and manage study packs",
   },
   rewards: {
-    title: "Rewards Catalog",
-    description: "XP redemption items and partner offers",
+    title: "Rewards Hub & Economy Control",
+    description:
+      "Full control over /rewards visibility, XP conversion rates, catalog items, badges, student claims, payouts, and grand prizes",
+  },
+  frames: {
+    title: "3D Profile Frames & Price Controller",
+    description:
+      "Manage collectible frames, adjust XP prices with ETB conversion, toggle active tiers, and mint new frames",
+  },
+  blog: {
+    title: "Blog & Articles",
+    description: "Write, schedule, and moderate articles featured alongside Past Papers in /blog",
+  },
+  pastExams: {
+    title: "Past Papers (Blog Archive)",
+    description:
+      "Review student-uploaded past exam papers published directly into /blog?tab=papers",
+  },
+  certificates: {
+    title: "Certificates & Accreditation Controller",
+    description:
+      "Control global certificate issuance, toggle specific credentials ON/OFF, and edit milestone requirements",
   },
   ads: {
     title: "Sponsor Ads",
@@ -201,12 +221,17 @@ export const sectionMeta: Record<AdminSection, { title: string; description: str
     description: "Engagement trends and subject performance",
   },
   moderation: {
-    title: "Moderation & Integrity",
-    description: "Anti-abuse rules, integrity flags, and the report queue",
+    title: "Anti-Cheating & Exam Proctoring Control Center",
+    description:
+      "Live exam surveillance, automated violation traps, clipboard protection, and syndicate fraud defense",
   },
   settings: {
     title: "Platform Settings",
     description: "Configure notifications, limits, and defaults",
+  },
+  appearance: {
+    title: "Theme Management",
+    description: "Appearance for the whole platform: themes, seasonal schedules and history",
   },
   tests: {
     title: "System Tests",

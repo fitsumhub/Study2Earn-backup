@@ -1,90 +1,108 @@
 /**
- * Server functions for admin API configuration management.
- * These run on the server and have access to the filesystem for persistence.
+ * Server functions for the admin's AI provider manager. They never return a key.
+ * The logic lives in ai-providers-admin.server.ts.
  */
 
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
-const ProviderSettingsSchema = z.object({
-  apiKey: z.string(),
-  model: z.string(),
-  baseUrl: z.string().optional(),
-  enabled: z.boolean().optional(),
+const id = z.string().max(20);
+const probe = z.object({
+  id,
+  apiKey: z.string().max(400).optional(),
+  baseUrl: z.string().max(400).optional(),
+  model: z.string().max(200).optional(),
 });
 
-const SaveAdminApiConfigSchema = z.object({
-  activeProvider: z.string(),
-  aiEnabled: z.boolean(),
-  providers: z.object({
-    gemini: ProviderSettingsSchema,
-    openai: ProviderSettingsSchema,
-    anthropic: ProviderSettingsSchema,
-    deepseek: ProviderSettingsSchema,
-    groq: ProviderSettingsSchema,
-    custom: ProviderSettingsSchema,
-  }),
+const admin = () => import("../ai-providers-admin.server");
+
+async function assertAdmin() {
+  const { getRequest } = await import("@tanstack/react-start/server");
+  const { ctxFromRequest, requirePerm } = await import("../../server/auth/ctx.server");
+  const ctx = await ctxFromRequest(getRequest());
+  requirePerm(ctx, "settings.manage");
+  return ctx;
+}
+
+export const getAiProvidersFn = createServerFn({ method: "POST" }).handler(async () => {
+  await assertAdmin();
+  const { listAiProviders } = await admin();
+  const view = listAiProviders();
+  try {
+    const { getAiStudyPolicy } = await import("../../server/services/ai-study.server");
+    const policy = await getAiStudyPolicy();
+    return { ...view, aiEnabled: view.aiEnabled && policy.aiEnabled };
+  } catch {
+    return view;
+  }
 });
 
-/** Save admin API configuration to server-side persistent storage */
-export const saveAdminApiConfigFn = createServerFn({ method: "POST" })
-  .validator(SaveAdminApiConfigSchema)
+export const saveAiProviderFn = createServerFn({ method: "POST" })
+  .validator(
+    probe.extend({
+      enabled: z.boolean().optional(),
+      rpm: z.number().int().min(0).max(10_000).optional(),
+      makePrimary: z.boolean().optional(),
+    }),
+  )
   .handler(async ({ data }) => {
-    const { writeAdminApiConfig, readAdminApiConfig } = await import("../admin-api-config.server");
-    const existing = readAdminApiConfig();
-    writeAdminApiConfig({
-      ...existing,
-      activeProvider: data.activeProvider,
-      aiEnabled: data.aiEnabled,
-      providers: data.providers,
-      updatedAt: new Date().toISOString(),
-    });
-    return { ok: true, message: "API configuration saved successfully." };
+    await assertAdmin();
+    const { saveAiProvider, listAiProviders } = await admin();
+    saveAiProvider(data);
+    return listAiProviders();
   });
 
-/** Load admin API configuration from server-side persistent storage */
-export const loadAdminApiConfigFn = createServerFn({ method: "POST" }).handler(async () => {
-  const { readAdminApiConfig } = await import("../admin-api-config.server");
-  const config = readAdminApiConfig();
-  // Mask API keys: only return the first 8 chars + asterisks for security
-  const masked = {
-    ...config,
-    providers: Object.fromEntries(
-      Object.entries(config.providers).map(([id, settings]) => [
-        id,
-        {
-          ...settings,
-          apiKey: settings.apiKey
-            ? settings.apiKey.slice(0, 8) + "•".repeat(Math.max(0, settings.apiKey.length - 8))
-            : "",
-          // We never send the raw key to the client — only masked preview
-          hasKey: settings.apiKey.length > 0,
-        },
-      ])
-    ),
-  };
-  return masked;
-});
+export const removeAiProviderFn = createServerFn({ method: "POST" })
+  .validator(z.object({ id }))
+  .handler(async ({ data }) => {
+    await assertAdmin();
+    const { removeAiProviderKey, listAiProviders } = await admin();
+    removeAiProviderKey(data.id);
+    return listAiProviders();
+  });
 
-/** Load admin API config with full keys (for internal server use only — never serialize to client) */
-export const getAdminApiStatusFn = createServerFn({ method: "POST" }).handler(async () => {
-  const { readAdminApiConfig } = await import("../admin-api-config.server");
-  const config = readAdminApiConfig();
-  return {
-    activeProvider: config.activeProvider,
-    aiEnabled: config.aiEnabled,
-    updatedAt: config.updatedAt,
-    providerStatus: Object.fromEntries(
-      Object.entries(config.providers).map(([id, s]) => [
-        id,
-        {
-          hasKey: s.apiKey.length > 0,
-          model: s.model,
-          baseUrl: s.baseUrl,
-          enabled: s.enabled,
-          keyPreview: s.apiKey ? s.apiKey.slice(0, 6) + "..." : "",
-        },
-      ])
-    ),
-  };
-});
+export const orderAiProvidersFn = createServerFn({ method: "POST" })
+  .validator(z.object({ order: z.array(id).max(20) }))
+  .handler(async ({ data }) => {
+    await assertAdmin();
+    const { orderAiProviders, listAiProviders } = await admin();
+    orderAiProviders(data.order);
+    return listAiProviders();
+  });
+
+export const saveAiSettingsFn = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      maxAttempts: z.number().int().min(1).max(5).optional(),
+      aiEnabled: z.boolean().optional(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const ctx = await assertAdmin();
+    const { saveAiSettings, listAiProviders } = await admin();
+    if (data.maxAttempts !== undefined || !import.meta.env?.PROD) {
+      saveAiSettings(data);
+    }
+    if (data.aiEnabled !== undefined && ctx.user) {
+      const { saveAiStudyPolicy } = await import("../../server/services/ai-study.server");
+      await saveAiStudyPolicy(ctx, ctx.user, { aiEnabled: data.aiEnabled }).catch(() => {});
+    }
+    const view = listAiProviders();
+    return data.aiEnabled !== undefined ? { ...view, aiEnabled: data.aiEnabled } : view;
+  });
+
+export const testAiProviderFn = createServerFn({ method: "POST" })
+  .validator(probe)
+  .handler(async ({ data }) => {
+    await assertAdmin();
+    const { testAiProvider } = await admin();
+    return testAiProvider(data);
+  });
+
+export const listAiModelsFn = createServerFn({ method: "POST" })
+  .validator(probe)
+  .handler(async ({ data }) => {
+    await assertAdmin();
+    const { listAiModels } = await admin();
+    return listAiModels(data);
+  });

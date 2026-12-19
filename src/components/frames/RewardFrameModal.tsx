@@ -7,6 +7,7 @@ import { Education3DIcon } from "@/components/frames/Education3DIcon";
 import { RarityBadge } from "@/components/frames/RarityBadge";
 import { FrameProgress } from "@/components/frames/FrameProgress";
 import { RewardFrameUnlock } from "@/components/frames/RewardFrameUnlock";
+import { frameAudio } from "@/lib/frame-audio";
 import { RARITY_META, type ProfileFrame } from "@/lib/frame-data";
 import { cn } from "@/lib/utils";
 
@@ -19,7 +20,7 @@ interface RewardFrameModalProps {
   initials: string;
   avatarUrl?: string;
   onClose: () => void;
-  onUnlock: (frame: ProfileFrame) => void;
+  onUnlock: (frame: ProfileFrame) => boolean | Promise<boolean>;
   onEquip: (frameId: string) => void;
   onUnequip?: () => void;
 }
@@ -46,9 +47,12 @@ export function RewardFrameModal({
   const isXpFrame = frame.type === "xp";
   const canAfford = isXpFrame && !!frame.price && userXp >= frame.price;
 
-  const handleUnlock = () => {
-    setUnlocking(true);
-    onUnlock(frame);
+  const handleUnlock = async () => {
+    const success = await onUnlock(frame);
+    if (success) {
+      frameAudio.playEquipFanfare();
+      setUnlocking(true);
+    }
   };
 
   const handleSkip = () => {

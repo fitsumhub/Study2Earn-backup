@@ -38,6 +38,11 @@ import { toast } from "sonner";
 import { BookCover } from "@/components/book-cover";
 import { CategoryDialog } from "@/components/admin/category-dialog";
 import {
+  AdminEmptyState,
+  AdminKpiCard,
+  AdminSectionBanner,
+} from "@/components/admin/admin-ui";
+import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -49,7 +54,6 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   DropdownMenu,
@@ -90,16 +94,26 @@ import {
   processImageFile,
   resolveMediaUrl,
   saveLocalFile,
+  saveLocalFileDurable,
   type DocumentFormat,
 } from "@/lib/media-store";
+import {
+  defaultLength,
+  extOf,
+  inspectLibraryFile,
+  LIBRARY_ACCEPT,
+  lengthLabel,
+  specOf,
+  unitOf,
+} from "@/lib/library-upload";
 import {
   generateThumbnailFromFile,
   renderAcademicCoverCanvas,
 } from "@/lib/thumbnail-generator";
 import { cn } from "@/lib/utils";
 
-type SortKey = "recent" | "name" | "students" | "chapters" | "pages";
-type FormatFilter = "all" | "pdf" | "ppt" | "doc" | "published" | "draft";
+type SortKey = "recent" | "name" | "students" | "pages";
+type FormatFilter = "all" | "pdf" | "ppt" | "doc" | "data" | "media" | "published" | "draft";
 
 /** "8.2k" / "1,240" / "0" → comparable number */
 function parseStudentCount(raw: string): number {
@@ -183,8 +197,8 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
   const [stagedTitle, setStagedTitle] = useState("");
   const [stagedShort, setStagedShort] = useState("");
   const [stagedCategory, setStagedCategory] = useState("Common");
-  const [stagedChapters, setStagedChapters] = useState("8");
   const [stagedPages, setStagedPages] = useState("120");
+  const [stagedPagesNote, setStagedPagesNote] = useState("");
   const [stagedDescription, setStagedDescription] = useState("");
   const [stagedPublish, setStagedPublish] = useState(true);
   const [stagedCoverUrl, setStagedCoverUrl] = useState<string>("");
@@ -199,13 +213,14 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
 
   const publishedCount = content.filter((c) => c.published).length;
   const draftCount = content.filter((c) => !c.published).length;
-  const totalChaptersCount = content.reduce((sum, c) => sum + (c.chapters || 0), 0);
   const totalPagesCount = content.reduce((sum, c) => sum + (c.pages || 0), 0);
 
   const materialStats = useMemo(() => {
     let pdf = 0;
     let ppt = 0;
     let doc = 0;
+    let data = 0; // spreadsheets and plain text
+    let media = 0; // images, audio, video
     let total = 0;
     for (const c of content) {
       if (c.pdfUrl) {
@@ -214,13 +229,25 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
         if (fmt === "pdf") pdf++;
         else if (fmt === "ppt") ppt++;
         else if (fmt === "doc") doc++;
+        else if (fmt === "sheet" || fmt === "text") data++;
+        else if (fmt === "image" || fmt === "audio" || fmt === "video") media++;
       }
     }
-    return { pdf, ppt, doc, total };
+    return { pdf, ppt, doc, data, media, total };
   }, [content]);
 
   // Stage File Handler with Auto Thumbnail Extraction
   const handleStageFile = async (file: File) => {
+    // Check the file itself before staging anything: type, size, empty, content vs extension,
+    // damaged or password-protected. Also reads the real page / slide count.
+    let info: Awaited<ReturnType<typeof inspectLibraryFile>>;
+    try {
+      info = await inspectLibraryFile(file);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "That file could not be read.");
+      if (directFileInputRef.current) directFileInputRef.current.value = "";
+      return;
+    }
     const fmt = getDocumentFormat(file.name);
     const title = formatTitleFromFilename(file.name);
     const guessed = guessCategory(title, categoryNames);
@@ -231,8 +258,20 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
     setStagedTitle(title);
     setStagedShort(words || "Course");
     setStagedCategory(guessed);
-    setStagedChapters(fmt === "ppt" ? "12" : "8");
-    setStagedPages(fmt === "ppt" ? "36" : "160");
+    if (info.pages != null) {
+      setStagedPages(String(info.pages));
+      const length = lengthLabel(info.format, info.pages);
+      setStagedPagesNote(
+        info.estimated
+          ? `Estimated from the word count — ${length}${info.detail ? ` (${info.detail})` : ""}; this format has no fixed page count.`
+          : `Read from the file: ${length}${info.detail ? ` (${info.detail})` : ""}.`,
+      );
+    } else {
+      setStagedPages(String(defaultLength(info.pagesKind)));
+      setStagedPagesNote(
+        `This format does not expose its length — enter the real number of ${info.pagesKind}.`,
+      );
+    }
     setStagedDescription(`Official courseware & syllabus material for ${title}.`);
     setStagedPublish(true);
 
@@ -307,9 +346,8 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
 
     try {
       setUploadProgressPct(60);
-      const { dataUrl, format, size } = await processDocumentFile(stagedFile);
-      const kind = format === "ppt" ? "ppt" : format === "doc" ? "doc" : "pdf";
-      const saved = saveLocalFile(kind, dataUrl);
+      const { dataUrl, kind, size, ext: fileExt } = await processDocumentFile(stagedFile);
+      const saved = await saveLocalFileDurable(kind, dataUrl);
 
       if (!saved.ok) {
         toast.error(saved.error);
@@ -330,20 +368,11 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
 
       setUploadProgressPct(90);
 
-      const chCount = Math.max(1, parseInt(stagedChapters, 10) || 8);
       const pCount = Math.max(1, parseInt(stagedPages, 10) || 120);
-      const avgP = Math.max(1, Math.ceil(pCount / chCount));
-
-      const chapterList = Array.from({ length: chCount }, (_, i) => ({
-        title: `Chapter ${i + 1}: ${stagedTitle} Part ${i + 1}`,
-        pages: avgP,
-        done: false,
-      }));
 
       const newContentData: ContentFormData = {
         name: stagedTitle.trim(),
         short: stagedShort.trim() || stagedTitle.slice(0, 15),
-        chapters: String(chCount),
         students: "0",
         pages: String(pCount),
         category: stagedCategory || "Common",
@@ -352,14 +381,13 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
         coverUrl: finalCoverUrl,
         synced: true,
         published: stagedPublish,
-        chapterList,
       };
 
       uploadContent(newContentData);
       setUploadProgressPct(100);
 
       toast.success(`"${stagedTitle}" published successfully to /library!`, {
-        description: `${stagedFormat.toUpperCase()} · ${fileSizeLabel(size)} · ${chCount} chapters`,
+        description: `${fileExt.toUpperCase()} · ${fileSizeLabel(size)} · ${lengthLabel(stagedFormat, pCount)}`,
         action: {
           label: "View in /library",
           onClick: () => window.open("/library", "_blank"),
@@ -393,6 +421,12 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
         matchesFormat = getDocumentFormat(item.pdfUrl) === "ppt";
       } else if (formatFilter === "doc") {
         matchesFormat = getDocumentFormat(item.pdfUrl) === "doc";
+      } else if (formatFilter === "data") {
+        const f = getDocumentFormat(item.pdfUrl);
+        matchesFormat = f === "sheet" || f === "text";
+      } else if (formatFilter === "media") {
+        const f = getDocumentFormat(item.pdfUrl);
+        matchesFormat = f === "image" || f === "audio" || f === "video";
       } else if (formatFilter === "published") {
         matchesFormat = !!item.published;
       } else if (formatFilter === "draft") {
@@ -415,7 +449,6 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
     if (sortBy === "name") sorted.sort((a, b) => a.name.localeCompare(b.name));
     else if (sortBy === "students")
       sorted.sort((a, b) => parseStudentCount(b.students) - parseStudentCount(a.students));
-    else if (sortBy === "chapters") sorted.sort((a, b) => b.chapters - a.chapters);
     else if (sortBy === "pages") sorted.sort((a, b) => (b.pages || 0) - (a.pages || 0));
     return sorted;
   }, [content, search, catFilter, formatFilter, sortBy]);
@@ -486,7 +519,7 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
       <input
         ref={directFileInputRef}
         type="file"
-        accept=".pdf,.ppt,.pptx,.doc,.docx,.epub,.txt,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        accept={LIBRARY_ACCEPT}
         className="hidden"
         onChange={(e) => {
           const f = e.target.files?.[0];
@@ -494,53 +527,42 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
         }}
       />
 
-      {/* ── Top Hero Banner with Direct Library Links ── */}
-      <div className="rounded-2xl border border-slate-200/90 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 p-6 text-white shadow-lg relative overflow-hidden">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,_rgba(99,102,241,0.25)_0%,_transparent_60%)]" />
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 border border-emerald-400/30 px-3 py-0.5 text-xs font-bold text-emerald-300">
-                <span className="size-2 rounded-full bg-emerald-400 animate-pulse" />
-                Live Sync Active with /library
-              </span>
-              <span className="text-white/40">·</span>
-              <span className="text-xs text-white/70">
-                Supports PDF Textbooks, PPT Slides, Word DOCs
-              </span>
-            </div>
-            <h1 className="font-serif text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
-              Library CMS Studio & Courseware Engine
-            </h1>
-            <p className="text-xs sm:text-sm text-white/60 max-w-2xl">
-              Publish university textbooks, lecture slide presentations, and academic notes directly
-              to Ethiopian students. Every upload is immediately available in the reading environment.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+      {/* ── Top Executive Navy Banner with Direct Library Links ── */}
+      <AdminSectionBanner
+        variant="navy"
+        eyebrow="Live Sync Active with /library"
+        eyebrowIcon={BookOpen}
+        title="Library CMS Studio & Courseware Engine"
+        description="Publish university textbooks, lecture slide presentations, and academic notes directly to Ethiopian students. Every upload is immediately available in the reading environment."
+        badges={
+          <span className="text-xs text-slate-300">
+            PDF, slides, Word, sheets, text, images, audio &amp; video
+          </span>
+        }
+        actions={
+          <>
             <Button
               type="button"
               variant="outline"
               size="sm"
               onClick={() => window.open("/library", "_blank")}
-              className="bg-white/10 hover:bg-white/20 text-white border-white/20 text-xs font-semibold h-9 rounded-xl backdrop-blur transition cursor-pointer"
+              className="h-9 rounded-xl border-white/20 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold backdrop-blur transition cursor-pointer"
             >
-              <ExternalLink className="size-3.5 mr-1.5 text-amber-400" />
+              <ExternalLink className="size-3.5 mr-1.5 text-sky-300" />
               Visit Student Library (/library)
             </Button>
             <Button
               type="button"
               size="sm"
               onClick={() => openQuickAction("uploadContent")}
-              className="bg-brand-gold hover:bg-brand-gold/90 text-slate-950 text-xs font-bold h-9 rounded-xl shadow-md transition cursor-pointer"
+              className="h-9 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:brightness-110 text-white text-xs font-semibold shadow-sm transition cursor-pointer"
             >
               <Plus className="size-4 mr-1" />
               New Book / Courseware
             </Button>
-          </div>
-        </div>
-      </div>
+          </>
+        }
+      />
 
       {/* ── CMS Drag & Drop Ingestion Studio ── */}
       <div
@@ -556,61 +578,65 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
           if (f) handleStageFile(f);
         }}
         className={cn(
-          "relative rounded-2xl border-2 border-dashed p-6 transition-all duration-200 bg-white dark:bg-slate-900 shadow-sm",
+          "admin-3d-card relative rounded-2xl border-2 border-dashed p-6 transition-all duration-200 bg-card",
           isDragOver
-            ? "border-indigo-500 bg-indigo-50/50 dark:bg-indigo-950/20 scale-[1.005]"
-            : "border-slate-200 dark:border-slate-800 hover:border-slate-300",
+            ? "border-sky-500 bg-sky-500/5 scale-[1.005]"
+            : "border-border hover:border-sky-500/40",
         )}
       >
         {!stagedFile ? (
-          <div className="flex flex-col items-center justify-center text-center py-4">
+          <div className="flex flex-col items-center justify-center text-center py-3">
             <div className="flex items-center gap-2 mb-3">
-              <span className="flex size-10 items-center justify-center rounded-xl bg-red-50 text-red-600 border border-red-200">
+              <span className="flex size-10 items-center justify-center rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20">
                 <FileText className="size-5" />
               </span>
-              <span className="flex size-10 items-center justify-center rounded-xl bg-amber-50 text-amber-600 border border-amber-200">
+              <span className="flex size-10 items-center justify-center rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
                 <Presentation className="size-5" />
               </span>
-              <span className="flex size-10 items-center justify-center rounded-xl bg-blue-50 text-blue-600 border border-blue-200">
+              <span className="flex size-10 items-center justify-center rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20">
                 <FileText className="size-5" />
               </span>
             </div>
 
             <h3 className="font-serif text-base sm:text-lg font-bold text-slate-900 dark:text-white">
-              Drag & Drop PDF, PPT, DOC or Click to Upload
+              Drag &amp; Drop a study file, or Select File to Upload
             </h3>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 max-w-md">
-              Drop courseware files directly into the CMS studio. Auto-detects format, extracts course
-              title, generates chapter structure, and instantly syncs with /library.
+              Drop courseware files directly into the CMS studio. Every file is checked by its real
+              contents, its length (pages, slides, sheets or minutes) is read from the file, and it
+              syncs with /library. Programs, scripts and web pages are never accepted.
             </p>
 
             <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
               <Button
                 type="button"
                 onClick={() => directFileInputRef.current?.click()}
-                className="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs h-9 rounded-xl shadow-sm cursor-pointer"
+                className="bg-gradient-to-r from-sky-600 to-blue-600 hover:brightness-110 text-white font-semibold text-xs h-9 rounded-xl shadow-sm cursor-pointer"
               >
                 <FileUp className="size-4 mr-1.5" />
                 Select File from Computer
               </Button>
-              <span className="text-xs text-slate-400">or</span>
               <Button
                 type="button"
                 variant="outline"
                 onClick={() => openQuickAction("uploadContent")}
-                className="text-xs h-9 rounded-xl font-semibold border-slate-200 dark:border-slate-700 cursor-pointer"
+                className="text-xs h-9 rounded-xl font-semibold border-border bg-card cursor-pointer"
               >
-                <SlidersHorizontal className="size-3.5 mr-1.5" />
-                Open Detailed Upload Form
+                <SlidersHorizontal className="size-3.5 mr-1.5 text-sky-600 dark:text-sky-400" />
+                Detailed Upload Form
               </Button>
             </div>
 
-            <div className="mt-3 flex items-center gap-4 text-[11px] text-slate-400 font-mono">
-              <span>📕 PDF (up to 50MB)</span>
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-3 text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+              <span>PDF · PPT/PPTX · DOC/DOCX · EPUB</span>
               <span>·</span>
-              <span>📊 PPT / PPTX Slides</span>
+              <span>XLSX · XLS · CSV · TXT · MD</span>
               <span>·</span>
-              <span>📝 Word DOC / DOCX</span>
+              <span>PNG · JPG · GIF · WebP</span>
+              <span>·</span>
+              <span>MP3 · M4A · WAV · MP4 · WebM</span>
+              <span>·</span>
+              <span>up to 50 MB</span>
             </div>
           </div>
         ) : (
@@ -620,13 +646,11 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
               <div className="flex items-center gap-2.5">
                 <span
                   className={cn(
-                    "flex size-10 shrink-0 items-center justify-center rounded-xl font-bold text-xs border shadow-2xs",
-                    stagedFormat === "pdf" && "bg-red-50 text-red-700 border-red-200",
-                    stagedFormat === "ppt" && "bg-amber-50 text-amber-700 border-amber-200",
-                    stagedFormat === "doc" && "bg-blue-50 text-blue-700 border-blue-200",
+                    "flex size-10 shrink-0 items-center justify-center rounded-xl font-bold text-[10px] border shadow-2xs",
+                    specOf(stagedFormat)?.badgeClass ?? "bg-slate-100 text-slate-700 border-slate-300",
                   )}
                 >
-                  {stagedFormat.toUpperCase()}
+                  {extOf(stagedFile.name).toUpperCase().slice(0, 4)}
                 </span>
                 <div>
                   <p className="text-xs font-bold text-slate-900 dark:text-white truncate max-w-md">
@@ -663,7 +687,7 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
                         : "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/30 dark:text-emerald-400",
                     )}
                   >
-                    {coverSourceType === "auto" ? "⚡ Auto From File" : "📷 Custom Upload"}
+                    {coverSourceType === "auto" ? "Auto From File" : "Custom Upload"}
                   </Badge>
                 </div>
 
@@ -689,7 +713,11 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
                   {coverSourceType === "auto"
                     ? stagedFormat === "pdf"
                       ? "Extracted automatically from PDF Page 1 or generated syllabus cover."
-                      : `Themed academic cover synthesized for ${stagedFormat.toUpperCase()}.`
+                      : stagedFormat === "image"
+                        ? "Scaled down from the image itself."
+                        : stagedFormat === "video"
+                          ? "Taken from a frame of the video."
+                          : `Themed academic cover synthesized for ${(specOf(stagedFormat)?.label ?? stagedFormat).toUpperCase()}.`
                     : "Custom uploaded thumbnail cover."}
                 </p>
 
@@ -787,19 +815,12 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
                     </Select>
                   </div>
 
-                  <div className="space-y-1">
-                    <Label className="text-xs font-semibold">Chapters / Slides Count</Label>
-                    <Input
-                      type="number"
-                      min={1}
-                      value={stagedChapters}
-                      onChange={(e) => setStagedChapters(e.target.value)}
-                      className="h-9 text-xs"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <Label className="text-xs font-semibold">Estimated Pages</Label>
+                  <div className="sm:col-span-2 space-y-1">
+                    <Label className="text-xs font-semibold">
+                      {unitOf(stagedFormat) === "minutes"
+                        ? "Length (minutes)"
+                        : unitOf(stagedFormat).replace(/^./, (c) => c.toUpperCase())}
+                    </Label>
                     <Input
                       type="number"
                       min={1}
@@ -807,6 +828,9 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
                       onChange={(e) => setStagedPages(e.target.value)}
                       className="h-9 text-xs"
                     />
+                    {stagedPagesNote && (
+                      <p className="text-[11px] text-muted-foreground">{stagedPagesNote}</p>
+                    )}
                   </div>
 
                   <div className="sm:col-span-2 space-y-1">
@@ -887,85 +911,34 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
 
       {/* ── Stats Cards ── */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card className="shadow-xs border-slate-200/80 dark:border-slate-800">
-          <CardContent className="flex items-center gap-4 p-5">
-            <div className="flex size-11 items-center justify-center rounded-xl bg-brand-navy/5 text-brand-navy dark:bg-brand-navy/20 dark:text-indigo-400">
-              <BookOpen className="size-5" />
-            </div>
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Total Materials
-              </p>
-              <div className="flex items-baseline gap-2">
-                <p className="font-serif text-2xl font-bold text-slate-900 dark:text-white">
-                  {content.length}
-                </p>
-                <span className="text-[11px] text-muted-foreground">
-                  ({totalChaptersCount} ch · {totalPagesCount} pg)
-                </span>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="shadow-xs border-slate-200/80 dark:border-slate-800">
-          <CardContent className="flex items-center gap-4 p-5">
-            <div className="flex size-11 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400">
-              <Check className="size-5" />
-            </div>
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Published Active
-              </p>
-              <div className="flex items-baseline gap-2">
-                <p className="font-serif text-2xl font-bold text-slate-900 dark:text-white">
-                  {publishedCount}
-                </p>
-                <span className="text-[11px] text-emerald-600 font-medium">In /library</span>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="shadow-xs border-slate-200/80 dark:border-slate-800">
-          <CardContent className="flex items-center gap-4 p-5">
-            <div className="flex size-11 items-center justify-center rounded-xl bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400">
-              <Presentation className="size-5" />
-            </div>
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                PPT Slide Decks
-              </p>
-              <div className="flex items-baseline gap-2">
-                <p className="font-serif text-2xl font-bold text-slate-900 dark:text-white">
-                  {materialStats.ppt}
-                </p>
-                <span className="text-[11px] text-amber-600 font-medium">Presentation format</span>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="shadow-xs border-slate-200/80 dark:border-slate-800">
-          <CardContent className="flex items-center gap-4 p-5">
-            <div className="flex size-11 items-center justify-center rounded-xl bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-400">
-              <FileText className="size-5" />
-            </div>
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                PDF & Word DOCs
-              </p>
-              <div className="flex items-baseline gap-2">
-                <p className="font-serif text-2xl font-bold text-slate-900 dark:text-white">
-                  {materialStats.pdf + materialStats.doc}
-                </p>
-                <span className="text-[11px] text-blue-600 font-medium">
-                  {materialStats.pdf} PDF · {materialStats.doc} DOC
-                </span>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+        <AdminKpiCard
+          label="Total Materials"
+          value={content.length}
+          sub={`${totalPagesCount.toLocaleString()} pages total`}
+          icon={BookOpen}
+          accent="blue"
+        />
+        <AdminKpiCard
+          label="Published Active"
+          value={publishedCount}
+          sub="Live in /library"
+          icon={Check}
+          accent="emerald"
+        />
+        <AdminKpiCard
+          label="PPT Slide Decks"
+          value={materialStats.ppt}
+          sub="Presentation format"
+          icon={Presentation}
+          accent="amber"
+        />
+        <AdminKpiCard
+          label="PDF & Word DOCs"
+          value={materialStats.pdf + materialStats.doc}
+          sub={`${materialStats.pdf} PDF · ${materialStats.doc} DOC · ${materialStats.data + materialStats.media} other`}
+          icon={FileText}
+          accent="violet"
+        />
       </div>
 
       {/* ── Main Controls & Toolbar ── */}
@@ -977,13 +950,14 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
             placeholder="Search title, code, format, category…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="pl-9 pr-8 bg-white dark:bg-slate-900 h-9 text-xs"
+            className="pl-9 pr-8 bg-card border-border h-9 text-xs"
           />
           {search && (
             <button
               type="button"
               onClick={() => setSearch("")}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+              aria-label="Clear search"
               title="Clear search"
             >
               <X className="size-3.5" />
@@ -995,7 +969,7 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
         <div className="flex flex-wrap items-center gap-2">
           {/* Sort By */}
           <Select value={sortBy} onValueChange={(v) => setSortBy(v as SortKey)}>
-            <SelectTrigger className="w-[155px] bg-white dark:bg-slate-900 h-9 text-xs" aria-label="Sort books">
+            <SelectTrigger className="w-[165px] bg-card border-border h-9 text-xs" aria-label="Sort books">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -1008,9 +982,6 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
               <SelectItem value="students" className="text-xs">
                 <Users className="size-3.5 inline mr-1" /> Most students
               </SelectItem>
-              <SelectItem value="chapters" className="text-xs">
-                <BookOpen className="size-3.5 inline mr-1" /> Most chapters
-              </SelectItem>
               <SelectItem value="pages" className="text-xs">
                 <FileText className="size-3.5 inline mr-1" /> Most pages
               </SelectItem>
@@ -1018,16 +989,16 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
           </Select>
 
           {/* View mode toggle */}
-          <div className="flex rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xs h-9 p-0.5">
+          <div className="flex rounded-xl border border-border bg-card h-9 p-0.5">
             <button
               type="button"
               title="Table view"
               onClick={() => setViewMode("table")}
               className={cn(
-                "flex items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold transition cursor-pointer",
+                "flex items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition cursor-pointer focus-visible:rounded-lg",
                 viewMode === "table"
-                  ? "bg-slate-900 dark:bg-slate-700 text-white"
-                  : "text-slate-600 dark:text-slate-300 hover:bg-slate-100",
+                  ? "bg-gradient-to-r from-sky-600 to-blue-600 text-white shadow-xs"
+                  : "text-slate-600 dark:text-slate-300 hover:bg-muted",
               )}
             >
               <Table2 className="size-3.5" /> Table
@@ -1037,10 +1008,10 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
               title="Grid view"
               onClick={() => setViewMode("grid")}
               className={cn(
-                "flex items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold transition cursor-pointer",
+                "flex items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition cursor-pointer focus-visible:rounded-lg",
                 viewMode === "grid"
-                  ? "bg-slate-900 dark:bg-slate-700 text-white"
-                  : "text-slate-600 dark:text-slate-300 hover:bg-slate-100",
+                  ? "bg-gradient-to-r from-sky-600 to-blue-600 text-white shadow-xs"
+                  : "text-slate-600 dark:text-slate-300 hover:bg-muted",
               )}
             >
               <LayoutGrid className="size-3.5" /> Grid
@@ -1050,8 +1021,8 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
           {/* Catalog Data Transfer (Export / Import) */}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="sm" className="h-9 gap-1.5 bg-white dark:bg-slate-900 text-xs font-semibold cursor-pointer">
-                <Download className="size-3.5" />
+              <Button variant="outline" size="sm" className="h-9 gap-1.5 border-border bg-card text-xs font-semibold cursor-pointer rounded-xl">
+                <Download className="size-3.5 text-sky-600 dark:text-sky-400" />
                 Backup JSON
               </Button>
             </DropdownMenuTrigger>
@@ -1070,7 +1041,7 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
           {/* Primary Create Button */}
           <Button
             size="sm"
-            className="h-9 gap-1.5 shadow-xs text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg cursor-pointer"
+            className="h-9 gap-1.5 shadow-sm text-xs font-semibold bg-gradient-to-r from-sky-600 to-blue-600 hover:brightness-110 text-white rounded-xl cursor-pointer"
             onClick={() => openQuickAction("uploadContent")}
           >
             <Plus className="size-4" />
@@ -1080,29 +1051,31 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
       </div>
 
       {/* ── Format Tabs & Category Pills ── */}
-      <div className="flex flex-col gap-2.5 rounded-xl border border-slate-200/70 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 shadow-2xs">
+      <div className="admin-3d-card flex flex-col gap-2.5 rounded-2xl bg-card p-3.5">
         {/* Format Filter Tabs */}
-        <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-100 dark:border-slate-800 pb-2.5">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mr-1">
+        <div className="flex flex-wrap items-center gap-1.5 border-b border-border pb-2.5">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mr-1">
             Format:
           </span>
           {[
-            { id: "all", label: `All (${content.length})`, bg: "bg-slate-900 text-white dark:bg-slate-700" },
-            { id: "pdf", label: `📕 PDF (${materialStats.pdf})`, bg: "bg-red-600 text-white" },
-            { id: "ppt", label: `📊 PPT Slides (${materialStats.ppt})`, bg: "bg-amber-600 text-white" },
-            { id: "doc", label: `📝 Word DOC (${materialStats.doc})`, bg: "bg-blue-600 text-white" },
-            { id: "published", label: `✅ Published (${publishedCount})`, bg: "bg-emerald-700 text-white" },
-            { id: "draft", label: `⏸️ Drafts (${draftCount})`, bg: "bg-slate-700 text-white" },
+            { id: "all", label: `All (${content.length})`, bg: "bg-gradient-to-r from-sky-600 to-blue-600 text-white shadow-xs" },
+            { id: "pdf", label: `PDF (${materialStats.pdf})`, bg: "bg-rose-600 text-white" },
+            { id: "ppt", label: `PPT Slides (${materialStats.ppt})`, bg: "bg-amber-600 text-white" },
+            { id: "doc", label: `Word DOC (${materialStats.doc})`, bg: "bg-blue-600 text-white" },
+            { id: "data", label: `Sheets & Text (${materialStats.data})`, bg: "bg-emerald-600 text-white" },
+            { id: "media", label: `Images, Audio & Video (${materialStats.media})`, bg: "bg-indigo-600 text-white" },
+            { id: "published", label: `Published (${publishedCount})`, bg: "bg-emerald-600 text-white" },
+            { id: "draft", label: `Drafts (${draftCount})`, bg: "bg-slate-700 text-white" },
           ].map((tab) => (
             <button
               key={tab.id}
               type="button"
               onClick={() => setFormatFilter(tab.id as FormatFilter)}
               className={cn(
-                "rounded-md px-2.5 py-1 text-xs font-semibold transition cursor-pointer",
+                "rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer focus-visible:rounded-lg",
                 formatFilter === tab.id
                   ? tab.bg
-                  : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800",
+                  : "text-slate-600 dark:text-slate-300 hover:bg-muted",
               )}
             >
               {tab.label}
@@ -1112,7 +1085,7 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
 
         {/* Category Pills */}
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mr-1">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mr-1">
             Category:
           </span>
           {categories.map((c) => (
@@ -1121,10 +1094,10 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
               type="button"
               onClick={() => setCatFilter(c)}
               className={cn(
-                "rounded-md px-2 py-0.5 text-xs font-medium transition cursor-pointer",
+                "rounded-lg px-2.5 py-0.5 text-xs font-medium transition cursor-pointer focus-visible:rounded-lg",
                 catFilter === c
-                  ? "bg-brand-navy text-white shadow-xs"
-                  : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800",
+                  ? "bg-[#0e1d38] dark:bg-sky-600 text-white shadow-xs font-semibold"
+                  : "text-slate-600 dark:text-slate-300 hover:bg-muted",
               )}
             >
               {c}
@@ -1134,23 +1107,23 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
             type="button"
             variant="ghost"
             size="sm"
-            className="h-6 text-[11px] px-1.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+            className="h-6 text-[11px] px-2 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
             onClick={() => setAddingCategory(true)}
             title="Create a new course category"
           >
-            <FolderPlus className="size-3 mr-1" /> + Category
+            <FolderPlus className="size-3 mr-1" /> New Category
           </Button>
         </div>
       </div>
 
-      {/* ── Bulk Actions Toolbar ── */}
+      {/* ── Bulk Actions Floating Footer Toolbar ── */}
       {selected.size > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 shadow-xs dark:border-indigo-900 dark:bg-indigo-950/40">
+        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-4xl rounded-2xl border border-sky-500/40 bg-card/95 backdrop-blur-md p-3.5 shadow-2xl flex flex-wrap items-center justify-between gap-3 animate-in fade-in slide-in-from-bottom-4 duration-200">
           <div className="flex items-center gap-2">
-            <span className="flex size-6 items-center justify-center rounded-full bg-indigo-600 text-[11px] font-bold text-white">
+            <span className="flex size-6 items-center justify-center rounded-full bg-sky-600 text-[11px] font-bold text-white tabular-nums">
               {selected.size}
             </span>
-            <span className="text-xs font-semibold text-indigo-950 dark:text-indigo-200">
+            <span className="text-xs font-semibold text-slate-900 dark:text-white">
               materials selected
             </span>
             <Button
@@ -1158,7 +1131,7 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
               variant="ghost"
               size="sm"
               onClick={clearSelection}
-              className="h-7 text-xs text-indigo-700 hover:bg-indigo-100 dark:text-indigo-300"
+              className="h-7 text-xs text-sky-700 hover:bg-sky-500/10 dark:text-sky-300 cursor-pointer"
             >
               Clear selection
             </Button>
@@ -1169,7 +1142,7 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
               type="button"
               size="sm"
               variant="outline"
-              className="h-8 text-xs font-semibold bg-white dark:bg-slate-900"
+              className="h-8 text-xs font-semibold border-border bg-card cursor-pointer"
               onClick={() => bulkSetContentPublished(selectedIds, true)}
             >
               <Check className="size-3.5 mr-1 text-emerald-600" />
@@ -1179,7 +1152,7 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
               type="button"
               size="sm"
               variant="outline"
-              className="h-8 text-xs font-semibold bg-white dark:bg-slate-900"
+              className="h-8 text-xs font-semibold border-border bg-card cursor-pointer"
               onClick={() => bulkSetContentPublished(selectedIds, false)}
             >
               Hide from Library
@@ -1191,7 +1164,7 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="h-8 text-xs font-semibold bg-white dark:bg-slate-900"
+                  className="h-8 text-xs font-semibold border-border bg-card cursor-pointer"
                 >
                   Set Category
                 </Button>
@@ -1213,7 +1186,7 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
               type="button"
               size="sm"
               variant="destructive"
-              className="h-8 text-xs font-semibold"
+              className="h-8 text-xs font-semibold cursor-pointer"
               onClick={() => setBulkDeleteOpen(true)}
             >
               <Trash2 className="size-3.5 mr-1" />
@@ -1225,31 +1198,38 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
 
       {/* ── Content Presentation Canvas (Table or Grid) ── */}
       {filtered.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 py-16 text-center">
-          <BookOpen className="mx-auto size-10 text-slate-300" />
-          <p className="mt-3 font-semibold text-slate-900 dark:text-white">No materials found</p>
-          <p className="mt-1 text-xs text-slate-500">
-            {search || formatFilter !== "all" || catFilter !== "All"
+        <AdminEmptyState
+          icon={BookOpen}
+          title="No materials found"
+          description={
+            search || formatFilter !== "all" || catFilter !== "All"
               ? "Try adjusting your filters or search terms."
-              : "Drag & drop a PDF, PPT, or DOC into the dropzone above to publish your first material!"}
-          </p>
-          <div className="mt-4 flex justify-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setSearch("");
-                setFormatFilter("all");
-                setCatFilter("All");
-              }}
-            >
-              Reset filters
-            </Button>
-            <Button size="sm" onClick={() => directFileInputRef.current?.click()}>
-              Upload File
-            </Button>
-          </div>
-        </div>
+              : "Drag and drop a PDF, PPT, or DOC into the dropzone above to publish your first material."
+          }
+          action={
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                className="cursor-pointer"
+                onClick={() => {
+                  setSearch("");
+                  setFormatFilter("all");
+                  setCatFilter("All");
+                }}
+              >
+                Reset filters
+              </Button>
+              <Button
+                size="sm"
+                className="bg-gradient-to-r from-sky-600 to-blue-600 text-white cursor-pointer"
+                onClick={() => directFileInputRef.current?.click()}
+              >
+                Upload File
+              </Button>
+            </div>
+          }
+        />
       ) : viewMode === "grid" ? (
         /* GRID VIEW */
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
@@ -1261,13 +1241,13 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
             return (
               <div
                 key={item.id}
-                className="group relative flex flex-col justify-between rounded-xl border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900 p-3 transition-all hover:border-slate-300 hover:shadow-md"
+                className="admin-3d-card admin-3d-card-hover group relative flex flex-col justify-between rounded-2xl bg-card p-3"
               >
                 <Checkbox
                   checked={selected.has(item.id)}
                   onCheckedChange={(v) => toggleOne(item.id, v === true)}
                   aria-label={`Select ${item.name}`}
-                  className="absolute left-4 top-4 z-10 bg-white/95 shadow-xs"
+                  className="absolute left-4 top-4 z-10 bg-card/95 shadow-xs"
                 />
 
                 <div className="absolute right-4 top-4 z-10">
@@ -1281,7 +1261,8 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
                       <Button
                         variant="secondary"
                         size="icon"
-                        className="size-7 bg-white/90 shadow-xs backdrop-blur cursor-pointer"
+                        className="size-7 bg-card/90 shadow-xs backdrop-blur cursor-pointer"
+                        aria-label={`Actions for ${item.name}`}
                       >
                         <MoreHorizontal className="size-3.5" />
                       </Button>
@@ -1318,7 +1299,7 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
                   </div>
 
                   <p className="mt-1 text-[10px] text-slate-400">
-                    {item.chapters} ch · {item.pages ?? "—"} pg · {item.students} students
+                    {item.pages != null ? lengthLabel(fmt, item.pages) : "—"} · {item.students} students
                   </p>
                 </div>
 
@@ -1343,12 +1324,10 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="size-6 text-slate-400 hover:text-indigo-600 cursor-pointer"
+                        className="size-6 text-slate-400 hover:text-sky-600 dark:hover:text-sky-400 cursor-pointer"
+                        aria-label={`Download ${item.name}`}
                         title="Download file"
-                        onClick={() => {
-                          const ext = fmt === "ppt" ? "pptx" : fmt === "doc" ? "docx" : "pdf";
-                          downloadMediaFile(item.pdfUrl, `${item.name}.${ext}`);
-                        }}
+                        onClick={() => downloadMediaFile(item.pdfUrl, item.name)}
                       >
                         <Download className="size-3" />
                       </Button>
@@ -1356,7 +1335,8 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="size-6 text-slate-400 hover:text-emerald-600 cursor-pointer"
+                      className="size-6 text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 cursor-pointer"
+                      aria-label={`Preview ${item.name}`}
                       title="Preview in Student Reader"
                       onClick={() => window.open(`/library/read/${item.id}`, "_blank")}
                     >
@@ -1370,9 +1350,9 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
         </div>
       ) : (
         /* TABLE VIEW */
-        <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xs overflow-hidden">
+        <div className="admin-3d-card rounded-2xl bg-card overflow-hidden">
           <Table>
-            <TableHeader className="bg-slate-50/80 dark:bg-slate-800/60 text-xs">
+            <TableHeader className="bg-muted/50 text-xs">
               <TableRow>
                 <TableHead className="w-10">
                   <Checkbox
@@ -1384,7 +1364,7 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
                 <TableHead className="min-w-[280px]">Material Title & Format</TableHead>
                 <TableHead className="w-32">Format</TableHead>
                 <TableHead className="w-32">Category</TableHead>
-                <TableHead className="w-28">Chapters / Slides</TableHead>
+                <TableHead className="w-28">Length</TableHead>
                 <TableHead className="w-24">Students</TableHead>
                 <TableHead className="w-28 text-center">Status (/library)</TableHead>
                 <TableHead className="w-32 text-right">Actions</TableHead>
@@ -1435,7 +1415,7 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
                           <div className="flex items-center gap-2 text-[11px] text-slate-400 mt-0.5">
                             <span className="font-mono">{item.short || item.id}</span>
                             <span>·</span>
-                            <span>{item.pages ?? "—"} pages</span>
+                            <span>{item.pages != null ? lengthLabel(fmt, item.pages) : "—"}</span>
                           </div>
                         </div>
                       </div>
@@ -1451,10 +1431,12 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
 
                     <TableCell>
                       <div className="font-semibold text-slate-800 dark:text-slate-200">
-                        {item.chapters} {fmt === "ppt" ? "slides" : "chapters"}
+                        {item.pages != null ? lengthLabel(fmt, item.pages) : "—"}
                       </div>
                       <div className="text-[10px] text-slate-400">
-                        ~{Math.round((item.pages || 60) * 1.5)} min read
+                        {unitOf(fmt) === "minutes"
+                          ? "runtime"
+                          : `~${Math.round((item.pages || 60) * 1.5)} min read`}
                       </div>
                     </TableCell>
 
@@ -1486,7 +1468,8 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="size-7 text-slate-400 hover:text-emerald-600 cursor-pointer"
+                          className="size-7 text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 cursor-pointer"
+                          aria-label={`Preview ${item.name}`}
                           title="Preview in Student Reader (/library)"
                           onClick={() => window.open(`/library/read/${item.id}`, "_blank")}
                         >
@@ -1497,12 +1480,10 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
                           <Button
                             variant="ghost"
                             size="icon"
-                            className="size-7 text-slate-400 hover:text-indigo-600 cursor-pointer"
+                            className="size-7 text-slate-400 hover:text-sky-600 dark:hover:text-sky-400 cursor-pointer"
+                            aria-label={`Download ${item.name}`}
                             title="Download file"
-                            onClick={() => {
-                              const ext = fmt === "ppt" ? "pptx" : fmt === "doc" ? "docx" : "pdf";
-                              downloadMediaFile(item.pdfUrl, `${item.name}.${ext}`);
-                            }}
+                            onClick={() => downloadMediaFile(item.pdfUrl, item.name)}
                           >
                             <Download className="size-3.5" />
                           </Button>
@@ -1511,7 +1492,8 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="size-7 text-slate-400 hover:text-slate-800 cursor-pointer"
+                          className="size-7 text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                          aria-label={`Edit ${item.name}`}
                           title="Edit material details"
                           onClick={() => openEdit({ type: "content", item })}
                         >
@@ -1542,7 +1524,7 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
             <AlertDialogTitle>Delete this courseware material?</AlertDialogTitle>
             <AlertDialogDescription>
               Are you sure you want to delete{" "}
-              <strong className="text-slate-900">{pendingDelete?.name}</strong>? This material will
+              <strong className="text-slate-900 dark:text-white">{pendingDelete?.name}</strong>? This material will
               be permanently removed from the student library catalog and reader.
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -1628,7 +1610,12 @@ function ContentRowActions({
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         {trigger ?? (
-          <Button variant="ghost" size="icon" className="size-7 shrink-0 cursor-pointer">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-7 shrink-0 cursor-pointer"
+            aria-label={`More actions for ${item.name}`}
+          >
             <MoreHorizontal className="size-3.5" />
           </Button>
         )}
@@ -1636,7 +1623,7 @@ function ContentRowActions({
       <DropdownMenuContent align="end" className="w-52 text-xs">
         <DropdownMenuItem onClick={onEdit} className="text-xs cursor-pointer">
           <Pencil className="mr-2 size-3.5" />
-          Edit details & chapters
+          Edit details & media
         </DropdownMenuItem>
         <DropdownMenuItem onClick={() => onDuplicate(item.id)} className="text-xs cursor-pointer">
           <Copy className="mr-2 size-3.5" />
@@ -1653,10 +1640,7 @@ function ContentRowActions({
         {item.pdfUrl && (
           <>
             <DropdownMenuItem
-              onClick={() => {
-                const ext = formatLabel === "PPT" ? "pptx" : formatLabel === "DOC" ? "docx" : "pdf";
-                downloadMediaFile(item.pdfUrl, `${item.name}.${ext}`);
-              }}
+              onClick={() => downloadMediaFile(item.pdfUrl, item.name)}
               className="text-xs cursor-pointer"
             >
               <Download className="mr-2 size-3.5 text-indigo-600" />
@@ -1688,7 +1672,7 @@ function MaterialFormatBadge({ url }: { url: string }) {
       return (
         <Badge
           variant="outline"
-          className="border-red-200 bg-red-50 text-red-700 text-[10px] font-bold gap-1 px-1.5 py-0"
+          className="border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-300 text-[10px] font-bold gap-1 px-1.5 py-0"
         >
           <FileText className="size-2.5" /> PDF
         </Badge>
@@ -1697,7 +1681,7 @@ function MaterialFormatBadge({ url }: { url: string }) {
       return (
         <Badge
           variant="outline"
-          className="border-amber-200 bg-amber-50 text-amber-700 text-[10px] font-bold gap-1 px-1.5 py-0"
+          className="border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-[10px] font-bold gap-1 px-1.5 py-0"
         >
           <Presentation className="size-2.5" /> PPT Slides
         </Badge>
@@ -1706,7 +1690,7 @@ function MaterialFormatBadge({ url }: { url: string }) {
       return (
         <Badge
           variant="outline"
-          className="border-blue-200 bg-blue-50 text-blue-700 text-[10px] font-bold gap-1 px-1.5 py-0"
+          className="border-sky-500/25 bg-sky-500/10 text-sky-700 dark:text-sky-300 text-[10px] font-bold gap-1 px-1.5 py-0"
         >
           <FileText className="size-2.5" /> Word DOC
         </Badge>
@@ -1715,16 +1699,28 @@ function MaterialFormatBadge({ url }: { url: string }) {
       return (
         <Badge
           variant="outline"
-          className="border-purple-200 bg-purple-50 text-purple-700 text-[10px] font-bold gap-1 px-1.5 py-0"
+          className="border-indigo-500/25 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold gap-1 px-1.5 py-0"
         >
           <FileText className="size-2.5" /> EPUB
         </Badge>
       );
+    case "sheet":
+    case "text":
+    case "image":
+    case "audio":
+    case "video": {
+      const spec = specOf(fmt)!;
+      return (
+        <Badge variant="outline" className={cn("text-[10px] font-bold gap-1 px-1.5 py-0", spec.badgeClass)}>
+          <FileText className="size-2.5" /> {spec.label}
+        </Badge>
+      );
+    }
     default:
       return (
         <Badge
           variant="outline"
-          className="border-slate-200 bg-slate-50 text-slate-700 text-[10px] font-bold gap-1 px-1.5 py-0"
+          className="border-border bg-muted text-slate-700 dark:text-slate-300 text-[10px] font-bold gap-1 px-1.5 py-0"
         >
           <FileText className="size-2.5" /> Doc
         </Badge>

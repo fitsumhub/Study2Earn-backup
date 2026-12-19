@@ -11,6 +11,8 @@ import type {
 } from "@/lib/admin-types";
 import { defaultAdminReferrals } from "@/lib/admin-referral-data";
 import { buildDefaultAdminExams, mergeExamWithCourseDefaults } from "@/lib/admin-exam-data";
+import { DEFAULT_BOOK_PDF } from "@/lib/book-pdfs";
+import { readDeletedBookIds } from "@/lib/library-store";
 import { rewards as mockRewards, libraryBooks } from "@/lib/mock-data";
 
 const STORAGE_KEY = "study2earn-admin-data";
@@ -44,6 +46,7 @@ const defaultSettings: AdminSettings = {
   withdrawalsEnabled: true,
   enabledBanks: [
     "cbe",
+    "telebirr",
     "awash",
     "dashen",
     "abyssinia",
@@ -69,11 +72,11 @@ export function buildDefaultAdminData(): AdminStoreData {
     exams: buildDefaultAdminExams(),
     rewards: mockRewards.map((r, i) => ({ ...r, id: `RW-${100 + i}`, active: true })),
     referrals: defaultAdminReferrals,
-    content: libraryBooks.map((b, i) => ({
+    // Built-in books an admin deleted must not be re-seeded.
+    content: libraryBooks.filter((b) => !readDeletedBookIds().has(b.id)).map((b, i) => ({
       id: b.id,
       name: b.name,
       short: b.short,
-      chapters: b.chapters,
       students: b.students,
       synced: i % 3 !== 0,
       published: true,
@@ -82,7 +85,6 @@ export function buildDefaultAdminData(): AdminStoreData {
       pdfUrl: b.pdfUrl ?? "/pdfs/sample-textbook.pdf",
       pages: b.pages,
       coverUrl: b.coverUrl,
-      chapterList: b.chapterList.map((c) => ({ title: c.title, pages: c.pages })),
     })),
     flags: defaultFlags,
     settings: defaultSettings,
@@ -123,16 +125,21 @@ function sanitizeAdminData(partial: unknown): AdminStoreData {
     content: isArray<AdminContent>(data.content)
       ? mergeById(data.content, defaults.content)
           .filter((c) => c?.id && c?.name)
-          .map((c) => ({
-            ...c,
-            short: c.short ?? c.name.split(" ")[0],
-            pages: c.pages ?? 180,
-            category: c.category ?? "Common",
-            description: c.description ?? "",
-            pdfUrl: c.pdfUrl ?? "/pdfs/sample-textbook.pdf",
-            published: c.published ?? true,
-            chapterList: c.chapterList ?? defaults.content.find((d) => d.id === c.id)?.chapterList,
-          }))
+          .map((c) => {
+            const def = defaults.content.find((d) => d.id === c.id);
+            const hasLegacyPdf = !c.pdfUrl || c.pdfUrl === DEFAULT_BOOK_PDF;
+            const useDefaultRealPdf =
+              hasLegacyPdf && def?.pdfUrl && def.pdfUrl !== DEFAULT_BOOK_PDF;
+            return {
+              ...c,
+              short: c.short ?? c.name.split(" ")[0],
+              pages: useDefaultRealPdf ? def.pages : (c.pages ?? 180),
+              category: c.category ?? "Common",
+              description: c.description ?? "",
+              pdfUrl: useDefaultRealPdf ? def.pdfUrl : (c.pdfUrl ?? DEFAULT_BOOK_PDF),
+              published: c.published ?? true,
+            };
+          })
       : defaults.content,
     flags: isArray<ModerationFlag>(data.flags) ? data.flags.filter((f) => f?.id) : defaults.flags,
     settings:

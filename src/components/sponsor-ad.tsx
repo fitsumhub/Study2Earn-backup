@@ -7,6 +7,7 @@ import {
   intervalMs,
   recordClick,
   recordImpression,
+  withUtm,
   type AdPlacement,
   type SponsorAd as SponsorAdType,
 } from "@/lib/ad-store";
@@ -331,8 +332,19 @@ export function SponsorAd({
 }) {
   const { adFreeActive } = usePerks();
   const ads = useActiveAds(placement);
-  const [dismissed, setDismissed] = useState(false);
+  const dismissKey = `study2earn-ad-dismissed:${placement}`;
+  const [dismissed, setDismissed] = useState(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      return sessionStorage.getItem(dismissKey) === "1";
+    } catch {
+      return false;
+    }
+  });
   const [index, setIndex] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const [visible, setVisible] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
   const impressedId = useRef<string | null>(null);
 
   // Keep the index within range as ads are added/removed.
@@ -342,30 +354,90 @@ export function SponsorAd({
 
   const current = ads.length > 0 ? ads[index % ads.length] : null;
 
-  // Rotate to the next ad after the current ad's interval (only if >1 ad).
+  // Rotate after the current ad's interval — but not while the student is
+  // hovering or focusing the ad.
   useEffect(() => {
-    if (!current || ads.length <= 1) return;
+    if (!current || ads.length <= 1 || paused) return;
     const t = setTimeout(() => setIndex((i) => (i + 1) % ads.length), intervalMs(current));
     return () => clearTimeout(t);
-  }, [current, ads.length]);
+  }, [current, ads.length, paused]);
 
-  // Count one impression each time a different ad becomes visible — skipped
-  // entirely while ad-free is active, since nothing is actually shown.
+  // Track whether the slot is actually on screen (at least half visible).
+  const hasSlot = !adFreeActive && !dismissed && !!current;
   useEffect(() => {
-    if (!adFreeActive && current && impressedId.current !== current.id) {
+    const el = wrapRef.current;
+    if (!hasSlot || !el || typeof IntersectionObserver === "undefined") {
+      setVisible(hasSlot);
+      return;
+    }
+    const io = new IntersectionObserver(([entry]) => setVisible(entry.intersectionRatio >= 0.5), {
+      threshold: [0, 0.5, 1],
+    });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [hasSlot]);
+
+  // A billable impression = the ad was on screen for a full second (not just mounted).
+  useEffect(() => {
+    if (!hasSlot || !current || !visible || impressedId.current === current.id) return;
+    const t = setTimeout(() => {
       impressedId.current = current.id;
       recordImpression(current.id);
-    }
-  }, [adFreeActive, current]);
+    }, 1000);
+    return () => clearTimeout(t);
+  }, [hasSlot, current, visible]);
 
   if (adFreeActive || dismissed || !current) return null;
 
+  const shown = { ...current, ctaUrl: withUtm(current.ctaUrl, current.id) };
+
   return (
-    <SponsorAdCard
-      ad={current}
-      className={className}
-      onCta={() => recordClick(current.id)}
-      onDismiss={() => setDismissed(true)}
-    />
+    <div
+      ref={wrapRef}
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onFocusCapture={() => setPaused(true)}
+      onBlurCapture={() => setPaused(false)}
+    >
+      <div key={current.id} className="animate-in fade-in duration-500">
+        <SponsorAdCard
+          ad={shown}
+          className={className}
+          onCta={() => recordClick(current.id)}
+          onDismiss={() => {
+            try {
+              sessionStorage.setItem(dismissKey, "1");
+            } catch {
+              /* ignore */
+            }
+            setDismissed(true);
+          }}
+        />
+      </div>
+      {ads.length > 1 && (
+        <div
+          className="mt-2 flex items-center justify-center gap-1.5"
+          role="tablist"
+          aria-label="Sponsored messages"
+        >
+          {ads.map((ad, i) => (
+            <button
+              key={ad.id}
+              type="button"
+              role="tab"
+              aria-selected={i === index % ads.length}
+              aria-label={`Show sponsored message ${i + 1} of ${ads.length}`}
+              onClick={() => setIndex(i)}
+              className={cn(
+                "h-1.5 rounded-full transition-all",
+                i === index % ads.length
+                  ? "w-5 bg-brand-navy"
+                  : "w-1.5 bg-slate-300 hover:bg-slate-400",
+              )}
+            />
+          ))}
+        </div>
+      )}
+    </div>
   );
 }

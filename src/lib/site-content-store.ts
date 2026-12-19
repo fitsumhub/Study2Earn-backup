@@ -19,7 +19,23 @@ export type SiteContent = {
     linkUrl: string;
   };
   faqs: FaqEntry[];
+  payoutStat: { label: string; value: string; badge: string; sub: string };
+  howItWorks: {
+    title: string;
+    subtitle: string;
+    steps: [HowStep, HowStep, HowStep];
+  };
+  exitExam: { headline: string; description: string };
+  finalCta: {
+    badge: string;
+    headline: string;
+    description: string;
+    primaryLabel: string;
+    secondaryLabel: string;
+  };
 };
+
+export type HowStep = { title: string; description: string };
 
 // The exact copy that was hardcoded on the homepage before this store existed —
 // kept as the default so nothing on the public site changes until an admin
@@ -42,6 +58,46 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
     message: "New: withdraw straight to USDT via Binance — no minimum wait.",
     linkLabel: "Learn more",
     linkUrl: "/rewards",
+  },
+  payoutStat: {
+    label: "Paid to Students",
+    value: "48,200+ ETB",
+    badge: "15+ Ethiopian Banks",
+    sub: "CBE, Telebirr & Awash payouts",
+  },
+  howItWorks: {
+    title: "How Study2Earn Works",
+    subtitle: "Three simple steps from opening your first book to receiving your bank transfer.",
+    steps: [
+      {
+        title: "Study Verified MoE Books",
+        description:
+          "Read official Ministry of Education textbooks organized by chapter. Earn 50 XP for every 30 minutes of verified study time.",
+      },
+      {
+        title: "Take Timed Mock Exams",
+        description:
+          "Simulate authentic Exit Exam pressure with chapter MCQs, instant explanations, and mistake tracking. Earn up to 200 XP per test.",
+      },
+      {
+        title: "Withdraw Cash to Your Bank",
+        description:
+          "Exchange your XP for Ethiopian Birr (8 XP = 1 ETB) or USDT and withdraw with zero deductions.",
+      },
+    ],
+  },
+  exitExam: {
+    headline: "Simulate the Real Ethiopian University Exit Exam Environment",
+    description:
+      "Practice under strict national exam conditions. Real timed questions, automated grading, instant rationales for wrong answers, and comprehensive mistake review.",
+  },
+  finalCta: {
+    badge: "Empowering 14,800+ Ethiopian University Scholars",
+    headline: "Start Preparing for Your Exit Exam Today",
+    description:
+      "Join thousands of freshman students studying verified MoE curriculum textbooks, passing timed chapter mock exams, and earning instant cash rewards.",
+    primaryLabel: "Create Free Student Account",
+    secondaryLabel: "Browse Courseware",
   },
   faqs: [
     {
@@ -90,7 +146,7 @@ function isFaqEntry(x: unknown): x is FaqEntry {
 }
 
 /** Merges stored data over the defaults so a partially-old shape (after an app update) never crashes the page. */
-function normalize(raw: Partial<SiteContent> | null | undefined): SiteContent {
+export function normalizeSiteContent(raw: Partial<SiteContent> | null | undefined): SiteContent {
   if (!raw) return DEFAULT_SITE_CONTENT;
   return {
     hero: { ...DEFAULT_SITE_CONTENT.hero, ...raw.hero },
@@ -99,6 +155,17 @@ function normalize(raw: Partial<SiteContent> | null | undefined): SiteContent {
         ? (raw.trustStrip as [string, string, string])
         : DEFAULT_SITE_CONTENT.trustStrip,
     announcement: { ...DEFAULT_SITE_CONTENT.announcement, ...raw.announcement },
+    payoutStat: { ...DEFAULT_SITE_CONTENT.payoutStat, ...raw.payoutStat },
+    howItWorks: {
+      title: raw.howItWorks?.title ?? DEFAULT_SITE_CONTENT.howItWorks.title,
+      subtitle: raw.howItWorks?.subtitle ?? DEFAULT_SITE_CONTENT.howItWorks.subtitle,
+      steps: DEFAULT_SITE_CONTENT.howItWorks.steps.map((d, i) => ({
+        ...d,
+        ...raw.howItWorks?.steps?.[i],
+      })) as SiteContent["howItWorks"]["steps"],
+    },
+    exitExam: { ...DEFAULT_SITE_CONTENT.exitExam, ...raw.exitExam },
+    finalCta: { ...DEFAULT_SITE_CONTENT.finalCta, ...raw.finalCta },
     faqs:
       Array.isArray(raw.faqs) && raw.faqs.every(isFaqEntry) ? raw.faqs : DEFAULT_SITE_CONTENT.faqs,
   };
@@ -108,7 +175,7 @@ export function readSiteContent(): SiteContent {
   if (typeof window === "undefined") return DEFAULT_SITE_CONTENT;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? normalize(JSON.parse(raw) as Partial<SiteContent>) : DEFAULT_SITE_CONTENT;
+    return raw ? normalizeSiteContent(JSON.parse(raw) as Partial<SiteContent>) : DEFAULT_SITE_CONTENT;
   } catch {
     return DEFAULT_SITE_CONTENT;
   }

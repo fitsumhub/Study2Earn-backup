@@ -1,22 +1,16 @@
 import { useCallback, useSyncExternalStore } from "react";
 
 import { useAuth } from "@/hooks/use-auth";
+import { useRewardsControl } from "@/hooks/use-rewards-control";
+import { formatReadingDuration } from "@/lib/reading-time-data";
 import {
-  formatReadingDuration,
-  readingHoursRemaining,
-  readingProgressPercent,
-  READING_REWARD_ETB,
-  READING_REWARD_HOURS,
-  READING_REWARD_TARGET_SECONDS,
-  READING_REWARD_XP,
-} from "@/lib/reading-time-data";
-import {
-  canClaimReadingReward,
   claimReadingReward,
   readReadingTime,
+  readingDayKey,
   subscribeReadingTime,
   type ReadingTimeRecord,
 } from "@/lib/reading-time-store";
+import { calcReadingRewardXp, calcReadingTargetSeconds } from "@/lib/rewards-control-store";
 
 let cachedUserId = "";
 let cachedRecord: ReadingTimeRecord = { totalSeconds: 0, rewardClaimed: false };
@@ -50,27 +44,38 @@ export function useReadingTime() {
 
   const record = useSyncExternalStore(subscribe, getSnapshot, () => serverRecord);
 
+  const { config: rewardsControl } = useRewardsControl();
+  const targetSeconds = calcReadingTargetSeconds(rewardsControl);
+  const rewardEtb = rewardsControl.readingRewardEtb;
+  const rewardXp = calcReadingRewardXp(rewardsControl);
+
   const totalSeconds = record.totalSeconds;
   const rewardClaimed = record.rewardClaimed;
-  const canClaim = loggedIn && canClaimReadingReward(userId);
+  const canClaim = loggedIn && !rewardClaimed && totalSeconds >= targetSeconds;
 
   const claim = useCallback(() => {
     if (!userId) return { ok: false as const, error: "Sign in required" };
     return claimReadingReward(userId);
   }, [userId]);
 
+  const progressPercent =
+    targetSeconds > 0 ? Math.min(100, Math.round((totalSeconds / targetSeconds) * 100)) : 0;
+  const hoursRemaining = Math.ceil(Math.max(0, targetSeconds - totalSeconds) / 3600);
+
   return {
     totalSeconds,
+    /** Verified reading seconds today (0 until today's first reading session). */
+    todaySeconds: record.dailySeconds?.[readingDayKey()] ?? 0,
     rewardClaimed,
     canClaim,
     streakDays: record.activeDays?.length ?? 0,
-    progressPercent: readingProgressPercent(totalSeconds),
-    hoursRemaining: readingHoursRemaining(totalSeconds),
+    progressPercent,
+    hoursRemaining,
     formatted: formatReadingDuration(totalSeconds),
-    targetFormatted: `${READING_REWARD_HOURS}h`,
-    targetSeconds: READING_REWARD_TARGET_SECONDS,
-    rewardEtb: READING_REWARD_ETB,
-    rewardXp: READING_REWARD_XP,
+    targetFormatted: `${rewardsControl.readingRewardHours}h`,
+    targetSeconds,
+    rewardEtb,
+    rewardXp,
     claimedAt: record.claimedAt,
     claim,
     loggedIn,

@@ -18,6 +18,8 @@ export type AuthUser = {
   passwordHash?: string;
   /** Either a `local:<id>` pointer into the media store, or a direct URL. */
   avatarUrl?: string;
+  authProvider?: "email" | "google";
+  googleId?: string;
 };
 
 export type AuthSession = {
