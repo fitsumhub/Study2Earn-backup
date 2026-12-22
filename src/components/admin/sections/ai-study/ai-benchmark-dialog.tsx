@@ -1,9 +1,4 @@
-import {
-  Activity,
-  CheckCircle2,
-  Loader2,
-  Play,
-} from "lucide-react";
+import { Activity, CheckCircle2, Loader2, Play } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -81,9 +76,7 @@ export function AiBenchmarkDialog({
     const latestView = view ?? (await getAiProvidersFn().catch(() => null));
     if (latestView) setView(latestView);
 
-    const providerIds = latestView
-      ? latestView.providers.map((p) => p.id)
-      : [...AI_PROVIDER_IDS];
+    const providerIds = latestView ? latestView.providers.map((p) => p.id) : [...AI_PROVIDER_IDS];
 
     const promises = providerIds.map(async (id): Promise<BenchmarkResult> => {
       const meta = AI_PROVIDERS_META[id];
@@ -145,7 +138,8 @@ export function AiBenchmarkDialog({
             Live Multi-Provider Speed &amp; Latency Benchmark
           </DialogTitle>
           <DialogDescription className="text-xs">
-            Ping all 7 server-configured AI provider endpoints in parallel using stored server keys to measure real latency.
+            Ping all 7 server-configured AI provider endpoints in parallel using stored server keys
+            to measure real latency.
           </DialogDescription>
         </DialogHeader>
 
@@ -187,9 +181,7 @@ export function AiBenchmarkDialog({
                 key={id}
                 className={cn(
                   "flex items-center justify-between gap-2 rounded-xl border p-3 transition",
-                  isCurrentActive
-                    ? "border-sky-500/50 bg-sky-500/5"
-                    : "border-border bg-card",
+                  isCurrentActive ? "border-sky-500/50 bg-sky-500/5" : "border-border bg-card",
                 )}
               >
                 <div className="flex items-center gap-3 min-w-0">
@@ -229,10 +221,16 @@ export function AiBenchmarkDialog({
                       </div>
                     ) : (
                       <div className="text-right">
-                        <Badge variant="outline" className="bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 text-[10px]">
+                        <Badge
+                          variant="outline"
+                          className="bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 text-[10px]"
+                        >
                           Unavailable
                         </Badge>
-                        <p className="text-[10px] text-muted-foreground max-w-[170px] truncate" title={res.message}>
+                        <p
+                          className="text-[10px] text-muted-foreground max-w-[170px] truncate"
+                          title={res.message}
+                        >
                           {res.message || "No key configured"}
                         </p>
                       </div>

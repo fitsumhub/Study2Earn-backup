@@ -12,13 +12,22 @@ const g = globalThis as G;
 
 export type RateResult = { ok: boolean; remaining: number; retryAfterSec: number };
 
-export function rateLimit(key: string, limit: number, windowMs: number, now = Date.now()): RateResult {
+export function rateLimit(
+  key: string,
+  limit: number,
+  windowMs: number,
+  now = Date.now(),
+): RateResult {
   const store = (g.__s2eRate ??= new Map<string, number[]>());
   const cutoff = now - windowMs;
   const hits = (store.get(key) ?? []).filter((t) => t > cutoff);
   if (hits.length >= limit) {
     store.set(key, hits);
-    return { ok: false, remaining: 0, retryAfterSec: Math.max(1, Math.ceil((hits[0] + windowMs - now) / 1000)) };
+    return {
+      ok: false,
+      remaining: 0,
+      retryAfterSec: Math.max(1, Math.ceil((hits[0] + windowMs - now) / 1000)),
+    };
   }
   hits.push(now);
   store.set(key, hits);

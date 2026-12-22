@@ -56,7 +56,10 @@ const SUBJECT_OPTIONS = [
   "General",
 ];
 
-const SAMPLE_LECTURES: Record<string, { title: string; courseCode: string; subject: string; text: string }> = {
+const SAMPLE_LECTURES: Record<
+  string,
+  { title: string; courseCode: string; subject: string; text: string }
+> = {
   os: {
     title: "Operating Systems: Virtual Memory & Page Replacement",
     courseCode: "COSC 3012",
@@ -134,7 +137,10 @@ export function LectureIngestionAdmin() {
         return;
       }
       setLectureText(extracted.text);
-      const baseTitle = file.name.replace(/\.[^/.]+$/, "").replace(/[_-]+/g, " ").trim();
+      const baseTitle = file.name
+        .replace(/\.[^/.]+$/, "")
+        .replace(/[_-]+/g, " ")
+        .trim();
       if (baseTitle) setTitle(baseTitle);
       const detectedLanguage = /[\u1200-\u137F]/.test(extracted.text) ? "am" : "en";
       setUploadedDocMeta({
@@ -150,7 +156,9 @@ export function LectureIngestionAdmin() {
         `Extracted ${extracted.text.split(/\s+/).filter(Boolean).length} words from ${file.name} (${extracted.unitCount} ${extracted.unitKind}s)`,
       );
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not extract text from uploaded document.");
+      toast.error(
+        err instanceof Error ? err.message : "Could not extract text from uploaded document.",
+      );
     } finally {
       setIsExtracting(false);
     }
@@ -196,7 +204,8 @@ export function LectureIngestionAdmin() {
           title: titleTrim,
           courseCode: codeTrim,
           subject,
-          description: notes.summary || `Comprehensive AI study set generated from ${titleTrim} lecture text.`,
+          description:
+            notes.summary || `Comprehensive AI study set generated from ${titleTrim} lecture text.`,
           sources: [
             {
               id: `src-${Date.now()}`,
@@ -242,13 +251,19 @@ export function LectureIngestionAdmin() {
               id: `fb-${Date.now()}-${i}`,
               sentenceWithBlank: fb.sentenceWithBlank,
               blankAnswer: fb.blankAnswer,
-              acceptedAlternatives: (fb as { acceptedAlternatives?: string[] }).acceptedAlternatives || [fb.blankAnswer],
+              acceptedAlternatives: (fb as { acceptedAlternatives?: string[] })
+                .acceptedAlternatives || [fb.blankAnswer],
               hint: fb.hint,
               explanation: fb.explanation || "Curriculum terminology.",
               topic: fb.topic || titleTrim,
             })) || [],
           notes,
-          overview: synthesizeDefaultOverview({ title: titleTrim, courseCode: codeTrim, subject, notes }),
+          overview: synthesizeDefaultOverview({
+            title: titleTrim,
+            courseCode: codeTrim,
+            subject,
+            notes,
+          }),
           cheatSheet: synthesizeDefaultCheatSheet({ title: titleTrim, subject, notes }),
           podcast: payload.podcast,
           weakTopics: [],
@@ -292,7 +307,11 @@ export function LectureIngestionAdmin() {
         setCreatedSet(newSet);
         toast.success(`Successfully synthesized and saved "${newSet.title}" to Postgres!`);
       } else {
-        toast.error(res && "reason" in res && res.reason ? String(res.reason) : "Generation failed. Check AI provider credentials.");
+        toast.error(
+          res && "reason" in res && res.reason
+            ? String(res.reason)
+            : "Generation failed. Check AI provider credentials.",
+        );
       }
     } catch (err: unknown) {
       console.error("Lecture ingestion error:", err);
@@ -320,7 +339,8 @@ export function LectureIngestionAdmin() {
               </Badge>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Transform raw lecture notes, PDF slide text, or syllabus chapters into complete Notes, Flashcards, MCQs, Rubric Assessments, and Cloze questions in a single operation.
+              Transform raw lecture notes, PDF slide text, or syllabus chapters into complete Notes,
+              Flashcards, MCQs, Rubric Assessments, and Cloze questions in a single operation.
             </p>
           </div>
         </div>
@@ -403,7 +423,11 @@ export function LectureIngestionAdmin() {
             </p>
           </div>
           <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold hover:bg-slate-50">
-            {isExtracting ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}
+            {isExtracting ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : (
+              <Upload className="size-3.5" />
+            )}
             {isExtracting ? "Extracting…" : "Browse Document"}
             <input
               type="file"
@@ -439,7 +463,9 @@ export function LectureIngestionAdmin() {
           <div className="flex items-center gap-2 text-xs text-slate-500">
             <Sparkles className="size-4 text-amber-500" />
             <span>
-              Powered by <strong>Google Gemini / Active AI</strong>. Yields 8 fully functional modules ready for students on <code className="text-blue-600 font-semibold">/ai-study</code>.
+              Powered by <strong>Google Gemini / Active AI</strong>. Yields 8 fully functional
+              modules ready for students on{" "}
+              <code className="text-blue-600 font-semibold">/ai-study</code>.
             </span>
           </div>
 
@@ -529,4 +555,3 @@ export function LectureIngestionAdmin() {
     </div>
   );
 }
-

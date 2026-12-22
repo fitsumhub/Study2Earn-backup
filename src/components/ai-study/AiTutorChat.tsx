@@ -41,7 +41,7 @@ export function AiTutorChat({ result }: { result: AIResult }) {
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const quickPrompts = [
-    `Explain "${result.notes.definitions[0]?.term || 'the main concept'}" like I'm 5`,
+    `Explain "${result.notes.definitions[0]?.term || "the main concept"}" like I'm 5`,
     "Give me a real-world analogy for this material",
     "What is the most likely trick or trap on the exam?",
     "Create a memorable mnemonic to remember these definitions",
@@ -277,8 +277,8 @@ function generateTutorResponse(prompt: string, result: AIResult): string {
   const subject = subjectLabel(result.subject);
 
   // 1. Check for definitions query
-  const matchedDef = result.notes.definitions.find((d) =>
-    p.includes(d.term.toLowerCase()) || d.definition.toLowerCase().includes(p),
+  const matchedDef = result.notes.definitions.find(
+    (d) => p.includes(d.term.toLowerCase()) || d.definition.toLowerCase().includes(p),
   );
 
   if (p.includes("like i'm 5") || p.includes("simple") || p.includes("simply")) {
@@ -296,7 +296,7 @@ function generateTutorResponse(prompt: string, result: AIResult): string {
   if (p.includes("trap") || p.includes("trick") || p.includes("exam")) {
     const tip = result.notes.studyTips[0] || "Carefully read whether units need conversion.";
     const qSample = result.questions[0];
-    return `⚠️ High-Yield Exam Traps for ${subject}:\n\n1. ${tip}\n\n2. Watch out for questions like:\n"${qSample?.question || 'conceptual questions'}"\n\nExaminers often include distractors that look mathematically sound but violate fundamental definitions. Always verify the core principle before selecting your answer!`;
+    return `⚠️ High-Yield Exam Traps for ${subject}:\n\n1. ${tip}\n\n2. Watch out for questions like:\n"${qSample?.question || "conceptual questions"}"\n\nExaminers often include distractors that look mathematically sound but violate fundamental definitions. Always verify the core principle before selecting your answer!`;
   }
 
   if (p.includes("mnemonic") || p.includes("memory") || p.includes("remember")) {
@@ -317,6 +317,5 @@ function generateTutorResponse(prompt: string, result: AIResult): string {
   }
 
   // General grounded synthesis
-  return `Great question! Looking at your ${subject} material ("${result.filename}"):\n\n${result.notes.summary}\n\nKey takeaway: ${result.notes.keyConcepts[0] || 'Focus on the core definitions'}.\n\nIs there a specific part of this explanation you'd like me to unpack further?`;
+  return `Great question! Looking at your ${subject} material ("${result.filename}"):\n\n${result.notes.summary}\n\nKey takeaway: ${result.notes.keyConcepts[0] || "Focus on the core definitions"}.\n\nIs there a specific part of this explanation you'd like me to unpack further?`;
 }
-

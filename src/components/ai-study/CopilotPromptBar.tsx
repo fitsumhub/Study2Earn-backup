@@ -48,12 +48,14 @@ const MODE_CHIPS: Record<WorkspaceMode, Array<{ id: string; label: string; promp
     {
       id: "extract_formulas",
       label: "Explain key rules",
-      prompt: "Break down the key rules, theorems, or formulas in these notes with a concrete step-by-step example.",
+      prompt:
+        "Break down the key rules, theorems, or formulas in these notes with a concrete step-by-step example.",
     },
     {
       id: "compare_notes",
       label: "Compare concepts",
-      prompt: "Create a concise side-by-side comparison table of the most easily confused concepts in these notes.",
+      prompt:
+        "Create a concise side-by-side comparison table of the most easily confused concepts in these notes.",
     },
     { id: "notes_to_cards", label: "Make flashcards" },
   ],
@@ -115,7 +117,8 @@ export function CopilotPromptBar({
     }
     const base = MODE_CHIPS[activeMode];
     if (activeMode !== "notes" || !activeStudySet) return base;
-    const sub = `${activeStudySet.subject} ${activeStudySet.courseCode} ${activeStudySet.title}`.toLowerCase();
+    const sub =
+      `${activeStudySet.subject} ${activeStudySet.courseCode} ${activeStudySet.title}`.toLowerCase();
     const isStem =
       sub.includes("phys") ||
       sub.includes("math") ||
@@ -128,12 +131,14 @@ export function CopilotPromptBar({
         {
           id: "extract_formulas",
           label: "Explain formulas",
-          prompt: "Break down the governing formulas, variable symbols, units, and boundary conditions in these notes.",
+          prompt:
+            "Break down the governing formulas, variable symbols, units, and boundary conditions in these notes.",
         },
         {
           id: "worked_example",
           label: "Worked problem",
-          prompt: "Walk me through a step-by-step worked exam problem using the main concepts in these notes.",
+          prompt:
+            "Walk me through a step-by-step worked exam problem using the main concepts in these notes.",
         },
         { id: "notes_to_cards", label: "Make flashcards" },
       ];

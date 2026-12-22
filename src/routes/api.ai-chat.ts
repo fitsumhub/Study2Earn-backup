@@ -11,11 +11,8 @@ export const Route = createFileRoute("/api/ai-chat")({
       POST: async ({ request }) => {
         const { ctxFromRequest, requireUser } = await import("@/server/auth/ctx.server");
         const { enforceRate } = await import("@/server/security/ratelimit.server");
-        const {
-          buildPolicySystemInstruction,
-          consumeUserQuota,
-          getAiStudyPolicy,
-        } = await import("@/server/services/ai-study.server");
+        const { buildPolicySystemInstruction, consumeUserQuota, getAiStudyPolicy } =
+          await import("@/server/services/ai-study.server");
         const { ApiError } = await import("@/lib/platform/constants");
         try {
           const ctx = await ctxFromRequest(request);
@@ -34,10 +31,10 @@ export const Route = createFileRoute("/api/ai-chat")({
         const policy = await getAiStudyPolicy().catch(() => null);
         let forwardRequest = request;
         if (policy) {
-          const raw = await request
+          const raw = (await request
             .clone()
             .json()
-            .catch(() => null) as Record<string, unknown> | null;
+            .catch(() => null)) as Record<string, unknown> | null;
           if (raw && typeof raw === "object") {
             const hasOwnKey = typeof raw.apiKey === "string" && raw.apiKey.trim().length > 0;
             if (!policy.aiEnabled && !hasOwnKey && policy.fallbackMode === "strict_error") {

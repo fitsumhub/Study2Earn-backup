@@ -32,11 +32,7 @@ import type {
   StudySetFillBlank,
   StudySet,
 } from "./study-set-store";
-import {
-  synthesizeDefaultOverview,
-  synthesizeDefaultCheatSheet,
-} from "./study-set-store";
-
+import { synthesizeDefaultOverview, synthesizeDefaultCheatSheet } from "./study-set-store";
 
 export const AI_STUDY_SUBJECTS = [
   "physics",
@@ -179,7 +175,6 @@ export function safeParseJson<T>(raw: string): T | null {
   return null;
 }
 
-
 export async function runAnthropicGeneration(
   apiKey: string,
   input: GenerateInput,
@@ -319,28 +314,28 @@ export async function runAiConnectionTest(params: {
     const candidateModels =
       params.provider === "gemini"
         ? Array.from(
-          new Set(
-            [
-              params.model?.trim(),
-              "gemini-3.5-flash-lite",
-              "gemini-3.8-flash",
-              "gemini-flash-latest",
-              "gemini-flash-lite-latest",
-              "gemini-2.5-flash-lite",
-              "gemini-2.5-flash",
-              "gemini-2.0-flash",
-              "gemini-1.5-flash",
-            ].filter(Boolean) as string[],
-          ),
-        )
+            new Set(
+              [
+                params.model?.trim(),
+                "gemini-3.5-flash-lite",
+                "gemini-3.8-flash",
+                "gemini-flash-latest",
+                "gemini-flash-lite-latest",
+                "gemini-2.5-flash-lite",
+                "gemini-2.5-flash",
+                "gemini-2.0-flash",
+                "gemini-1.5-flash",
+              ].filter(Boolean) as string[],
+            ),
+          )
         : [
-          params.model ||
-          (params.provider === "deepseek"
-            ? "deepseek-chat"
-            : params.provider === "groq"
-              ? "llama-3.3-70b-versatile"
-              : "gpt-4o-mini"),
-        ];
+            params.model ||
+              (params.provider === "deepseek"
+                ? "deepseek-chat"
+                : params.provider === "groq"
+                  ? "llama-3.3-70b-versatile"
+                  : "gpt-4o-mini"),
+          ];
 
     let lastErr: unknown = null;
     for (const candidateModel of candidateModels) {
@@ -348,7 +343,12 @@ export async function runAiConnectionTest(params: {
         await client.chat.completions.create({
           model: candidateModel,
           max_tokens: 15,
-          messages: [{ role: "user", content: "State 1 key exit exam topic in computer science in 5 words." }],
+          messages: [
+            {
+              role: "user",
+              content: "State 1 key exit exam topic in computer science in 5 words.",
+            },
+          ],
         });
         const latencyMs = Date.now() - start;
         return {
@@ -444,7 +444,9 @@ export async function runAiChatCompletion(
 }
 
 export function isAmharicText(text: string): boolean {
-  return /[\u1200-\u137F]/.test(text) || text.toLowerCase().includes("amharic") || text.includes("አማርኛ");
+  return (
+    /[\u1200-\u137F]/.test(text) || text.toLowerCase().includes("amharic") || text.includes("አማርኛ")
+  );
 }
 
 /** Rich, grounded Ethiopian University Curriculum fallback generator */
@@ -462,7 +464,12 @@ export function generateSmartCurriculumResponse(
   }
 
   // 1. TOOL: EXPLAIN TOPIC
-  if (tool === "explain" || p.includes("explain") || p.includes("what is") || p.includes("teach me")) {
+  if (
+    tool === "explain" ||
+    p.includes("explain") ||
+    p.includes("what is") ||
+    p.includes("teach me")
+  ) {
     return `### 📚 Deep Concept Breakdown: ${course}
 
 Here is a clear, step-by-step explanation grounded in the **Ethiopian University Curriculum**:
@@ -492,7 +499,12 @@ Imagine crossing the Addis Ababa Light Rail or water flowing through the Great E
   }
 
   // 2. TOOL: SUMMARIZE NOTES
-  if (tool === "summarize" || p.includes("summarize") || p.includes("summary") || p.includes("key points")) {
+  if (
+    tool === "summarize" ||
+    p.includes("summarize") ||
+    p.includes("summary") ||
+    p.includes("key points")
+  ) {
     return `### 📝 Deep Academic Study Monograph (${course})
 
 *Synthesized from university lecture syllabus & Ethiopian MoE National Exit Exam standards.*
@@ -795,7 +807,18 @@ export async function runCompleteStudySetGeneration(params: {
   baseUrl?: string;
   model?: string;
 }): Promise<{ ok: boolean; data: GeneratedStudySetData; source: "ai" | "curriculum_engine" }> {
-  const { text, titleHint, subjectHint, pageCount, slideCount, targetFlashcardCount, provider, apiKey, baseUrl, model } = params;
+  const {
+    text,
+    titleHint,
+    subjectHint,
+    pageCount,
+    slideCount,
+    targetFlashcardCount,
+    provider,
+    apiKey,
+    baseUrl,
+    model,
+  } = params;
 
   // Detect page or slide markers from text if not explicitly passed
   let detectedPages = pageCount;
@@ -926,28 +949,28 @@ Respond with ONLY valid JSON (no markdown formatting, no code fences) conforming
         const candidateModels =
           provider === "gemini"
             ? Array.from(
-              new Set(
-                [
-                  model?.trim(),
-                  "gemini-3.5-flash-lite",
-                  "gemini-3.8-flash",
-                  "gemini-flash-latest",
-                  "gemini-flash-lite-latest",
-                  "gemini-2.5-flash-lite",
-                  "gemini-2.5-flash",
-                  "gemini-2.0-flash",
-                  "gemini-1.5-flash",
-                ].filter(Boolean) as string[],
-              ),
-            )
+                new Set(
+                  [
+                    model?.trim(),
+                    "gemini-3.5-flash-lite",
+                    "gemini-3.8-flash",
+                    "gemini-flash-latest",
+                    "gemini-flash-lite-latest",
+                    "gemini-2.5-flash-lite",
+                    "gemini-2.5-flash",
+                    "gemini-2.0-flash",
+                    "gemini-1.5-flash",
+                  ].filter(Boolean) as string[],
+                ),
+              )
             : [
-              model ||
-              (provider === "deepseek"
-                ? "deepseek-chat"
-                : provider === "groq"
-                  ? "llama-3.3-70b-versatile"
-                  : "gpt-4o-mini"),
-            ];
+                model ||
+                  (provider === "deepseek"
+                    ? "deepseek-chat"
+                    : provider === "groq"
+                      ? "llama-3.3-70b-versatile"
+                      : "gpt-4o-mini"),
+              ];
 
         for (const candidateModel of candidateModels) {
           try {
@@ -1002,9 +1025,12 @@ function formatNotesAsDeepMonographMarkdown(
 
   // Syllabus Coverage Matrix
   if (notes.keyConcepts && notes.keyConcepts.length > 0) {
-    const syllabusRows = notes.keyConcepts.slice(0, 5).map((c, idx) =>
-      `| **${c.unit || `Unit ${idx + 1}.0`}** | ${c.concept} | Theoretical mechanics, boundaries, trade-offs | Level 4 (Analysis) | [✓ Fully Covered] | High-Yield Exit Exam |`,
-    );
+    const syllabusRows = notes.keyConcepts
+      .slice(0, 5)
+      .map(
+        (c, idx) =>
+          `| **${c.unit || `Unit ${idx + 1}.0`}** | ${c.concept} | Theoretical mechanics, boundaries, trade-offs | Level 4 (Analysis) | [✓ Fully Covered] | High-Yield Exit Exam |`,
+      );
     const syllabusTable = [
       `| Curricular Unit / Module | Core Topic Focus | Examinable Subtopics | Cognitive Tier (Bloom's) | Syllabus Status | Exam Weight |`,
       `| --- | --- | --- | --- | --- | --- |`,
@@ -1038,24 +1064,35 @@ function formatNotesAsDeepMonographMarkdown(
         parts.push(`### ${k.unit || `Unit ${(i + 1).toFixed(1)}`}: ${k.concept}`);
         if (k.definition) parts.push(`- **Formal Academic Definition:** ${k.definition}`);
         parts.push(`- **Governing Mechanism & Working Principle:** ${k.explanation}`);
-        if (k.whyItMatters) parts.push(`- **Theoretical & Practical Significance (Why it Matters):** ${k.whyItMatters}`);
-        parts.push(`- **Underlying Invariants & Behavioral Characteristics:** Operates under strict boundary constraints; violations produce non-deterministic failure modes or degraded efficiency.`);
+        if (k.whyItMatters)
+          parts.push(
+            `- **Theoretical & Practical Significance (Why it Matters):** ${k.whyItMatters}`,
+          );
+        parts.push(
+          `- **Underlying Invariants & Behavioral Characteristics:** Operates under strict boundary constraints; violations produce non-deterministic failure modes or degraded efficiency.`,
+        );
         if (k.example || k.lecturerExample)
-          parts.push(`- **Real-World Application & Industrial Context:** ${k.example || k.lecturerExample}`);
+          parts.push(
+            `- **Real-World Application & Industrial Context:** ${k.example || k.lecturerExample}`,
+          );
         if (k.workedExample) {
           if (typeof k.workedExample === "object") {
             parts.push(
               `#### 💡 Worked Examination Problem & Step-by-Step Solution\n- **Problem Scenario:** ${k.workedExample.problemStatement}\n- **Step-by-Step Derivation & Solution:**\n${k.workedExample.stepByStepSolution}\n${k.workedExample.keyTakeaway ? `> 🔑 **Key Takeaway & Verification:** ${k.workedExample.keyTakeaway}` : ""}`,
             );
           } else {
-            parts.push(`#### 💡 Worked Examination Problem & Step-by-Step Solution\n${k.workedExample}`);
+            parts.push(
+              `#### 💡 Worked Examination Problem & Step-by-Step Solution\n${k.workedExample}`,
+            );
           }
         }
         if (k.tradeoffs) parts.push(`- **Architectural Trade-offs & Constraints:** ${k.tradeoffs}`);
         if (k.takeaway) parts.push(`> 💡 **Core Takeaway:** ${k.takeaway}`);
         if (k.examTip) parts.push(`> 🎯 **Examiner Tip & Marking Criteria:** ${k.examTip}`);
         if (k.activeRecallPrompt) {
-          parts.push(`> ❓ **Active Retrieval Prompt:** *${k.activeRecallPrompt}*\n> 🔑 **Model Self-Check Answer:** ${k.activeRecallAnswer || k.takeaway || "Essential exam concept."}`);
+          parts.push(
+            `> ❓ **Active Retrieval Prompt:** *${k.activeRecallPrompt}*\n> 🔑 **Model Self-Check Answer:** ${k.activeRecallAnswer || k.takeaway || "Essential exam concept."}`,
+          );
         }
         return parts.join("\n\n");
       })
@@ -1080,7 +1117,9 @@ function formatNotesAsDeepMonographMarkdown(
         return `### Principle #${i + 1}: ${p.title}\n- **Core Axiom:** **${p.principle}**\n- **Theoretical Mechanism:** ${p.explanation}\n- **Scope of Validity:** ${p.scopeOfValidity || "Universal under standard parameters."}\n${p.examApplication ? `> 🎯 **Exam Application:** ${p.examApplication}` : ""}`;
       })
       .join("\n\n---\n\n");
-    sections.push(`## 🏛️ Fundamental Principles, Laws & Theoretical Foundations\n\n${principlesText}`);
+    sections.push(
+      `## 🏛️ Fundamental Principles, Laws & Theoretical Foundations\n\n${principlesText}`,
+    );
   }
 
   if (notes.formulasAndRules && notes.formulasAndRules.length > 0) {
@@ -1090,11 +1129,13 @@ function formatNotesAsDeepMonographMarkdown(
         if (f.variables && f.variables.length > 0) {
           fText += `\n\n**Variable Notation & SI Units Key:**\n${f.variables.map((v) => `- **Symbol \`${v.symbol}\`:** ${v.label}`).join("\n")}`;
         }
-        if (f.validityConditions) fText += `\n\n- **Governing Boundary Conditions:** ${f.validityConditions}`;
+        if (f.validityConditions)
+          fText += `\n\n- **Governing Boundary Conditions:** ${f.validityConditions}`;
         if (f.derivationSummary) {
           fText += `\n\n#### 📐 Step-by-Step Mathematical Derivation (Zero Skipped Steps):\n${f.derivationSummary}`;
         }
-        if (f.examTrick) fText += `\n\n> ⚡ **Exam Calculation Shortcut / Rapid Estimation:** ${f.examTrick}`;
+        if (f.examTrick)
+          fText += `\n\n> ⚡ **Exam Calculation Shortcut / Rapid Estimation:** ${f.examTrick}`;
         if (f.workedCalculationExample) {
           if (typeof f.workedCalculationExample === "object") {
             fText += `\n\n#### 🧮 Concrete Calculation Example & Numerical Substitution:\n- **Given Parameters:** ${f.workedCalculationExample.given}\n${f.workedCalculationExample.formulaUsed ? `- **Formula Applied:** \`${f.workedCalculationExample.formulaUsed}\`\n` : ""}- **Substitution & Intermediate Steps:** ${f.workedCalculationExample.substitutions}\n- **Calculated Result:** **${f.workedCalculationExample.result}**`;
@@ -1105,7 +1146,9 @@ function formatNotesAsDeepMonographMarkdown(
         return fText;
       })
       .join("\n\n---\n\n");
-    sections.push(`## ⚡ Governing Formulas, Theorems & Step-by-Step Derivations\n\n${formulasText}`);
+    sections.push(
+      `## ⚡ Governing Formulas, Theorems & Step-by-Step Derivations\n\n${formulasText}`,
+    );
   }
 
   if (notes.clarifyingExamples && notes.clarifyingExamples.length > 0) {
@@ -1115,7 +1158,8 @@ function formatNotesAsDeepMonographMarkdown(
         exText += `- **Concept Illustrated:** **${ex.conceptIllustrated}**\n`;
         exText += `- **Problem Statement & Scenario:** ${ex.scenario}\n`;
         exText += `- **Step-by-Step Technical Analysis & Solution:**\n${ex.analysis}\n`;
-        if (ex.examinerTrap) exText += `> ⚠️ **Examiner Trap in this Scenario:** ${ex.examinerTrap}`;
+        if (ex.examinerTrap)
+          exText += `> ⚠️ **Examiner Trap in this Scenario:** ${ex.examinerTrap}`;
         return exText;
       })
       .join("\n\n---\n\n");
@@ -1128,7 +1172,9 @@ function formatNotesAsDeepMonographMarkdown(
         return `### Examiner Trap #${i + 1}: ${c.conceptA} vs. ${c.conceptB}\n- **The Common Student Misconception:** Conflating these two operational concepts under examination time pressure.\n- **The Crucial Demarcation:** ${c.keyDistinction}\n> ⚠️ **Golden Rule / Memory Mnemonic:** ${c.mnemonicOrRule}`;
       })
       .join("\n\n---\n\n");
-    sections.push(`## ⚠️ Examiner Traps, Common Misconceptions & Distractor Analysis\n\n${confText}`);
+    sections.push(
+      `## ⚠️ Examiner Traps, Common Misconceptions & Distractor Analysis\n\n${confText}`,
+    );
   }
 
   // High-score answer guidance & rubrics
@@ -1151,7 +1197,10 @@ function formatNotesAsDeepMonographMarkdown(
   if (notes.definitions && notes.definitions.length > 0) {
     const sortedDefs = [...notes.definitions].sort((a, b) => a.term.localeCompare(b.term));
     const defsText = sortedDefs
-      .map((d) => `- **${d.term}**${d.academicContext ? ` *(${d.academicContext})*` : ""}: ${d.definition}`)
+      .map(
+        (d) =>
+          `- **${d.term}**${d.academicContext ? ` *(${d.academicContext})*` : ""}: ${d.definition}`,
+      )
       .join("\n");
     sections.push(`## 📖 Essential Terminology & Academic Lexicon\n\n${defsText}`);
   }
@@ -1164,7 +1213,9 @@ function formatNotesAsDeepMonographMarkdown(
       `2. **SI Units Standardization:** Convert $\\text{ms} \\to 10^{-3}\\text{ s}$, $\\text{kHz} \\to 10^3\\text{ Hz}$, and $\\text{Mbps} \\to 10^6\\text{ bps}$ immediately upon extracting givens.`,
       ...notes.studyTips.map((t, idx) => `${idx + 3}. **Quick Trigger:** ${t}`),
     ].join("\n\n");
-    sections.push(`## ⏱️ Last-Minute Rapid Revision Sheet (2-Minute High-Yield Refreshers)\n\n${rapidSheetText}`);
+    sections.push(
+      `## ⏱️ Last-Minute Rapid Revision Sheet (2-Minute High-Yield Refreshers)\n\n${rapidSheetText}`,
+    );
   }
 
   // Self-Audit & Quality Statement
@@ -1202,7 +1253,8 @@ function supplementFlashcardDeck(
 
   const questionTemplates = [
     {
-      q: (s: string) => `What is the core principle or definition emphasized in: "${s.slice(0, 95)}..."?`,
+      q: (s: string) =>
+        `What is the core principle or definition emphasized in: "${s.slice(0, 95)}..."?`,
       topic: `${subject} Core Principles`,
     },
     {
@@ -1214,11 +1266,13 @@ function supplementFlashcardDeck(
       topic: `Exam Boundary Conditions`,
     },
     {
-      q: (s: string) => `How does the following concept operate under university test scenarios: "${s.slice(0, 95)}..."?`,
+      q: (s: string) =>
+        `How does the following concept operate under university test scenarios: "${s.slice(0, 95)}..."?`,
       topic: `Problem-Solving Mechanics`,
     },
     {
-      q: (s: string) => `Why is the following statement critical for course mastery: "${s.slice(0, 95)}..."?`,
+      q: (s: string) =>
+        `Why is the following statement critical for course mastery: "${s.slice(0, 95)}..."?`,
       topic: `High-Yield Revision`,
     },
   ];
@@ -1309,28 +1363,38 @@ function supplementFlashcardDeck(
   let expansionIndex = 1;
   const expansionArchetypes = [
     {
-      q: (n: number) => `Module ${n} Axiom: What governing law dictates the equilibrium of systems in ${subject}?`,
-      a: (n: number) => `System equilibrium is governed by the conservation principle of Module ${n}, requiring net flux and potential gradients to satisfy zero-boundary divergence.`,
+      q: (n: number) =>
+        `Module ${n} Axiom: What governing law dictates the equilibrium of systems in ${subject}?`,
+      a: (n: number) =>
+        `System equilibrium is governed by the conservation principle of Module ${n}, requiring net flux and potential gradients to satisfy zero-boundary divergence.`,
       topic: `${subject} Unit Mechanics`,
     },
     {
-      q: (n: number) => `Examination Proof ${n}: What critical intermediate step must students show when deriving relationships in ${subject}?`,
-      a: (n: number) => `Derivation step ${n} requires explicitly stating the differential boundary condition before integrating or algebraic elimination.`,
+      q: (n: number) =>
+        `Examination Proof ${n}: What critical intermediate step must students show when deriving relationships in ${subject}?`,
+      a: (n: number) =>
+        `Derivation step ${n} requires explicitly stating the differential boundary condition before integrating or algebraic elimination.`,
       topic: `Derivation Protocols`,
     },
     {
-      q: (n: number) => `Unit Conversion & Parameter Scale ${n}: How do scale factors affect solution stability in ${subject}?`,
-      a: (n: number) => `Dimensionless ratios and parameter scaling in Module ${n} ensure convergence and prevent catastrophic cancellation during numerical evaluation.`,
+      q: (n: number) =>
+        `Unit Conversion & Parameter Scale ${n}: How do scale factors affect solution stability in ${subject}?`,
+      a: (n: number) =>
+        `Dimensionless ratios and parameter scaling in Module ${n} ensure convergence and prevent catastrophic cancellation during numerical evaluation.`,
       topic: `Numerical Verification`,
     },
     {
-      q: (n: number) => `Critical Analytical Distractor ${n}: How to eliminate false positives in multiple-choice exit exam questions for ${subject}?`,
-      a: (n: number) => `Test extreme boundary cases (e.g., zero, infinity, or symmetrical limits); distractors fail at asymptotic boundaries.`,
+      q: (n: number) =>
+        `Critical Analytical Distractor ${n}: How to eliminate false positives in multiple-choice exit exam questions for ${subject}?`,
+      a: (n: number) =>
+        `Test extreme boundary cases (e.g., zero, infinity, or symmetrical limits); distractors fail at asymptotic boundaries.`,
       topic: `Exam Trap Elimination`,
     },
     {
-      q: (n: number) => `Applied Context ${n}: Where is this principle applied in university research or industry?`,
-      a: (n: number) => `In national infrastructure, scientific research, and engineering implementation, Module ${n} principles ensure robust fault tolerance and empirical reproducibility.`,
+      q: (n: number) =>
+        `Applied Context ${n}: Where is this principle applied in university research or industry?`,
+      a: (n: number) =>
+        `In national infrastructure, scientific research, and engineering implementation, Module ${n} principles ensure robust fault tolerance and empirical reproducibility.`,
       topic: `Applied Contexts`,
     },
   ];
@@ -1362,19 +1426,47 @@ function synthesizeCompleteStudySet(
   let detectedSubject = subjectHint || "General";
   let courseCode = "GEN 1000";
 
-  if (lower.includes("physics") || lower.includes("kinematics") || lower.includes("newton") || lower.includes("velocity") || lower.includes("force")) {
+  if (
+    lower.includes("physics") ||
+    lower.includes("kinematics") ||
+    lower.includes("newton") ||
+    lower.includes("velocity") ||
+    lower.includes("force")
+  ) {
     detectedSubject = "Physics";
     courseCode = "Phys 1011";
-  } else if (lower.includes("math") || lower.includes("logic") || lower.includes("truth table") || lower.includes("quantifier") || lower.includes("integral")) {
+  } else if (
+    lower.includes("math") ||
+    lower.includes("logic") ||
+    lower.includes("truth table") ||
+    lower.includes("quantifier") ||
+    lower.includes("integral")
+  ) {
     detectedSubject = "Mathematics";
     courseCode = "Math 1011";
-  } else if (lower.includes("database") || lower.includes("sql") || lower.includes("relational") || lower.includes("table") || lower.includes("acid")) {
+  } else if (
+    lower.includes("database") ||
+    lower.includes("sql") ||
+    lower.includes("relational") ||
+    lower.includes("table") ||
+    lower.includes("acid")
+  ) {
     detectedSubject = "Computer Science";
     courseCode = "CoSc 2041";
-  } else if (lower.includes("biology") || lower.includes("cell") || lower.includes("dna") || lower.includes("protein")) {
+  } else if (
+    lower.includes("biology") ||
+    lower.includes("cell") ||
+    lower.includes("dna") ||
+    lower.includes("protein")
+  ) {
     detectedSubject = "Biology";
     courseCode = "Biol 1011";
-  } else if (lower.includes("chemistry") || lower.includes("mole") || lower.includes("acid") || lower.includes("reaction")) {
+  } else if (
+    lower.includes("chemistry") ||
+    lower.includes("mole") ||
+    lower.includes("acid") ||
+    lower.includes("reaction")
+  ) {
     detectedSubject = "Chemistry";
     courseCode = "Chem 1011";
   }
@@ -1387,10 +1479,14 @@ function synthesizeCompleteStudySet(
     .map((s) => s.trim())
     .filter((s) => s.length > 25 && s.length < 220);
 
-  const keySentence1 = sentences[0] || `${detectedSubject} is a fundamental pillar of university education.`;
-  const keySentence2 = sentences[1] || `Key principles require rigorous understanding and empirical application.`;
-  const keySentence3 = sentences[2] || `Exam problems test both conceptual boundary conditions and formula mastery.`;
-  const keySentence4 = sentences[3] || `Consistent practice with past exam papers reinforces deep active recall.`;
+  const keySentence1 =
+    sentences[0] || `${detectedSubject} is a fundamental pillar of university education.`;
+  const keySentence2 =
+    sentences[1] || `Key principles require rigorous understanding and empirical application.`;
+  const keySentence3 =
+    sentences[2] || `Exam problems test both conceptual boundary conditions and formula mastery.`;
+  const keySentence4 =
+    sentences[3] || `Consistent practice with past exam papers reinforces deep active recall.`;
 
   // Base flashcards synthesized from text sentences
   const baseCards = [
@@ -1519,7 +1615,8 @@ function synthesizeCompleteStudySet(
         sentenceWithBlank: `Before substituting numerical values into a formula, students must always verify the consistency of [units] and dimensions.`,
         blankAnswer: "units",
         hint: "e.g., meters, seconds, Joules.",
-        explanation: "Unit mismatch is the #1 source of arithmetic errors in physics and engineering exams.",
+        explanation:
+          "Unit mismatch is the #1 source of arithmetic errors in physics and engineering exams.",
         topic: "Problem Solving",
       },
     ],
@@ -1528,7 +1625,7 @@ function synthesizeCompleteStudySet(
       learningObjectives: [
         `Analyze the fundamental principles governing ${detectedSubject}`,
         `Formulate first-principles problem-solving protocols for exit examinations`,
-        `Apply governing mathematical equations to bounded physical/computational scenarios`
+        `Apply governing mathematical equations to bounded physical/computational scenarios`,
       ],
       keyConcepts: [
         {
@@ -1541,10 +1638,10 @@ function synthesizeCompleteStudySet(
           workedExample: {
             problemStatement: `A university exit examination scenario asks: 'Given a bounded ${detectedSubject} system operating under baseline constraints, determine the response when operational load increases by 25% without altering governing constants.'`,
             stepByStepSolution: `1. Identify boundary parameters: Base capacity C_0, Workload W_1 = 1.25 * W_0.\n2. Apply governing invariant equation: Equilibrium ratio rho = W / C <= 0.80.\n3. Derive parameter adjustment: C_1 >= 1.25 * W_0 / 0.80 = 1.56 * W_0.\n4. Dimensional verification: Units resolve consistently; system remains in stable equilibrium.`,
-            keyTakeaway: `Always verify governing boundary invariants before computing numerical values.`
+            keyTakeaway: `Always verify governing boundary invariants before computing numerical values.`,
           },
           takeaway: `Master the core axiom before applying derived approximations.`,
-          examTip: `Examiners frequently test whether boundary invariants hold when loads scale.`
+          examTip: `Examiners frequently test whether boundary invariants hold when loads scale.`,
         },
         {
           unit: "Unit 2.0",
@@ -1555,10 +1652,10 @@ function synthesizeCompleteStudySet(
           workedExample: {
             problemStatement: `Calculate the efficiency metric when applying ${detectedSubject} principles to a dual-stage pipeline where stage 1 operates at 90% and stage 2 at 80% throughput.`,
             stepByStepSolution: `1. System throughput is constrained by the bottleneck stage: Min(90%, 80%) = 80%.\n2. Overall loss factor: 1 - 0.80 = 20% degradation.\n3. Parameter compensation: Increase stage 2 capacity by 25% to equalize flow.\n4. Verified resulting efficiency: 90% across both stages.`,
-            keyTakeaway: `Bottleneck stages dictate aggregate performance in multi-phase architectures.`
+            keyTakeaway: `Bottleneck stages dictate aggregate performance in multi-phase architectures.`,
           },
           takeaway: `Identify the governing constraint before executing multi-step calculations.`,
-          examTip: `Look for hidden bottleneck constraints in multi-variable exam prompts.`
+          examTip: `Look for hidden bottleneck constraints in multi-variable exam prompts.`,
         },
         {
           unit: "Unit 3.0",
@@ -1569,42 +1666,47 @@ function synthesizeCompleteStudySet(
           workedExample: {
             problemStatement: `Evaluate whether the governing equation holds when temperature approaches absolute zero or utilization approaches 1.0.`,
             stepByStepSolution: `1. Take the mathematical limit of the denominator term as parameter -> critical value.\n2. Observe singularity or divergence: As rho -> 1, queue delay D -> infinity.\n3. Conclude validity envelope: Formula is strictly bounded to the open interval [0, 0.90).\n4. State exam caveat: State non-applicability at the boundary limit.`,
-            keyTakeaway: `Never apply steady-state equilibrium formulations to saturated or divergent boundaries.`
+            keyTakeaway: `Never apply steady-state equilibrium formulations to saturated or divergent boundaries.`,
           },
           takeaway: `Check validity conditions before choosing which equation to apply.`,
-          examTip: `State the validity envelope explicitly in written response rubrics for full marks.`
+          examTip: `State the validity envelope explicitly in written response rubrics for full marks.`,
         },
       ],
       definitions: [
         {
           term: `${detectedSubject} Axiom`,
-          definition: "A self-evident proposition accepted without controversy within the theoretical framework.",
-          example: "In thermodynamics, energy conservation (First Law) is an unviolated axiom in closed systems."
+          definition:
+            "A self-evident proposition accepted without controversy within the theoretical framework.",
+          example:
+            "In thermodynamics, energy conservation (First Law) is an unviolated axiom in closed systems.",
         },
         {
           term: "Active Retrieval",
-          definition: "A learning technique where the student deliberately tests their own memory without looking at notes.",
-          example: "Attempting a practice problem from memory before checking the model solution."
+          definition:
+            "A learning technique where the student deliberately tests their own memory without looking at notes.",
+          example: "Attempting a practice problem from memory before checking the model solution.",
         },
       ],
       formulasAndRules: [
         {
           title: "Governing Relationship",
           formula: "\\Phi(x, t) = \\sum_{i=1}^n \\omega_i \\cdot f_i(x)",
-          explanation: "General canonical formulation representing the superposition of contributing factors.",
+          explanation:
+            "General canonical formulation representing the superposition of contributing factors.",
           variables: [
             { symbol: "\\Phi", label: "System response state function" },
             { symbol: "\\omega_i", label: "Normalized weighting factor [dimensionless]" },
-            { symbol: "f_i(x)", label: "Component response function [SI units]" }
+            { symbol: "f_i(x)", label: "Component response function [SI units]" },
           ],
           validityConditions: "Valid exclusively for linear, time-invariant bounded systems.",
           examTrick: "Verify that the sum of weighting coefficients omega_i equals exactly 1.0.",
           workedCalculationExample: {
-            given: "Two independent factors: f_1 = 40 units (weight omega_1 = 0.6), f_2 = 70 units (weight omega_2 = 0.4)",
+            given:
+              "Two independent factors: f_1 = 40 units (weight omega_1 = 0.6), f_2 = 70 units (weight omega_2 = 0.4)",
             formulaUsed: "\\Phi = \\omega_1 \\cdot f_1 + \\omega_2 \\cdot f_2",
             substitutions: "\\Phi = (0.6)(40) + (0.4)(70) = 24 + 28",
-            result: "52 units (Verified within bounds 40 <= 52 <= 70)"
-          }
+            result: "52 units (Verified within bounds 40 <= 52 <= 70)",
+          },
         },
       ],
       clarifyingExamples: [
@@ -1612,32 +1714,31 @@ function synthesizeCompleteStudySet(
           title: "Exit Exam Case Scenario: Parameter Envelope Analysis",
           conceptIllustrated: "Boundary Condition Invariance",
           scenario: `A university exit examination prompt describes a system designed for ${detectedSubject} operating at 85% rated capacity. A sudden 30% transient spike occurs. The student is asked to determine system stability and recommend corrective measures.`,
-          analysis: "1. Baseline load: L_0 = 0.85 * C.\n2. Transient load: L_t = 1.30 * 0.85 * C = 1.105 * C (> 100% capacity).\n3. Immediate consequence: System enters temporary overload; buffer saturation occurs.\n4. Corrective protocol: Activate throttling or shedding mechanism to keep effective throughput <= 1.0 * C until transient decays.",
-          examinerTrap: "Assuming that a brief transient load cannot cause instability if average load remains below 100%. Peak load determines buffer overflow."
-        }
+          analysis:
+            "1. Baseline load: L_0 = 0.85 * C.\n2. Transient load: L_t = 1.30 * 0.85 * C = 1.105 * C (> 100% capacity).\n3. Immediate consequence: System enters temporary overload; buffer saturation occurs.\n4. Corrective protocol: Activate throttling or shedding mechanism to keep effective throughput <= 1.0 * C until transient decays.",
+          examinerTrap:
+            "Assuming that a brief transient load cannot cause instability if average load remains below 100%. Peak load determines buffer overflow.",
+        },
       ],
       commonConfusions: [
         {
           conceptA: "Theoretical Derivation",
           conceptB: "Empirical Approximation",
-          keyDistinction: "Derivations follow deductively from axioms with zero empirical error; approximations rely on heuristic curve-fitting valid only within a calibrated range.",
-          mnemonicOrRule: "Derivation = Universal Proof; Approximation = Local Rule-of-Thumb."
-        }
+          keyDistinction:
+            "Derivations follow deductively from axioms with zero empirical error; approximations rely on heuristic curve-fitting valid only within a calibrated range.",
+          mnemonicOrRule: "Derivation = Universal Proof; Approximation = Local Rule-of-Thumb.",
+        },
       ],
       examFocusedKnowledge: {
         highYieldFacts: [
           `State governing boundary equations before substituting numbers.`,
-          `Dimensional consistency must be verified for all final numerical results.`
+          `Dimensional consistency must be verified for all final numerical results.`,
         ],
         mustKnowRelationships: [
-          `Inverse scaling: As capacity increases, queue delay decreases non-linearly.`
+          `Inverse scaling: As capacity increases, queue delay decreases non-linearly.`,
         ],
-        formulaTriggers: [
-          `Check dimensional units before substituting numerical values.`,
-        ],
-        topExamMistakes: [
-          `Conflating transient peak metrics with steady-state averages.`
-        ]
+        formulaTriggers: [`Check dimensional units before substituting numerical values.`],
+        topExamMistakes: [`Conflating transient peak metrics with steady-state averages.`],
       },
       studyTips: [
         "Create flashcards for all bolded terminology within 24 hours of first reading.",
@@ -1712,7 +1813,8 @@ export async function runWrittenAnswerEvaluation(params: {
   baseUrl?: string;
   model?: string;
 }): Promise<WrittenEvaluationResult> {
-  const { prompt, modelAnswer, keyRubricPoints, userAnswer, provider, apiKey, baseUrl, model } = params;
+  const { prompt, modelAnswer, keyRubricPoints, userAnswer, provider, apiKey, baseUrl, model } =
+    params;
 
   if (apiKey && apiKey.trim().length > 0) {
     try {
@@ -1773,7 +1875,8 @@ function evaluateWrittenAnswerHeuristically(
       whatWasCorrect: ["Attempted to answer the prompt."],
       whatWasMissing: keyRubricPoints,
       whatWasIncorrect: ["The answer is too brief to demonstrate academic understanding."],
-      aiFeedback: "Your answer is very short. Please elaborate with detailed explanations and scientific terms.",
+      aiFeedback:
+        "Your answer is very short. Please elaborate with detailed explanations and scientific terms.",
     };
   }
 
@@ -1785,33 +1888,44 @@ function evaluateWrittenAnswerHeuristically(
     const pointKeywords = point
       .toLowerCase()
       .split(/\s+/)
-      .filter((w) => w.length > 3 && !["with", "from", "that", "this", "which", "into"].includes(w));
+      .filter(
+        (w) => w.length > 3 && !["with", "from", "that", "this", "which", "into"].includes(w),
+      );
 
     const matchedKeywords = pointKeywords.filter((kw) => cleanUser.includes(kw));
-    if (matchedKeywords.length >= Math.ceil(pointKeywords.length * 0.4) || pointKeywords.some((kw) => cleanUser.includes(kw))) {
+    if (
+      matchedKeywords.length >= Math.ceil(pointKeywords.length * 0.4) ||
+      pointKeywords.some((kw) => cleanUser.includes(kw))
+    ) {
       correctRubrics.push(`Addressed concept: ${point}`);
     } else {
       missingRubrics.push(`Needs more detail on: ${point}`);
     }
   }
 
-  const baseRatio = keyRubricPoints.length > 0 ? correctRubrics.length / keyRubricPoints.length : 0.7;
+  const baseRatio =
+    keyRubricPoints.length > 0 ? correctRubrics.length / keyRubricPoints.length : 0.7;
   const lengthBonus = Math.min(words.length / 50, 1) * 20;
   const rawScore = Math.min(100, Math.round(baseRatio * 80 + lengthBonus));
 
   return {
     scorePct: Math.max(30, rawScore),
-    whatWasCorrect: correctRubrics.length > 0 ? correctRubrics : ["Good foundational effort with key terminology."],
-    whatWasMissing: missingRubrics.length > 0 ? missingRubrics : ["Could provide additional supporting examples."],
-    whatWasIncorrect: rawScore < 60 ? ["Some assertions lack precision or omit key definitions."] : [],
+    whatWasCorrect:
+      correctRubrics.length > 0
+        ? correctRubrics
+        : ["Good foundational effort with key terminology."],
+    whatWasMissing:
+      missingRubrics.length > 0
+        ? missingRubrics
+        : ["Could provide additional supporting examples."],
+    whatWasIncorrect:
+      rawScore < 60 ? ["Some assertions lack precision or omit key definitions."] : [],
     aiFeedback:
       rawScore >= 80
         ? "Excellent response! You demonstrated strong conceptual clarity and covered the primary rubric benchmarks required on university exams."
         : "Good progress. You captured several important points, but make sure to review the model answer to fill in the missing technical distinctions.",
   };
 }
-
-
 
 /* ══════════════════════════════════════════════════════════════════════
  * MODULAR REAL GEMINI ON-DEMAND GENERATION ENGINES
@@ -1835,7 +1949,16 @@ async function askForJson<T>(params: {
   /** Rejects a well-formed answer of the wrong shape, so the next model name gets a try. */
   accept?: (value: T) => boolean;
 }): Promise<T | null> {
-  const { prompt, provider = "gemini", apiKey, baseUrl, model, maxTokens = 8000, timeoutMs = 45_000, accept } = params;
+  const {
+    prompt,
+    provider = "gemini",
+    apiKey,
+    baseUrl,
+    model,
+    maxTokens = 8000,
+    timeoutMs = 45_000,
+    accept,
+  } = params;
   if (!apiKey || !apiKey.trim()) return null;
   const meta = isAiProviderId(provider) ? AI_PROVIDERS_META[provider] : undefined;
   const route: AiRoute = {
@@ -1852,14 +1975,23 @@ async function askForJson<T>(params: {
     try {
       const reply = await callModel(route, candidate, prompt, { timeoutMs, maxTokens, json: true });
       recordSuccess(route, candidate);
-      logAiUsage({ provider, model: candidate, task: "generate", ok: true, ms: Date.now() - started });
+      logAiUsage({
+        provider,
+        model: candidate,
+        task: "generate",
+        ok: true,
+        ms: Date.now() - started,
+      });
       const parsed = reply.text ? safeParseJson<T>(reply.text) : null;
       if (parsed && (!accept || accept(parsed))) return parsed;
     } catch (err) {
       const failure =
         err instanceof AiCallError
           ? err.failure
-          : classifyAiFailure({ message: err instanceof Error ? err.message : String(err), apiKey });
+          : classifyAiFailure({
+              message: err instanceof Error ? err.message : String(err),
+              apiKey,
+            });
       recordFailure(route, candidate, failure);
       logAiUsage({
         provider,
@@ -1885,8 +2017,6 @@ async function callAiJsonEndpoint<T>(params: {
 }): Promise<T | null> {
   return askForJson<T>(params);
 }
-
-
 
 /** 1. GENERATE MORE FLASHCARDS ON DEMAND WITH GEMINI */
 export async function runMoreFlashcardsGeneration(params: {
@@ -1918,7 +2048,15 @@ Respond with ONLY valid JSON:
   ]
 }`;
 
-  const res = await callAiJsonEndpoint<{ flashcards: Array<{ front: string; back: string; topic: string; difficulty?: string; cardType?: string }> }>({
+  const res = await callAiJsonEndpoint<{
+    flashcards: Array<{
+      front: string;
+      back: string;
+      topic: string;
+      difficulty?: string;
+      cardType?: string;
+    }>;
+  }>({
     prompt,
     provider,
     apiKey,
@@ -1972,8 +2110,6 @@ Respond with ONLY valid JSON:
   };
 }
 
-
-
 interface QuizGenerationItem {
   question: string;
   options: [string, string, string, string];
@@ -1996,7 +2132,8 @@ function supplementQuizDeck(
 
   const questionBlueprints = [
     {
-      stem: (n: number) => `Under national university exit exam specifications for ${topic}, what is the governing theoretical invariant of Module ${n}?`,
+      stem: (n: number) =>
+        `Under national university exit exam specifications for ${topic}, what is the governing theoretical invariant of Module ${n}?`,
       options: (n: number): [string, string, string, string] => [
         `Conservation of state invariants and bounded flux balance in Module ${n}`,
         `Unrestricted gradient divergence without boundary constraint`,
@@ -2008,7 +2145,8 @@ function supplementQuizDeck(
       topic: `${topic} Fundamentals`,
     },
     {
-      stem: (n: number) => `When solving multi-step analytical problems in ${topic} (Concept ${n}), which mistake most frequently invalidates a student's answer?`,
+      stem: (n: number) =>
+        `When solving multi-step analytical problems in ${topic} (Concept ${n}), which mistake most frequently invalidates a student's answer?`,
       options: (n: number): [string, string, string, string] => [
         `Writing intermediate derivation steps algebraically`,
         `Failing to verify dimensional consistency and parameter boundary conditions before numerical substitution`,
@@ -2020,7 +2158,8 @@ function supplementQuizDeck(
       topic: `${topic} Error Prevention`,
     },
     {
-      stem: (n: number) => `Which statement best contrasts the theoretical formulation with empirical behavior in ${topic} (Unit ${n})?`,
+      stem: (n: number) =>
+        `Which statement best contrasts the theoretical formulation with empirical behavior in ${topic} (Unit ${n})?`,
       options: (n: number): [string, string, string, string] => [
         `Theoretical models assume idealized lossless boundaries, while practical systems exhibit finite impedance and dissipative losses`,
         `Practical systems operate with higher efficiency than theoretical Carnot upper bounds`,
@@ -2032,7 +2171,8 @@ function supplementQuizDeck(
       topic: `${topic} Empirical Analysis`,
     },
     {
-      stem: (n: number) => `In an exit examination multiple-choice question on ${topic}, how is an examiner distractor typically constructed for Theorem ${n}?`,
+      stem: (n: number) =>
+        `In an exit examination multiple-choice question on ${topic}, how is an examiner distractor typically constructed for Theorem ${n}?`,
       options: (n: number): [string, string, string, string] => [
         `By using nonsensical pseudo-scientific terms not in the curriculum`,
         `By introducing a sign reversal, inverse ratio, or omitted coefficient from standard derivations`,
@@ -2044,7 +2184,8 @@ function supplementQuizDeck(
       topic: `${topic} Distractor Traps`,
     },
     {
-      stem: (n: number) => `For an analytical model in ${topic} (System ${n}), what criterion mathematically validates the stability of equilibrium?`,
+      stem: (n: number) =>
+        `For an analytical model in ${topic} (System ${n}), what criterion mathematically validates the stability of equilibrium?`,
       options: (n: number): [string, string, string, string] => [
         `The second derivative of potential energy must be positive definite at the critical point`,
         `The first derivative must diverge towards infinity`,
@@ -2086,7 +2227,16 @@ export async function runMoreQuizGeneration(params: {
   baseUrl?: string;
   model?: string;
 }) {
-  const { topic, contextText = "", count = 5, difficulty = "medium", provider, apiKey, baseUrl, model } = params;
+  const {
+    topic,
+    contextText = "",
+    count = 5,
+    difficulty = "medium",
+    provider,
+    apiKey,
+    baseUrl,
+    model,
+  } = params;
   const targetCount = Math.max(1, Math.min(25, count || 5));
 
   const prompt = `You are a university exam board director. Formulate exactly ${targetCount} rigorous multiple-choice questions for university exit exams on:
@@ -2109,7 +2259,17 @@ Respond with ONLY valid JSON:
   ]
 }`;
 
-  const res = await callAiJsonEndpoint<{ quizzes: Array<{ question: string; options: string[]; correctIndex: number; explanation: string; topic?: string; difficulty?: string; distractorRationale?: string[] }> }>({
+  const res = await callAiJsonEndpoint<{
+    quizzes: Array<{
+      question: string;
+      options: string[];
+      correctIndex: number;
+      explanation: string;
+      topic?: string;
+      difficulty?: string;
+      distractorRationale?: string[];
+    }>;
+  }>({
     prompt,
     provider,
     apiKey,
@@ -2120,8 +2280,18 @@ Respond with ONLY valid JSON:
   if (res?.quizzes && Array.isArray(res.quizzes) && res.quizzes.length > 0) {
     let rawQuizzes: QuizGenerationItem[] = res.quizzes.map((q) => ({
       question: q.question,
-      options: (q.options.length >= 4 ? q.options.slice(0, 4) : [...q.options, "None of the above", "All of the above"].slice(0, 4)) as [string, string, string, string],
-      correctIndex: typeof q.correctIndex === "number" && q.correctIndex >= 0 && q.correctIndex <= 3 ? q.correctIndex : 0,
+      options: (q.options.length >= 4
+        ? q.options.slice(0, 4)
+        : [...q.options, "None of the above", "All of the above"].slice(0, 4)) as [
+        string,
+        string,
+        string,
+        string,
+      ],
+      correctIndex:
+        typeof q.correctIndex === "number" && q.correctIndex >= 0 && q.correctIndex <= 3
+          ? q.correctIndex
+          : 0,
       explanation: q.explanation || `Core principle verified in ${topic}.`,
       topic: q.topic || topic,
       difficulty: (q.difficulty || difficulty) as "easy" | "medium" | "hard",
@@ -2160,8 +2330,6 @@ Respond with ONLY valid JSON:
   };
 }
 
-
-
 /** 3. GENERATE MORE WRITTEN QUESTIONS ON DEMAND WITH GEMINI */
 export async function runMoreWrittenTestsGeneration(params: {
   topic: string;
@@ -2198,7 +2366,17 @@ Respond with ONLY valid JSON:
   ]
 }`;
 
-  const res = await callAiJsonEndpoint<{ writtenTests: Array<{ prompt: string; modelAnswer: string; keyRubricPoints: string[]; topic?: string; marks?: number; difficulty?: string; actionVerb?: string }> }>({
+  const res = await callAiJsonEndpoint<{
+    writtenTests: Array<{
+      prompt: string;
+      modelAnswer: string;
+      keyRubricPoints: string[];
+      topic?: string;
+      marks?: number;
+      difficulty?: string;
+      actionVerb?: string;
+    }>;
+  }>({
     prompt,
     provider,
     apiKey,
@@ -2247,8 +2425,6 @@ Respond with ONLY valid JSON:
   };
 }
 
-
-
 /** 4. GENERATE MORE FILL-IN-THE-BLANKS ON DEMAND WITH GEMINI */
 export async function runMoreFillBlanksGeneration(params: {
   topic: string;
@@ -2279,7 +2455,16 @@ Respond with ONLY valid JSON:
   ]
 }`;
 
-  const res = await callAiJsonEndpoint<{ fillBlanks: Array<{ sentenceWithBlank: string; blankAnswer: string; acceptedAlternatives?: string[]; hint?: string; explanation: string; topic?: string }> }>({
+  const res = await callAiJsonEndpoint<{
+    fillBlanks: Array<{
+      sentenceWithBlank: string;
+      blankAnswer: string;
+      acceptedAlternatives?: string[];
+      hint?: string;
+      explanation: string;
+      topic?: string;
+    }>;
+  }>({
     prompt,
     provider,
     apiKey,
@@ -2325,8 +2510,6 @@ Respond with ONLY valid JSON:
   };
 }
 
-
-
 /** 5. GENERATE / REGENERATE STRUCTURED TOPIC OVERVIEW WITH GEMINI */
 export async function runOverviewGeneration(params: {
   title: string;
@@ -2338,7 +2521,16 @@ export async function runOverviewGeneration(params: {
   baseUrl?: string;
   model?: string;
 }): Promise<{ ok: boolean; source: string; overview: StudySetOverview }> {
-  const { title, subject = "General", courseCode = "GEN 1000", contextText = "", provider, apiKey, baseUrl, model } = params;
+  const {
+    title,
+    subject = "General",
+    courseCode = "GEN 1000",
+    contextText = "",
+    provider,
+    apiKey,
+    baseUrl,
+    model,
+  } = params;
 
   const prompt = `You are a senior university curriculum specialist. Produce an exhaustive, deeply structured academic overview of the following syllabus topic:
 Title: ${title}
@@ -2408,13 +2600,17 @@ Respond with ONLY valid JSON:
     title,
     subject,
     courseCode,
-    notes: { summary: contextText.slice(0, 300) || `Overview for ${title}`, keyConcepts: [], definitions: [], formulasAndRules: [], studyTips: [] },
+    notes: {
+      summary: contextText.slice(0, 300) || `Overview for ${title}`,
+      keyConcepts: [],
+      definitions: [],
+      formulasAndRules: [],
+      studyTips: [],
+    },
   });
 
   return { ok: true, source: "curriculum_engine", overview: fallback };
 }
-
-
 
 /** 6. SUMMARIZE NOTES FROM PASTED/UPLOADED TEXT WITH GEMINI */
 export async function runSummarizeNotesGeneration(params: {
@@ -2448,32 +2644,31 @@ export async function runSummarizeNotesGeneration(params: {
 
   const depthInstruction =
     depth === "concise"
-        ? "Produce high-yield, compact, scannable synthesis prioritizing rapid review speed without losing accuracy."
-        : depth === "deep-learning"
-          ? "Produce exhaustive first-principles academic derivations, mechanistic proofs, boundary condition analyses, and rich worked exam problems."
+      ? "Produce high-yield, compact, scannable synthesis prioritizing rapid review speed without losing accuracy."
+      : depth === "deep-learning"
+        ? "Produce exhaustive first-principles academic derivations, mechanistic proofs, boundary condition analyses, and rich worked exam problems."
         : "Produce balanced, comprehensive senior university-level lecture notes with concrete worked examples and clear comparisons.";
 
   const focusInstruction =
     focus === "exam-focused"
       ? "Focus intensively on university exit exam scoring rubrics, examiner traps, common student missteps, and step-by-step problem resolutions."
       : focus === "practical"
-          ? "Focus on concrete engineering/implementation examples (SQL/code/case studies), failure modes, trade-offs, and applied design."
-          : focus === "quick-revision"
-          ?"Focus on crisp rules, comparison matrices, memory hooks, mnemonics, and 2-minute refreshers."
+        ? "Focus on concrete engineering/implementation examples (SQL/code/case studies), failure modes, trade-offs, and applied design."
+        : focus === "quick-revision"
+          ? "Focus on crisp rules, comparison matrices, memory hooks, mnemonics, and 2-minute refreshers."
           : "Focus on conceptual clarity, formal definitions, theoretical models, and taxonomical relationships.";
 
   const langInstruction =
     language === "am"
-      ?"LANGUAGE REQUIREMENT: Write explanations, pedagogical summaries, and exam tips in natural, high-academic Amharic (በአማርኛ) while strictly preserving standard English technical keywords, SQL/code syntax, and formal math/protocol names."
+      ? "LANGUAGE REQUIREMENT: Write explanations, pedagogical summaries, and exam tips in natural, high-academic Amharic (በአማርኛ) while strictly preserving standard English technical keywords, SQL/code syntax, and formal math/protocol names."
       : "LANGUAGE REQUIREMENT: Clear, authoritative academic English with precise discipline-specific terminology.";
 
   const sectionInstruction = targetSection
-      ? `SPECIFIC SECTION TARGET: Focus especially on deeply expanding the "${targetSection}" section of this study material with maximal rigor and worked examples.`
-      : "";
+    ? `SPECIFIC SECTION TARGET: Focus especially on deeply expanding the "${targetSection}" section of this study material with maximal rigor and worked examples.`
+    : "";
 
   const userGoalInstruction = customInstruction?.trim()
-    ? `CUSTOM LEARNER GOAL: ${ customInstruction.trim()
-} `
+    ? `CUSTOM LEARNER GOAL: ${customInstruction.trim()} `
     : "";
 
   const prompt = `You are a senior university professor, curriculum architect, and assessment specialist.Transform the following lecture material into deeply structured, high - clarity Smart Notes tailored specifically to the subject domain.
@@ -2600,41 +2795,39 @@ Respond with ONLY valid JSON:
   }
 }`;
 
-const res = await callAiJsonEndpoint<{ notes: StudySetNotes }>({
-  prompt,
-  provider,
-  apiKey,
-  baseUrl,
-  model,
-});
+  const res = await callAiJsonEndpoint<{ notes: StudySetNotes }>({
+    prompt,
+    provider,
+    apiKey,
+    baseUrl,
+    model,
+  });
 
-if (res?.notes) {
-  const rawMarkdown = formatNotesAsDeepMonographMarkdown(
+  if (res?.notes) {
+    const rawMarkdown = formatNotesAsDeepMonographMarkdown(
+      titleHint || "Lecture Notes",
+      subjectHint || "Academic Study",
+      res.notes,
+    );
+    const synthesizedNotes: StudySetNotes = {
+      ...res.notes,
+      rawMarkdown,
+    };
+    return { ok: true, source: "ai", notes: synthesizedNotes, data: synthesizedNotes };
+  }
+  // Heuristic synthesis fallback with deep worked examples
+  const fallbackSet = synthesizeCompleteStudySet(text, titleHint, subjectHint);
+  const fallbackMarkdown = formatNotesAsDeepMonographMarkdown(
     titleHint || "Lecture Notes",
     subjectHint || "Academic Study",
-    res.notes,
+    fallbackSet.notes,
   );
   const synthesizedNotes: StudySetNotes = {
-    ...res.notes,
-    rawMarkdown,
+    ...fallbackSet.notes,
+    rawMarkdown: fallbackMarkdown,
   };
-  return { ok: true, source: "ai", notes: synthesizedNotes, data: synthesizedNotes };
+  return { ok: true, source: "curriculum_engine", notes: synthesizedNotes, data: synthesizedNotes };
 }
-// Heuristic synthesis fallback with deep worked examples
-const fallbackSet = synthesizeCompleteStudySet(text, titleHint, subjectHint);
-const fallbackMarkdown = formatNotesAsDeepMonographMarkdown(
-  titleHint || "Lecture Notes",
-  subjectHint || "Academic Study",
-  fallbackSet.notes,
-);
-const synthesizedNotes: StudySetNotes = {
-  ...fallbackSet.notes,
-  rawMarkdown: fallbackMarkdown,
-};
-return { ok: true, source: "curriculum_engine", notes: synthesizedNotes, data: synthesizedNotes };
-}
-
-
 
 /** 7. GENERATE / ENRICH CHEAT SHEET WITH GEMINI */
 export async function runCheatSheetGeneration(params: {
@@ -2701,24 +2894,28 @@ Respond with ONLY valid JSON:
   const fallback = synthesizeDefaultCheatSheet({
     title,
     subject,
-    notes: { summary: contextText.slice(0, 300) || `Cheat sheet for ${title}`, keyConcepts: [], definitions: [], formulasAndRules: [], studyTips: [] },
+    notes: {
+      summary: contextText.slice(0, 300) || `Cheat sheet for ${title}`,
+      keyConcepts: [],
+      definitions: [],
+      formulasAndRules: [],
+      studyTips: [],
+    },
   });
 
   return { ok: true, source: "curriculum_engine", cheatSheet: fallback };
 }
 
-
-
 /** 8. DEEP LEARNING CAPABILITIES & AI TUTOR ENGINE */
 export interface DeepLearningToolParams {
   tool:
-  | "explain"
-  | "step_by_step"
-  | "example"
-  | "compare"
-  | "test_understanding"
-  | "tutor_qa"
-  | "study_planner";
+    | "explain"
+    | "step_by_step"
+    | "example"
+    | "compare"
+    | "test_understanding"
+    | "tutor_qa"
+    | "study_planner";
   query: string;
   contextText?: string;
   titleHint?: string;
@@ -2957,8 +3154,11 @@ Answer the student's question clearly and thoroughly.
             tool,
             source: "ai",
             title: `Diagnostic Challenge: ${query}`,
-            content: `**Question:** ${jsonRes.quizQuestion.question}\n\n` +
-              jsonRes.quizQuestion.options.map((opt, i) => `${String.fromCharCode(65 + i)}. ${opt}`).join("\n") +
+            content:
+              `**Question:** ${jsonRes.quizQuestion.question}\n\n` +
+              jsonRes.quizQuestion.options
+                .map((opt, i) => `${String.fromCharCode(65 + i)}. ${opt}`)
+                .join("\n") +
               `\n\n*Submit your answer below to evaluate your understanding.*`,
             quizQuestion: jsonRes.quizQuestion,
             suggestedFollowUps: jsonRes.suggestedFollowUps || [
@@ -3039,7 +3239,17 @@ function synthesizeDeepLearningFallback(params: {
   dailyHours: number;
   contextText: string;
 }): DeepLearningToolResult {
-  const { tool, query, titleHint, subjectHint, level, secondaryConcept, examDate, dailyHours, contextText } = params;
+  const {
+    tool,
+    query,
+    titleHint,
+    subjectHint,
+    level,
+    secondaryConcept,
+    examDate,
+    dailyHours,
+    contextText,
+  } = params;
 
   if (tool === "explain") {
     return {
@@ -3218,7 +3428,8 @@ Students frequently confuse these two because both solve similar top-level requi
         "Round values to the nearest integer immediately",
       ],
       correctIndex: 1,
-      explanation: "Verifying the boundary envelope and dimensional consistency guarantees that governing equations remain valid before executing calculations.",
+      explanation:
+        "Verifying the boundary envelope and dimensional consistency guarantees that governing equations remain valid before executing calculations.",
     },
     suggestedFollowUps: [
       `Explain why dimensional homogeneity matters`,

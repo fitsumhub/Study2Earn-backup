@@ -226,7 +226,9 @@ export function WrittenPracticeMode({
                   {isMatch ? (
                     <>
                       <CheckCircle2 className="size-5 text-emerald-600" />
-                      <span className="font-serif font-bold text-emerald-800">Correct! Great recall.</span>
+                      <span className="font-serif font-bold text-emerald-800">
+                        Correct! Great recall.
+                      </span>
                     </>
                   ) : (
                     <>
@@ -245,7 +247,9 @@ export function WrittenPracticeMode({
                     onClick={() => handleOverrideScore(true)}
                     className={cn(
                       "rounded-lg px-2 py-1 font-semibold",
-                      isMatch ? "bg-emerald-100 text-emerald-700" : "text-slate-500 hover:bg-slate-200",
+                      isMatch
+                        ? "bg-emerald-100 text-emerald-700"
+                        : "text-slate-500 hover:bg-slate-200",
                     )}
                   >
                     I was right
@@ -300,4 +304,3 @@ export function WrittenPracticeMode({
     </div>
   );
 }
-

@@ -50,7 +50,7 @@ export function AIResponseActions({
     }
     const titleMatch = content.match(/^###?\s+([^\n]+)/m);
     const title = titleMatch ? titleMatch[1].trim() : `${course} AI Explanation`;
-    
+
     addSavedResponse({
       title,
       course,
@@ -184,4 +184,3 @@ export function AIResponseActions({
     </div>
   );
 }
-

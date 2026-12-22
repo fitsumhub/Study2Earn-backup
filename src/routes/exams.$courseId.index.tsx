@@ -21,12 +21,8 @@ import { BackToTop, SiteFooter, SiteHeader } from "@/components/site-chrome";
 import { Button } from "@/components/ui/button";
 import { useExamProgress } from "@/hooks/use-exam-progress";
 import { PASSING_SCORE, getCourseById, type ExamChapter } from "@/lib/exam-data";
-import {
-  buildBreadcrumbSchema,
-  buildCourseSchema,
-  buildSeoHead,
-  JsonLd,
-} from "@/lib/seo-metadata";
+import { hasCuratedBank } from "@/lib/exam-banks/loader";
+import { buildBreadcrumbSchema, buildCourseSchema, buildSeoHead, JsonLd } from "@/lib/seo-metadata";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/exams/$courseId/")({
@@ -55,8 +51,18 @@ function CourseChaptersPage() {
   const course = getCourseById(courseId);
   const { getChapterProgress, getCourseStats, isChapterCompleted } = useExamProgress();
   const [filter, setFilter] = useState<ChapterFilter>("all");
+  const [selectedYear, setSelectedYear] = useState<number | "all">("all");
 
   if (!course) throw notFound();
+
+  const isExit = course.level === "exit";
+  const availableYears = useMemo(() => {
+    const yrs = new Set<number>();
+    for (const ch of course.chapters) {
+      if (ch.yearEc) yrs.add(ch.yearEc);
+    }
+    return [...yrs].sort((a, b) => b - a);
+  }, [course.chapters]);
 
   const stats = getCourseStats(course.id, course.chapters.length);
   const nextUnfinishedIndex = course.chapters.findIndex(
@@ -77,13 +83,14 @@ function CourseChaptersPage() {
         index,
         progress: getChapterProgress(course.id, chapter.id),
       }))
-      .filter(({ progress }) => {
+      .filter(({ chapter, progress }) => {
+        if (selectedYear !== "all" && chapter.yearEc !== selectedYear) return false;
         const done = progress?.completed ?? false;
         if (filter === "remaining") return !done;
         if (filter === "completed") return done;
         return true;
       });
-  }, [course.chapters, course.id, filter, getChapterProgress]);
+  }, [course.chapters, course.id, filter, selectedYear, getChapterProgress]);
 
   const remainingCount = stats.total - stats.completed;
 
@@ -105,9 +112,7 @@ function CourseChaptersPage() {
         <div className="mx-auto max-w-5xl px-4 sm:px-6 py-8 sm:py-10 space-y-8">
           {/* Navigation Row */}
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <Breadcrumbs
-              items={[{ label: "Mock Exams", to: "/exams" }, { label: course.short }]}
-            />
+            <Breadcrumbs items={[{ label: "Mock Exams", to: "/exams" }, { label: course.short }]} />
             <Button
               variant="outline"
               size="sm"
@@ -133,11 +138,15 @@ function CourseChaptersPage() {
             >
               <div className="absolute inset-x-0 bottom-0 flex flex-wrap items-center gap-2 p-5 z-10">
                 <span className="rounded-full bg-brand-navy/90 border border-white/15 px-3 py-1 text-[11px] font-bold text-white backdrop-blur-md">
-                  {course.category}
+                  {isExit && course.department
+                    ? `${course.department} · Exit Exam`
+                    : course.category}
                 </span>
                 <span className="inline-flex items-center gap-1 rounded-full bg-black/55 border border-white/15 px-3 py-1 text-[11px] font-semibold text-white backdrop-blur-md">
                   <ClipboardList className="size-3" />
-                  {course.chapters.length} Chapter Exams
+                  {isExit
+                    ? `${course.chapters.length} Yearly Papers${availableYears.length > 1 ? ` · ${availableYears[availableYears.length - 1]}–${availableYears[0]} E.C.` : ""}`
+                    : `${course.chapters.length} Chapter Exams`}
                 </span>
                 {allCompleted && (
                   <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500 px-3 py-1 text-[11px] font-bold text-white shadow-xs">
@@ -156,13 +165,23 @@ function CourseChaptersPage() {
                       {course.name}
                     </h1>
                     <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 max-w-2xl leading-relaxed">
-                      Select any chapter below and click{" "}
-                      <strong className="text-slate-900 dark:text-white">Take Exam</strong> to
-                      start a timed multiple-choice exam. Score{" "}
+                      {isExit ? (
+                        <>
+                          Select any exam year below and click{" "}
+                          <strong className="text-slate-900 dark:text-white">Take Paper</strong> for
+                          a full multi-subject mock sitting. Score{" "}
+                        </>
+                      ) : (
+                        <>
+                          Select any chapter below and click{" "}
+                          <strong className="text-slate-900 dark:text-white">Take Exam</strong> to
+                          start a timed multiple-choice exam. Score{" "}
+                        </>
+                      )}
                       <strong className="text-emerald-600 dark:text-emerald-400">
                         {PASSING_SCORE}%+
                       </strong>{" "}
-                      to pass each chapter and unlock up to{" "}
+                      to pass each {isExit ? "paper" : "chapter"} and unlock up to{" "}
                       <strong className="text-amber-600 dark:text-amber-400">
                         +{totalCourseXp} XP
                       </strong>{" "}
@@ -205,9 +224,13 @@ function CourseChaptersPage() {
                       >
                         <Play className="size-4 fill-current" />
                         <span>
-                          {allCompleted
-                            ? `Retake Exam 1: ${targetChapter.title}`
-                            : `Take Next Exam (${targetIndex + 1}/${course.chapters.length}): ${targetChapter.title}`}
+                          {isExit
+                            ? allCompleted
+                              ? `Retake ${targetChapter.title}`
+                              : `Start ${targetChapter.title}`
+                            : allCompleted
+                              ? `Retake Exam 1: ${targetChapter.title}`
+                              : `Take Next Exam (${targetIndex + 1}/${course.chapters.length}): ${targetChapter.title}`}
                         </span>
                         <ArrowRight className="size-4" />
                       </Link>
@@ -276,12 +299,14 @@ function CourseChaptersPage() {
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div>
                 <h2 className="font-serif text-xl font-bold text-slate-900 dark:text-white">
-                  Chapter Mock Exams
+                  {isExit ? "Exit Exam Papers by Year" : "Chapter Mock Exams"}
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {remainingCount === 0
-                    ? "All chapter exams completed! Retake any chapter to beat your high score."
-                    : `${remainingCount} exam${remainingCount !== 1 ? "s" : ""} remaining to master ${course.short}`}
+                  {isExit
+                    ? "Comprehensive multi-subject practice exams organized by Ethiopian Calendar year (50 curated Qs per paper)."
+                    : remainingCount === 0
+                      ? "All chapter exams completed! Retake any chapter to beat your high score."
+                      : `${remainingCount} exam${remainingCount !== 1 ? "s" : ""} remaining to master ${course.short}`}
                 </p>
               </div>
 
@@ -321,6 +346,44 @@ function CourseChaptersPage() {
               </div>
             </div>
 
+            {isExit && availableYears.length > 1 && (
+              <div
+                role="group"
+                aria-label="Filter exit exam papers by Ethiopian year"
+                className="flex flex-wrap items-center gap-1.5"
+              >
+                <button
+                  type="button"
+                  aria-pressed={selectedYear === "all"}
+                  onClick={() => setSelectedYear("all")}
+                  className={cn(
+                    "rounded-full border px-3 py-1 text-xs font-semibold transition cursor-pointer",
+                    selectedYear === "all"
+                      ? "border-sky-600 bg-sky-600 text-white shadow-2xs"
+                      : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:border-sky-400",
+                  )}
+                >
+                  All Years
+                </button>
+                {availableYears.map((yr) => (
+                  <button
+                    key={yr}
+                    type="button"
+                    aria-pressed={selectedYear === yr}
+                    onClick={() => setSelectedYear(yr)}
+                    className={cn(
+                      "rounded-full border px-3 py-1 text-xs font-semibold tabular-nums transition cursor-pointer",
+                      selectedYear === yr
+                        ? "border-amber-500 bg-amber-400 text-slate-950 shadow-2xs"
+                        : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:border-amber-400",
+                    )}
+                  >
+                    {yr} E.C.
+                  </button>
+                ))}
+              </div>
+            )}
+
             {filteredChapters.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 py-12 text-center">
                 <p className="font-bold text-slate-800 dark:text-slate-200 text-sm">
@@ -329,7 +392,8 @@ function CourseChaptersPage() {
                     : "All chapter exams completed!"}
                 </p>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                  Switch filters to view {filter === "completed" ? "remaining" : "all"} chapter exams.
+                  Switch filters to view {filter === "completed" ? "remaining" : "all"} chapter
+                  exams.
                 </p>
                 <button
                   type="button"
@@ -409,7 +473,8 @@ function ChapterCard({
       <div className="flex items-start gap-3.5">
         <div
           className={cn(
-            "flex size-10 shrink-0 items-center justify-center rounded-xl border font-bold transition-transform group-hover:scale-105",
+            "flex shrink-0 flex-col items-center justify-center rounded-xl border font-bold leading-none transition-transform group-hover:scale-105",
+            chapter.yearEc ? "h-11 w-14" : "size-10",
             completed
               ? "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400"
               : isNextUp
@@ -419,6 +484,11 @@ function ChapterCard({
         >
           {completed ? (
             <CheckCircle2 className="size-5" />
+          ) : chapter.yearEc ? (
+            <>
+              <span className="font-mono text-xs font-black">{chapter.yearEc}</span>
+              <span className="mt-0.5 text-[9px] font-bold opacity-75">E.C.</span>
+            </>
           ) : (
             <span className="text-xs font-mono">{index + 1}</span>
           )}
@@ -427,11 +497,29 @@ function ChapterCard({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 flex-wrap">
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              Exam {index + 1}
+              {chapter.yearEc ? `${chapter.yearEc} E.C.` : `Exam ${index + 1}`}
             </span>
+            {chapter.sitting && (
+              <span
+                className={cn(
+                  "rounded-full border px-2 py-0.5 text-[10px] font-bold",
+                  chapter.sitting === "Mock"
+                    ? "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800"
+                    : chapter.sitting === "Re-exam"
+                      ? "bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-950/60 dark:text-violet-300 dark:border-violet-800"
+                      : "bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700",
+                )}
+              >
+                {chapter.sitting === "Mock"
+                  ? "Model Practice"
+                  : chapter.sitting === "Re-exam"
+                    ? "Re-exam Practice"
+                    : "Practice Set"}
+              </span>
+            )}
             {isNextUp && !completed && (
               <span className="rounded-full bg-amber-100 dark:bg-amber-950/80 border border-amber-200 dark:border-amber-800 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300">
-                Recommended Next
+                {chapter.yearEc ? "Latest" : "Recommended Next"}
               </span>
             )}
             {completed && (
@@ -456,9 +544,10 @@ function ChapterCard({
             <span>
               {questionsPerExam} Qs · {durationMinutes}m
             </span>
-            <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-              +75 XP
-            </span>
+            {hasCuratedBank(courseId) && (
+              <span className="font-semibold text-sky-700 dark:text-sky-300">50 Qs bank</span>
+            )}
+            <span className="font-semibold text-emerald-600 dark:text-emerald-400">+75 XP</span>
             <span>
               {progress?.attempts
                 ? `${progress.attempts} attempt${progress.attempts !== 1 ? "s" : ""}`

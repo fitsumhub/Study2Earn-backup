@@ -4,7 +4,15 @@
  */
 import { EXAM_TYPES, type ExamType } from "./constants";
 
-export const SEARCH_TABS = ["all", "article", "exam", "course", "university", "department", "topic"] as const;
+export const SEARCH_TABS = [
+  "all",
+  "article",
+  "exam",
+  "course",
+  "university",
+  "department",
+  "topic",
+] as const;
 export type SearchTab = (typeof SEARCH_TABS)[number];
 
 export type SearchParams = {
@@ -23,7 +31,8 @@ export type SearchParams = {
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,119}$/;
 
-const str = (v: unknown): string | undefined => (typeof v === "string" ? v : typeof v === "number" && Number.isFinite(v) ? String(v) : undefined);
+const str = (v: unknown): string | undefined =>
+  typeof v === "string" ? v : typeof v === "number" && Number.isFinite(v) ? String(v) : undefined;
 const slug = (v: unknown) => {
   const s = str(v)?.toLowerCase();
   return s && SLUG.test(s) ? s : undefined;
@@ -36,21 +45,38 @@ export function parseSearchParams(raw: Record<string, unknown>): SearchParams {
   const year = Number(str(raw.year));
   const page = Number(str(raw.page));
   const examType = str(raw.examType);
-  const answers = raw.answers === true || raw.answers === 1 || raw.answers === "1" || raw.answers === "true";
+  const answers =
+    raw.answers === true || raw.answers === 1 || raw.answers === "1" || raw.answers === "true";
   return {
     q: q || undefined,
-    type: type && type !== "all" && (SEARCH_TABS as readonly string[]).includes(type) ? (type as SearchTab) : undefined,
+    type:
+      type && type !== "all" && (SEARCH_TABS as readonly string[]).includes(type)
+        ? (type as SearchTab)
+        : undefined,
     sort: str(raw.sort) === "newest" ? "newest" : undefined,
     page: Number.isInteger(page) && page > 1 && page < 10_000 ? page : undefined,
     university: slug(raw.university),
     year: Number.isInteger(year) && year >= 1990 && year <= 2100 ? year : undefined,
-    examType: examType && (EXAM_TYPES as readonly string[]).includes(examType) ? (examType as ExamType) : undefined,
+    examType:
+      examType && (EXAM_TYPES as readonly string[]).includes(examType)
+        ? (examType as ExamType)
+        : undefined,
     answers: answers || undefined,
     category: slug(raw.category),
   };
 }
 
-const KEYS: Array<keyof SearchParams> = ["q", "type", "sort", "university", "year", "examType", "answers", "category", "page"];
+const KEYS: Array<keyof SearchParams> = [
+  "q",
+  "type",
+  "sort",
+  "university",
+  "year",
+  "examType",
+  "answers",
+  "category",
+  "page",
+];
 
 /** "/search?q=calculus&type=exam" — empty values are left out. */
 export function searchHref(p: SearchParams): string {

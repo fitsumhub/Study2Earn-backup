@@ -37,10 +37,7 @@ function AIStudyPage() {
           <SiteHeader />
         </div>
         <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <AIStudyWorkspace
-            initialSetId={set ?? null}
-            initialTab={tab ?? null}
-          />
+          <AIStudyWorkspace initialSetId={set ?? null} initialTab={tab ?? null} />
         </main>
       </div>
     </ComingSoonGate>

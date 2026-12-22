@@ -26,14 +26,16 @@ export const SEED_AUTHORS = [
     name: "Study2Earn Team",
     title: "Editorial",
     bio: "The Study2Earn editorial team writes study guides, exit-exam preparation advice and student resources for Ethiopian university students.",
-    bioAm: "የStudy2Earn አዘጋጅ ቡድን ለኢትዮጵያ ዩኒቨርሲቲ ተማሪዎች የጥናት መመሪያዎችን፣ የመውጫ ፈተና ዝግጅት ምክሮችንና ሌሎች ግብአቶችን ያዘጋጃል።",
+    bioAm:
+      "የStudy2Earn አዘጋጅ ቡድን ለኢትዮጵያ ዩኒቨርሲቲ ተማሪዎች የጥናት መመሪያዎችን፣ የመውጫ ፈተና ዝግጅት ምክሮችንና ሌሎች ግብአቶችን ያዘጋጃል።",
   },
   {
     slug: "support-team",
     name: "Support Team",
     title: "Student Success",
     bio: "The student success team answers questions about accounts, rewards and withdrawals and writes how-to guides based on what students ask most.",
-    bioAm: "የተማሪ ድጋፍ ቡድኑ ስለ አካውንት፣ ሽልማቶችና ገንዘብ ማውጣት ጥያቄዎችን ይመልሳል፤ ተማሪዎች በብዛት በሚጠይቁት ላይ ተመሥርቶ መመሪያዎችን ይጽፋል።",
+    bioAm:
+      "የተማሪ ድጋፍ ቡድኑ ስለ አካውንት፣ ሽልማቶችና ገንዘብ ማውጣት ጥያቄዎችን ይመልሳል፤ ተማሪዎች በብዛት በሚጠይቁት ላይ ተመሥርቶ መመሪያዎችን ይጽፋል።",
   },
 ] as const;
 

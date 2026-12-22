@@ -43,11 +43,7 @@ import {
 import { cn } from "@/lib/utils";
 import { CreateStudySetModal, type IngestionTab } from "./CreateStudySetModal";
 import { LibraryInsights, SetStrip } from "./LibraryInsights";
-import {
-  formatStudyTimeAgo,
-  getDisciplineTheme,
-  StudySetCard,
-} from "./StudySetCard";
+import { formatStudyTimeAgo, getDisciplineTheme, StudySetCard } from "./StudySetCard";
 
 interface StudySetLibraryProps {
   onOpenStudySet: (setId: string, tab?: string) => void;
@@ -235,19 +231,42 @@ export function StudySetLibrary({
     if (activeFilter === "favorites") {
       list = list.filter((s) => s.isFavorite && !s.isArchived);
     } else if (activeFilter === "natural_science") {
-      const natKeywords = ["physics", "math", "biology", "chem", "computer", "cosc", "phys", "net", "eng", "data"];
+      const natKeywords = [
+        "physics",
+        "math",
+        "biology",
+        "chem",
+        "computer",
+        "cosc",
+        "phys",
+        "net",
+        "eng",
+        "data",
+      ];
       list = list.filter((s) => {
         const text = `${s.subject} ${s.title} ${s.courseCode || ""}`.toLowerCase();
         return natKeywords.some((k) => text.includes(k)) && !s.isArchived;
       });
     } else if (activeFilter === "social_science") {
-      const socKeywords = ["logic", "phil", "civic", "psych", "trend", "econ", "english", "enla", "cest"];
+      const socKeywords = [
+        "logic",
+        "phil",
+        "civic",
+        "psych",
+        "trend",
+        "econ",
+        "english",
+        "enla",
+        "cest",
+      ];
       list = list.filter((s) => {
         const text = `${s.subject} ${s.title} ${s.courseCode || ""}`.toLowerCase();
         return socKeywords.some((k) => text.includes(k)) && !s.isArchived;
       });
     } else if (activeFilter === "in_progress") {
-      list = list.filter((s) => s.progress.overallPct > 0 && s.progress.overallPct < 80 && !s.isArchived);
+      list = list.filter(
+        (s) => s.progress.overallPct > 0 && s.progress.overallPct < 80 && !s.isArchived,
+      );
     } else if (activeFilter === "mastered") {
       list = list.filter((s) => s.progress.overallPct >= 80 && !s.isArchived);
     } else if (activeFilter === "archived") {
@@ -295,8 +314,29 @@ export function StudySetLibrary({
   // Dynamic counts for filter chips
   const filterCounts = useMemo(() => {
     const unarchived = studySets.filter((s) => !s.isArchived);
-    const natKeywords = ["physics", "math", "biology", "chem", "computer", "cosc", "phys", "net", "eng", "data"];
-    const socKeywords = ["logic", "phil", "civic", "psych", "trend", "econ", "english", "enla", "cest"];
+    const natKeywords = [
+      "physics",
+      "math",
+      "biology",
+      "chem",
+      "computer",
+      "cosc",
+      "phys",
+      "net",
+      "eng",
+      "data",
+    ];
+    const socKeywords = [
+      "logic",
+      "phil",
+      "civic",
+      "psych",
+      "trend",
+      "econ",
+      "english",
+      "enla",
+      "cest",
+    ];
     return {
       all: unarchived.length,
       natural_science: unarchived.filter((s) => {
@@ -307,7 +347,8 @@ export function StudySetLibrary({
         const text = `${s.subject} ${s.title} ${s.courseCode || ""}`.toLowerCase();
         return socKeywords.some((k) => text.includes(k));
       }).length,
-      in_progress: unarchived.filter((s) => s.progress.overallPct > 0 && s.progress.overallPct < 80).length,
+      in_progress: unarchived.filter((s) => s.progress.overallPct > 0 && s.progress.overallPct < 80)
+        .length,
       mastered: unarchived.filter((s) => s.progress.overallPct >= 80).length,
       favorites: unarchived.filter((s) => s.isFavorite).length,
       archived: studySets.filter((s) => s.isArchived).length,
@@ -327,7 +368,8 @@ export function StudySetLibrary({
 
   const resumeTheme = resumeSet ? getDisciplineTheme(resumeSet) : null;
   const resumeDueCards = resumeSet
-    ? resumeSet.flashcards.filter((c) => c.mastery === "unfamiliar" || c.mastery === "learning").length
+    ? resumeSet.flashcards.filter((c) => c.mastery === "unfamiliar" || c.mastery === "learning")
+        .length
     : 0;
 
   const bulk = (fn: (id: string) => void, message: string) => {
@@ -344,14 +386,24 @@ export function StudySetLibrary({
       {/* ── 1. RESUME STUDYING SPOTLIGHT CARD ── */}
       {resumeSet && resumeTheme && !searchQuery && activeFilter === "all" && !selectedFolderId && (
         <div className="relative overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-          <div className={cn("absolute inset-y-0 left-0 w-1.5 bg-gradient-to-b", resumeTheme.accentBar)} />
+          <div
+            className={cn(
+              "absolute inset-y-0 left-0 w-1.5 bg-gradient-to-b",
+              resumeTheme.accentBar,
+            )}
+          />
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pl-2">
             <div className="space-y-1.5 min-w-0">
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
                   <Play className="size-2.5 fill-current" /> Jump Back In
                 </span>
-                <span className={cn("rounded-md border px-2 py-0.5 text-[10px] font-mono font-bold", resumeTheme.codeBadge)}>
+                <span
+                  className={cn(
+                    "rounded-md border px-2 py-0.5 text-[10px] font-mono font-bold",
+                    resumeTheme.codeBadge,
+                  )}
+                >
                   {resumeSet.courseCode || resumeSet.subject}
                 </span>
                 <span className="text-[11px] text-slate-400">
@@ -466,10 +518,7 @@ export function StudySetLibrary({
 
             {isSortMenuOpen && (
               <>
-                <div
-                  className="fixed inset-0 z-30"
-                  onClick={() => setIsSortMenuOpen(false)}
-                />
+                <div className="fixed inset-0 z-30" onClick={() => setIsSortMenuOpen(false)} />
                 <div className="absolute right-0 top-10 z-40 w-44 rounded-2xl border border-slate-200 bg-white py-1.5 shadow-xl dark:border-slate-800 dark:bg-slate-900 animate-in fade-in-0 zoom-in-95 duration-100">
                   {(Object.keys(SORT_LABELS) as SortOption[]).map((key) => (
                     <button
@@ -543,8 +592,16 @@ export function StudySetLibrary({
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
           {[
             { id: "all", label: "All Sets", count: filterCounts.all },
-            { id: "natural_science", label: "🔬 Natural Science", count: filterCounts.natural_science },
-            { id: "social_science", label: "📚 Social Science", count: filterCounts.social_science },
+            {
+              id: "natural_science",
+              label: "🔬 Natural Science",
+              count: filterCounts.natural_science,
+            },
+            {
+              id: "social_science",
+              label: "📚 Social Science",
+              count: filterCounts.social_science,
+            },
             { id: "in_progress", label: "In Progress", count: filterCounts.in_progress },
             { id: "mastered", label: "Mastered", count: filterCounts.mastered },
             { id: "favorites", label: "Favorites", count: filterCounts.favorites },
@@ -581,9 +638,7 @@ export function StudySetLibrary({
             <button
               key={folder.id}
               type="button"
-              onClick={() =>
-                setSelectedFolderId(selectedFolderId === folder.id ? null : folder.id)
-              }
+              onClick={() => setSelectedFolderId(selectedFolderId === folder.id ? null : folder.id)}
               className={cn(
                 "flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer shrink-0 border",
                 selectedFolderId === folder.id
@@ -591,10 +646,7 @@ export function StudySetLibrary({
                   : "border-slate-200/80 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400",
               )}
             >
-              <span
-                className="size-2 rounded-full"
-                style={{ backgroundColor: folder.color }}
-              />
+              <span className="size-2 rounded-full" style={{ backgroundColor: folder.color }} />
               <span>{folder.name}</span>
             </button>
           ))}
@@ -643,7 +695,9 @@ export function StudySetLibrary({
                   onClick={() => setNewFolderColor(c)}
                   className={cn(
                     "size-5 rounded-full transition-transform cursor-pointer",
-                    newFolderColor === c ? "scale-115 ring-2 ring-offset-2 ring-slate-400 dark:ring-offset-slate-900" : "opacity-75 hover:opacity-100",
+                    newFolderColor === c
+                      ? "scale-115 ring-2 ring-offset-2 ring-slate-400 dark:ring-offset-slate-900"
+                      : "opacity-75 hover:opacity-100",
                   )}
                   style={{ backgroundColor: c }}
                   title="Pick folder color"
@@ -695,7 +749,9 @@ export function StudySetLibrary({
             }
             className="text-xs font-semibold text-blue-600 hover:underline"
           >
-            {selectedIds.size === filteredSets.length ? "Clear selection" : `Select all ${filteredSets.length}`}
+            {selectedIds.size === filteredSets.length
+              ? "Clear selection"
+              : `Select all ${filteredSets.length}`}
           </button>
         )}
       </div>
@@ -728,10 +784,20 @@ export function StudySetLibrary({
               </option>
             ))}
           </select>
-          <Button size="sm" variant="outline" onClick={() => bulk((id) => updateStudySet(id, { isFavorite: true }), "Added to favorites")}>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() =>
+              bulk((id) => updateStudySet(id, { isFavorite: true }), "Added to favorites")
+            }
+          >
             <Star className="size-3.5" /> Favorite
           </Button>
-          <Button size="sm" variant="outline" onClick={() => bulk((id) => toggleArchiveStudySet(id), "Archive toggled")}>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => bulk((id) => toggleArchiveStudySet(id), "Archive toggled")}
+          >
             <Archive className="size-3.5" /> Archive
           </Button>
           <Button
@@ -739,7 +805,8 @@ export function StudySetLibrary({
             variant="destructive"
             className="ml-auto"
             onClick={() => {
-              if (!window.confirm(`Delete ${selectedIds.size} study set(s)? This can't be undone.`)) return;
+              if (!window.confirm(`Delete ${selectedIds.size} study set(s)? This can't be undone.`))
+                return;
               bulk((id) => deleteStudySet(id), "Deleted");
             }}
           >
@@ -765,7 +832,13 @@ export function StudySetLibrary({
                   onShare={handleShare}
                 />
                 <SetStrip set={set} />
-                {selectMode && <SelectOverlay checked={selectedIds.has(set.id)} onToggle={() => toggleSelected(set.id)} title={set.title} />}
+                {selectMode && (
+                  <SelectOverlay
+                    checked={selectedIds.has(set.id)}
+                    onToggle={() => toggleSelected(set.id)}
+                    title={set.title}
+                  />
+                )}
               </div>
             ))}
           </div>
@@ -783,7 +856,13 @@ export function StudySetLibrary({
                   onDelete={handleDelete}
                   onShare={handleShare}
                 />
-                {selectMode && <SelectOverlay checked={selectedIds.has(set.id)} onToggle={() => toggleSelected(set.id)} title={set.title} />}
+                {selectMode && (
+                  <SelectOverlay
+                    checked={selectedIds.has(set.id)}
+                    onToggle={() => toggleSelected(set.id)}
+                    title={set.title}
+                  />
+                )}
               </div>
             ))}
           </div>
@@ -873,11 +952,7 @@ export function StudySetLibrary({
               autoFocus
             />
             <div className="flex justify-end gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setRenameTarget(null)}
-              >
+              <Button variant="outline" size="sm" onClick={() => setRenameTarget(null)}>
                 Cancel
               </Button>
               <Button
@@ -925,11 +1000,7 @@ export function StudySetLibrary({
               </Button>
             </div>
             <div className="flex justify-end">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setShareTarget(null)}
-              >
+              <Button variant="outline" size="sm" onClick={() => setShareTarget(null)}>
                 Close
               </Button>
             </div>
@@ -989,7 +1060,12 @@ function StudySetListRow({
       {/* Left: Course Badge, Title & Progress Bar */}
       <div className="space-y-1.5 min-w-0 flex-1 max-w-lg">
         <div className="flex items-center gap-2 flex-wrap">
-          <span className={cn("rounded-md border px-2 py-0.5 text-[10px] font-bold font-mono", theme.codeBadge)}>
+          <span
+            className={cn(
+              "rounded-md border px-2 py-0.5 text-[10px] font-bold font-mono",
+              theme.codeBadge,
+            )}
+          >
             {studySet.courseCode || studySet.subject}
           </span>
           <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
@@ -997,7 +1073,10 @@ function StudySetListRow({
           </span>
           {assignedFolder && (
             <span className="inline-flex items-center gap-1 rounded-md border border-slate-200/80 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
-              <span className="size-1.5 rounded-full" style={{ backgroundColor: assignedFolder.color }} />
+              <span
+                className="size-1.5 rounded-full"
+                style={{ backgroundColor: assignedFolder.color }}
+              />
               <span>{assignedFolder.name}</span>
             </span>
           )}
@@ -1017,16 +1096,30 @@ function StudySetListRow({
           <div className="h-1.5 w-36 sm:w-48 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800 flex">
             {totalCards > 0 ? (
               <>
-                <div style={{ width: `${(masteredCards / totalCards) * 100}%` }} className="bg-emerald-500" />
-                <div style={{ width: `${(familiarCards / totalCards) * 100}%` }} className="bg-blue-500" />
-                <div style={{ width: `${(learningCards / totalCards) * 100}%` }} className="bg-amber-400" />
-                <div style={{ width: `${(unfamiliarCards / totalCards) * 100}%` }} className="bg-slate-200 dark:bg-slate-700" />
+                <div
+                  style={{ width: `${(masteredCards / totalCards) * 100}%` }}
+                  className="bg-emerald-500"
+                />
+                <div
+                  style={{ width: `${(familiarCards / totalCards) * 100}%` }}
+                  className="bg-blue-500"
+                />
+                <div
+                  style={{ width: `${(learningCards / totalCards) * 100}%` }}
+                  className="bg-amber-400"
+                />
+                <div
+                  style={{ width: `${(unfamiliarCards / totalCards) * 100}%` }}
+                  className="bg-slate-200 dark:bg-slate-700"
+                />
               </>
             ) : (
               <div style={{ width: `${overallScore}%` }} className="bg-blue-600" />
             )}
           </div>
-          {studySet.isFavorite && <Star className="size-3.5 text-amber-400 fill-amber-400 shrink-0" />}
+          {studySet.isFavorite && (
+            <Star className="size-3.5 text-amber-400 fill-amber-400 shrink-0" />
+          )}
         </div>
       </div>
 
@@ -1162,13 +1255,19 @@ function StudySetListRow({
                         key={f.id}
                         type="button"
                         onClick={() => {
-                          onAssignFolder(studySet.id, studySet.folderId === f.id ? undefined : f.id);
+                          onAssignFolder(
+                            studySet.id,
+                            studySet.folderId === f.id ? undefined : f.id,
+                          );
                           setIsMenuOpen(false);
                         }}
                         className="flex w-full items-center justify-between px-3.5 py-1.5 text-xs text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
                       >
                         <span className="flex items-center gap-2 truncate">
-                          <span className="size-2 rounded-full" style={{ backgroundColor: f.color }} />
+                          <span
+                            className="size-2 rounded-full"
+                            style={{ backgroundColor: f.color }}
+                          />
                           <span className="truncate">{f.name}</span>
                         </span>
                         {studySet.folderId === f.id && <Check className="size-3 text-blue-600" />}

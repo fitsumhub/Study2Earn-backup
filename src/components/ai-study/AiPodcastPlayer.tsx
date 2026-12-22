@@ -32,7 +32,8 @@ export function AiPodcastPlayer({ podcast }: { podcast: PodcastEpisode }) {
 
   const dialogue = useMemo(() => podcast?.dialogue || [], [podcast?.dialogue]);
   const currentItem = dialogue[currentLineIndex] || dialogue[0];
-  const progressPct = dialogue.length > 0 ? Math.round(((currentLineIndex + 1) / dialogue.length) * 100) : 0;
+  const progressPct =
+    dialogue.length > 0 ? Math.round(((currentLineIndex + 1) / dialogue.length) * 100) : 0;
 
   // Auto scroll transcript to active dialogue line
   useEffect(() => {
@@ -66,9 +67,22 @@ export function AiPodcastPlayer({ podcast }: { podcast: PodcastEpisode }) {
       const voices = window.speechSynthesis.getVoices();
       if (voices.length > 1) {
         if (item.speaker === "Alex") {
-          utterance.voice = voices.find((v) => v.name.includes("Male") || v.name.includes("David") || v.name.includes("Natural")) || voices[0];
+          utterance.voice =
+            voices.find(
+              (v) =>
+                v.name.includes("Male") || v.name.includes("David") || v.name.includes("Natural"),
+            ) || voices[0];
         } else {
-          utterance.voice = voices.find((v) => v.name.includes("Female") || v.name.includes("Zira") || v.name.includes("Google") || v.name.includes("Samantha")) || voices[1] || voices[0];
+          utterance.voice =
+            voices.find(
+              (v) =>
+                v.name.includes("Female") ||
+                v.name.includes("Zira") ||
+                v.name.includes("Google") ||
+                v.name.includes("Samantha"),
+            ) ||
+            voices[1] ||
+            voices[0];
         }
       }
 
@@ -292,7 +306,7 @@ export function AiPodcastPlayer({ podcast }: { podcast: PodcastEpisode }) {
                     className={cn(
                       "rounded-lg px-2 py-0.5 text-xs font-bold transition-colors",
                       playbackSpeed === s
-                        ? "bg-brand-gold text-brand-navy"
+                        ? "bg-brand-gold text-[color:var(--accent-foreground,#0f172a)]"
                         : "text-white/70 hover:text-white",
                     )}
                   >
@@ -370,14 +384,13 @@ export function AiPodcastPlayer({ podcast }: { podcast: PodcastEpisode }) {
               <Download className="size-3.5" />
               <span>Export Transcript</span>
             </button>
-            <span className="text-xs text-slate-400 dark:text-slate-500 hidden sm:inline">Click any line to jump audio</span>
+            <span className="text-xs text-slate-400 dark:text-slate-500 hidden sm:inline">
+              Click any line to jump audio
+            </span>
           </div>
         </div>
 
-        <div
-          ref={transcriptRef}
-          className="max-h-96 overflow-y-auto space-y-3 pr-2 scroll-smooth"
-        >
+        <div ref={transcriptRef} className="max-h-96 overflow-y-auto space-y-3 pr-2 scroll-smooth">
           {dialogue.map((line, idx) => {
             const isCurrent = idx === currentLineIndex;
             return (
@@ -407,13 +420,19 @@ export function AiPodcastPlayer({ podcast }: { podcast: PodcastEpisode }) {
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 mb-0.5">
-                    <span className="font-bold text-xs text-brand-navy dark:text-white">{line.speaker}</span>
-                    <span className="text-[10px] text-slate-400 dark:text-slate-500 uppercase">{line.role}</span>
+                    <span className="font-bold text-xs text-brand-navy dark:text-white">
+                      {line.speaker}
+                    </span>
+                    <span className="text-[10px] text-slate-400 dark:text-slate-500 uppercase">
+                      {line.role}
+                    </span>
                   </div>
                   <p
                     className={cn(
                       "text-sm leading-relaxed",
-                      isCurrent ? "font-semibold text-brand-navy dark:text-amber-300" : "text-slate-600 dark:text-slate-300",
+                      isCurrent
+                        ? "font-semibold text-brand-navy dark:text-amber-300"
+                        : "text-slate-600 dark:text-slate-300",
                     )}
                   >
                     {line.text}
@@ -427,4 +446,3 @@ export function AiPodcastPlayer({ podcast }: { podcast: PodcastEpisode }) {
     </div>
   );
 }
-

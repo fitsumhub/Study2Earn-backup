@@ -23,7 +23,9 @@ class FrameSoundEngine {
     if (this.muted || typeof window === "undefined") return null;
     try {
       if (!this.ctx) {
-        const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
         if (AudioCtx) this.ctx = new AudioCtx();
       }
       if (this.ctx && this.ctx.state === "suspended") {
@@ -135,4 +137,3 @@ class FrameSoundEngine {
 }
 
 export const frameAudio = new FrameSoundEngine();
-

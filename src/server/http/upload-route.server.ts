@@ -47,7 +47,12 @@ export async function handleLocalUpload(request: Request, token: string): Promis
   try {
     assertSameOrigin(request);
     const ctx = await ctxFromRequest(request);
-    const { size } = await receiveLocalUpload(ctx, token, request.body, Number.isFinite(declared) ? declared : null);
+    const { size } = await receiveLocalUpload(
+      ctx,
+      token,
+      request.body,
+      Number.isFinite(declared) ? declared : null,
+    );
     return json(200, { ok: true, size });
   } catch (e) {
     // Only worth draining when the client is plausibly sending an honest, bounded body.

@@ -13,13 +13,19 @@ import { useAuth } from "@/hooks/use-auth";
 import { useIntegrity } from "@/hooks/use-integrity";
 import { useWithdrawals } from "@/hooks/use-withdrawals";
 import { buildDefaultAdminData, readAdminData, writeAdminData } from "@/lib/admin-store";
-import { readPosts, subscribePosts } from "@/lib/blog-store";
-import { markBooksDeleted, readLibraryCatalog, writeLibraryCatalog } from "@/lib/library-store";
-import { deleteLocalFile, isLocalFileUrl } from "@/lib/media-store";
+import { useCmsBadges } from "@/components/cms/cms-shell";
+import { mayLeaveStudio } from "@/components/studio/studio-nav";
+import {
+  markBooksDeleted,
+  readDeletedBookIds,
+  readLibraryCatalog,
+  unmarkBooksDeleted,
+  writeLibraryCatalog,
+} from "@/lib/library-store";
+import { cloneLocalFile, deleteLocalFile, isLocalFileUrl } from "@/lib/media-store";
 import { sendBrowserNotification } from "@/lib/notification-store";
-import { readPastExams, subscribePastExams } from "@/lib/past-exam-store";
 import { addUserNotification } from "@/lib/user-notifications-store";
-import type { LibraryBook } from "@/lib/mock-data";
+import { libraryBooks, type LibraryBook } from "@/lib/mock-data";
 import {
   sectionMeta,
   type AdminActivity,
@@ -36,12 +42,26 @@ import {
   type QuickAction,
 } from "@/lib/admin-types";
 
-function nextId(prefix: string, items: { id: string }[]) {
-  const nums = items
-    .map((i) => parseInt(String(i?.id ?? "").replace(/\D/g, ""), 10))
-    .filter((n) => !Number.isNaN(n));
+const BUILT_IN_BOOK_IDS = new Set(libraryBooks.map((b) => b.id));
+
+function nextId(prefix: string, items: { id: string }[], extraIds: Iterable<string> = []) {
+  const all = [...items.map((i) => String(i?.id ?? "")), ...extraIds];
+  const nums = all.map((id) => parseInt(id.replace(/\D/g, ""), 10)).filter((n) => !Number.isNaN(n));
   const next = (nums.length ? Math.max(...nums) : 8800) + 1;
   return `${prefix}-${next}`;
+}
+
+function nextBookId(items: { id: string }[]) {
+  const deletedBkIds = [...readDeletedBookIds()].filter((id) => id.startsWith("BK-"));
+  return nextId("BK", items, deletedBkIds);
+}
+
+function isMediaPointerInUse(
+  pointer: string | undefined,
+  items: Pick<AdminContent, "pdfUrl" | "coverUrl">[],
+) {
+  if (!isLocalFileUrl(pointer)) return true;
+  return items.some((c) => c.pdfUrl === pointer || c.coverUrl === pointer);
 }
 
 /**
@@ -81,13 +101,20 @@ function syncContentToLibrary(item: AdminContent) {
   writeLibraryCatalog(books);
 }
 
-function removeContentFromLibrary(item: AdminContent) {
-  // Record the deletion first: built-in books are merged back from the defaults on every read.
-  markBooksDeleted([item.id]);
+function removeContentFromLibrary(item: AdminContent, remainingItems: AdminContent[]) {
+  // Only built-in books are merged back from defaults on read; tombstoning custom BK-* IDs
+  // would collide if the same ID is ever created again.
+  if (BUILT_IN_BOOK_IDS.has(item.id)) {
+    markBooksDeleted([item.id]);
+  }
   writeLibraryCatalog(readLibraryCatalog().filter((b) => b.id !== item.id));
-  // Clean up any browser-stored uploads the book owned.
-  if (isLocalFileUrl(item.pdfUrl)) deleteLocalFile(item.pdfUrl);
-  if (isLocalFileUrl(item.coverUrl)) deleteLocalFile(item.coverUrl);
+  // Clean up any browser-stored uploads that no remaining book still references.
+  if (isLocalFileUrl(item.pdfUrl) && !isMediaPointerInUse(item.pdfUrl, remainingItems)) {
+    deleteLocalFile(item.pdfUrl);
+  }
+  if (isLocalFileUrl(item.coverUrl) && !isMediaPointerInUse(item.coverUrl, remainingItems)) {
+    deleteLocalFile(item.coverUrl);
+  }
 }
 
 function downloadFile(filename: string, content: string, mime: string) {
@@ -154,8 +181,12 @@ export function useAdminDashboard() {
   const [flags, setFlags] = useState<ModerationFlag[]>(defaults.flags);
   const [settings, setSettings] = useState<AdminSettings>(defaults.settings);
   const [storeReady, setStoreReady] = useState(false);
-  const [pendingPastExams, setPendingPastExams] = useState(0);
-  const [pendingBlogPosts, setPendingBlogPosts] = useState(0);
+  // Review queues come from the server; zero until the admin's server session answers.
+  const queues = useCmsBadges();
+  const counts = queues.data?.access ? queues.data : null;
+  const pendingPastExams = counts && "pendingExams" in counts ? Number(counts.pendingExams) : 0;
+  const pendingBlogPosts =
+    counts && "pendingArticles" in counts ? Number(counts.pendingArticles) : 0;
 
   const [activeDialog, setActiveDialog] = useState<QuickAction | null>(null);
   const [editEntity, setEditEntity] = useState<EditEntity | null>(null);
@@ -187,10 +218,11 @@ export function useAdminDashboard() {
 
     try {
       const url = new URL(window.location.href);
-      const param = url.searchParams.get("section") ?? url.searchParams.get("sectin");
+      const rawParam = url.searchParams.get("section") ?? url.searchParams.get("sectin");
+      const param = rawParam === "site" ? "siteContent" : rawParam;
       if (param && param in sectionMeta) {
         setSection(param as AdminSection);
-        if (url.searchParams.has("sectin") && !url.searchParams.has("section")) {
+        if (url.searchParams.get("section") !== param) {
           url.searchParams.delete("sectin");
           url.searchParams.set("section", param);
           window.history.replaceState({}, "", url);
@@ -200,17 +232,9 @@ export function useAdminDashboard() {
       // Ignore URL read issues
     }
 
-    const syncQueues = () => {
-      setPendingPastExams(readPastExams().filter((e) => e.status === "pending").length);
-      setPendingBlogPosts(readPosts().filter((p) => p.status === "pending").length);
-    };
+    const syncQueues = () => {};
     syncQueues();
-    const unsubPast = subscribePastExams(syncQueues);
-    const unsubBlog = subscribePosts(syncQueues);
-    return () => {
-      unsubPast();
-      unsubBlog();
-    };
+    return () => {};
   }, []);
 
   useEffect(() => {
@@ -503,12 +527,13 @@ export function useAdminDashboard() {
   );
 
   const goToSection = useCallback((next: AdminSection, initialQuery?: string) => {
+    if (!mayLeaveStudio()) return;
     setSection(next);
     setSearchQuery(initialQuery ?? "");
     try {
       const url = new URL(window.location.href);
-      if (next === "overview") url.searchParams.delete("section");
-      else url.searchParams.set("section", next);
+      // Open the section at its top level: drop any open item or list filter.
+      url.search = next === "overview" ? "" : `?section=${next}`;
       window.history.replaceState({}, "", url.toString());
     } catch {
       // Ignore URL update errors
@@ -850,46 +875,68 @@ export function useAdminDashboard() {
 
   const uploadContent = useCallback(
     (data: ContentFormData) => {
+      const id = nextBookId(content);
       const item: AdminContent = {
         ...formToContent(data),
-        id: nextId("BK", content),
+        id,
       } as AdminContent;
+      unmarkBooksDeleted([id]);
       setContent((prev) => [item, ...prev]);
       syncContentToLibrary(item);
       setActiveDialog(null);
       pushActivity({
         time: "Just now",
         action: "Content uploaded",
-        detail: `${data.name} — ${data.pages} pages`,
+        detail: `${item.name} — ${item.pages} pages`,
         type: "content",
       });
-      toast.success(`"${data.name}" added to library`);
+      toast.success(`"${item.name}" added to library`);
     },
     [content, pushActivity],
   );
 
   const updateContent = useCallback(
     (id: string, data: ContentFormData) => {
-      setContent((prev) =>
-        prev.map((c) => (c.id === id ? ({ ...c, ...formToContent(data, id) } as AdminContent) : c)),
-      );
-      syncContentToLibrary({ ...formToContent(data, id), id } as AdminContent);
+      const prevItem = content.find((c) => c.id === id);
+      const nextFields = formToContent(data, id);
+      const nextItem = { ...(prevItem ?? {}), ...nextFields, id } as AdminContent;
+      const nextAll = content.map((c) => (c.id === id ? nextItem : c));
+      setContent(nextAll);
+      syncContentToLibrary(nextItem);
+      // Clean up replaced/removed local files only after Save, and only if no other book uses them.
+      if (prevItem) {
+        if (
+          prevItem.pdfUrl !== nextItem.pdfUrl &&
+          isLocalFileUrl(prevItem.pdfUrl) &&
+          !isMediaPointerInUse(prevItem.pdfUrl, nextAll)
+        ) {
+          deleteLocalFile(prevItem.pdfUrl);
+        }
+        if (
+          prevItem.coverUrl !== nextItem.coverUrl &&
+          isLocalFileUrl(prevItem.coverUrl) &&
+          !isMediaPointerInUse(prevItem.coverUrl, nextAll)
+        ) {
+          deleteLocalFile(prevItem.coverUrl);
+        }
+      }
       pushActivity({
         time: "Just now",
         action: "Content updated",
-        detail: `${data.name} (${id})`,
+        detail: `${nextItem.name} (${id})`,
         type: "content",
       });
-      toast.success(`"${data.name}" updated`);
+      toast.success(`"${nextItem.name}" updated`);
     },
-    [pushActivity],
+    [content, pushActivity],
   );
 
   const deleteContent = useCallback(
     (id: string) => {
       const item = content.find((c) => c.id === id);
-      setContent((prev) => prev.filter((c) => c.id !== id));
-      if (item) removeContentFromLibrary(item);
+      const remaining = content.filter((c) => c.id !== id);
+      setContent(remaining);
+      if (item) removeContentFromLibrary(item, remaining);
       if (item) {
         pushActivity({
           time: "Just now",
@@ -907,16 +954,21 @@ export function useAdminDashboard() {
     (id: string) => {
       const original = content.find((c) => c.id === id);
       if (!original) return;
-      const newId = nextId("BK", content);
+      const newId = nextBookId(content);
+      const clonedPdf = cloneLocalFile(original.pdfUrl);
+      const clonedCover = cloneLocalFile(original.coverUrl);
       const duplicated: AdminContent = {
         ...original,
         id: newId,
         name: `${original.name} (Copy)`,
         short: original.short ? `${original.short}-copy` : "Copy",
+        pdfUrl: clonedPdf?.ok ? clonedPdf.pointer : original.pdfUrl,
+        coverUrl: clonedCover?.ok ? clonedCover.pointer : original.coverUrl,
         students: "0",
         published: false,
         synced: false,
       };
+      unmarkBooksDeleted([newId]);
       setContent((prev) => [duplicated, ...prev]);
       syncContentToLibrary(duplicated);
       pushActivity({
@@ -945,26 +997,51 @@ export function useAdminDashboard() {
         toast.error("Invalid JSON format. Expected an array of books.");
         return;
       }
-      const valid = imported.filter((item) => item?.id && item?.name);
+      const existingIds = new Set(content.map((c) => c.id));
+      const seen = new Set<string>();
+      const valid = imported
+        .filter((item) => item?.id && item?.name && typeof item.id === "string")
+        .filter((item) => {
+          if (seen.has(item.id)) return false;
+          seen.add(item.id);
+          return true;
+        })
+        .map((item) => ({
+          ...item,
+          name: String(item.name).trim(),
+          short: item.short ? String(item.short).trim() : String(item.name).split(" ")[0],
+          students: String(item.students ?? "0"),
+          pages: Math.max(1, parseInt(String(item.pages ?? 180), 10) || 180),
+          category: item.category ? String(item.category).trim() : "Common",
+          description: item.description ? String(item.description) : "",
+          pdfUrl: item.pdfUrl ? String(item.pdfUrl) : "/pdfs/sample-textbook.pdf",
+          synced: item.synced ?? true,
+          published: item.published ?? true,
+        }));
       if (valid.length === 0) {
         toast.error("No valid book items found in JSON.");
         return;
       }
-      setContent((prev) => {
-        const existingIds = new Set(prev.map((c) => c.id));
-        const merged = [...valid.filter((i) => !existingIds.has(i.id)), ...prev];
-        return merged;
-      });
-      valid.forEach(syncContentToLibrary);
+      const toAdd = valid.filter((i) => !existingIds.has(i.id));
+      const skipped = valid.length - toAdd.length;
+      if (toAdd.length === 0) {
+        toast.info(`All ${skipped} book(s) already exist in the catalog`);
+        return;
+      }
+      unmarkBooksDeleted(toAdd.map((i) => i.id));
+      setContent((prev) => [...toAdd, ...prev]);
+      toAdd.forEach(syncContentToLibrary);
       pushActivity({
         time: "Just now",
         action: "Content imported",
-        detail: `${valid.length} books imported from JSON`,
+        detail: `${toAdd.length} book(s) imported from JSON${skipped > 0 ? ` (${skipped} existing skipped)` : ""}`,
         type: "content",
       });
-      toast.success(`Imported ${valid.length} book(s)`);
+      toast.success(
+        `Imported ${toAdd.length} new book(s)${skipped > 0 ? `; skipped ${skipped} existing` : ""}`,
+      );
     },
-    [pushActivity],
+    [content, pushActivity],
   );
 
   const createReward = useCallback(
@@ -1194,10 +1271,12 @@ export function useAdminDashboard() {
 
   const bulkDeleteContent = useCallback(
     (ids: string[]) => {
-      const targets = content.filter((c) => ids.includes(c.id));
+      const idSet = new Set(ids);
+      const targets = content.filter((c) => idSet.has(c.id));
       if (targets.length === 0) return;
-      setContent((prev) => prev.filter((c) => !ids.includes(c.id)));
-      targets.forEach(removeContentFromLibrary);
+      const remaining = content.filter((c) => !idSet.has(c.id));
+      setContent(remaining);
+      targets.forEach((item) => removeContentFromLibrary(item, remaining));
       pushActivity({
         time: "Just now",
         action: "Bulk content removed",
@@ -1237,6 +1316,26 @@ export function useAdminDashboard() {
       toast.success(
         `${targets.length} book${targets.length !== 1 ? "s" : ""} moved to "${category}"`,
       );
+    },
+    [content, pushActivity],
+  );
+
+  const renameContentCategory = useCallback(
+    (oldName: string, newName: string) => {
+      const from = oldName.trim();
+      const to = newName.trim();
+      if (!from || !to || from === to) return 0;
+      const targets = content.filter((c) => c.category === from);
+      if (targets.length === 0) return 0;
+      setContent((prev) => prev.map((c) => (c.category === from ? { ...c, category: to } : c)));
+      targets.forEach((item) => syncContentToLibrary({ ...item, category: to }));
+      pushActivity({
+        time: "Just now",
+        action: "Category renamed",
+        detail: `"${from}" → "${to}" (${targets.length} book${targets.length !== 1 ? "s" : ""} updated)`,
+        type: "content",
+      });
+      return targets.length;
     },
     [content, pushActivity],
   );
@@ -1535,6 +1634,7 @@ export function useAdminDashboard() {
     bulkDeleteContent,
     bulkSetContentPublished,
     bulkSetContentCategory,
+    renameContentCategory,
     bulkSyncContent,
     createReward,
     updateReward,

@@ -33,7 +33,9 @@
     "test:platform-search": "node --experimental-strip-types --import ./scripts/register-loader.mjs scripts/test-platform-search.mjs",
     "test:platform-auth": "node --experimental-strip-types --import ./scripts/register-loader.mjs scripts/test-platform-auth.mjs",
     "test:platform-cms": "node --experimental-strip-types --import ./scripts/register-loader.mjs scripts/test-platform-cms.mjs",
+    "test:published": "node --experimental-strip-types --import ./scripts/register-loader.mjs scripts/test-published.mjs",
     "test:themes": "node --experimental-strip-types --import ./scripts/register-loader.mjs scripts/test-themes.mjs",
+    "test:sign-in-hero": "node scripts/test-sign-in-hero.mjs",
     "format": "prettier --write ."
   },
   "dependencies": {

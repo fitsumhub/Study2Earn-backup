@@ -29,7 +29,9 @@ globalThis.localStorage = {
   clear: () => storage.clear(),
 };
 globalThis.Event = class Event {
-  constructor(type) { this.type = type; }
+  constructor(type) {
+    this.type = type;
+  }
 };
 
 import {
@@ -144,7 +146,9 @@ it("Loads initial MoE university curriculum study sets", () => {
   const sets = getStudySets();
   assert.ok(sets.length >= 3, "Expected at least 3 default study sets");
 
-  const physicsSet = sets.find((s) => s.subject.toLowerCase().includes("phys") || s.title.toLowerCase().includes("phys"));
+  const physicsSet = sets.find(
+    (s) => s.subject.toLowerCase().includes("phys") || s.title.toLowerCase().includes("phys"),
+  );
   assert.ok(physicsSet, "Freshman General Physics study set must exist");
   assert.ok(physicsSet.flashcards.length >= 10, "Physics must have flashcards");
   assert.ok(physicsSet.quizzes.length >= 8, "Physics must have quizzes");
@@ -163,7 +167,10 @@ it("Simulates user practicing a quiz and updates weak topics and accuracy", () =
 
   const updated = getStudySetById(set.id);
   assert.equal(updated.progress.quizAccuracyPct, 80);
-  assert.ok(updated.weakTopics.includes(set.quizzes[0].topic), "Missed question topic must be in weak topics");
+  assert.ok(
+    updated.weakTopics.includes(set.quizzes[0].topic),
+    "Missed question topic must be in weak topics",
+  );
 });
 
 it("Simulates user evaluating a written test with rubric points", () => {
@@ -192,8 +199,10 @@ it("Simulates user evaluating a written test with rubric points", () => {
 // [SUITE 3] Generation Engine & Fallback Safety
 console.log("\n\x1b[1m[SUITE 3] Generation Engine & Fallback Safety\x1b[0m");
 
-await itAsync("Synthesizes a complete study set from lecture notes when offline/no key", async () => {
-  const lectureNotes = `
+await itAsync(
+  "Synthesizes a complete study set from lecture notes when offline/no key",
+  async () => {
+    const lectureNotes = `
 Chapter 4: Rotational Dynamics and Angular Momentum
 In rigid body mechanics, torque is the rotational analog of force: tau = r x F.
 Moment of inertia (I) quantifies rotational inertia: I = sum(m_i * r_i^2).
@@ -202,23 +211,24 @@ A solid cylinder rolling down an incline has both translational and rotational k
 K_total = 0.5 * m * v^2 + 0.5 * I * omega^2.
 `;
 
-  const result = await runCompleteStudySetGeneration({
-    text: lectureNotes,
-    titleHint: "Rotational Dynamics & Angular Momentum",
-    subjectHint: "Physics",
-    provider: "gemini",
-    apiKey: "", // empty key tests fallback
-  });
+    const result = await runCompleteStudySetGeneration({
+      text: lectureNotes,
+      titleHint: "Rotational Dynamics & Angular Momentum",
+      subjectHint: "Physics",
+      provider: "gemini",
+      apiKey: "", // empty key tests fallback
+    });
 
-  assert.equal(result.ok, true);
-  assert.equal(result.source, "curriculum_engine");
-  assert.ok(result.data.title.includes("Rotational Dynamics"));
-  assert.ok(result.data.flashcards.length >= 5, "Must generate flashcards");
-  assert.ok(result.data.quizzes.length >= 3, "Must generate quizzes");
-  assert.ok(result.data.writtenTests.length >= 2, "Must generate written test");
-  assert.ok(result.data.fillBlanks.length >= 2, "Must generate fill-blanks");
-  assert.ok(result.data.notes.summary.length > 50, "Must generate notes summary");
-});
+    assert.equal(result.ok, true);
+    assert.equal(result.source, "curriculum_engine");
+    assert.ok(result.data.title.includes("Rotational Dynamics"));
+    assert.ok(result.data.flashcards.length >= 5, "Must generate flashcards");
+    assert.ok(result.data.quizzes.length >= 3, "Must generate quizzes");
+    assert.ok(result.data.writtenTests.length >= 2, "Must generate written test");
+    assert.ok(result.data.fillBlanks.length >= 2, "Must generate fill-blanks");
+    assert.ok(result.data.notes.summary.length > 50, "Must generate notes summary");
+  },
+);
 
 console.log("\n=====================================================");
 console.log(`  All ${passed}/${total} Gemini API & AI Study tests PASSED! 🎉`);

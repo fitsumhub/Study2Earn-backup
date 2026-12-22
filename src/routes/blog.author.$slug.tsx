@@ -42,9 +42,15 @@ function AuthorPage() {
   const name = text(author.name, author.nameAm);
   return (
     <BlogListing
-      eyebrow={<><UserRound className="size-3.5" /> Author</>}
+      eyebrow={
+        <>
+          <UserRound className="size-3.5" /> Author
+        </>
+      }
       title={name}
-      subtitle={[author.title, text(author.bio, author.bioAm)].filter(Boolean).join(" — ") || undefined}
+      subtitle={
+        [author.title, text(author.bio, author.bioAm)].filter(Boolean).join(" — ") || undefined
+      }
       path={`/blog/author/${author.slug}`}
       crumbs={[{ name: author.name, path: `/blog/author/${author.slug}` }]}
       list={list}
@@ -54,12 +60,43 @@ function AuthorPage() {
       extraJsonLd={[personSchema(author)]}
       header={
         <div className="flex flex-wrap items-center gap-4">
-          {author.avatarUrl ? <img src={author.avatarUrl} alt="" className="size-16 rounded-full object-cover" /> : null}
+          {author.avatarUrl ? (
+            <img src={author.avatarUrl} alt="" className="size-16 rounded-full object-cover" />
+          ) : null}
           <div className="flex flex-wrap gap-3 text-sm">
-            {author.website && <a href={author.website} rel="me noopener nofollow" target="_blank" className="inline-flex items-center gap-1 text-slate-600 hover:text-sky-700 dark:text-slate-300"><Globe className="size-4" /> Website</a>}
-            {author.telegram && <a href={`https://t.me/${author.telegram.replace(/^@/, "")}`} rel="me noopener nofollow" target="_blank" className="inline-flex items-center gap-1 text-slate-600 hover:text-sky-700 dark:text-slate-300"><Send className="size-4" /> Telegram</a>}
-            {author.twitter && <a href={`https://twitter.com/${author.twitter.replace(/^@/, "")}`} rel="me noopener nofollow" target="_blank" className="inline-flex items-center gap-1 text-slate-600 hover:text-sky-700 dark:text-slate-300"><Twitter className="size-4" /> X</a>}
-            <span className="text-slate-500">{author.articleCount} {author.articleCount === 1 ? "article" : "articles"}</span>
+            {author.website && (
+              <a
+                href={author.website}
+                rel="me noopener nofollow"
+                target="_blank"
+                className="inline-flex items-center gap-1 text-slate-600 hover:text-sky-700 dark:text-slate-300"
+              >
+                <Globe className="size-4" /> Website
+              </a>
+            )}
+            {author.telegram && (
+              <a
+                href={`https://t.me/${author.telegram.replace(/^@/, "")}`}
+                rel="me noopener nofollow"
+                target="_blank"
+                className="inline-flex items-center gap-1 text-slate-600 hover:text-sky-700 dark:text-slate-300"
+              >
+                <Send className="size-4" /> Telegram
+              </a>
+            )}
+            {author.twitter && (
+              <a
+                href={`https://twitter.com/${author.twitter.replace(/^@/, "")}`}
+                rel="me noopener nofollow"
+                target="_blank"
+                className="inline-flex items-center gap-1 text-slate-600 hover:text-sky-700 dark:text-slate-300"
+              >
+                <Twitter className="size-4" /> X
+              </a>
+            )}
+            <span className="text-slate-500">
+              {author.articleCount} {author.articleCount === 1 ? "article" : "articles"}
+            </span>
           </div>
         </div>
       }

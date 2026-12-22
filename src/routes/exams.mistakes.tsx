@@ -91,8 +91,8 @@ function MistakesPage() {
               Mistakes Bank
             </h1>
             <p className="mt-2.5 max-w-2xl text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-              Every question you missed in a mock exam lands here. Practice them until they&apos;re fixed
-              — retaking only what you got wrong is the fastest way to raise your score.
+              Every question you missed in a mock exam lands here. Practice them until they&apos;re
+              fixed — retaking only what you got wrong is the fastest way to raise your score.
             </p>
             <p className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
               <Zap className="size-3 text-amber-500" />
@@ -119,7 +119,10 @@ function MistakesPage() {
                 Take a mock exam and any question you miss will be collected here automatically for
                 targeted practice.
               </p>
-              <Button asChild className="mt-6 bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 text-white shadow-sm">
+              <Button
+                asChild
+                className="mt-6 bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 text-white shadow-sm"
+              >
                 <Link to="/exams">
                   Browse mock exams <ArrowRight className="size-4" />
                 </Link>

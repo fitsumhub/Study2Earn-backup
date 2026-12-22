@@ -143,9 +143,7 @@ export function weakItems(params: {
     .sort((a, b) => b.misses - a.misses);
 
   const cItems: WeakItem[] = params.cards
-    .filter(
-      (c) => c.topic === params.title && c.mastery !== "mastered" && (c.reviewCount ?? 0) > 0,
-    )
+    .filter((c) => c.topic === params.title && c.mastery !== "mastered" && (c.reviewCount ?? 0) > 0)
     .map((c) => ({
       id: c.id,
       kind: "card" as const,
@@ -168,10 +166,7 @@ const EXPLAIN_HEADING_BOOST =
  * Returns the 0-based index of the note block that best teaches a missed item (excluding bare
  * chapter titles and the list of exam questions), or -1 when no section explains it.
  */
-export function sectionFor(
-  item: { prompt: string; answer?: string },
-  blocks: string[],
-): number {
+export function sectionFor(item: { prompt: string; answer?: string }, blocks: string[]): number {
   const promptTerms = keywords(item.prompt);
   const answerTerms = item.answer ? keywords(item.answer) : [];
   const allTerms = Array.from(new Set([...promptTerms, ...answerTerms]));

@@ -59,12 +59,7 @@ export function truncate(text: string, max: number): string {
 
 /** Normalised lowercase text used for search matching. */
 export function normalizeForSearch(s: string): string {
-  return s
-    .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .trim();
+  return s.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 }
 
 // ── Academic years ──────────────────────────────────────────────────────────

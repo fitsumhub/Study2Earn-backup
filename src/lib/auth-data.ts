@@ -63,11 +63,7 @@ export const DEMO_DEV_USER: AuthUser = {
 export function isAdminUser(user: AuthUser | null | undefined) {
   if (!user) return false;
   if (user.role === "admin" || user.role === "developer") return true;
-  return (
-    user.id === DEMO_USER.id ||
-    user.id === DEMO_ADMIN_USER.id ||
-    user.id === DEMO_DEV_USER.id
-  );
+  return user.id === DEMO_USER.id || user.id === DEMO_ADMIN_USER.id || user.id === DEMO_DEV_USER.id;
 }
 
 export function isDeveloperUser(user: AuthUser | null | undefined) {

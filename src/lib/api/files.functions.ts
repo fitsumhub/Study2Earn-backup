@@ -27,6 +27,8 @@ export const finalizeUploadFn = createServerFn({ method: "POST" })
     const { apiRun, parse, files, schemas, ctx: c } = await mods();
     return apiRun(async (ctx) => {
       const user = c.requireUser(ctx);
-      return { file: await files.finalizeUpload(ctx, user, parse(schemas.finalizeUploadSchema, data)) };
+      return {
+        file: await files.finalizeUpload(ctx, user, parse(schemas.finalizeUploadSchema, data)),
+      };
     });
   });

@@ -5,13 +5,17 @@
  */
 import { ApiError } from "../../lib/platform/constants";
 import type { SessionUser } from "../../lib/platform/constants";
-import type { BookmarkItemDto, HistoryItemDto, HubSummaryDto, Paged } from "../../lib/platform/types";
-import { q, q1, run } from "../db/client.server";
+import type {
+  BookmarkItemDto,
+  HistoryItemDto,
+  HubSummaryDto,
+  Paged,
+} from "../../lib/platform/types";
+import { q, q1, run, type Row } from "../db/client.server";
 import { articleCardsByIds } from "./blog.server";
 import { examCardsByIds } from "./exams.server";
 import { unreadCount } from "./notifications.server";
 
-type Row = Record<string, any>;
 const iso = (d: unknown) => new Date(d as string).toISOString();
 
 const LIVE_ARTICLE = `exists (select 1 from articles a where a.id = b.entity_id and a.status = 'published' and a.deleted_at is null)`;
@@ -25,7 +29,10 @@ export async function listBookmarks(
   const pageSize = Math.min(48, Math.max(3, Math.floor(Number(opts.pageSize) || 12)));
   const type = opts.type === "article" || opts.type === "exam" ? opts.type : null;
   const where = `b.user_id = $1 and ((b.entity_type = 'article' and ${LIVE_ARTICLE}) or (b.entity_type = 'exam' and ${LIVE_EXAM})) and ($2::text is null or b.entity_type = $2)`;
-  const total = (await q1<{ n: number }>(`select count(*)::int as n from bookmarks b where ${where}`, [user.id, type]))!.n;
+  const total = (await q1<{ n: number }>(
+    `select count(*)::int as n from bookmarks b where ${where}`,
+    [user.id, type],
+  ))!.n;
   const rows = await q<Row>(
     `select b.entity_type, b.entity_id, b.created_at from bookmarks b where ${where} order by b.created_at desc limit ${pageSize} offset ${(page - 1) * pageSize}`,
     [user.id, type],
@@ -48,7 +55,10 @@ export async function listBookmarks(
 }
 
 /** Articles read + papers opened, most recent first (with how far through each article they got). */
-export async function listReadingHistory(user: SessionUser, opts: { limit?: number } = {}): Promise<HistoryItemDto[]> {
+export async function listReadingHistory(
+  user: SessionUser,
+  opts: { limit?: number } = {},
+): Promise<HistoryItemDto[]> {
   const limit = Math.min(60, Math.max(1, Math.floor(Number(opts.limit) || 20)));
   const rows = await q<Row>(
     `select h.entity_type, h.entity_id, h.last_viewed_at, h.progress from reading_history h
@@ -66,7 +76,13 @@ export async function listReadingHistory(user: SessionUser, opts: { limit?: numb
   for (const r of rows) {
     if (r.entity_type === "article") {
       const article = articles.get(r.entity_id);
-      if (article) out.push({ type: "article", at: iso(r.last_viewed_at), progress: Number(r.progress) || 0, article });
+      if (article)
+        out.push({
+          type: "article",
+          at: iso(r.last_viewed_at),
+          progress: Number(r.progress) || 0,
+          article,
+        });
     } else {
       const exam = exams.get(r.entity_id);
       if (exam) out.push({ type: "exam", at: iso(r.last_viewed_at), progress: 0, exam });
@@ -76,8 +92,12 @@ export async function listReadingHistory(user: SessionUser, opts: { limit?: numb
 }
 
 export async function clearReadingHistory(user: SessionUser, type?: "article" | "exam" | null) {
-  if (type && type !== "article" && type !== "exam") throw new ApiError(400, "bad_type", "Unknown history type.");
-  await run(`delete from reading_history where user_id = $1 and ($2::text is null or entity_type = $2)`, [user.id, type ?? null]);
+  if (type && type !== "article" && type !== "exam")
+    throw new ApiError(400, "bad_type", "Unknown history type.");
+  await run(
+    `delete from reading_history where user_id = $1 and ($2::text is null or entity_type = $2)`,
+    [user.id, type ?? null],
+  );
 }
 
 /** Counts for the hub header, in one round trip. */
@@ -98,7 +118,11 @@ export async function getHubSummary(user: SessionUser): Promise<HubSummaryDto> {
     saved: { articles: r?.saved_articles ?? 0, exams: r?.saved_exams ?? 0 },
     recent: r?.recent ?? 0,
     downloads: r?.downloads ?? 0,
-    contributions: { articles: r?.my_articles ?? 0, exams: r?.my_exams ?? 0, pending: r?.pending ?? 0 },
+    contributions: {
+      articles: r?.my_articles ?? 0,
+      exams: r?.my_exams ?? 0,
+      pending: r?.pending ?? 0,
+    },
     unreadNotifications: await unreadCount(user.id),
   };
 }

@@ -4,7 +4,13 @@ import { useEffect, useState, useSyncExternalStore, type FormEvent } from "react
 import { forgotPasswordFn } from "@/lib/api/auth.functions";
 import { errorMessage, unwrap } from "@/lib/api/client";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/hooks/use-auth";
@@ -138,7 +144,11 @@ export function AuthDialogHost() {
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle className="font-serif text-xl">
-            {mode === "signup" ? t("common.signUp") : mode === "forgot" ? t("auth.forgot") : t("common.signIn")}
+            {mode === "signup"
+              ? t("common.signUp")
+              : mode === "forgot"
+                ? t("auth.forgot")
+                : t("common.signIn")}
           </DialogTitle>
           <DialogDescription>{req?.reason ?? t("auth.signInReason")}</DialogDescription>
         </DialogHeader>
@@ -147,7 +157,13 @@ export function AuthDialogHost() {
           {mode === "signup" && (
             <div className="space-y-1.5">
               <Label htmlFor="auth-name">{t("auth.name")}</Label>
-              <Input id="auth-name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" required />
+              <Input
+                id="auth-name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                autoComplete="name"
+                required
+              />
             </div>
           )}
           <div className="space-y-1.5">
@@ -184,7 +200,11 @@ export function AuthDialogHost() {
                   {show ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                 </button>
               </div>
-              {mode === "signup" && <p className="text-xs text-muted-foreground">At least {LIMITS.passwordMin} characters.</p>}
+              {mode === "signup" && (
+                <p className="text-xs text-muted-foreground">
+                  At least {LIMITS.passwordMin} characters.
+                </p>
+              )}
             </div>
           )}
           {mode === "signup" && (
@@ -192,50 +212,89 @@ export function AuthDialogHost() {
               <Label htmlFor="auth-uni">
                 {t("auth.university")} <span className="text-muted-foreground">(optional)</span>
               </Label>
-              <Input id="auth-uni" value={university} onChange={(e) => setUniversity(e.target.value)} autoComplete="organization" />
+              <Input
+                id="auth-uni"
+                value={university}
+                onChange={(e) => setUniversity(e.target.value)}
+                autoComplete="organization"
+              />
             </div>
           )}
 
           {error && (
-            <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300">
+            <p
+              role="alert"
+              className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300"
+            >
               {error}
             </p>
           )}
           {info && (
-            <p role="status" className="break-words rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-300">
+            <p
+              role="status"
+              className="break-words rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-300"
+            >
               {info}
             </p>
           )}
 
           <Button type="submit" disabled={busy} className="w-full gap-2">
-            {busy ? <Loader2 className="size-4 animate-spin" /> : mode === "signup" ? <UserPlus className="size-4" /> : <LogIn className="size-4" />}
-            {mode === "signup" ? t("common.signUp") : mode === "forgot" ? "Send reset link" : t("common.signIn")}
+            {busy ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : mode === "signup" ? (
+              <UserPlus className="size-4" />
+            ) : (
+              <LogIn className="size-4" />
+            )}
+            {mode === "signup"
+              ? t("common.signUp")
+              : mode === "forgot"
+                ? "Send reset link"
+                : t("common.signIn")}
           </Button>
         </form>
 
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
           {mode === "signin" ? (
             <>
-              <button type="button" className="font-medium text-sky-700 hover:underline dark:text-sky-300" onClick={() => setMode("forgot")}>
+              <button
+                type="button"
+                className="font-medium text-sky-700 hover:underline dark:text-sky-300"
+                onClick={() => setMode("forgot")}
+              >
                 {t("auth.forgot")}
               </button>
               <span className="text-muted-foreground">
                 {t("auth.noAccount")}{" "}
-                <button type="button" className="font-semibold text-sky-700 hover:underline dark:text-sky-300" onClick={() => setMode("signup")}>
+                <button
+                  type="button"
+                  className="font-semibold text-sky-700 hover:underline dark:text-sky-300"
+                  onClick={() => setMode("signup")}
+                >
                   {t("common.signUp")}
                 </button>
               </span>
             </>
           ) : (
-            <button type="button" className="font-medium text-sky-700 hover:underline dark:text-sky-300" onClick={() => setMode("signin")}>
+            <button
+              type="button"
+              className="font-medium text-sky-700 hover:underline dark:text-sky-300"
+              onClick={() => setMode("signin")}
+            >
               {t("auth.haveAccount")} {t("common.signIn")}
             </button>
           )}
         </div>
 
         {import.meta.env.DEV && (
-          <div className={cn("rounded-lg border border-dashed border-slate-300 p-2 text-xs dark:border-slate-700")}>
-            <p className="mb-1.5 font-semibold text-slate-500">Development quick sign-in (seeded accounts, not shown in production)</p>
+          <div
+            className={cn(
+              "rounded-lg border border-dashed border-slate-300 p-2 text-xs dark:border-slate-700",
+            )}
+          >
+            <p className="mb-1.5 font-semibold text-slate-500">
+              Development quick sign-in (seeded accounts, not shown in production)
+            </p>
             <div className="flex flex-wrap gap-1.5">
               {DEV_ACCOUNTS.map((a) => (
                 <button

@@ -131,7 +131,7 @@ const factLink = "text-sky-700 hover:underline dark:text-sky-300";
 function ExamPage() {
   const e = Route.useLoaderData();
   const { lang, t, text } = useLang();
-  const { can } = usePlatformSession();
+  const { can, user } = usePlatformSession();
   const [view, setView] = useState<"paper" | "answers">("paper");
   const live = e.status === "verified";
   const isStaff = can("exam.manage") || can("submissions.review");
@@ -371,9 +371,9 @@ function ExamPage() {
                   <Edit3 className="size-3.5" /> {t("exams.editResubmit")}
                 </AppLink>
               )}
-              {isStaff && (
+              {isStaff && user?.role === "admin" && (
                 <AppLink
-                  href={`/cms/exams/${e.id}`}
+                  href={`/admin?section=pastExams&item=${e.id}`}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 font-semibold shadow-sm ring-1 ring-black/5 hover:bg-slate-50 dark:bg-slate-900"
                 >
                   {t("exams.openInStudio")}

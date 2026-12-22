@@ -8,7 +8,6 @@ export const THEME_CATEGORIES = [
   "campuses",
   "regions",
   "academic",
-  "study",
   "seasonal",
   "everyday",
   "custom",
@@ -20,16 +19,10 @@ export const THEME_CATEGORY_LABELS: Record<ThemeCategory, string> = {
   campuses: "Ethiopian campuses",
   regions: "Ethiopian regions",
   academic: "Academic & focus",
-  study: "Student study mode",
   seasonal: "International seasons",
   everyday: "Professional everyday",
   custom: "Your themes",
 };
-
-export const STUDY_THEME_SLUGS = ["study-paper", "study-sage", "study-midnight"] as const;
-export type StudyThemeSlug = (typeof STUDY_THEME_SLUGS)[number];
-/** Visitor's personal reading theme: follow site-wide platform theme or force one study mode. */
-export type StudyThemePreference = "platform" | StudyThemeSlug;
 
 export type ThemeMode = "light" | "dark";
 /** What a visitor asked for: the platform theme's own choice, or a fixed mode. */
@@ -313,15 +306,40 @@ export type ResolvedTheme = {
   nextChangeAt: string | null;
 };
 
+/** The cookie holding the theme a user picked from those the administrator offers. */
+export const USER_THEME_COOKIE = "s2e_user_theme";
+
+/** The administrator's rules for user-picked themes. */
+export type ThemeChoiceSettings = {
+  /** Themes users may pick. Empty means everyone sees the platform theme. */
+  slugs: string[];
+  /** While a scheduled theme runs, show it to everyone instead of their pick. */
+  scheduleOverrides: boolean;
+};
+
+export type ThemeChoice = {
+  slug: string;
+  name: string;
+  nameAm: string;
+  /** Background, primary and accent, for the picker. */
+  swatches: [string, string, string];
+};
+
 /** What every visitor receives. */
 export type PublicTheme = {
   slug: string;
   name: string;
   nameAm: string;
   config: ThemeConfig;
-  source: ResolvedTheme["source"];
+  source: ResolvedTheme["source"] | "personal";
   until: string | null;
   nextChangeAt: string | null;
+  /** Name of the platform theme, which may differ from the one this visitor picked. */
+  platformName: string;
+  /** Themes this visitor may pick from. */
+  choices: ThemeChoice[];
+  /** A scheduled theme is running and picks are paused. */
+  locked: boolean;
   /** Changes whenever anything visible changes. */
   version: string;
 };

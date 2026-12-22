@@ -156,8 +156,26 @@ export function specOf(format: LibraryFormat | "other"): FormatSpec | undefined 
 /** Extensions that can run code in a browser or on the student's machine — refused with a reason. */
 const BLOCKED_REASON = new Map<string, string>();
 for (const e of [
-  "exe", "dll", "msi", "bat", "cmd", "com", "scr", "sh", "ps1", "vbs", "js", "mjs", "jar", "apk",
-  "dmg", "app", "lnk", "reg", "hta", "php",
+  "exe",
+  "dll",
+  "msi",
+  "bat",
+  "cmd",
+  "com",
+  "scr",
+  "sh",
+  "ps1",
+  "vbs",
+  "js",
+  "mjs",
+  "jar",
+  "apk",
+  "dmg",
+  "app",
+  "lnk",
+  "reg",
+  "hta",
+  "php",
 ]) {
   BLOCKED_REASON.set(e, "programs and scripts are never accepted");
 }
@@ -319,7 +337,10 @@ function matchesAudio(ext: string, h: Uint8Array): boolean {
 function matchesVideo(ext: string, h: Uint8Array): boolean {
   if (ext === "webm") return startsWith(h, [0x1a, 0x45, 0xdf, 0xa3]);
   if (ext === "mov") {
-    return asciiAt(h, 4, "ftyp") || ["moov", "mdat", "wide", "free", "skip"].some((a) => asciiAt(h, 4, a));
+    return (
+      asciiAt(h, 4, "ftyp") ||
+      ["moov", "mdat", "wide", "free", "skip"].some((a) => asciiAt(h, 4, a))
+    );
   }
   return asciiAt(h, 4, "ftyp"); // mp4, m4v
 }
@@ -400,7 +421,10 @@ export function countPptxSlides(bytes: Uint8Array): number {
   try {
     files = unzipSync(bytes, { filter: (e) => /^ppt\/slides\/slide\d+\.xml$/.test(e.name) });
   } catch {
-    throw new LibraryUploadError("corrupt", "This PowerPoint file is damaged and cannot be opened.");
+    throw new LibraryUploadError(
+      "corrupt",
+      "This PowerPoint file is damaged and cannot be opened.",
+    );
   }
   const slides = Object.keys(files).sort((a, b) => slideNumber(a) - slideNumber(b));
   if (slides.length === 0) {
@@ -445,7 +469,9 @@ export async function countPdfPages(bytes: Uint8Array): Promise<number> {
   // pdf.js asks Node to use its "legacy" build; the browser uses the normal one.
   const legacyPath = "pdfjs-dist/legacy/build/pdf.mjs";
   const pdfjs: typeof import("pdfjs-dist") =
-    typeof document === "undefined" ? await import(/* @vite-ignore */ legacyPath) : await import("pdfjs-dist");
+    typeof document === "undefined"
+      ? await import(/* @vite-ignore */ legacyPath)
+      : await import("pdfjs-dist");
   if (typeof document !== "undefined") {
     // Always (re)assign: importing react-pdf elsewhere resets the shared workerSrc to the bare
     // string "pdf.worker.mjs", which cannot be loaded, so "only if empty" breaks later checks.
@@ -474,8 +500,9 @@ export async function countPdfPages(bytes: Uint8Array): Promise<number> {
     // Only call the FILE damaged when pdf.js says so. A worker/engine failure says nothing about
     // the file, so it must not be reported as corruption.
     const looksDamaged =
-      /^(InvalidPDFException|FormatError|XRefParseException|MissingPDFException)$/.test(e?.name ?? "") ||
-      /invalid pdf|xref|format error|missing pdf|bad (?:end|start)/i.test(e?.message ?? "");
+      /^(InvalidPDFException|FormatError|XRefParseException|MissingPDFException)$/.test(
+        e?.name ?? "",
+      ) || /invalid pdf|xref|format error|missing pdf|bad (?:end|start)/i.test(e?.message ?? "");
     if (!looksDamaged) {
       console.warn("[library-upload] PDF engine failed:", e?.name, e?.message);
       throw new LibraryUploadError(
@@ -657,7 +684,11 @@ function hintExt(hint: string): string {
  * formats (csv/tsv, txt/md) have no signature, so `hint` (a MIME type, filename or extension) breaks
  * the tie. Needs about 16 bytes of `head` for the media formats.
  */
-export function sniffExtension(format: LibraryFormat | "other", head: Uint8Array, hint = ""): string {
+export function sniffExtension(
+  format: LibraryFormat | "other",
+  head: Uint8Array,
+  hint = "",
+): string {
   const isZip = startsWith(head, [0x50, 0x4b, 0x03, 0x04]);
   const isOle = startsWith(head, [0xd0, 0xcf, 0x11, 0xe0]);
   const h = hintExt(hint);

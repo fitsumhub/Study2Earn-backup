@@ -836,12 +836,16 @@ function FrameParticles({
   containerSize: number;
   orbit: number;
 }) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    setMounted(true);
+  }, []);
   const specs = useMemo(
     () => buildParticles(rarity, containerSize, orbit),
     [rarity, containerSize, orbit],
   );
   const cfg = PARTICLE_CFG[rarity];
-  if (!cfg || !specs.length) return null;
+  if (!mounted || !cfg || !specs.length) return null;
   const colors = [meta.glowColor, meta.auraColor];
 
   return (
@@ -851,13 +855,16 @@ function FrameParticles({
           key={p.id}
           className="absolute rounded-full pointer-events-none"
           style={{
-            width: p.size,
-            height: p.size,
-            left: p.x,
-            top: p.y,
+            width: `${Number(p.size.toFixed(2))}px`,
+            height: `${Number(p.size.toFixed(2))}px`,
+            left: `${p.x.toFixed(2)}px`,
+            top: `${p.y.toFixed(2)}px`,
             backgroundColor: colors[p.colorIdx],
             transform: "translate(-50%, -50%)",
-            animation: `${animName(p.behavior)} ${p.duration.toFixed(2)}s ease-in-out infinite`,
+            animationName: animName(p.behavior),
+            animationDuration: `${p.duration.toFixed(2)}s`,
+            animationTimingFunction: "ease-in-out",
+            animationIterationCount: "infinite",
             animationDelay: `${p.delay.toFixed(2)}s`,
             filter: `blur(${p.size > 3.5 ? 0.7 : 0}px)`,
             boxShadow: `0 0 ${cfg.glowBlur}px ${meta.glowColor}`,

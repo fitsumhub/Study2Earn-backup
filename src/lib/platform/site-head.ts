@@ -35,15 +35,21 @@ export function validGa4Id(id: string | null | undefined): string | null {
   return id && GA4.test(id) ? id : null;
 }
 
-export function siteVerificationMeta(c: PublicSiteConfig | null | undefined): Array<{ name: string; content: string }> {
+export function siteVerificationMeta(
+  c: PublicSiteConfig | null | undefined,
+): Array<{ name: string; content: string }> {
   const out: Array<{ name: string; content: string }> = [];
-  if (c?.googleSiteVerification && TOKEN.test(c.googleSiteVerification)) out.push({ name: "google-site-verification", content: c.googleSiteVerification });
-  if (c?.bingSiteVerification && TOKEN.test(c.bingSiteVerification)) out.push({ name: "msvalidate.01", content: c.bingSiteVerification });
+  if (c?.googleSiteVerification && TOKEN.test(c.googleSiteVerification))
+    out.push({ name: "google-site-verification", content: c.googleSiteVerification });
+  if (c?.bingSiteVerification && TOKEN.test(c.bingSiteVerification))
+    out.push({ name: "msvalidate.01", content: c.bingSiteVerification });
   return out;
 }
 
 /** gtag.js + its bootstrap. Page views are sent by <SiteAnalytics/> (also on client-side navigation). */
-export function ga4HeadScripts(c: PublicSiteConfig | null | undefined): Array<{ src?: string; async?: boolean; children?: string }> {
+export function ga4HeadScripts(
+  c: PublicSiteConfig | null | undefined,
+): Array<{ src?: string; async?: boolean; children?: string }> {
   const id = validGa4Id(c?.ga4MeasurementId);
   if (!id) return [];
   return [

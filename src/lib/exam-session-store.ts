@@ -2,13 +2,19 @@
  * Active exam session — persists an in-progress mock exam so a refresh,
  * crash, or lost connection doesn't wipe the student's answers.
  *
- * The question paper is reproducible from `attemptSeed` (see getExamQuestions),
- * so we only store the seed, the answers, and a wall-clock deadline. Storing
- * `endsAt` (instead of seconds remaining) means the timer keeps counting while
- * the tab is closed — resuming late costs time, same as a real exam hall.
+ * The session keeps a snapshot of its exact questions (`paper`) and the
+ * fingerprint of the question pool they came from (`poolVersion`), so a
+ * question-bank update never silently changes a resumed attempt (see
+ * restorePaper in exam-paper.ts). Older sessions without a snapshot are
+ * rebuilt from `attemptSeed` only when the pool is provably unchanged.
+ * Storing `endsAt` (instead of seconds remaining) means the timer keeps
+ * counting while the tab is closed — resuming late costs time, same as a
+ * real exam hall.
  *
  * Single-slot store: starting a new exam replaces any unfinished one.
  */
+
+import type { PaperQuestion } from "./exam-paper";
 
 import { isThemePreview } from "./theme/preview";
 
@@ -22,6 +28,12 @@ export type ActiveExamSession = {
   endsAt: number;
   /** University / Exit Exam Blueprint ID */
   universityId?: string;
+  /** Number of questions selected for this attempt (e.g. 10, 25, or 50). */
+  questionCount?: number;
+  /** Exact questions of this attempt, so resuming never changes them. */
+  paper?: PaperQuestion[];
+  /** Fingerprint of the question pool the paper was drawn from. */
+  poolVersion?: string;
 };
 
 const STORAGE_KEY = "study2earn-active-exam";

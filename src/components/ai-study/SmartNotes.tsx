@@ -120,21 +120,23 @@ function parsePastedNotesFallback(note: PastedSourceNote): StudySetNotes {
       l.split(":")[0].length < 48,
   );
   const conceptLines = lines.filter(
-    (l) =>
-      !trapLines.includes(l) &&
-      !formulaLines.includes(l) &&
-      l.length > 20,
+    (l) => !trapLines.includes(l) && !formulaLines.includes(l) && l.length > 20,
   );
 
   return {
     summary,
     keyConcepts: conceptLines.slice(0, 8).map((line, i) => ({
       unit: `Point ${i + 1}`,
-      concept: line.includes(":") ? line.split(":")[0].replace(/^[-*\d.]+\s*/, "") : `Concept Point ${i + 1}`,
+      concept: line.includes(":")
+        ? line.split(":")[0].replace(/^[-*\d.]+\s*/, "")
+        : `Concept Point ${i + 1}`,
       explanation: line.includes(":") ? line.split(":").slice(1).join(":").trim() : line,
     })),
     definitions: definitionLines.slice(0, 8).map((line) => ({
-      term: line.split(":")[0].replace(/^[-*\d.]+\s*/, "").trim(),
+      term: line
+        .split(":")[0]
+        .replace(/^[-*\d.]+\s*/, "")
+        .trim(),
       definition: line.split(":").slice(1).join(":").trim(),
       highYield: true,
     })),
@@ -145,7 +147,9 @@ function parsePastedNotesFallback(note: PastedSourceNote): StudySetNotes {
     })),
     studyTips: trapLines.length
       ? trapLines
-      : ["Verify definitions, sign conventions, and boundary conditions when answering exam questions."],
+      : [
+          "Verify definitions, sign conventions, and boundary conditions when answering exam questions.",
+        ],
   };
 }
 
@@ -179,7 +183,9 @@ function buildExportMarkdown(
       if (c.tradeoffs) parts.push(`- **Trade-offs:** ${c.tradeoffs}`);
       if (c.example) parts.push(`- **Example:**\n${c.example}`);
       if (c.workedExample && typeof c.workedExample === "object") {
-        parts.push(`- **Worked Problem:** ${c.workedExample.problemStatement}\n${c.workedExample.stepByStepSolution}`);
+        parts.push(
+          `- **Worked Problem:** ${c.workedExample.problemStatement}\n${c.workedExample.stepByStepSolution}`,
+        );
       }
       if (c.examTip) parts.push(`- **Exam Tip:** ${c.examTip}`);
       parts.push("");
@@ -229,7 +235,9 @@ function buildExportMarkdown(
 
   parts.push(`## Exam Traps & High-Yield Tips\n`);
   confusions.forEach((c) => {
-    parts.push(`- **${c.conceptA} vs. ${c.conceptB}:** ${c.keyDistinction} (*Rule:* ${c.mnemonicOrRule})`);
+    parts.push(
+      `- **${c.conceptA} vs. ${c.conceptB}:** ${c.keyDistinction} (*Rule:* ${c.mnemonicOrRule})`,
+    );
   });
   notes.examFocusedKnowledge?.topExamMistakes?.forEach((m) => {
     parts.push(`- **Exam Trap:** ${m}`);
@@ -249,7 +257,11 @@ function buildExportMarkdown(
 }
 
 function stripOuterMath(tex: string): string {
-  return tex.trim().replace(/^\$\$?/, "").replace(/\$\$?$/, "").trim();
+  return tex
+    .trim()
+    .replace(/^\$\$?/, "")
+    .replace(/\$\$?$/, "")
+    .trim();
 }
 
 export function SmartNotes({
@@ -614,11 +626,10 @@ export function SmartNotes({
         <span className="mb-3 grid size-11 place-items-center rounded-xl bg-sky-500/10 text-sky-700 dark:text-sky-300">
           <FileText className="size-5" aria-hidden />
         </span>
-        <p className="text-sm font-semibold text-foreground">
-          No Smart Notes loaded yet
-        </p>
+        <p className="text-sm font-semibold text-foreground">No Smart Notes loaded yet</p>
         <p className="mt-1 max-w-sm text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-          Select a course chapter in the sidebar, paste lecture notes, or save an AI Tutor takeaway to build interactive study notes.
+          Select a course chapter in the sidebar, paste lecture notes, or save an AI Tutor takeaway
+          to build interactive study notes.
         </p>
         <button
           type="button"
@@ -718,10 +729,7 @@ export function SmartNotes({
 
   return (
     <div ref={readingContainerRef} className="relative min-w-0 space-y-4 pb-8">
-      <HighlightToAskPopover
-        containerRef={readingContainerRef}
-        onAction={onHighlightAction}
-      />
+      <HighlightToAskPopover containerRef={readingContainerRef} onAction={onHighlightAction} />
 
       {/* 1. Editorial Document Hero Card (Full Title, Telemetry & Mastery Meter) */}
       <header className="rounded-2xl border border-border bg-card p-4 sm:p-6 shadow-xs">
@@ -880,8 +888,16 @@ export function SmartNotes({
               onClick={() =>
                 setComfortSize((s) => (s === "comfortable" ? "compact" : "comfortable"))
               }
-              aria-label={comfortSize === "comfortable" ? "Switch to compact text" : "Switch to comfortable text"}
-              title={comfortSize === "comfortable" ? "Switch to compact density" : "Switch to comfortable reading"}
+              aria-label={
+                comfortSize === "comfortable"
+                  ? "Switch to compact text"
+                  : "Switch to comfortable text"
+              }
+              title={
+                comfortSize === "comfortable"
+                  ? "Switch to compact density"
+                  : "Switch to comfortable reading"
+              }
               className="hidden sm:inline-flex items-center gap-1 rounded-xl border border-border bg-muted/40 px-2.5 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:bg-muted hover:text-foreground focus-visible:rounded-xl dark:text-slate-300"
             >
               <span>{comfortSize === "comfortable" ? "A+" : "A−"}</span>
@@ -938,9 +954,7 @@ export function SmartNotes({
         {isEnhanceOpen && (
           <div className="rounded-xl border border-sky-500/25 bg-sky-500/5 p-3 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-semibold text-foreground">
-                Enhance Smart Notes with AI
-              </p>
+              <p className="text-xs font-semibold text-foreground">Enhance Smart Notes with AI</p>
               <button
                 type="button"
                 onClick={() => setIsEnhanceOpen(false)}
@@ -963,7 +977,8 @@ export function SmartNotes({
                     opts: {
                       depth: "deep-learning",
                       focus: "practical",
-                      customInstruction: "Add detailed step-by-step worked exam problems and concrete examples for every concept.",
+                      customInstruction:
+                        "Add detailed step-by-step worked exam problems and concrete examples for every concept.",
                     },
                   },
                   {
@@ -1098,7 +1113,8 @@ export function SmartNotes({
           <div className="flex items-center gap-2">
             <EyeOff className="size-4 shrink-0" aria-hidden />
             <span>
-              <strong>Active Recall Mode is ON:</strong> Definitions, formulas, and solutions are masked. Click any hidden card to test your recall!
+              <strong>Active Recall Mode is ON:</strong> Definitions, formulas, and solutions are
+              masked. Click any hidden card to test your recall!
             </span>
           </div>
           <button
@@ -1172,7 +1188,10 @@ export function SmartNotes({
                   Executive Overview & Outcomes
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Core syllabus synthesis{learningObjectives.length > 0 ? ` · ${learningObjectives.length} learning outcomes` : ""}
+                  Core syllabus synthesis
+                  {learningObjectives.length > 0
+                    ? ` · ${learningObjectives.length} learning outcomes`
+                    : ""}
                 </p>
               </div>
             </div>
@@ -1226,8 +1245,14 @@ export function SmartNotes({
                   </p>
                   <ul className="space-y-1">
                     {notes.examFocusedKnowledge.mustKnowRelationships.map((rel, i) => (
-                      <li key={i} className="flex items-start gap-2 text-xs text-slate-700 dark:text-slate-200">
-                        <Check className="mt-0.5 size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
+                      <li
+                        key={i}
+                        className="flex items-start gap-2 text-xs text-slate-700 dark:text-slate-200"
+                      >
+                        <Check
+                          className="mt-0.5 size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400"
+                          aria-hidden
+                        />
                         <div className="min-w-0 flex-1">
                           <MarkdownRenderer content={rel} compact />
                         </div>
@@ -1283,7 +1308,9 @@ export function SmartNotes({
               <button
                 type="button"
                 onClick={() => onToggleSection("coreConcepts")}
-                aria-label={sectionState.coreConcepts ? "Collapse Core Concepts" : "Expand Core Concepts"}
+                aria-label={
+                  sectionState.coreConcepts ? "Collapse Core Concepts" : "Expand Core Concepts"
+                }
                 className="rounded-lg p-1 text-slate-500 hover:bg-muted dark:text-slate-400"
               >
                 {sectionState.coreConcepts ? (
@@ -1364,10 +1391,7 @@ export function SmartNotes({
                       Boolean(expandedWorkedIds[conceptKey]) && isVisible(`worked-${originalIdx}`);
 
                     return (
-                      <article
-                        key={`${item.concept}-${originalIdx}`}
-                        className="p-5 space-y-3"
-                      >
+                      <article key={`${item.concept}-${originalIdx}`} className="p-5 space-y-3">
                         {/* Concept Header + Mastery + Micro-Actions */}
                         <div className="flex flex-wrap items-start justify-between gap-2.5">
                           <div className="min-w-0 flex-1 space-y-1">
@@ -1420,7 +1444,10 @@ export function SmartNotes({
                               title="Create flashcard from this concept"
                               className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2 py-1 text-[11px] font-medium text-slate-600 transition-colors hover:bg-muted hover:text-foreground focus-visible:rounded-lg dark:text-slate-300"
                             >
-                              <Layers className="size-3 text-amber-600 dark:text-amber-400" aria-hidden />
+                              <Layers
+                                className="size-3 text-amber-600 dark:text-amber-400"
+                                aria-hidden
+                              />
                               <span>Card</span>
                             </button>
 
@@ -1435,7 +1462,10 @@ export function SmartNotes({
                                 title="Quiz me on this concept"
                                 className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2 py-1 text-[11px] font-medium text-slate-600 transition-colors hover:bg-muted hover:text-foreground focus-visible:rounded-lg dark:text-slate-300"
                               >
-                                <HelpCircle className="size-3 text-emerald-600 dark:text-emerald-400" aria-hidden />
+                                <HelpCircle
+                                  className="size-3 text-emerald-600 dark:text-emerald-400"
+                                  aria-hidden
+                                />
                                 <span>Quiz</span>
                               </button>
                             )}
@@ -1463,7 +1493,11 @@ export function SmartNotes({
                               Definition:{" "}
                             </span>
                             {isVisible(defRevealId) ? (
-                              <MarkdownRenderer content={item.definition} compact className="inline" />
+                              <MarkdownRenderer
+                                content={item.definition}
+                                compact
+                                className="inline"
+                              />
                             ) : (
                               <button
                                 type="button"
@@ -1491,9 +1525,7 @@ export function SmartNotes({
                           <div className="grid gap-2.5 sm:grid-cols-2">
                             {item.whyItMatters && (
                               <div className="rounded-xl border border-border/70 bg-muted/40 p-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                                <p className="mb-1 font-semibold text-foreground">
-                                  Why it matters
-                                </p>
+                                <p className="mb-1 font-semibold text-foreground">Why it matters</p>
                                 <MarkdownRenderer content={item.whyItMatters} compact />
                               </div>
                             )}
@@ -1576,13 +1608,21 @@ export function SmartNotes({
                             {item.takeaway && (
                               <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3.5 py-2.5 text-xs leading-relaxed text-emerald-800 dark:text-emerald-300">
                                 <span className="font-semibold">Key Takeaway: </span>
-                                <MarkdownRenderer content={item.takeaway} compact className="inline" />
+                                <MarkdownRenderer
+                                  content={item.takeaway}
+                                  compact
+                                  className="inline"
+                                />
                               </div>
                             )}
                             {item.examTip && (
                               <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-3.5 py-2.5 text-xs leading-relaxed text-amber-800 dark:text-amber-300">
                                 <span className="font-semibold">Examiner Tip: </span>
-                                <MarkdownRenderer content={item.examTip} compact className="inline" />
+                                <MarkdownRenderer
+                                  content={item.examTip}
+                                  compact
+                                  className="inline"
+                                />
                               </div>
                             )}
                           </div>
@@ -1593,7 +1633,8 @@ export function SmartNotes({
                           <div className="rounded-xl border border-border/70 bg-muted/40 px-3.5 py-2.5 space-y-1.5">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <p className="text-xs font-semibold text-foreground">
-                                Self-Check: <span className="font-normal">{item.activeRecallPrompt}</span>
+                                Self-Check:{" "}
+                                <span className="font-normal">{item.activeRecallPrompt}</span>
                               </p>
                               <button
                                 type="button"
@@ -1641,7 +1682,8 @@ export function SmartNotes({
                   Side-by-Side Comparisons
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {filteredComparisons.length} comparison {filteredComparisons.length === 1 ? "matrix" : "matrices"}
+                  {filteredComparisons.length} comparison{" "}
+                  {filteredComparisons.length === 1 ? "matrix" : "matrices"}
                 </p>
               </div>
             </button>
@@ -1661,7 +1703,9 @@ export function SmartNotes({
               <button
                 type="button"
                 onClick={() => onToggleSection("comparisons")}
-                aria-label={sectionState.comparisons ? "Collapse Comparisons" : "Expand Comparisons"}
+                aria-label={
+                  sectionState.comparisons ? "Collapse Comparisons" : "Expand Comparisons"
+                }
                 className="rounded-lg p-1 text-slate-500 hover:bg-muted dark:text-slate-400"
               >
                 {sectionState.comparisons ? (
@@ -1708,10 +1752,7 @@ export function SmartNotes({
                         </thead>
                         <tbody className="divide-y divide-border/70">
                           {table.rows.map((row, rIdx) => (
-                            <tr
-                              key={rIdx}
-                              className="transition-colors hover:bg-muted/35"
-                            >
+                            <tr key={rIdx} className="transition-colors hover:bg-muted/35">
                               {row.map((cell, cIdx) => (
                                 <td
                                   key={cIdx}
@@ -1738,12 +1779,13 @@ export function SmartNotes({
                           key={rIdx}
                           className="rounded-xl border border-border/80 bg-muted/30 p-3 space-y-1.5"
                         >
-                          <p className="text-xs font-semibold text-foreground">
-                            {row[0]}
-                          </p>
+                          <p className="text-xs font-semibold text-foreground">{row[0]}</p>
                           <div className="space-y-1 border-t border-border/60 pt-1.5">
                             {row.slice(1).map((cell, cIdx) => (
-                              <div key={cIdx} className="text-xs text-slate-600 dark:text-slate-300">
+                              <div
+                                key={cIdx}
+                                className="text-xs text-slate-600 dark:text-slate-300"
+                              >
                                 <span className="font-semibold text-slate-700 dark:text-slate-200">
                                   {table.headers[cIdx + 1]}:{" "}
                                 </span>
@@ -1929,10 +1971,7 @@ export function SmartNotes({
                         ? f.workedCalculationExample
                         : null;
                     const hasMetadata = Boolean(
-                      f.variables?.length ||
-                        f.validityConditions ||
-                        f.examTrick ||
-                        workedCalc,
+                      f.variables?.length || f.validityConditions || f.examTrick || workedCalc,
                     );
 
                     return (
@@ -2042,8 +2081,14 @@ export function SmartNotes({
 
                               {f.examTrick && (
                                 <div className="rounded-lg border border-border/70 bg-card/80 px-2.5 py-1.5 text-[11px] text-slate-700 dark:text-slate-200">
-                                  <strong className="text-amber-700 dark:text-amber-400">Exam shortcut: </strong>
-                                  <MarkdownRenderer content={f.examTrick} compact className="inline" />
+                                  <strong className="text-amber-700 dark:text-amber-400">
+                                    Exam shortcut:{" "}
+                                  </strong>
+                                  <MarkdownRenderer
+                                    content={f.examTrick}
+                                    compact
+                                    className="inline"
+                                  />
                                 </div>
                               )}
 
@@ -2066,15 +2111,27 @@ export function SmartNotes({
                                     <div className="space-y-1 border-t border-border/60 pt-1.5 text-slate-700 dark:text-slate-300">
                                       <div>
                                         <strong>Given: </strong>
-                                        <MarkdownRenderer content={workedCalc.given} compact className="inline" />
+                                        <MarkdownRenderer
+                                          content={workedCalc.given}
+                                          compact
+                                          className="inline"
+                                        />
                                       </div>
                                       <div>
                                         <strong>Steps: </strong>
-                                        <MarkdownRenderer content={workedCalc.substitutions} compact className="inline" />
+                                        <MarkdownRenderer
+                                          content={workedCalc.substitutions}
+                                          compact
+                                          className="inline"
+                                        />
                                       </div>
                                       <div className="font-semibold text-emerald-700 dark:text-emerald-400">
                                         <span>Result: </span>
-                                        <MarkdownRenderer content={workedCalc.result} compact className="inline" />
+                                        <MarkdownRenderer
+                                          content={workedCalc.result}
+                                          compact
+                                          className="inline"
+                                        />
                                       </div>
                                     </div>
                                   )}
@@ -2243,7 +2300,11 @@ export function SmartNotes({
                         {ex.examinerTrap && (
                           <div className="rounded-lg border border-rose-500/25 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-400">
                             <strong>Examiner Trap: </strong>
-                            <MarkdownRenderer content={ex.examinerTrap} compact className="inline" />
+                            <MarkdownRenderer
+                              content={ex.examinerTrap}
+                              compact
+                              className="inline"
+                            />
                           </div>
                         )}
                       </>
@@ -2277,7 +2338,10 @@ export function SmartNotes({
                   Exam Traps & Common Confusions
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {filteredConfusions.length} concept {filteredConfusions.length === 1 ? "contrast" : "contrasts"} · {filteredCheckpoints.length} exam {filteredCheckpoints.length === 1 ? "checkpoint" : "checkpoints"}
+                  {filteredConfusions.length} concept{" "}
+                  {filteredConfusions.length === 1 ? "contrast" : "contrasts"} ·{" "}
+                  {filteredCheckpoints.length} exam{" "}
+                  {filteredCheckpoints.length === 1 ? "checkpoint" : "checkpoints"}
                 </p>
               </div>
             </button>
@@ -2323,7 +2387,9 @@ export function SmartNotes({
                       <div className="space-y-1.5">
                         <div className="flex items-start justify-between gap-2">
                           <span className="text-xs font-semibold text-rose-700 dark:text-rose-400">
-                            {c.conceptA} <span className="text-slate-500 dark:text-slate-400">vs.</span> {c.conceptB}
+                            {c.conceptA}{" "}
+                            <span className="text-slate-500 dark:text-slate-400">vs.</span>{" "}
+                            {c.conceptB}
                           </span>
                           <button
                             type="button"
@@ -2424,9 +2490,7 @@ export function SmartNotes({
               {savedSnippets.map((snippet) => (
                 <div key={snippet.id} className="p-4 sm:p-5 space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-foreground">
-                      {snippet.title}
-                    </span>
+                    <span className="text-xs font-semibold text-foreground">{snippet.title}</span>
                     <div className="flex items-center gap-2 print:hidden">
                       <button
                         type="button"

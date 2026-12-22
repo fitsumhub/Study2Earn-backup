@@ -184,9 +184,9 @@ export function BookPdfViewer({ book, onClose }: BookPdfViewerProps) {
 
   const toggleFullscreen = useCallback(() => {
     if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen?.().catch(() => { });
+      document.documentElement.requestFullscreen?.().catch(() => {});
     } else {
-      document.exitFullscreen?.().catch(() => { });
+      document.exitFullscreen?.().catch(() => {});
     }
   }, []);
 
@@ -374,7 +374,11 @@ export function BookPdfViewer({ book, onClose }: BookPdfViewerProps) {
         onClose();
         return;
       }
-      if (e.key === "ArrowRight" || (e.key === "ArrowDown" && scrollMode === "single") || e.key === " ") {
+      if (
+        e.key === "ArrowRight" ||
+        (e.key === "ArrowDown" && scrollMode === "single") ||
+        e.key === " "
+      ) {
         e.preventDefault();
         next();
       }
@@ -522,15 +526,28 @@ export function BookPdfViewer({ book, onClose }: BookPdfViewerProps) {
         </button>
 
         <div
-          className={cn("h-5 w-px opacity-20 shrink-0", theme === "dark" ? "bg-white" : "bg-slate-400")}
+          className={cn(
+            "h-5 w-px opacity-20 shrink-0",
+            theme === "dark" ? "bg-white" : "bg-slate-400",
+          )}
         />
 
         {/* Title & concise book meta */}
         <div className="min-w-0 flex-1 pr-1">
-          <h1 className={cn("truncate font-semibold text-xs sm:text-sm leading-tight", currentTheme.textColor)}>
+          <h1
+            className={cn(
+              "truncate font-semibold text-xs sm:text-sm leading-tight",
+              currentTheme.textColor,
+            )}
+          >
             {book.name}
           </h1>
-          <p className={cn("truncate text-[11px] leading-tight hidden sm:block", currentTheme.mutedText)}>
+          <p
+            className={cn(
+              "truncate text-[11px] leading-tight hidden sm:block",
+              currentTheme.mutedText,
+            )}
+          >
             {book.courseCode ? `${book.courseCode} · ` : ""}
             {book.category} · {numPages ? `${numPages} pages` : "Loading…"}
           </p>
@@ -803,7 +820,12 @@ export function BookPdfViewer({ book, onClose }: BookPdfViewerProps) {
               )}
             >
               <div className="flex items-center justify-between">
-                <span className={cn("text-[11px] font-bold uppercase tracking-wider", currentTheme.mutedText)}>
+                <span
+                  className={cn(
+                    "text-[11px] font-bold uppercase tracking-wider",
+                    currentTheme.mutedText,
+                  )}
+                >
                   Zoom & View
                 </span>
                 <button
@@ -815,7 +837,12 @@ export function BookPdfViewer({ book, onClose }: BookPdfViewerProps) {
                   <X className="size-3.5" />
                 </button>
               </div>
-              <div className={cn("flex items-center justify-between rounded-xl border p-1", currentTheme.inputBg)}>
+              <div
+                className={cn(
+                  "flex items-center justify-between rounded-xl border p-1",
+                  currentTheme.inputBg,
+                )}
+              >
                 <button
                   type="button"
                   onClick={() => setScale((s) => Math.max(+(s - 0.1).toFixed(1), 0.5))}
@@ -844,14 +871,24 @@ export function BookPdfViewer({ book, onClose }: BookPdfViewerProps) {
               {/* Mobile Layout Mode Selection */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <span className={cn("text-[11px] font-bold uppercase tracking-wider", currentTheme.mutedText)}>
+                  <span
+                    className={cn(
+                      "text-[11px] font-bold uppercase tracking-wider",
+                      currentTheme.mutedText,
+                    )}
+                  >
                     Layout Mode
                   </span>
                   <span className="text-[10px] text-brand-gold font-mono font-bold">
                     {scrollMode === "vertical" ? "Continuous" : "Single Page"}
                   </span>
                 </div>
-                <div className={cn("grid grid-cols-2 gap-1 rounded-xl border p-1", currentTheme.inputBg)}>
+                <div
+                  className={cn(
+                    "grid grid-cols-2 gap-1 rounded-xl border p-1",
+                    currentTheme.inputBg,
+                  )}
+                >
                   <button
                     type="button"
                     onClick={() => {
@@ -926,7 +963,11 @@ export function BookPdfViewer({ book, onClose }: BookPdfViewerProps) {
                 )}
               >
                 <span>{isFullscreen ? "Exit Fullscreen" : "Fullscreen"}</span>
-                {isFullscreen ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+                {isFullscreen ? (
+                  <Minimize2 className="size-3.5" />
+                ) : (
+                  <Maximize2 className="size-3.5" />
+                )}
               </button>
               <div
                 className={cn(
@@ -977,373 +1018,383 @@ export function BookPdfViewer({ book, onClose }: BookPdfViewerProps) {
       <div ref={containerRef} className="relative flex min-h-0 flex-1 overflow-hidden">
         {PdfDocument && PdfPage ? (
           <>
-          <PdfDocument
-            key={`${pdfUrl}:${docReloadKey}`}
-            file={pdfUrl}
-            onLoadSuccess={({ numPages: n }) => {
-              setNumPages(n);
-              setLoadError(null);
-              setLoadProgress(null);
-            }}
-            onLoadProgress={({ loaded, total }) => {
-              setLoadProgress({ loaded, total });
-            }}
-            onLoadError={(err) => {
-              setLoadError(err?.message || "Failed to load PDF document.");
-            }}
-            className="flex min-h-0 flex-1 overflow-hidden"
-            loading={null}
-            error={null}
-          >
-            {/* Mobile/Tablet overlay backdrop when drawer is open */}
-            {sidebarOpen && !isDesktop && (
-              <div
-                aria-hidden="true"
-                onClick={() => setSidebarOpen(false)}
-                className="absolute inset-0 z-20 bg-black/40 backdrop-blur-[1px] lg:hidden"
-              />
-            )}
-
-            {/* Left drawer: inline on desktop (lg+), slide-over overlay on mobile/tablet */}
-            {sidebarOpen && (
-              <aside
-                className={cn(
-                  "flex w-[224px] lg:w-[216px] shrink-0 flex-col border-r shadow-xl lg:shadow-sm transition-colors",
-                  !isDesktop && "absolute inset-y-0 left-0 z-30",
-                  currentTheme.barBg,
-                  currentTheme.barBorder,
-                )}
-              >
-                {/* Drawer header */}
+            <PdfDocument
+              key={`${pdfUrl}:${docReloadKey}`}
+              file={pdfUrl}
+              onLoadSuccess={({ numPages: n }) => {
+                setNumPages(n);
+                setLoadError(null);
+                setLoadProgress(null);
+              }}
+              onLoadProgress={({ loaded, total }) => {
+                setLoadProgress({ loaded, total });
+              }}
+              onLoadError={(err) => {
+                setLoadError(err?.message || "Failed to load PDF document.");
+              }}
+              className="flex min-h-0 flex-1 overflow-hidden"
+              loading={null}
+              error={null}
+            >
+              {/* Mobile/Tablet overlay backdrop when drawer is open */}
+              {sidebarOpen && !isDesktop && (
                 <div
+                  aria-hidden="true"
+                  onClick={() => setSidebarOpen(false)}
+                  className="absolute inset-0 z-20 bg-black/40 backdrop-blur-[1px] lg:hidden"
+                />
+              )}
+
+              {/* Left drawer: inline on desktop (lg+), slide-over overlay on mobile/tablet */}
+              {sidebarOpen && (
+                <aside
                   className={cn(
-                    "sticky top-0 z-10 border-b px-3 py-2.5 transition-colors",
+                    "flex w-[224px] lg:w-[216px] shrink-0 flex-col border-r shadow-xl lg:shadow-sm transition-colors",
+                    !isDesktop && "absolute inset-y-0 left-0 z-30",
                     currentTheme.barBg,
                     currentTheme.barBorder,
                   )}
                 >
-                  <div className="flex items-center justify-between">
-                    <p className={cn("text-xs font-bold tabular-nums", currentTheme.textColor)}>
-                      Page {currentPage}{" "}
-                      <span className={cn("font-normal", currentTheme.mutedText)}>
-                        / {numPages || "…"}
-                      </span>
-                    </p>
-                    {!isDesktop && (
-                      <button
-                        type="button"
-                        onClick={() => setSidebarOpen(false)}
-                        aria-label="Close pages"
-                        className={cn("rounded p-1", currentTheme.btnHover)}
-                      >
-                        <X className="size-3.5" />
-                      </button>
+                  {/* Drawer header */}
+                  <div
+                    className={cn(
+                      "sticky top-0 z-10 border-b px-3 py-2.5 transition-colors",
+                      currentTheme.barBg,
+                      currentTheme.barBorder,
+                    )}
+                  >
+                    <div className="flex items-center justify-between">
+                      <p className={cn("text-xs font-bold tabular-nums", currentTheme.textColor)}>
+                        Page {currentPage}{" "}
+                        <span className={cn("font-normal", currentTheme.mutedText)}>
+                          / {numPages || "…"}
+                        </span>
+                      </p>
+                      {!isDesktop && (
+                        <button
+                          type="button"
+                          onClick={() => setSidebarOpen(false)}
+                          aria-label="Close pages"
+                          className={cn("rounded p-1", currentTheme.btnHover)}
+                        >
+                          <X className="size-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex-1 overflow-y-auto">
+                    {numPages === 0 ? (
+                      <div className="flex flex-1 items-center justify-center py-8">
+                        <div className="size-6 animate-spin rounded-full border-2 border-slate-200 border-t-brand-gold" />
+                      </div>
+                    ) : (
+                      (() => {
+                        const thumbPages =
+                          numPages <= 150
+                            ? Array.from({ length: numPages }, (_, i) => i + 1)
+                            : (() => {
+                                const start = Math.max(1, currentPage - 40);
+                                const end = Math.min(numPages, currentPage + 40);
+                                const set = new Set<number>([1]);
+                                for (let p = start; p <= end; p++) set.add(p);
+                                set.add(numPages);
+                                return Array.from(set).sort((a, b) => a - b);
+                              })();
+                        return (
+                          <div className="pb-4 pt-1">
+                            {numPages > 150 && (
+                              <p
+                                className={cn("px-3 pt-1 pb-1 text-[10px]", currentTheme.mutedText)}
+                              >
+                                Window near p.{currentPage}
+                              </p>
+                            )}
+                            {thumbPages.map((page) => (
+                              <ThumbEntry
+                                key={page}
+                                page={page}
+                                numPages={numPages}
+                                current={currentPage}
+                                bookmarked={position.bookmarks.includes(page)}
+                                onClick={() => {
+                                  scrollToPage(page, "smooth");
+                                  closeDrawerOnMobile();
+                                }}
+                                PageComponent={PdfPage}
+                                theme={theme}
+                              />
+                            ))}
+                          </div>
+                        );
+                      })()
                     )}
                   </div>
-                </div>
+                </aside>
+              )}
 
-                <div className="flex-1 overflow-y-auto">
-                  {numPages === 0 ? (
-                    <div className="flex flex-1 items-center justify-center py-8">
-                      <div className="size-6 animate-spin rounded-full border-2 border-slate-200 border-t-brand-gold" />
+              {/* Main reading viewport wrapper (keeps side nav arrows scoped outside sidebar) */}
+              <div className="relative flex min-w-0 flex-1 overflow-hidden">
+                {/* Desktop/Tablet left nav arrow */}
+                <button
+                  type="button"
+                  onClick={prev}
+                  disabled={currentPage <= 1}
+                  aria-label="Previous page"
+                  className={cn(
+                    scrollMode === "vertical" ? "hidden" : "hidden md:flex",
+                    "absolute left-3 top-1/2 z-20 -translate-y-1/2 size-10 items-center justify-center rounded-full border shadow-md backdrop-blur-xs transition-all hover:scale-105 active:scale-95 disabled:opacity-20 disabled:pointer-events-none",
+                    currentTheme.barBg,
+                    currentTheme.barBorder,
+                    currentTheme.textColor,
+                    currentTheme.btnHover,
+                  )}
+                >
+                  <ChevronLeft className="size-5" />
+                </button>
+
+                {/* Main reading area */}
+                <main
+                  ref={mainRef}
+                  className={cn(
+                    "relative flex flex-1 flex-col items-center overflow-auto px-2 py-3 sm:px-6 sm:py-5 transition-colors scroll-smooth",
+                    currentTheme.mainBg,
+                  )}
+                  onTouchStart={(e) => {
+                    if (scrollMode === "single") setTouchStartX(e.touches[0].clientX);
+                  }}
+                  onTouchEnd={(e) => {
+                    if (scrollMode !== "single" || touchStartX === null) return;
+                    const dx = e.changedTouches[0].clientX - touchStartX;
+                    if (Math.abs(dx) > 55) {
+                      if (dx < 0) next();
+                      else prev();
+                    }
+                    setTouchStartX(null);
+                  }}
+                >
+                  {/* Resumed-position banner */}
+                  {resumeBanner && (
+                    <div className="pointer-events-none sticky top-2 z-20 rounded-full bg-brand-navy px-4 py-1.5 text-xs font-semibold text-white shadow-lg animate-in fade-in slide-in-from-top-2">
+                      Resumed from page {currentPage}
                     </div>
-                  ) : (
-                    (() => {
-                      const thumbPages =
-                        numPages <= 150
-                          ? Array.from({ length: numPages }, (_, i) => i + 1)
-                          : (() => {
-                            const start = Math.max(1, currentPage - 40);
-                            const end = Math.min(numPages, currentPage + 40);
-                            const set = new Set<number>([1]);
-                            for (let p = start; p <= end; p++) set.add(p);
-                            set.add(numPages);
-                            return Array.from(set).sort((a, b) => a - b);
-                          })();
-                      return (
-                        <div className="pb-4 pt-1">
-                          {numPages > 150 && (
-                            <p
+                  )}
+
+                  {/* PDF page */}
+                  {numPages === 0 ? (
+                    <div className="flex flex-1 flex-col items-center justify-center gap-4">
+                      <div className="size-10 animate-spin rounded-full border-2 border-white/30 border-t-brand-gold" />
+                      <p className={cn("text-sm", currentTheme.mutedText)}>
+                        {loadProgress && loadProgress.total > 0
+                          ? `Loading PDF… ${Math.min(100, Math.round((loadProgress.loaded / loadProgress.total) * 100))}% (${(loadProgress.loaded / (1024 * 1024)).toFixed(1)} MB)`
+                          : loadProgress && loadProgress.loaded > 0
+                            ? `Loading PDF… ${(loadProgress.loaded / (1024 * 1024)).toFixed(1)} MB`
+                            : "Loading document…"}
+                      </p>
+                    </div>
+                  ) : scrollMode === "vertical" ? (
+                    /* ── CONTINUOUS VERTICAL SCROLL MODE ── */
+                    <div className="flex flex-col items-center w-full max-w-full py-4 space-y-6 sm:space-y-8">
+                      {Array.from({ length: numPages }).map((_, idx) => {
+                        const pageNumber = idx + 1;
+                        const isNear = Math.abs(pageNumber - currentPage) <= 2;
+                        return (
+                          <div
+                            key={pageNumber}
+                            id={`pdf-page-${pageNumber}`}
+                            data-page-number={pageNumber}
+                            className="flex flex-col items-center scroll-mt-6"
+                          >
+                            <div
                               className={cn(
-                                "px-3 pt-1 pb-1 text-[10px]",
+                                "rounded-sm shadow-xl shadow-black/15 ring-1 ring-black/5 dark:ring-white/10 transition-[filter]",
+                                pageNumber === currentPage && "ring-2 ring-brand-gold/60",
+                              )}
+                              style={
+                                currentTheme.pageFilter
+                                  ? { filter: currentTheme.pageFilter }
+                                  : undefined
+                              }
+                            >
+                              {isNear ? (
+                                <PdfPage
+                                  pageNumber={pageNumber}
+                                  width={mainPageWidth}
+                                  renderTextLayer
+                                  renderAnnotationLayer
+                                  className="rounded-sm"
+                                  loading={
+                                    <div
+                                      className="aspect-[1/1.414] animate-pulse rounded-sm bg-slate-200/80 dark:bg-slate-800/80 flex items-center justify-center text-xs text-slate-400 font-mono"
+                                      style={{ width: mainPageWidth ?? 680 }}
+                                    >
+                                      Page {pageNumber}
+                                    </div>
+                                  }
+                                />
+                              ) : (
+                                <div
+                                  className="aspect-[1/1.414] rounded-sm bg-white/60 dark:bg-slate-900/60 border border-slate-200/50 dark:border-white/5 flex flex-col items-center justify-center text-xs text-slate-400 font-mono select-none"
+                                  style={{ width: mainPageWidth ?? 680 }}
+                                >
+                                  <span>Page {pageNumber}</span>
+                                </div>
+                              )}
+                            </div>
+                            {/* Page numbering label beneath each page */}
+                            <div
+                              className={cn(
+                                "mt-2 text-[11px] font-mono select-none flex items-center gap-1.5",
                                 currentTheme.mutedText,
                               )}
                             >
-                              Window near p.{currentPage}
-                            </p>
-                          )}
-                          {thumbPages.map((page) => (
-                            <ThumbEntry
-                              key={page}
-                              page={page}
-                              numPages={numPages}
-                              current={currentPage}
-                              bookmarked={position.bookmarks.includes(page)}
-                              onClick={() => {
-                                scrollToPage(page, "smooth");
-                                closeDrawerOnMobile();
-                              }}
-                              PageComponent={PdfPage}
-                              theme={theme}
-                            />
-                          ))}
-                        </div>
-                      );
-                    })()
+                              <span>Page {pageNumber}</span>
+                              <span>/</span>
+                              <span>{numPages}</span>
+                              {position.bookmarks.includes(pageNumber) && (
+                                <span className="text-amber-500 font-bold ml-1">★ Bookmarked</span>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    /* ── SINGLE PAGE FLIP MODE ── */
+                    <div
+                      className="my-auto rounded-sm shadow-2xl shadow-black/25 ring-1 ring-black/5 transition-[filter]"
+                      style={
+                        currentTheme.pageFilter ? { filter: currentTheme.pageFilter } : undefined
+                      }
+                    >
+                      <PdfPage
+                        key={currentPage}
+                        pageNumber={currentPage}
+                        width={mainPageWidth}
+                        renderTextLayer
+                        renderAnnotationLayer
+                        className="rounded-sm"
+                        loading={
+                          <div
+                            className="aspect-[1/1.414] animate-pulse rounded-sm bg-slate-200"
+                            style={{ width: mainPageWidth ?? 680 }}
+                          />
+                        }
+                      />
+                    </div>
                   )}
-                </div>
-              </aside>
-            )}
 
-            {/* Main reading viewport wrapper (keeps side nav arrows scoped outside sidebar) */}
-            <div className="relative flex min-w-0 flex-1 overflow-hidden">
-              {/* Desktop/Tablet left nav arrow */}
-              <button
-                type="button"
-                onClick={prev}
-                disabled={currentPage <= 1}
-                aria-label="Previous page"
-                className={cn(
-                  scrollMode === "vertical" ? "hidden" : "hidden md:flex",
-                  "absolute left-3 top-1/2 z-20 -translate-y-1/2 size-10 items-center justify-center rounded-full border shadow-md backdrop-blur-xs transition-all hover:scale-105 active:scale-95 disabled:opacity-20 disabled:pointer-events-none",
-                  currentTheme.barBg,
-                  currentTheme.barBorder,
-                  currentTheme.textColor,
-                  currentTheme.btnHover,
-                )}
-              >
-                <ChevronLeft className="size-5" />
-              </button>
+                  {/* Floating quick vertical navigation pill */}
+                  {scrollMode === "vertical" && numPages > 1 && (
+                    <aside
+                      aria-label="Vertical navigation controls"
+                      className="fixed bottom-16 right-4 sm:right-6 z-30 flex flex-col items-center gap-1.5 rounded-2xl border p-1.5 shadow-2xl backdrop-blur-md animate-in fade-in-0 duration-300"
+                      style={{
+                        backgroundColor:
+                          theme === "dark" ? "rgba(24,24,28,0.85)" : "rgba(255,255,255,0.9)",
+                        borderColor:
+                          theme === "dark" ? "rgba(255,255,255,0.15)" : "rgba(0,0,0,0.1)",
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => mainRef.current?.scrollTo({ top: 0, behavior: "smooth" })}
+                        title="Scroll to Top"
+                        aria-label="Scroll to top"
+                        className={cn("rounded-xl p-1.5 transition", currentTheme.btnHover)}
+                      >
+                        <ChevronsUp className="size-4" />
+                      </button>
+                      <div
+                        className={cn(
+                          "text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md",
+                          theme === "dark"
+                            ? "text-amber-400 bg-white/5"
+                            : "text-brand-navy bg-slate-100",
+                        )}
+                      >
+                        {currentPage}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const c = mainRef.current;
+                          if (c) c.scrollTo({ top: c.scrollHeight, behavior: "smooth" });
+                        }}
+                        title="Scroll to Bottom"
+                        aria-label="Scroll to bottom"
+                        className={cn("rounded-xl p-1.5 transition", currentTheme.btnHover)}
+                      >
+                        <ChevronsDown className="size-4" />
+                      </button>
+                    </aside>
+                  )}
+                </main>
 
-              {/* Main reading area */}
-              <main
-                ref={mainRef}
+                {/* Desktop/Tablet right nav arrow */}
+                <button
+                  type="button"
+                  onClick={next}
+                  disabled={currentPage >= numPages}
+                  aria-label="Next page"
+                  className={cn(
+                    scrollMode === "vertical" ? "hidden" : "hidden md:flex",
+                    "absolute right-4 top-1/2 z-20 -translate-y-1/2 size-10 items-center justify-center rounded-full border shadow-md backdrop-blur-xs transition-all hover:scale-105 active:scale-95 disabled:opacity-20 disabled:pointer-events-none",
+                    currentTheme.barBg,
+                    currentTheme.barBorder,
+                    currentTheme.textColor,
+                    currentTheme.btnHover,
+                  )}
+                >
+                  <ChevronRight className="size-5" />
+                </button>
+              </div>
+            </PdfDocument>
+            {loadError && (
+              <div
                 className={cn(
-                  "relative flex flex-1 flex-col items-center overflow-auto px-2 py-3 sm:px-6 sm:py-5 transition-colors scroll-smooth",
+                  "absolute inset-0 z-30 flex items-center justify-center",
                   currentTheme.mainBg,
                 )}
-                onTouchStart={(e) => {
-                  if (scrollMode === "single") setTouchStartX(e.touches[0].clientX);
-                }}
-                onTouchEnd={(e) => {
-                  if (scrollMode !== "single" || touchStartX === null) return;
-                  const dx = e.changedTouches[0].clientX - touchStartX;
-                  if (Math.abs(dx) > 55) {
-                    if (dx < 0) next();
-                    else prev();
-                  }
-                  setTouchStartX(null);
-                }}
               >
-                {/* Resumed-position banner */}
-                {resumeBanner && (
-                  <div className="pointer-events-none sticky top-2 z-20 rounded-full bg-brand-navy px-4 py-1.5 text-xs font-semibold text-white shadow-lg animate-in fade-in slide-in-from-top-2">
-                    Resumed from page {currentPage}
-                  </div>
-                )}
-
-                {/* PDF page */}
-                {numPages === 0 ? (
-                  <div className="flex flex-1 flex-col items-center justify-center gap-4">
-                    <div className="size-10 animate-spin rounded-full border-2 border-white/30 border-t-brand-gold" />
-                    <p className={cn("text-sm", currentTheme.mutedText)}>
-                      {loadProgress && loadProgress.total > 0
-                        ? `Loading PDF… ${Math.min(100, Math.round((loadProgress.loaded / loadProgress.total) * 100))}% (${(loadProgress.loaded / (1024 * 1024)).toFixed(1)} MB)`
-                        : loadProgress && loadProgress.loaded > 0
-                          ? `Loading PDF… ${(loadProgress.loaded / (1024 * 1024)).toFixed(1)} MB`
-                          : "Loading document…"}
-                    </p>
-                  </div>
-                ) : scrollMode === "vertical" ? (
-                  /* ── CONTINUOUS VERTICAL SCROLL MODE ── */
-                  <div className="flex flex-col items-center w-full max-w-full py-4 space-y-6 sm:space-y-8">
-                    {Array.from({ length: numPages }).map((_, idx) => {
-                      const pageNumber = idx + 1;
-                      const isNear = Math.abs(pageNumber - currentPage) <= 2;
-                      return (
-                        <div
-                          key={pageNumber}
-                          id={`pdf-page-${pageNumber}`}
-                          data-page-number={pageNumber}
-                          className="flex flex-col items-center scroll-mt-6"
-                        >
-                          <div
-                            className={cn(
-                              "rounded-sm shadow-xl shadow-black/15 ring-1 ring-black/5 dark:ring-white/10 transition-[filter]",
-                              pageNumber === currentPage && "ring-2 ring-brand-gold/60",
-                            )}
-                            style={currentTheme.pageFilter ? { filter: currentTheme.pageFilter } : undefined}
-                          >
-                            {isNear ? (
-                              <PdfPage
-                                pageNumber={pageNumber}
-                                width={mainPageWidth}
-                                renderTextLayer
-                                renderAnnotationLayer
-                                className="rounded-sm"
-                                loading={
-                                  <div
-                                    className="aspect-[1/1.414] animate-pulse rounded-sm bg-slate-200/80 dark:bg-slate-800/80 flex items-center justify-center text-xs text-slate-400 font-mono"
-                                    style={{ width: mainPageWidth ?? 680 }}
-                                  >
-                                    Page {pageNumber}
-                                  </div>
-                                }
-                              />
-                            ) : (
-                              <div
-                                className="aspect-[1/1.414] rounded-sm bg-white/60 dark:bg-slate-900/60 border border-slate-200/50 dark:border-white/5 flex flex-col items-center justify-center text-xs text-slate-400 font-mono select-none"
-                                style={{ width: mainPageWidth ?? 680 }}
-                              >
-                                <span>Page {pageNumber}</span>
-                              </div>
-                            )}
-                          </div>
-                          {/* Page numbering label beneath each page */}
-                          <div
-                            className={cn(
-                              "mt-2 text-[11px] font-mono select-none flex items-center gap-1.5",
-                              currentTheme.mutedText,
-                            )}
-                          >
-                            <span>Page {pageNumber}</span>
-                            <span>/</span>
-                            <span>{numPages}</span>
-                            {position.bookmarks.includes(pageNumber) && (
-                              <span className="text-amber-500 font-bold ml-1">★ Bookmarked</span>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  /* ── SINGLE PAGE FLIP MODE ── */
-                  <div
-                    className="my-auto rounded-sm shadow-2xl shadow-black/25 ring-1 ring-black/5 transition-[filter]"
-                    style={currentTheme.pageFilter ? { filter: currentTheme.pageFilter } : undefined}
-                  >
-                    <PdfPage
-                      key={currentPage}
-                      pageNumber={currentPage}
-                      width={mainPageWidth}
-                      renderTextLayer
-                      renderAnnotationLayer
-                      className="rounded-sm"
-                      loading={
-                        <div
-                          className="aspect-[1/1.414] animate-pulse rounded-sm bg-slate-200"
-                          style={{ width: mainPageWidth ?? 680 }}
-                        />
-                      }
-                    />
-                  </div>
-                )}
-
-                {/* Floating quick vertical navigation pill */}
-                {scrollMode === "vertical" && numPages > 1 && (
-                  <aside
-                    aria-label="Vertical navigation controls"
-                    className="fixed bottom-16 right-4 sm:right-6 z-30 flex flex-col items-center gap-1.5 rounded-2xl border p-1.5 shadow-2xl backdrop-blur-md animate-in fade-in-0 duration-300"
-                    style={{
-                      backgroundColor:
-                        theme === "dark" ? "rgba(24,24,28,0.85)" : "rgba(255,255,255,0.9)",
-                      borderColor:
-                        theme === "dark" ? "rgba(255,255,255,0.15)" : "rgba(0,0,0,0.1)",
-                    }}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => mainRef.current?.scrollTo({ top: 0, behavior: "smooth" })}
-                      title="Scroll to Top"
-                      aria-label="Scroll to top"
-                      className={cn("rounded-xl p-1.5 transition", currentTheme.btnHover)}
-                    >
-                      <ChevronsUp className="size-4" />
-                    </button>
-                    <div
-                      className={cn(
-                        "text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md",
-                        theme === "dark" ? "text-amber-400 bg-white/5" : "text-brand-navy bg-slate-100",
-                      )}
-                    >
-                      {currentPage}
-                    </div>
+                <div className="flex flex-col items-center justify-center gap-4 px-6 text-center max-w-md">
+                  <p className={cn("font-semibold text-base", currentTheme.textColor)}>
+                    Could not render PDF inline
+                  </p>
+                  <p className={cn("text-xs", currentTheme.mutedText)}>{loadError}</p>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
                     <button
                       type="button"
                       onClick={() => {
-                        const c = mainRef.current;
-                        if (c) c.scrollTo({ top: c.scrollHeight, behavior: "smooth" });
+                        setLoadError(null);
+                        setNumPages(0);
+                        setDocReloadKey((k) => k + 1);
                       }}
-                      title="Scroll to Bottom"
-                      aria-label="Scroll to bottom"
-                      className={cn("rounded-xl p-1.5 transition", currentTheme.btnHover)}
+                      className="rounded-lg bg-brand-navy px-4 py-2 text-xs font-semibold text-white hover:bg-brand-navy/90"
                     >
-                      <ChevronsDown className="size-4" />
+                      Retry
                     </button>
-                  </aside>
-                )}
-              </main>
-
-              {/* Desktop/Tablet right nav arrow */}
-              <button
-                type="button"
-                onClick={next}
-                disabled={currentPage >= numPages}
-                aria-label="Next page"
-                className={cn(
-                  scrollMode === "vertical" ? "hidden" : "hidden md:flex",
-                  "absolute right-4 top-1/2 z-20 -translate-y-1/2 size-10 items-center justify-center rounded-full border shadow-md backdrop-blur-xs transition-all hover:scale-105 active:scale-95 disabled:opacity-20 disabled:pointer-events-none",
-                  currentTheme.barBg,
-                  currentTheme.barBorder,
-                  currentTheme.textColor,
-                  currentTheme.btnHover,
-                )}
-              >
-                <ChevronRight className="size-5" />
-              </button>
-            </div>
-          </PdfDocument>
-        {loadError && (
-          <div className={cn("absolute inset-0 z-30 flex items-center justify-center", currentTheme.mainBg)}>
-              <div className="flex flex-col items-center justify-center gap-4 px-6 text-center max-w-md">
-                <p className={cn("font-semibold text-base", currentTheme.textColor)}>
-                  Could not render PDF inline
-                </p>
-                <p className={cn("text-xs", currentTheme.mutedText)}>{loadError}</p>
-                <div className="flex flex-wrap items-center justify-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLoadError(null);
-                      setNumPages(0);
-                      setDocReloadKey((k) => k + 1);
-                    }}
-                    className="rounded-lg bg-brand-navy px-4 py-2 text-xs font-semibold text-white hover:bg-brand-navy/90"
-                  >
-                    Retry
-                  </button>
-                  <a
-                    href={encodePdfPath(pdfUrl)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-brand-navy hover:bg-slate-50"
-                  >
-                    <ExternalLink className="size-3.5" />
-                    Open in browser
-                  </a>
-                  <button
-                    type="button"
-                    onClick={() => void downloadMediaFile(pdfUrl, `${book.short}.pdf`)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-brand-navy hover:bg-slate-50"
-                  >
-                    <Download className="size-3.5" />
-                    Download
-                  </button>
+                    <a
+                      href={encodePdfPath(pdfUrl)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-brand-navy hover:bg-slate-50"
+                    >
+                      <ExternalLink className="size-3.5" />
+                      Open in browser
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => void downloadMediaFile(pdfUrl, `${book.short}.pdf`)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-brand-navy hover:bg-slate-50"
+                    >
+                      <Download className="size-3.5" />
+                      Download
+                    </button>
+                  </div>
                 </div>
               </div>
-          </div>
-        )}
+            )}
           </>
         ) : (
           <div className="flex flex-1 items-center justify-center">

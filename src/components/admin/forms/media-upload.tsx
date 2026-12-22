@@ -18,7 +18,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  deleteLocalFile,
   fileSizeLabel,
   getDocumentFormat,
   isLocalFileUrl,
@@ -66,7 +65,7 @@ export function ImageUploadField({
         toast.error(saved.error);
         return;
       }
-      if (isLocalFileUrl(value)) deleteLocalFile(value);
+      // Do not delete the previous local file yet — the parent form may still be canceled.
       onChange(saved.pointer);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not process the image");
@@ -77,7 +76,6 @@ export function ImageUploadField({
   }
 
   function clear() {
-    if (isLocalFileUrl(value)) deleteLocalFile(value);
     onChange("");
   }
 
@@ -109,7 +107,6 @@ export function ImageUploadField({
               id={id}
               value={isLocalFileUrl(value) ? "" : value}
               onChange={(e) => {
-                if (isLocalFileUrl(value)) deleteLocalFile(value);
                 onChange(e.target.value);
               }}
               placeholder={isLocalFileUrl(value) ? "Uploaded image" : "https://… or upload →"}
@@ -161,7 +158,11 @@ export function ImageUploadField({
 function formatBadgeMeta(fmt: DocumentFormat) {
   const spec = specOf(fmt);
   if (!spec) {
-    return { label: "Document", bg: "bg-slate-100 text-slate-700 border-slate-200", icon: FileText };
+    return {
+      label: "Document",
+      bg: "bg-slate-100 text-slate-700 border-slate-200",
+      icon: FileText,
+    };
   }
   const icon =
     fmt === "ppt"
@@ -177,7 +178,13 @@ function formatBadgeMeta(fmt: DocumentFormat) {
               : FileText;
   // PDF / DOC / PPT keep the short wording the studio has always used.
   const label =
-    fmt === "pdf" ? "PDF" : fmt === "ppt" ? "PPT / Slides" : fmt === "doc" ? "DOC / Notes" : spec.label;
+    fmt === "pdf"
+      ? "PDF"
+      : fmt === "ppt"
+        ? "PPT / Slides"
+        : fmt === "doc"
+          ? "DOC / Notes"
+          : spec.label;
   return { label, bg: spec.badgeClass, icon };
 }
 
@@ -224,7 +231,7 @@ export function DocumentUploadField({
         toast.error(saved.error);
         return;
       }
-      if (isLocalFileUrl(value)) deleteLocalFile(value);
+      // Do not delete the previous local file before the parent form is saved.
       onChange(saved.pointer);
       onFileProcessed?.(file, saved.pointer, { pages, pagesKind, pagesEstimated, detail });
       toast.success(`"${file.name}" uploaded (${fileSizeLabel(size)})`);
@@ -241,7 +248,10 @@ export function DocumentUploadField({
       <div className="flex items-center justify-between">
         <Label htmlFor={id}>{label}</Label>
         {value && (
-          <Badge variant="outline" className={cn("text-[10px] px-1.5 py-0 h-4.5 font-semibold", badge.bg)}>
+          <Badge
+            variant="outline"
+            className={cn("text-[10px] px-1.5 py-0 h-4.5 font-semibold", badge.bg)}
+          >
             {badge.label}
           </Badge>
         )}
@@ -249,12 +259,16 @@ export function DocumentUploadField({
 
       {isLocal ? (
         <div className="flex items-center gap-3 rounded-lg border bg-slate-50 px-3 py-2.5">
-          <div className={cn("grid size-9 shrink-0 place-items-center rounded-lg border", badge.bg)}>
+          <div
+            className={cn("grid size-9 shrink-0 place-items-center rounded-lg border", badge.bg)}
+          >
             <Icon className="size-4.5" />
           </div>
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5">
-              <p className="truncate text-xs font-semibold text-slate-900">Uploaded {badge.label}</p>
+              <p className="truncate text-xs font-semibold text-slate-900">
+                Uploaded {badge.label}
+              </p>
             </div>
             <p className="text-[11px] text-muted-foreground">
               {fileSizeLabel(localFileSize(value))} — stored locally in browser
@@ -276,7 +290,6 @@ export function DocumentUploadField({
             size="icon"
             className="size-7 text-slate-400 hover:text-destructive"
             onClick={() => {
-              deleteLocalFile(value);
               onChange("");
             }}
             title="Remove document"
@@ -301,7 +314,11 @@ export function DocumentUploadField({
               onClick={() => fileRef.current?.click()}
               disabled={busy}
             >
-              {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}
+              {busy ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <Upload className="size-3.5" />
+              )}
               Upload
             </Button>
             {value && (
@@ -318,7 +335,9 @@ export function DocumentUploadField({
             )}
           </div>
           <p className="text-[11px] text-muted-foreground">
-            Supports <strong>PDF</strong>, PowerPoint, Word, EPUB, spreadsheets (<strong>XLSX/CSV</strong>), text, images, audio and video. Programs, scripts and web pages are never accepted. Upload a file or paste a URL.
+            Supports <strong>PDF</strong>, PowerPoint, Word, EPUB, spreadsheets (
+            <strong>XLSX/CSV</strong>), text, images, audio and video. Programs, scripts and web
+            pages are never accepted. Upload a file or paste a URL.
           </p>
         </div>
       )}

@@ -33,9 +33,7 @@ import {
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  useAdminAiStudy,
-} from "@/lib/admin-ai-study-store";
+import { useAdminAiStudy } from "@/lib/admin-ai-study-store";
 import { summarizeNotesFn } from "@/lib/api/ai-study.functions";
 import type { StudySet, StudySetNotes } from "@/lib/study-set-store";
 import { cn } from "@/lib/utils";
@@ -46,7 +44,10 @@ export function AiNotesManager() {
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
-    if (studySets.length > 0 && (!selectedSetId || !studySets.some((s) => s.id === selectedSetId))) {
+    if (
+      studySets.length > 0 &&
+      (!selectedSetId || !studySets.some((s) => s.id === selectedSetId))
+    ) {
       setSelectedSetId(studySets[0].id);
     }
   }, [studySets, selectedSetId]);
@@ -79,8 +80,12 @@ export function AiNotesManager() {
   // AI Regenerator State
   const [isAiGenerating, setIsAiGenerating] = useState(false);
   const [aiPromptTopic, setAiPromptTopic] = useState("");
-  const [aiDepth, setAiDepth] = useState<"concise" | "standard" | "detailed" | "deep-learning">("detailed");
-  const [aiFocus, setAiFocus] = useState<"exam-focused" | "conceptual" | "practical" | "quick-revision">("exam-focused");
+  const [aiDepth, setAiDepth] = useState<"concise" | "standard" | "detailed" | "deep-learning">(
+    "detailed",
+  );
+  const [aiFocus, setAiFocus] = useState<
+    "exam-focused" | "conceptual" | "practical" | "quick-revision"
+  >("exam-focused");
   const [isGeneratorOpen, setIsGeneratorOpen] = useState(false);
 
   // Add Item States
@@ -242,7 +247,8 @@ export function AiNotesManager() {
     if (!currentSet) return;
     setIsAiGenerating(true);
     try {
-      const sourceSnippet = currentSet.sources?.[0]?.contentSnippet || currentSet.description || currentSet.title;
+      const sourceSnippet =
+        currentSet.sources?.[0]?.contentSnippet || currentSet.description || currentSet.title;
       const combinedPrompt = aiPromptTopic.trim()
         ? `${aiPromptTopic.trim()}\n\nCourse Context: ${currentSet.courseCode} - ${currentSet.title}\n${sourceSnippet}`
         : `Course: ${currentSet.courseCode} - ${currentSet.title}\nSubject: ${currentSet.subject}\n\nReference Material:\n${sourceSnippet}`;
@@ -259,7 +265,10 @@ export function AiNotesManager() {
       });
 
       if (res && "ok" in res && res.ok === false) {
-        const errMsg = "error" in res && typeof res.error === "string" ? res.error : "Failed to synthesize academic notes.";
+        const errMsg =
+          "error" in res && typeof res.error === "string"
+            ? res.error
+            : "Failed to synthesize academic notes.";
         toast.error(errMsg);
         return;
       }
@@ -370,8 +379,8 @@ export function AiNotesManager() {
               </Badge>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Govern structured 7-part chapter monograph, definitions, formulas, and examiner tips for students on{" "}
-              <code className="text-blue-600 font-mono">/ai-study</code>.
+              Govern structured 7-part chapter monograph, definitions, formulas, and examiner tips
+              for students on <code className="text-blue-600 font-mono">/ai-study</code>.
             </p>
           </div>
         </div>
@@ -385,7 +394,9 @@ export function AiNotesManager() {
             <SelectContent className="max-h-72">
               {studySets.map((s) => (
                 <SelectItem key={s.id} value={s.id} className="text-xs">
-                  <span className="font-bold text-blue-700 dark:text-blue-400 mr-1.5">{s.courseCode}</span>
+                  <span className="font-bold text-blue-700 dark:text-blue-400 mr-1.5">
+                    {s.courseCode}
+                  </span>
                   {s.title}
                 </SelectItem>
               ))}
@@ -453,7 +464,9 @@ export function AiNotesManager() {
 
             <div className="space-y-3">
               <div>
-                <Label className="text-xs font-bold text-slate-700 dark:text-slate-300">Monograph Depth</Label>
+                <Label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                  Monograph Depth
+                </Label>
                 <Select value={aiDepth} onValueChange={(v) => setAiDepth(v as typeof aiDepth)}>
                   <SelectTrigger className="h-8 text-xs rounded-xl mt-1 bg-white dark:bg-slate-950">
                     <SelectValue />
@@ -461,13 +474,17 @@ export function AiNotesManager() {
                   <SelectContent>
                     <SelectItem value="concise">Concise (High-Yield Overview)</SelectItem>
                     <SelectItem value="detailed">Detailed (Full University Level)</SelectItem>
-                    <SelectItem value="comprehensive">Comprehensive (Derivations & Examples)</SelectItem>
+                    <SelectItem value="comprehensive">
+                      Comprehensive (Derivations & Examples)
+                    </SelectItem>
                   </SelectContent>
                 </Select>
               </div>
 
               <div>
-                <Label className="text-xs font-bold text-slate-700 dark:text-slate-300">Pedagogical Focus</Label>
+                <Label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                  Pedagogical Focus
+                </Label>
                 <Select value={aiFocus} onValueChange={(v) => setAiFocus(v as typeof aiFocus)}>
                   <SelectTrigger className="h-8 text-xs rounded-xl mt-1 bg-white dark:bg-slate-950">
                     <SelectValue />
@@ -504,7 +521,10 @@ export function AiNotesManager() {
       )}
 
       {/* ── Sub-Tab Switcher: Edit Fields vs Live Student Preview ── */}
-      <Tabs value={activeNotesSubTab} onValueChange={(v) => setActiveNotesSubTab(v as typeof activeNotesSubTab)}>
+      <Tabs
+        value={activeNotesSubTab}
+        onValueChange={(v) => setActiveNotesSubTab(v as typeof activeNotesSubTab)}
+      >
         <TabsList className="grid w-64 grid-cols-2 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 p-1 text-xs">
           <TabsTrigger value="edit" className="rounded-lg text-xs gap-1.5">
             <Edit className="size-3.5" />
@@ -544,7 +564,9 @@ export function AiNotesManager() {
                 <Label className="text-xs font-bold uppercase tracking-wider text-slate-500">
                   2. Academic Lexicon & Definitions ({notesObj?.definitions?.length || 0})
                 </Label>
-                <p className="text-[11px] text-slate-400">Formal university definitions tested in exit exams</p>
+                <p className="text-[11px] text-slate-400">
+                  Formal university definitions tested in exit exams
+                </p>
               </div>
             </div>
 
@@ -556,8 +578,12 @@ export function AiNotesManager() {
                   className="flex items-start justify-between gap-3 rounded-2xl border border-slate-100 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/40"
                 >
                   <div className="space-y-0.5">
-                    <span className="font-bold text-xs text-blue-900 dark:text-blue-300">{def.term}</span>
-                    <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">{def.definition}</p>
+                    <span className="font-bold text-xs text-blue-900 dark:text-blue-300">
+                      {def.term}
+                    </span>
+                    <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                      {def.definition}
+                    </p>
                   </div>
                   <Button
                     type="button"
@@ -574,7 +600,9 @@ export function AiNotesManager() {
 
             {/* Add New Definition */}
             <div className="rounded-2xl border border-dashed border-slate-200 p-3.5 space-y-2.5 dark:border-slate-700">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Add New Term:</span>
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Add New Term:
+              </span>
               <div className="grid gap-2 sm:grid-cols-3">
                 <Input
                   value={newDefTerm}
@@ -620,7 +648,9 @@ export function AiNotesManager() {
                   className="relative rounded-2xl border border-slate-100 bg-slate-50/70 p-3.5 space-y-1 dark:border-slate-800 dark:bg-slate-800/40"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-xs text-slate-900 dark:text-white">{kc.concept}</span>
+                    <span className="font-bold text-xs text-slate-900 dark:text-white">
+                      {kc.concept}
+                    </span>
                     <button
                       type="button"
                       onClick={() => handleDeleteConcept(idx)}
@@ -629,14 +659,18 @@ export function AiNotesManager() {
                       <Trash2 className="size-3.5" />
                     </button>
                   </div>
-                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">{kc.explanation}</p>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                    {kc.explanation}
+                  </p>
                 </div>
               ))}
             </div>
 
             {/* Add New Concept */}
             <div className="rounded-2xl border border-dashed border-slate-200 p-3.5 space-y-2.5 dark:border-slate-700">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Add New Concept:</span>
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Add New Concept:
+              </span>
               <div className="space-y-2">
                 <Input
                   value={newConceptTitle}
@@ -670,9 +704,12 @@ export function AiNotesManager() {
             <div className="flex items-center justify-between">
               <div>
                 <Label className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  4. Governing Formulas & Quantitative Axioms ({notesObj?.formulasAndRules?.length || 0})
+                  4. Governing Formulas & Quantitative Axioms (
+                  {notesObj?.formulasAndRules?.length || 0})
                 </Label>
-                <p className="text-[11px] text-slate-400">Mathematical derivations and calculation shortcuts</p>
+                <p className="text-[11px] text-slate-400">
+                  Mathematical derivations and calculation shortcuts
+                </p>
               </div>
             </div>
 

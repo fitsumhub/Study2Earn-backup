@@ -8,13 +8,14 @@ import { safeUrl } from "../../lib/platform/text";
 import type { Paged } from "../../lib/platform/types";
 import { parse } from "../api/envelope.server";
 import type { Ctx } from "../auth/ctx.server";
-import { q, q1, run } from "../db/client.server";
+import { q, q1, run, type Row } from "../db/client.server";
 import { audit } from "./audit.server";
 import { invalidateCache } from "./cache.server";
 import { getSetting, setSetting, type SettingKey } from "./settings.server";
 
 const need = (user: SessionUser, perm: Permission) => {
-  if (!roleCan(user.role, perm)) throw new ApiError(403, "forbidden", "You don't have permission to do that.");
+  if (!roleCan(user.role, perm))
+    throw new ApiError(403, "forbidden", "You don't have permission to do that.");
 };
 
 // ── Redirects ───────────────────────────────────────────────────────────────
@@ -50,9 +51,18 @@ export function normalizePath(raw: string): string {
 }
 
 /** Paths a redirect may never hijack. */
-const PROTECTED = [/^\/$/, /^\/api(\/|$)/, /^\/_serverFn(\/|$)/, /^\/cms(\/|$)/, /^\/admin(\/|$)/, /^\/assets\//, /^\/@/, /^\/(robots\.txt|sitemap.*\.xml|rss\.xml|favicon\.ico)$/];
+const PROTECTED = [
+  /^\/$/,
+  /^\/api(\/|$)/,
+  /^\/_serverFn(\/|$)/,
+  /^\/cms(\/|$)/,
+  /^\/admin(\/|$)/,
+  /^\/assets\//,
+  /^\/@/,
+  /^\/(robots\.txt|sitemap.*\.xml|rss\.xml|favicon\.ico)$/,
+];
 
-function mapRedirect(r: Record<string, any>): RedirectRow {
+function mapRedirect(r: Row): RedirectRow {
   return {
     id: r.id,
     fromPath: r.from_path,
@@ -66,7 +76,10 @@ function mapRedirect(r: Record<string, any>): RedirectRow {
   };
 }
 
-export async function listRedirects(user: SessionUser, opts: { q?: string | null; page?: number }): Promise<Paged<RedirectRow>> {
+export async function listRedirects(
+  user: SessionUser,
+  opts: { q?: string | null; page?: number },
+): Promise<Paged<RedirectRow>> {
   need(user, "seo.manage");
   const page = Math.max(1, opts.page ?? 1);
   const pageSize = 50;
@@ -76,39 +89,74 @@ export async function listRedirects(user: SessionUser, opts: { q?: string | null
     params.push(`%${opts.q.trim().toLowerCase()}%`);
     w = `where lower(r.from_path) like $1 or lower(r.to_path) like $1`;
   }
-  const total = (await q1<{ n: number }>(`select count(*)::int as n from redirects r ${w}`, params))!.n;
+  const total = (await q1<{ n: number }>(
+    `select count(*)::int as n from redirects r ${w}`,
+    params,
+  ))!.n;
   const rows = await q(
     `select r.*, u.name as created_by_name from redirects r left join users u on u.id = r.created_by ${w}
       order by r.created_at desc limit ${pageSize} offset ${(page - 1) * pageSize}`,
     params,
   );
-  return { items: rows.map(mapRedirect), total, page, pageSize, pageCount: Math.max(1, Math.ceil(total / pageSize)) };
+  return {
+    items: rows.map(mapRedirect),
+    total,
+    page,
+    pageSize,
+    pageCount: Math.max(1, Math.ceil(total / pageSize)),
+  };
 }
 
 export async function saveRedirect(
   ctx: Ctx,
   user: SessionUser,
-  input: { id?: string | null; fromPath: string; toPath: string; statusCode?: 301 | 302 | 307 | 308; isActive?: boolean },
+  input: {
+    id?: string | null;
+    fromPath: string;
+    toPath: string;
+    statusCode?: 301 | 302 | 307 | 308;
+    isActive?: boolean;
+  },
 ): Promise<RedirectRow> {
   need(user, "seo.manage");
   const from = normalizePath(input.fromPath);
-  if (PROTECTED.some((re) => re.test(from))) throw new ApiError(400, "protected_path", `${from} can't be redirected.`);
+  if (PROTECTED.some((re) => re.test(from)))
+    throw new ApiError(400, "protected_path", `${from} can't be redirected.`);
   const rawTo = input.toPath.trim();
-  const to = rawTo.startsWith("/") ? normalizePath(rawTo) + (rawTo.match(/[?#].*$/)?.[0] ?? "") : safeUrl(rawTo);
+  const to = rawTo.startsWith("/")
+    ? normalizePath(rawTo) + (rawTo.match(/[?#].*$/)?.[0] ?? "")
+    : safeUrl(rawTo);
   if (!to || !(to.startsWith("/") || /^https?:\/\//i.test(to))) {
-    throw new ApiError(400, "bad_target", "Send visitors to a path on this site (/blog/…) or a full https:// address.");
+    throw new ApiError(
+      400,
+      "bad_target",
+      "Send visitors to a path on this site (/blog/…) or a full https:// address.",
+    );
   }
-  if (to.startsWith("/") && normalizePath(to) === from) throw new ApiError(400, "loop", "A redirect can't point to itself.");
+  if (to.startsWith("/") && normalizePath(to) === from)
+    throw new ApiError(400, "loop", "A redirect can't point to itself.");
   // Refuse a target that itself redirects back here (A → B → A).
   if (to.startsWith("/")) {
-    const back = await q1<{ to_path: string }>(`select to_path from redirects where from_path = $1 and is_active`, [normalizePath(to)]);
-    if (back && normalizePath(back.to_path) === from) throw new ApiError(400, "loop", `${normalizePath(to)} already redirects to ${from}.`);
+    const back = await q1<{ to_path: string }>(
+      `select to_path from redirects where from_path = $1 and is_active`,
+      [normalizePath(to)],
+    );
+    if (back && normalizePath(back.to_path) === from)
+      throw new ApiError(400, "loop", `${normalizePath(to)} already redirects to ${from}.`);
   }
-  const clash = await q1<{ id: string }>(`select id from redirects where from_path = $1 and ($2::uuid is null or id <> $2)`, [from, input.id ?? null]);
-  if (clash) throw new ApiError(409, "duplicate", `There is already a redirect from ${from}. Edit that one instead.`);
+  const clash = await q1<{ id: string }>(
+    `select id from redirects where from_path = $1 and ($2::uuid is null or id <> $2)`,
+    [from, input.id ?? null],
+  );
+  if (clash)
+    throw new ApiError(
+      409,
+      "duplicate",
+      `There is already a redirect from ${from}. Edit that one instead.`,
+    );
   const status = input.statusCode ?? 301;
   const active = input.isActive ?? true;
-  let row: Record<string, any> | null;
+  let row: Row | null;
   if (input.id) {
     row = await q1(
       `update redirects set from_path = $2, to_path = $3, status_code = $4, is_active = $5 where id = $1 returning *`,
@@ -122,16 +170,29 @@ export async function saveRedirect(
     );
   }
   invalidateRedirects();
-  await audit(ctx, input.id ? "redirect.update" : "redirect.create", { type: "redirect", id: row!.id }, `${from} → ${to} (${status}${active ? "" : ", off"})`);
+  await audit(
+    ctx,
+    input.id ? "redirect.update" : "redirect.create",
+    { type: "redirect", id: row!.id },
+    `${from} → ${to} (${status}${active ? "" : ", off"})`,
+  );
   return mapRedirect(row!);
 }
 
 export async function deleteRedirect(ctx: Ctx, user: SessionUser, id: string) {
   need(user, "seo.manage");
-  const row = await q1<{ from_path: string; to_path: string }>(`delete from redirects where id = $1 returning from_path, to_path`, [id]);
+  const row = await q1<{ from_path: string; to_path: string }>(
+    `delete from redirects where id = $1 returning from_path, to_path`,
+    [id],
+  );
   if (!row) throw new ApiError(404, "not_found", "That redirect no longer exists.");
   invalidateRedirects();
-  await audit(ctx, "redirect.delete", { type: "redirect", id }, `${row.from_path} → ${row.to_path}`);
+  await audit(
+    ctx,
+    "redirect.delete",
+    { type: "redirect", id },
+    `${row.from_path} → ${row.to_path}`,
+  );
 }
 
 type RedirectMap = Map<string, { id: string; to: string; status: number }>;
@@ -150,7 +211,8 @@ async function loadRedirects(): Promise<RedirectMap> {
   for (const r of rows) {
     const key = normalizePath(r.from_path);
     map.set(key, { id: r.id, to: r.to_path, status: r.status_code });
-    if (!map.has(key.toLowerCase())) map.set(key.toLowerCase(), { id: r.id, to: r.to_path, status: r.status_code });
+    if (!map.has(key.toLowerCase()))
+      map.set(key.toLowerCase(), { id: r.id, to: r.to_path, status: r.status_code });
   }
   return map;
 }
@@ -159,7 +221,9 @@ async function loadRedirects(): Promise<RedirectMap> {
  * Where should a request for `pathname` go? Uses an in-memory copy of the active redirects
  * (refreshed every minute, and immediately on this instance after studio edits).
  */
-export async function resolveRedirect(pathname: string): Promise<{ to: string; status: number } | null> {
+export async function resolveRedirect(
+  pathname: string,
+): Promise<{ to: string; status: number } | null> {
   const g = globalThis as G;
   if (!g.__s2eRedirects || Date.now() - g.__s2eRedirects.at > REDIRECT_TTL_MS) {
     const map = loadRedirects();
@@ -173,7 +237,9 @@ export async function resolveRedirect(pathname: string): Promise<{ to: string; s
   const p = normalizePath(pathname);
   const hit = map.get(p) ?? map.get(p.toLowerCase());
   if (!hit) return null;
-  void run(`update redirects set hits = hits + 1, last_hit_at = now() where id = $1`, [hit.id]).catch(() => {});
+  void run(`update redirects set hits = hits + 1, last_hit_at = now() where id = $1`, [
+    hit.id,
+  ]).catch(() => {});
   return { to: hit.to, status: hit.status };
 }
 
@@ -181,6 +247,7 @@ export async function resolveRedirect(pathname: string): Promise<{ to: string; s
 
 /** Who may change which settings group. */
 const SETTINGS_PERM: Record<SettingsKeyName, Permission> = {
+  "home.hero": "settings.manage",
   "site.identity": "seo.manage",
   "seo.global": "seo.manage",
   "blog.submissions": "settings.manage",
@@ -194,11 +261,17 @@ export async function getSettingsForStudio(user: SessionUser) {
   for (const key of Object.keys(SETTINGS_PERM) as SettingsKeyName[]) {
     if (roleCan(user.role, SETTINGS_PERM[key])) out[key] = await getSetting(key as SettingKey);
   }
-  if (!Object.keys(out).length) throw new ApiError(403, "forbidden", "You don't have access to site settings.");
+  if (!Object.keys(out).length)
+    throw new ApiError(403, "forbidden", "You don't have access to site settings.");
   return out;
 }
 
-export async function updateSettings(ctx: Ctx, user: SessionUser, key: SettingsKeyName, rawPatch: Record<string, unknown>) {
+export async function updateSettings(
+  ctx: Ctx,
+  user: SessionUser,
+  key: SettingsKeyName,
+  rawPatch: Record<string, unknown>,
+) {
   const perm = SETTINGS_PERM[key];
   if (!perm) throw new ApiError(400, "bad_key", "Unknown settings group.");
   need(user, perm);
@@ -206,7 +279,12 @@ export async function updateSettings(ctx: Ctx, user: SessionUser, key: SettingsK
   for (const k of ["defaultOgImage", "telegramUrl"]) {
     if (typeof patch[k] === "string" && patch[k]) {
       const u = safeUrl(patch[k] as string);
-      if (!u) throw new ApiError(400, "bad_url", `${k === "telegramUrl" ? "Telegram link" : "Default share image"}: enter a full https:// address or a /path.`);
+      if (!u)
+        throw new ApiError(
+          400,
+          "bad_url",
+          `${k === "telegramUrl" ? "Telegram link" : "Default share image"}: enter a full https:// address or a /path.`,
+        );
       patch[k] = u;
     }
   }
@@ -218,7 +296,8 @@ export async function updateSettings(ctx: Ctx, user: SessionUser, key: SettingsK
       .find((l) => !/^(#.*|(user-agent|allow|disallow|crawl-delay|sitemap|host)\s*:.*)$/i.test(l));
     if (bad) throw new ApiError(400, "bad_robots", `Not a robots.txt rule: “${bad.slice(0, 60)}”.`);
   }
-  if (Array.isArray(patch.blockedUserIds)) patch.blockedUserIds = [...new Set(patch.blockedUserIds as string[])];
+  if (Array.isArray(patch.blockedUserIds))
+    patch.blockedUserIds = [...new Set(patch.blockedUserIds as string[])];
   const next = await setSetting(key as SettingKey, patch as never, user.id);
   invalidateCache("");
   await audit(ctx, "settings.update", { type: "setting", id: key }, Object.keys(patch).join(", "));

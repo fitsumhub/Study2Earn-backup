@@ -43,10 +43,7 @@ import {
   saveAiSettingsFn,
   testAiProviderFn,
 } from "@/lib/api/admin-api-config.functions";
-import {
-  adminAiStudyOverviewFn,
-  adminDeleteAiStudyJobFn,
-} from "@/lib/api/ai-study-db.functions";
+import { adminAiStudyOverviewFn, adminDeleteAiStudyJobFn } from "@/lib/api/ai-study-db.functions";
 import { offlineFieldsOf } from "@/lib/aplus/concurrency";
 import {
   listJobs,
@@ -113,11 +110,7 @@ function ResultLine({ result }: { result: TestResult }) {
   );
 }
 
-export function AiProvidersPanel({
-  onView,
-}: {
-  onView?: (view: AiProvidersView) => void;
-}) {
+export function AiProvidersPanel({ onView }: { onView?: (view: AiProvidersView) => void }) {
   const [view, setView] = useState<AiProvidersView | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -145,7 +138,9 @@ export function AiProvidersPanel({
       apply(nextView);
       if (overviewRes?.ok && overviewRes.data) {
         setPlatformJobs(Array.isArray(overviewRes.data.jobs) ? overviewRes.data.jobs : []);
-        setQuotasToday(Array.isArray(overviewRes.data.quotasToday) ? overviewRes.data.quotasToday : []);
+        setQuotasToday(
+          Array.isArray(overviewRes.data.quotasToday) ? overviewRes.data.quotasToday : [],
+        );
       }
     } catch (e) {
       setLoadError(errorText(e));
@@ -165,7 +160,9 @@ export function AiProvidersPanel({
         apply(nextView);
         if (overviewRes?.ok && overviewRes.data) {
           setPlatformJobs(Array.isArray(overviewRes.data.jobs) ? overviewRes.data.jobs : []);
-          setQuotasToday(Array.isArray(overviewRes.data.quotasToday) ? overviewRes.data.quotasToday : []);
+          setQuotasToday(
+            Array.isArray(overviewRes.data.quotasToday) ? overviewRes.data.quotasToday : [],
+          );
         }
       } catch (e) {
         if (!active) return;
@@ -935,7 +932,13 @@ function BrowserKeys({
 
 /* ── Usage and errors ──────────────────────────────────────── */
 
-function Usage({ view, quotasToday }: { view: AiProvidersView; quotasToday: AdminAiStudyOverview["quotasToday"] }) {
+function Usage({
+  view,
+  quotasToday,
+}: {
+  view: AiProvidersView;
+  quotasToday: AdminAiStudyOverview["quotasToday"];
+}) {
   const { total, today, recentErrors, days } = view.usage;
   const ids = Object.keys(total);
   return (
@@ -943,7 +946,8 @@ function Usage({ view, quotasToday }: { view: AiProvidersView; quotasToday: Admi
       <CardHeader className="pb-3">
         <CardTitle className="font-serif text-base">Usage, Student Quotas and Errors</CardTitle>
         <CardDescription className="text-xs">
-          Requests this server sent in the last {days} days and today&apos;s per-student Postgres quota usage.
+          Requests this server sent in the last {days} days and today&apos;s per-student Postgres
+          quota usage.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -988,7 +992,8 @@ function Usage({ view, quotasToday }: { view: AiProvidersView; quotasToday: Admi
         {quotasToday.length > 0 && (
           <details className="rounded-xl border border-border p-3" open>
             <summary className="cursor-pointer text-xs font-semibold">
-              Student Daily Quotas Used Today ({quotasToday.length} active account{quotasToday.length === 1 ? "" : "s"})
+              Student Daily Quotas Used Today ({quotasToday.length} active account
+              {quotasToday.length === 1 ? "" : "s"})
             </summary>
             <div className="mt-2 overflow-x-auto">
               <table className="w-full text-left text-xs">
@@ -1093,10 +1098,7 @@ function FailedJobs({
   }, []);
 
   const dbAttentionJobs = platformJobs.filter(
-    (j) =>
-      j.status === "failed" ||
-      j.status === "partial" ||
-      j.status === "running",
+    (j) => j.status === "failed" || j.status === "partial" || j.status === "running",
   );
 
   const dismissDbJob = async (jobId: string) => {
@@ -1121,7 +1123,8 @@ function FailedJobs({
           Platform Study Generation Jobs (Postgres &amp; Local)
         </CardTitle>
         <CardDescription className="text-xs">
-          Failed, interrupted, or partial student document pipelines across all accounts ({platformJobs.length} total tracked in Postgres).
+          Failed, interrupted, or partial student document pipelines across all accounts (
+          {platformJobs.length} total tracked in Postgres).
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-2">

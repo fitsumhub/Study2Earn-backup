@@ -18,7 +18,7 @@
  */
 
 export type AdPlacement = "home" | "library" | "dashboard";
-export type AdFormat = "banner" | "image" | "video" | "google";
+export type AdFormat = "banner" | "image" | "video" | "interstitial" | "google";
 export type RotateUnit = "seconds" | "minutes" | "hours";
 
 export type SponsorAd = {
@@ -114,16 +114,41 @@ export function withUtm(url: string, adId: string): string {
   }
 }
 
-export const AD_PLACEMENTS: { value: AdPlacement; label: string; hint: string }[] = [
-  { value: "home", label: "Home page", hint: "Landing page, below the stats strip" },
-  { value: "library", label: "Library", hint: "Above the courseware grid" },
-  { value: "dashboard", label: "Dashboard", hint: "Student dashboard, below quick actions" },
+export const AD_PLACEMENTS: {
+  value: AdPlacement;
+  label: string;
+  hint: string;
+  mounted: boolean;
+  route: string;
+}[] = [
+  {
+    value: "library",
+    label: "Library",
+    hint: "Above the courseware grid on /library",
+    mounted: true,
+    route: "/library",
+  },
+  {
+    value: "dashboard",
+    label: "Dashboard",
+    hint: "Below quick actions on /dashboard",
+    mounted: true,
+    route: "/dashboard",
+  },
+  {
+    value: "home",
+    label: "Home page",
+    hint: "Reserved placement — not yet mounted on /",
+    mounted: false,
+    route: "/",
+  },
 ];
 
 export const AD_FORMATS: { value: AdFormat; label: string; hint: string }[] = [
   { value: "banner", label: "Banner", hint: "Logo/image tile with headline and button" },
   { value: "image", label: "Image", hint: "A full image creative that links out" },
-  { value: "video", label: "Video", hint: "Autoplaying muted video with a button" },
+  { value: "video", label: "Video", hint: "In-page video player with a button" },
+  { value: "interstitial", label: "Full screen", hint: "Full-screen video, skippable after 5s" },
   { value: "google", label: "Google / embed", hint: "Paste AdSense or ad-network code" },
 ];
 
@@ -271,7 +296,7 @@ const STORAGE_KEY = "study2earn-ads";
 export const AD_CHANGE_EVENT = "ad-change";
 
 const PLACEMENTS: AdPlacement[] = ["home", "library", "dashboard"];
-const FORMATS: AdFormat[] = ["banner", "image", "video", "google"];
+const FORMATS: AdFormat[] = ["banner", "image", "video", "interstitial", "google"];
 const UNITS: RotateUnit[] = ["seconds", "minutes", "hours"];
 
 function isAd(value: unknown): value is SponsorAd {

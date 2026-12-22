@@ -100,7 +100,8 @@ export function GoogleAuthModal({
               Sign in with Google
             </DialogTitle>
             <DialogDescription className="text-xs text-slate-500 dark:text-slate-400 text-center">
-              Choose an account to continue to <span className="font-semibold text-slate-700 dark:text-slate-200">Study2Earn</span>
+              Choose an account to continue to{" "}
+              <span className="font-semibold text-slate-700 dark:text-slate-200">Study2Earn</span>
             </DialogDescription>
           </DialogHeader>
         </div>
@@ -122,7 +123,7 @@ export function GoogleAuthModal({
                         "group flex w-full items-center justify-between gap-3 rounded-xl p-3 text-left transition-all cursor-pointer",
                         "border border-slate-200/80 dark:border-slate-800 hover:border-blue-400 dark:hover:border-blue-500",
                         "hover:bg-blue-50/50 dark:hover:bg-slate-800/80 active:scale-[0.99]",
-                        isChosen && "bg-blue-50 dark:bg-slate-800 border-blue-500"
+                        isChosen && "bg-blue-50 dark:bg-slate-800 border-blue-500",
                       )}
                     >
                       <div className="flex items-center gap-3 min-w-0">
@@ -261,7 +262,8 @@ export function GoogleAuthModal({
             <span>Secure 256-bit OAuth Token Exchange</span>
           </div>
           <p className="leading-relaxed">
-            To continue, Google will share your verified name, email address, and account credentials with Study2Earn.
+            To continue, Google will share your verified name, email address, and account
+            credentials with Study2Earn.
           </p>
         </div>
       </DialogContent>

@@ -21,6 +21,7 @@ import {
   wallClock,
   zonedToUtc,
 } from "./calendar";
+import { CLASSIC_SLUG, DEFAULT_THEME_SLUG } from "./builtin-themes";
 import type {
   ActivationState,
   Occurrence,
@@ -178,7 +179,8 @@ export function resolveTheme(input: {
 
   const slug =
     winner?.themeSlug ??
-    (input.isAvailable(input.activation.slug) ? input.activation.slug : "classic");
+    [input.activation.slug, DEFAULT_THEME_SLUG].find(input.isAvailable) ??
+    CLASSIC_SLUG;
   return {
     slug,
     source: winner ? "schedule" : "default",

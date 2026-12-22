@@ -235,7 +235,8 @@ const SEED_EVENTS: IntegrityEvent[] = [
     id: "iv-seed-2",
     rule: "idleReading",
     student: "Samuel Girma",
-    detail: 'Idle 14m while "General Physics (Phys 1011)" was open — accrual paused & 5m clawed back',
+    detail:
+      'Idle 14m while "General Physics (Phys 1011)" was open — accrual paused & 5m clawed back',
     penalty: 5,
     severity: "medium",
     at: "Jul 13, 9:42 AM",
@@ -265,7 +266,8 @@ const SEED_EVENTS: IntegrityEvent[] = [
     id: "iv-seed-5",
     rule: "bankSyndicate",
     student: "Natnael Haile",
-    detail: "Attempted cashout to CBE account #1000284729182 already linked to 2 other student profiles",
+    detail:
+      "Attempted cashout to CBE account #1000284729182 already linked to 2 other student profiles",
     penalty: 0,
     severity: "high",
     at: "Jul 12, 7:45 PM",
@@ -275,7 +277,8 @@ const SEED_EVENTS: IntegrityEvent[] = [
     id: "iv-seed-6",
     rule: "aiPlagiarism",
     student: "Aster Kebede",
-    detail: "Written Assessment submitted with 94% synthetic AI match and 0.99 perplexity uniformity",
+    detail:
+      "Written Assessment submitted with 94% synthetic AI match and 0.99 perplexity uniformity",
     penalty: 30,
     severity: "medium",
     at: "Jul 12, 6:30 PM",
@@ -417,11 +420,15 @@ export function setIntegrityEventStatus(id: string, status: IntegrityStatus) {
 }
 
 export function resolveAllIntegrityEvents() {
-  writeIntegrityEvents(readIntegrityEvents().map((e) => (e.status === "auto" ? { ...e, status: "reviewed" } : e)));
+  writeIntegrityEvents(
+    readIntegrityEvents().map((e) => (e.status === "auto" ? { ...e, status: "reviewed" } : e)),
+  );
 }
 
 export function dismissAllIntegrityEvents() {
-  writeIntegrityEvents(readIntegrityEvents().map((e) => (e.status === "auto" ? { ...e, status: "dismissed" } : e)));
+  writeIntegrityEvents(
+    readIntegrityEvents().map((e) => (e.status === "auto" ? { ...e, status: "dismissed" } : e)),
+  );
 }
 
 export function clearIntegrityEvents() {
@@ -432,7 +439,16 @@ export function downloadIntegrityAuditCsv() {
   if (typeof window === "undefined") return;
   const events = readIntegrityEvents();
   const rows = [
-    ["Event ID", "Rule ID", "Student Name", "Severity", "Penalty", "Timestamp", "Status", "Details"],
+    [
+      "Event ID",
+      "Rule ID",
+      "Student Name",
+      "Severity",
+      "Penalty",
+      "Timestamp",
+      "Status",
+      "Details",
+    ],
     ...events.map((e) => [
       e.id,
       e.rule,
@@ -448,7 +464,10 @@ export function downloadIntegrityAuditCsv() {
   const encodedUri = encodeURI(csvContent);
   const link = document.createElement("a");
   link.setAttribute("href", encodedUri);
-  link.setAttribute("download", `study2earn-anti-cheat-audit-${new Date().toISOString().slice(0, 10)}.csv`);
+  link.setAttribute(
+    "download",
+    `study2earn-anti-cheat-audit-${new Date().toISOString().slice(0, 10)}.csv`,
+  );
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);

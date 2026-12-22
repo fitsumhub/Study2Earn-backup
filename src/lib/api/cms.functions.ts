@@ -11,7 +11,8 @@ import type { SettingsKeyName, TaxonomyKind, TaxonomySaveInput } from "../platfo
 import { input } from "./client";
 
 /** Settings values are plain JSON: strings, numbers, booleans and lists of ids. */
-export type SettingsGroup = Record<string, string | number | boolean | null | string[]>;
+type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
+export type SettingsGroup = Record<string, Json>;
 
 const mods = async () => ({
   ...(await import("../../server/api/wrap.server")),
@@ -27,7 +28,9 @@ export const getDashboardFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { apiRun, parse, ctxMod, schemas } = await mods();
     const dash = await import("../../server/services/dashboard.server");
-    return apiRun(async (ctx) => dash.getDashboard(ctxMod.requireUser(ctx), parse(schemas.dashboardSchema, data ?? {}).days));
+    return apiRun(async (ctx) =>
+      dash.getDashboard(ctxMod.requireUser(ctx), parse(schemas.dashboardSchema, data ?? {}).days),
+    );
   });
 
 /** Counts for the studio menu; `access: false` for members who can't use the studio. */
@@ -42,7 +45,14 @@ export const getCmsBadgesFn = createServerFn({ method: "POST" }).handler(async (
 });
 
 export const listAuditFn = createServerFn({ method: "POST" })
-  .validator(input<{ page?: number; action?: string | null; entityType?: string | null; actor?: string | null }>())
+  .validator(
+    input<{
+      page?: number;
+      action?: string | null;
+      entityType?: string | null;
+      actor?: string | null;
+    }>(),
+  )
   .handler(async ({ data }) => {
     const { apiRun, parse, ctxMod, schemas } = await mods();
     const dash = await import("../../server/services/dashboard.server");
@@ -75,11 +85,22 @@ export const getZeroResultSearchesFn = createServerFn({ method: "POST" })
 // ── Taxonomy ────────────────────────────────────────────────────────────────
 
 export const listTaxonomyFn = createServerFn({ method: "POST" })
-  .validator(input<{ kind: TaxonomyKind; q?: string | null; page?: number; pageSize?: number; parentId?: string | null; inactive?: boolean }>())
+  .validator(
+    input<{
+      kind: TaxonomyKind;
+      q?: string | null;
+      page?: number;
+      pageSize?: number;
+      parentId?: string | null;
+      inactive?: boolean;
+    }>(),
+  )
   .handler(async ({ data }) => {
     const { apiRun, parse, ctxMod, schemas } = await mods();
     const tax = await import("../../server/services/taxonomy-admin.server");
-    return apiRun(async (ctx) => tax.listTaxonomy(ctxMod.requireUser(ctx), parse(schemas.taxonomyListSchema, data)));
+    return apiRun(async (ctx) =>
+      tax.listTaxonomy(ctxMod.requireUser(ctx), parse(schemas.taxonomyListSchema, data)),
+    );
   });
 
 export const saveTaxonomyFn = createServerFn({ method: "POST" })
@@ -87,7 +108,9 @@ export const saveTaxonomyFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { apiRun, parse, ctxMod, schemas } = await mods();
     const tax = await import("../../server/services/taxonomy-admin.server");
-    return apiRun(async (ctx) => tax.saveTaxonomy(ctx, ctxMod.requireUser(ctx), parse(schemas.taxonomySaveSchema, data)));
+    return apiRun(async (ctx) =>
+      tax.saveTaxonomy(ctx, ctxMod.requireUser(ctx), parse(schemas.taxonomySaveSchema, data)),
+    );
   });
 
 export const deleteTaxonomyFn = createServerFn({ method: "POST" })
@@ -126,15 +149,27 @@ export const listRedirectsFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { apiRun, parse, ctxMod, schemas } = await mods();
     const seo = await import("../../server/services/seo-admin.server");
-    return apiRun(async (ctx) => seo.listRedirects(ctxMod.requireUser(ctx), parse(schemas.redirectListSchema, data ?? {})));
+    return apiRun(async (ctx) =>
+      seo.listRedirects(ctxMod.requireUser(ctx), parse(schemas.redirectListSchema, data ?? {})),
+    );
   });
 
 export const saveRedirectFn = createServerFn({ method: "POST" })
-  .validator(input<{ id?: string | null; fromPath: string; toPath: string; statusCode?: 301 | 302 | 307 | 308; isActive?: boolean }>())
+  .validator(
+    input<{
+      id?: string | null;
+      fromPath: string;
+      toPath: string;
+      statusCode?: 301 | 302 | 307 | 308;
+      isActive?: boolean;
+    }>(),
+  )
   .handler(async ({ data }) => {
     const { apiRun, parse, ctxMod, schemas } = await mods();
     const seo = await import("../../server/services/seo-admin.server");
-    return apiRun(async (ctx) => seo.saveRedirect(ctx, ctxMod.requireUser(ctx), parse(schemas.redirectSaveSchema, data)));
+    return apiRun(async (ctx) =>
+      seo.saveRedirect(ctx, ctxMod.requireUser(ctx), parse(schemas.redirectSaveSchema, data)),
+    );
   });
 
 export const deleteRedirectFn = createServerFn({ method: "POST" })
@@ -151,7 +186,10 @@ export const deleteRedirectFn = createServerFn({ method: "POST" })
 export const getStudioSettingsFn = createServerFn({ method: "POST" }).handler(async () => {
   const { apiRun, ctxMod } = await mods();
   const seo = await import("../../server/services/seo-admin.server");
-  return apiRun(async (ctx) => (await seo.getSettingsForStudio(ctxMod.requireUser(ctx))) as Record<string, SettingsGroup>);
+  return apiRun(
+    async (ctx) =>
+      (await seo.getSettingsForStudio(ctxMod.requireUser(ctx))) as Record<string, SettingsGroup>,
+  );
 });
 
 export const updateSettingsFn = createServerFn({ method: "POST" })
@@ -161,7 +199,12 @@ export const updateSettingsFn = createServerFn({ method: "POST" })
     const seo = await import("../../server/services/seo-admin.server");
     return apiRun(async (ctx) => {
       const v = parse(schemas.settingsUpdateSchema, data);
-      return (await seo.updateSettings(ctx, ctxMod.requireUser(ctx), v.key, v.patch as Record<string, unknown>)) as unknown as SettingsGroup;
+      return (await seo.updateSettings(
+        ctx,
+        ctxMod.requireUser(ctx),
+        v.key,
+        v.patch as Record<string, unknown>,
+      )) as unknown as SettingsGroup;
     });
   });
 
@@ -173,6 +216,13 @@ export const getPublicSiteConfigFn = createServerFn({ method: "GET" }).handler(a
   return apiRun(async () => cached("site:head", 60_000, () => seo.getPublicSiteConfig()));
 });
 
+/** Public: the homepage photo and sample-payout card. */
+export const getHeroCardFn = createServerFn({ method: "GET" }).handler(async () => {
+  const { apiRun } = await mods();
+  const { getSetting } = await import("../../server/services/settings.server");
+  return apiRun(async () => getSetting("home.hero"));
+});
+
 // ── Promotions ──────────────────────────────────────────────────────────────
 
 export const listPromotionsFn = createServerFn({ method: "POST" })
@@ -180,7 +230,12 @@ export const listPromotionsFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { apiRun, parse, ctxMod, schemas } = await mods();
     const promos = await import("../../server/services/promotions.server");
-    return apiRun(async (ctx) => promos.listPromotions(ctxMod.requireUser(ctx), parse(schemas.promotionListSchema, data ?? {})));
+    return apiRun(async (ctx) =>
+      promos.listPromotions(
+        ctxMod.requireUser(ctx),
+        parse(schemas.promotionListSchema, data ?? {}),
+      ),
+    );
   });
 
 export const savePromotionFn = createServerFn({ method: "POST" })
@@ -207,7 +262,11 @@ export const savePromotionFn = createServerFn({ method: "POST" })
     const promos = await import("../../server/services/promotions.server");
     return apiRun(async (ctx) => {
       const v = parse(schemas.promotionSaveSchema, data);
-      return promos.savePromotion(ctx, ctxMod.requireUser(ctx), { ...v, startsAt: v.startsAt || null, endsAt: v.endsAt || null });
+      return promos.savePromotion(ctx, ctxMod.requireUser(ctx), {
+        ...v,
+        startsAt: v.startsAt || null,
+        endsAt: v.endsAt || null,
+      });
     });
   });
 
@@ -228,7 +287,9 @@ export const getPromotionsFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { apiRun, parse, schemas } = await mods();
     const promos = await import("../../server/services/promotions.server");
-    return apiRun(async () => promos.getPromotionsFor(parse(schemas.promotionsForSchema, data).placements));
+    return apiRun(async () =>
+      promos.getPromotionsFor(parse(schemas.promotionsForSchema, data).placements),
+    );
   });
 
 /** Public: count an impression / click (rate-limited per visitor address). */
@@ -241,7 +302,14 @@ export const trackPromotionFn = createServerFn({ method: "POST" })
     const { isBot } = await import("../../server/services/traffic.server");
     return apiRun(async (ctx) => {
       const v = parse(schemas.promotionTrackSchema, data);
-      if (isBot(ctx.userAgent) || !rateLimit(`promo:${ctx.ipHash}:${v.id}:${v.event}`, v.event === "click" ? 5 : 30, 10 * 60_000).ok) {
+      if (
+        isBot(ctx.userAgent) ||
+        !rateLimit(
+          `promo:${ctx.ipHash}:${v.id}:${v.event}`,
+          v.event === "click" ? 5 : 30,
+          10 * 60_000,
+        ).ok
+      ) {
         return { ok: true as const };
       }
       return promos.trackPromotion(v.id, v.event);
@@ -251,11 +319,21 @@ export const trackPromotionFn = createServerFn({ method: "POST" })
 // ── Media library ───────────────────────────────────────────────────────────
 
 export const listMediaFn = createServerFn({ method: "POST" })
-  .validator(input<{ kind?: "image" | "pdf" | null; q?: string | null; unused?: boolean; mine?: boolean; page?: number }>())
+  .validator(
+    input<{
+      kind?: "image" | "pdf" | null;
+      q?: string | null;
+      unused?: boolean;
+      mine?: boolean;
+      page?: number;
+    }>(),
+  )
   .handler(async ({ data }) => {
     const { apiRun, parse, ctxMod, schemas } = await mods();
     const media = await import("../../server/services/media.server");
-    return apiRun(async (ctx) => media.listMedia(ctxMod.requireUser(ctx), parse(schemas.mediaListSchema, data ?? {})));
+    return apiRun(async (ctx) =>
+      media.listMedia(ctxMod.requireUser(ctx), parse(schemas.mediaListSchema, data ?? {})),
+    );
   });
 
 export const updateMediaAltFn = createServerFn({ method: "POST" })

@@ -71,7 +71,9 @@ export async function listAudit(opts: {
     where.push(`lower(coalesce(actor_label, '')) like $${params.length}`);
   }
   const w = where.length ? `where ${where.join(" and ")}` : "";
-  const total = (await q<{ n: number }>(`select count(*)::int as n from audit_logs ${w}`, params))[0].n;
+  const total = (
+    await q<{ n: number }>(`select count(*)::int as n from audit_logs ${w}`, params)
+  )[0].n;
   const items = await q<AuditRow>(
     `select id, actor_id, actor_label, action, entity_type, entity_id, summary, metadata, created_at
        from audit_logs ${w} order by id desc limit ${pageSize} offset ${(page - 1) * pageSize}`,

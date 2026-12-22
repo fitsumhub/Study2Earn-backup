@@ -1,23 +1,8 @@
-import {
-  Bookmark,
-  Check,
-  Copy,
-  Download,
-  Eye,
-  Search,
-  Sparkles,
-  Trash2,
-  X,
-} from "lucide-react";
+import { Bookmark, Check, Copy, Download, Eye, Search, Sparkles, Trash2, X } from "lucide-react";
 import React, { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   getSavedResponses,
   removeSavedResponse,
@@ -95,8 +80,8 @@ export function SavedResponses({ className }: SavedResponsesProps) {
           No saved AI responses yet
         </h3>
         <p className="mt-1 text-xs text-slate-400">
-          When chatting with Studley AI or running Study Tools, click the "Save" bookmark icon to keep
-          important notes and formulas here.
+          When chatting with Studley AI or running Study Tools, click the "Save" bookmark icon to
+          keep important notes and formulas here.
         </p>
       </div>
     );
@@ -161,7 +146,10 @@ export function SavedResponses({ className }: SavedResponsesProps) {
 
             <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 dark:border-slate-800 text-xs">
               <span className="text-[10px] text-slate-400">
-                {new Date(item.createdAt).toLocaleDateString([], { month: "short", day: "numeric" })}
+                {new Date(item.createdAt).toLocaleDateString([], {
+                  month: "short",
+                  day: "numeric",
+                })}
               </span>
 
               <div className="flex items-center gap-1">
@@ -255,4 +243,3 @@ export function SavedResponses({ className }: SavedResponsesProps) {
     </div>
   );
 }
-

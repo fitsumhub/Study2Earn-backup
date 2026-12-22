@@ -77,9 +77,15 @@ class CdpClient {
       if (text.includes(substr)) return text;
       await wait(400);
     }
-    const dlg = await this.eval(`document.querySelector('[role="dialog"]')?.innerText || ''`).catch(() => "");
-    const loc = await this.eval(`location.href + ' :: ' + (document.body?.innerText || '').slice(0, 260)`).catch(() => "");
-    throw new Error(`Timed out waiting for text: "${substr}". Active dialog: ${JSON.stringify(dlg.slice(0, 600))} | Page: ${JSON.stringify(loc)}`);
+    const dlg = await this.eval(`document.querySelector('[role="dialog"]')?.innerText || ''`).catch(
+      () => "",
+    );
+    const loc = await this.eval(
+      `location.href + ' :: ' + (document.body?.innerText || '').slice(0, 260)`,
+    ).catch(() => "");
+    throw new Error(
+      `Timed out waiting for text: "${substr}". Active dialog: ${JSON.stringify(dlg.slice(0, 600))} | Page: ${JSON.stringify(loc)}`,
+    );
   }
   async setFiles(selector, filePaths) {
     const doc = await this.send("DOM.getDocument", { depth: -1 });
@@ -95,7 +101,8 @@ async function getWsUrl() {
       const r = await fetch(`http://127.0.0.1:${CDP_PORT}/json/list`);
       const list = await r.json();
       const target = list.find(
-        (t) => t.type === "page" && !t.url.startsWith("chrome-extension://") && t.webSocketDebuggerUrl,
+        (t) =>
+          t.type === "page" && !t.url.startsWith("chrome-extension://") && t.webSocketDebuggerUrl,
       );
       if (target) return target.webSocketDebuggerUrl;
     } catch {}
@@ -141,12 +148,18 @@ function buildMinimalDocx(runTag) {
     `<w:p>${style ? `<w:pPr><w:pStyle w:val="${style}"/></w:pPr>` : ""}<w:r><w:t>${t}</w:t></w:r></w:p>`;
   const body = [
     p("Chapter 1: Cellular Respiration Pathways", "Heading1"),
-    p(`Glycolysis breaks down six-carbon glucose into two three-carbon pyruvate molecules inside the cytoplasm while producing net ATP and NADH. Session ${runTag}.`),
+    p(
+      `Glycolysis breaks down six-carbon glucose into two three-carbon pyruvate molecules inside the cytoplasm while producing net ATP and NADH. Session ${runTag}.`,
+    ),
     p("Chapter 2: Oxidative Phosphorylation", "Heading1"),
-    p("Chemiosmosis drives ATP synthase across the inner mitochondrial membrane using the proton electrochemical gradient built by complexes I through IV."),
+    p(
+      "Chemiosmosis drives ATP synthase across the inner mitochondrial membrane using the proton electrochemical gradient built by complexes I through IV.",
+    ),
   ].join("");
   return zipSync({
-    "word/document.xml": strToU8(`<?xml version="1.0"?><w:document xmlns:w="w" xmlns:wp="wp"><w:body>${body}</w:body></w:document>`),
+    "word/document.xml": strToU8(
+      `<?xml version="1.0"?><w:document xmlns:w="w" xmlns:wp="wp"><w:body>${body}</w:body></w:document>`,
+    ),
   });
 }
 
@@ -372,17 +385,24 @@ async function run() {
     // 4. Upload valid PDF -> generate notes, cards, exam -> inspect stages
     await cdp.setFiles('input[type="file"][multiple]', [pdfPath]);
     await wait(2500);
-    const pdfDlgEarly = await cdp.eval(`document.querySelector('[role="dialog"]')?.innerText || 'NO_DIALOG'`);
+    const pdfDlgEarly = await cdp.eval(
+      `document.querySelector('[role="dialog"]')?.innerText || 'NO_DIALOG'`,
+    );
     console.log("  [Debug PDF dialog @2.5s]:", JSON.stringify(pdfDlgEarly.slice(0, 400)));
     await cdp.waitForText("All materials are ready", 180_000);
-    console.log("  ✓ Valid PDF processed through A+ pipeline -> Smart Notes, Flashcards & Exam ready");
+    console.log(
+      "  ✓ Valid PDF processed through A+ pipeline -> Smart Notes, Flashcards & Exam ready",
+    );
     await cdp.eval(`
       [...document.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent?.includes('Smart Notes'))?.click();
     `);
     await wait(800);
 
     const notesText = await cdp.eval(`document.body.innerText`);
-    assert.ok(notesText.includes("Key Points") || notesText.includes("Bookmark"), "A+ Notes Viewer loaded");
+    assert.ok(
+      notesText.includes("Key Points") || notesText.includes("Bookmark"),
+      "A+ Notes Viewer loaded",
+    );
 
     // Toggle Key Points mode & check Sources dialog
     await cdp.eval(`
@@ -419,7 +439,10 @@ async function run() {
       await wait(220);
     }
     const afterCardsText = await cdp.eval(`document.body.innerText`);
-    assert.ok(/\d+\/\d+ mastered|\d+\/\d+ rated/.test(afterCardsText), "Flashcard mastery & ratings updated");
+    assert.ok(
+      /\d+\/\d+ mastered|\d+\/\d+ rated/.test(afterCardsText),
+      "Flashcard mastery & ratings updated",
+    );
     console.log("  ✓ Flashcards flipped and rated with real progress update");
 
     // 6. Exam Quiz & completion + scoring + Mistakes & Progress tools
@@ -501,18 +524,28 @@ async function run() {
     const tutorEnd = Date.now() + 45_000;
     while (Date.now() < tutorEnd) {
       const txt = await cdp.eval(`document.body?.innerText || ''`);
-      if (/min-priority queue|priority queue|min-heap|binary heap|O\(\(V \+ E\)|vertices.*edges/i.test(txt)) {
+      if (
+        /min-priority queue|priority queue|min-heap|binary heap|O\(\(V \+ E\)|vertices.*edges/i.test(
+          txt,
+        )
+      ) {
         // Ensure it's inside the response (appears after our question)
         const idxQ = txt.indexOf("Explain Dijkstra time complexity");
         const tail = idxQ >= 0 ? txt.slice(idxQ + 40) : txt;
-        if (/min-priority queue|priority queue|min-heap|binary heap|O\(\(V|non-negative/i.test(tail)) {
+        if (
+          /min-priority queue|priority queue|min-heap|binary heap|O\(\(V|non-negative/i.test(tail)
+        ) {
           tutorMatched = true;
           break;
         }
       }
       await wait(450);
     }
-    assert.equal(tutorMatched, true, "Grounded AI Tutor must answer Dijkstra question using uploaded source terms");
+    assert.equal(
+      tutorMatched,
+      true,
+      "Grounded AI Tutor must answer Dijkstra question using uploaded source terms",
+    );
     console.log("  ✓ Grounded AI Tutor chat responded accurately from uploaded material");
 
     // 8. Navigate home & upload PPTX, DOCX, and Multiple Files
@@ -569,14 +602,20 @@ async function run() {
           return 'WAITING';
         })()
       `);
-      if (state === 'DONE_DIALOG' || state === 'DONE_IN_LIST') {
+      if (state === "DONE_DIALOG" || state === "DONE_IN_LIST") {
         combinedDone = true;
         break;
       }
       await wait(500);
     }
-    assert.equal(combinedDone, true, "Combined multi-TXT job must finish cleanly after page refresh & resume");
-    console.log("  ✓ Multiple TXT documents combined & resumed cleanly after mid-generation page refresh");
+    assert.equal(
+      combinedDone,
+      true,
+      "Combined multi-TXT job must finish cleanly after page refresh & resume",
+    );
+    console.log(
+      "  ✓ Multiple TXT documents combined & resumed cleanly after mid-generation page refresh",
+    );
     await closeDialogs();
 
     // 9. Hard reload + Logout -> Login as User B isolation + Re-login as Selamawit DB persistence
@@ -599,7 +638,9 @@ async function run() {
     await wait(1800);
     const yonasText = await cdp.eval(`document.body.innerText`);
     assert.equal(
-      /e2e cell bio|e2e quantum|e2e algorithms|e2e part|Graph Algorithms and Dijkstra|Quantum Key Distribution|Monetary Policy Tools/i.test(yonasText),
+      /e2e cell bio|e2e quantum|e2e algorithms|e2e part|Graph Algorithms and Dijkstra|Quantum Key Distribution|Monetary Policy Tools/i.test(
+        yonasText,
+      ),
       false,
       "User B must NOT see User A's private uploaded documents!",
     );
@@ -611,14 +652,24 @@ async function run() {
     const restoreDeadline = Date.now() + 12_000;
     while (Date.now() < restoreDeadline) {
       const selamRestored = await cdp.eval(`document.body.innerText`);
-      if (/e2e cell bio|e2e quantum|e2e algorithms|e2e part|Graph Algorithms|Quantum Key|Monetary Policy/i.test(selamRestored)) {
+      if (
+        /e2e cell bio|e2e quantum|e2e algorithms|e2e part|Graph Algorithms|Quantum Key|Monetary Policy/i.test(
+          selamRestored,
+        )
+      ) {
         selamFound = true;
         break;
       }
       await wait(350);
     }
-    assert.equal(selamFound, true, "Selamawit's study sets must reload after logout/login from Postgres");
-    console.log("  ✓ User A's Study Sets restored across logout/login + cleared storage from Postgres");
+    assert.equal(
+      selamFound,
+      true,
+      "Selamawit's study sets must reload after logout/login from Postgres",
+    );
+    console.log(
+      "  ✓ User A's Study Sets restored across logout/login + cleared storage from Postgres",
+    );
 
     // Verify Study Set deletion removes E2E test sets cleanly via Library modal (keeps dev DB tidy)
     await cdp.eval(`

@@ -4,7 +4,13 @@
  */
 import { SITE_NAME, SITE_URL } from "@/lib/seo-metadata";
 import { EXAM_TYPE_LABELS } from "./constants";
-import type { ArticleCardDto, ArticleDetailDto, AuthorDto, ExamCardDto, ExamDetailDto } from "./types";
+import type {
+  ArticleCardDto,
+  ArticleDetailDto,
+  AuthorDto,
+  ExamCardDto,
+  ExamDetailDto,
+} from "./types";
 
 export const absUrl = (u?: string | null): string | undefined => {
   if (!u) return undefined;
@@ -19,7 +25,10 @@ const publisher = {
   logo: { "@type": "ImageObject", url: `${SITE_URL}/icons/icon-512.png` },
 };
 
-export function articleSchema(a: ArticleDetailDto, lang: "en" | "am" = "en"): Record<string, unknown> {
+export function articleSchema(
+  a: ArticleDetailDto,
+  lang: "en" | "am" = "en",
+): Record<string, unknown> {
   const url = absUrl(a.seo.canonical ?? `/blog/${a.slug}`)!;
   const title = lang === "am" && a.titleAm ? a.titleAm : a.title;
   const description = a.seo.description || a.excerpt;
@@ -34,12 +43,24 @@ export function articleSchema(a: ArticleDetailDto, lang: "en" | "am" = "en"): Re
     inLanguage: lang === "am" && a.contentHtmlAm ? "am" : "en",
     mainEntityOfPage: { "@type": "WebPage", "@id": url },
     author: a.authorFull
-      ? { "@type": "Person", name: a.authorFull.name, url: absUrl(`/blog/author/${a.authorFull.slug}`) }
+      ? {
+          "@type": "Person",
+          name: a.authorFull.name,
+          url: absUrl(`/blog/author/${a.authorFull.slug}`),
+        }
       : { "@type": "Organization", name: SITE_NAME },
     publisher,
     ...(a.category ? { articleSection: a.category.name } : {}),
     ...(a.tags.length ? { keywords: a.tags.map((t) => t.name).join(", ") } : {}),
-    ...(a.sponsor ? { sponsor: { "@type": "Organization", name: a.sponsor.name, ...(a.sponsor.url ? { url: a.sponsor.url } : {}) } } : {}),
+    ...(a.sponsor
+      ? {
+          sponsor: {
+            "@type": "Organization",
+            name: a.sponsor.name,
+            ...(a.sponsor.url ? { url: a.sponsor.url } : {}),
+          },
+        }
+      : {}),
     isAccessibleForFree: true,
   };
 }
@@ -53,7 +74,11 @@ export function personSchema(a: AuthorDto): Record<string, unknown> {
     ...(a.title ? { jobTitle: a.title } : {}),
     ...(a.bio ? { description: a.bio } : {}),
     ...(a.avatarUrl ? { image: absUrl(a.avatarUrl) } : {}),
-    sameAs: [a.website, a.telegram ? `https://t.me/${a.telegram.replace(/^@/, "")}` : null, a.twitter ? `https://twitter.com/${a.twitter.replace(/^@/, "")}` : null].filter(Boolean),
+    sameAs: [
+      a.website,
+      a.telegram ? `https://t.me/${a.telegram.replace(/^@/, "")}` : null,
+      a.twitter ? `https://twitter.com/${a.twitter.replace(/^@/, "")}` : null,
+    ].filter(Boolean),
     worksFor: { "@type": "Organization", name: SITE_NAME, url: SITE_URL },
   };
 }
@@ -81,15 +106,26 @@ export function examSchema(e: ExamDetailDto): Record<string, unknown> {
       ...(e.courseCode ? { courseCode: e.courseCode } : {}),
       ...(e.courseSlug ? { url: absUrl(`/past-exams/course/${e.courseSlug}`) } : {}),
       provider: e.university
-        ? { "@type": "CollegeOrUniversity", name: e.university.name, url: absUrl(`/past-exams/university/${e.university.slug}`) }
+        ? {
+            "@type": "CollegeOrUniversity",
+            name: e.university.name,
+            url: absUrl(`/past-exams/university/${e.university.slug}`),
+          }
         : { "@type": "Organization", name: SITE_NAME },
     },
-    ...(e.university ? { provider: { "@type": "CollegeOrUniversity", name: e.university.name } } : {}),
+    ...(e.university
+      ? { provider: { "@type": "CollegeOrUniversity", name: e.university.name } }
+      : {}),
     publisher,
   };
 }
 
-export function collectionSchema(opts: { name: string; description: string; path: string; items: Array<{ name: string; path: string }> }): Record<string, unknown> {
+export function collectionSchema(opts: {
+  name: string;
+  description: string;
+  path: string;
+  items: Array<{ name: string; path: string }>;
+}): Record<string, unknown> {
   return {
     "@context": "https://schema.org",
     "@type": "CollectionPage",
@@ -100,13 +136,20 @@ export function collectionSchema(opts: { name: string; description: string; path
     mainEntity: {
       "@type": "ItemList",
       numberOfItems: opts.items.length,
-      itemListElement: opts.items.map((it, i) => ({ "@type": "ListItem", position: i + 1, name: it.name, url: absUrl(it.path) })),
+      itemListElement: opts.items.map((it, i) => ({
+        "@type": "ListItem",
+        position: i + 1,
+        name: it.name,
+        url: absUrl(it.path),
+      })),
     },
   };
 }
 
-export const articleItems = (list: ArticleCardDto[]) => list.map((a) => ({ name: a.title, path: `/blog/${a.slug}` }));
-export const examItems = (list: ExamCardDto[]) => list.map((e) => ({ name: e.title, path: `/past-exams/${e.slug}` }));
+export const articleItems = (list: ArticleCardDto[]) =>
+  list.map((a) => ({ name: a.title, path: `/blog/${a.slug}` }));
+export const examItems = (list: ExamCardDto[]) =>
+  list.map((e) => ({ name: e.title, path: `/past-exams/${e.slug}` }));
 
 /** Trim to a snippet length search engines show, on a word boundary. */
 export function clip(text: string, max = 158): string {

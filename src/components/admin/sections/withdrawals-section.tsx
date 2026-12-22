@@ -29,16 +29,13 @@ import {
   X,
   XCircle,
 } from "lucide-react";
+import { useLiveRates } from "@/hooks/use-live-rates";
 import React, { useId, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { BankLogo } from "@/components/bank-logo";
 import { UsdtLogo } from "@/components/usdt-logo";
-import {
-  AdminEmptyState,
-  AdminKpiCard,
-  AdminSectionBanner,
-} from "@/components/admin/admin-ui";
+import { AdminEmptyState, AdminKpiCard, AdminSectionBanner } from "@/components/admin/admin-ui";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -75,8 +72,12 @@ type Filter = WithdrawalStatus | "all";
 type SortOption = "newest" | "oldest" | "amount-desc" | "amount-asc";
 
 const STATUS_FILTERS: { key: Filter; label: string; activeClass: string }[] = [
-  { key: "all", label: "All Requests", activeClass: "bg-gradient-to-r from-sky-600 to-blue-600 text-white border-transparent" },
-  { key: "pending", label: "Pending", activeClass: "bg-amber-500 text-white border-amber-500" },
+  {
+    key: "all",
+    label: "All Requests",
+    activeClass: "bg-gradient-to-r from-sky-600 to-blue-600 text-white border-transparent",
+  },
+  { key: "pending", label: "Pending", activeClass: "bg-amber-500 text-slate-950 border-amber-500" },
   { key: "approved", label: "Approved", activeClass: "bg-sky-600 text-white border-sky-600" },
   { key: "paid", label: "Paid", activeClass: "bg-emerald-600 text-white border-emerald-600" },
   { key: "rejected", label: "Rejected", activeClass: "bg-rose-500 text-white border-rose-500" },
@@ -95,28 +96,32 @@ const STATUS_CONFIG: Record<
   pending: {
     label: "Pending Review",
     icon: Clock,
-    badge: "bg-amber-50 text-amber-700 border border-amber-200/80 dark:bg-amber-950/30 dark:text-amber-400",
+    badge:
+      "bg-amber-50 text-amber-700 border border-amber-200/80 dark:bg-amber-950/30 dark:text-amber-400",
     row: "border-l-amber-500 bg-amber-50/20 dark:bg-amber-950/10",
     stripe: "bg-amber-500",
   },
   approved: {
     label: "Approved (Ready)",
     icon: CheckCircle2,
-    badge: "bg-blue-50 text-blue-700 border border-blue-200/80 dark:bg-blue-950/30 dark:text-blue-400",
+    badge:
+      "bg-blue-50 text-blue-700 border border-blue-200/80 dark:bg-blue-950/30 dark:text-blue-400",
     row: "border-l-blue-500 bg-blue-50/15 dark:bg-blue-950/10",
     stripe: "bg-blue-500",
   },
   paid: {
     label: "Disbursed / Paid",
     icon: Building2,
-    badge: "bg-emerald-50 text-emerald-700 border border-emerald-200/80 dark:bg-emerald-950/30 dark:text-emerald-400",
+    badge:
+      "bg-emerald-50 text-emerald-700 border border-emerald-200/80 dark:bg-emerald-950/30 dark:text-emerald-400",
     row: "border-l-emerald-500 bg-emerald-50/10 dark:bg-emerald-950/5",
     stripe: "bg-emerald-500",
   },
   rejected: {
     label: "Rejected",
     icon: XCircle,
-    badge: "bg-rose-50 text-rose-600 border border-rose-200/80 dark:bg-rose-950/30 dark:text-rose-400",
+    badge:
+      "bg-rose-50 text-rose-600 border border-rose-200/80 dark:bg-rose-950/30 dark:text-rose-400",
     row: "border-l-rose-400 opacity-80",
     stripe: "bg-rose-400",
   },
@@ -131,6 +136,7 @@ const PRESET_REJECTION_REASONS = [
 ];
 
 export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
+  const rates = useLiveRates();
   const {
     withdrawals,
     pendingWithdrawals,
@@ -202,14 +208,12 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
 
   // Aggregate amounts
   const totalPendingEtb = useMemo(
-    () =>
-      withdrawals.filter((w) => w.status === "pending").reduce((s, w) => s + w.amountEtb, 0),
+    () => withdrawals.filter((w) => w.status === "pending").reduce((s, w) => s + w.amountEtb, 0),
     [withdrawals],
   );
 
   const totalApprovedEtb = useMemo(
-    () =>
-      withdrawals.filter((w) => w.status === "approved").reduce((s, w) => s + w.amountEtb, 0),
+    () => withdrawals.filter((w) => w.status === "approved").reduce((s, w) => s + w.amountEtb, 0),
     [withdrawals],
   );
 
@@ -286,8 +290,7 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
   }, [withdrawals, filter, methodFilter, bankFilter, search, sortBy]);
 
   // Selection helpers
-  const allVisibleSelected =
-    visible.length > 0 && visible.every((w) => selectedIds.has(w.id));
+  const allVisibleSelected = visible.length > 0 && visible.every((w) => selectedIds.has(w.id));
 
   const toggleSelectAll = () => {
     if (allVisibleSelected) {
@@ -349,7 +352,9 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
     if (selectedIds.size === 0) return;
     setPayoutTarget(null);
     setIsBulkPayoutOpen(true);
-    setPayoutTxRef(`BATCH-${new Date().toISOString().slice(0, 10)}-${Math.floor(100 + Math.random() * 900)}`);
+    setPayoutTxRef(
+      `BATCH-${new Date().toISOString().slice(0, 10)}-${Math.floor(100 + Math.random() * 900)}`,
+    );
     setPayoutNotes("");
   };
 
@@ -399,7 +404,7 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
         description="Audit, approve, and disburse Ethiopian bank transfers and Binance USDT payouts to university students with transaction reference tracking."
         badges={
           <span className="text-xs text-slate-300 font-mono">
-            1 ETB = 8 XP · 1 USDT = 135 ETB
+            1 ETB = {rates.rate} XP · 1 USDT = {rates.etbPerUsdt} ETB
           </span>
         }
         actions={
@@ -453,7 +458,8 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
                   Payment Channels &amp; Bank Acceptance Controls
                 </p>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Enable or suspend individual banks, student mobile wallets, and USDT crypto payouts.
+                  Enable or suspend individual banks, student mobile wallets, and USDT crypto
+                  payouts.
                 </p>
               </div>
             </div>
@@ -490,7 +496,8 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
                     </Badge>
                   </div>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                    {enabledBanks.length} of {ethiopianBanks.length} banks currently active for cash-out.
+                    {enabledBanks.length} of {ethiopianBanks.length} banks currently active for
+                    cash-out.
                   </p>
                 </div>
                 <button
@@ -734,7 +741,10 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
               {selectedIds.size} Selected
             </Badge>
             <p className="text-xs text-slate-900 dark:text-slate-100 font-semibold">
-              Batch value: <strong className="font-mono text-sm text-sky-600 dark:text-sky-400">{selectedTotalEtb.toLocaleString()} ETB</strong>
+              Batch value:{" "}
+              <strong className="font-mono text-sm text-sky-600 dark:text-sky-400">
+                {selectedTotalEtb.toLocaleString()} ETB
+              </strong>
             </p>
           </div>
 
@@ -1010,7 +1020,9 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
                 <Building2 className="size-4" />
               </span>
               <DialogTitle className="text-base font-bold">
-                {isBulkPayoutOpen ? "Batch Disbursement Confirmation" : "Confirm Settlement & Mark Paid"}
+                {isBulkPayoutOpen
+                  ? "Batch Disbursement Confirmation"
+                  : "Confirm Settlement & Mark Paid"}
               </DialogTitle>
             </div>
             <DialogDescription className="text-xs">

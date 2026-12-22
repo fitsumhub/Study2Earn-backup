@@ -114,7 +114,8 @@ export function StudySetWrittenTab({
             No Written Exercises Available
           </h3>
           <p className="mt-1 text-xs text-slate-500">
-            Generate university-level free-response prompts with model answers and grading rubrics using Gemini.
+            Generate university-level free-response prompts with model answers and grading rubrics
+            using Gemini.
           </p>
         </div>
         <Button
@@ -190,7 +191,9 @@ export function StudySetWrittenTab({
         const kws = p
           .toLowerCase()
           .split(/\s+/)
-          .filter((w) => w.length > 3 && !["with", "from", "that", "this", "which", "into"].includes(w));
+          .filter(
+            (w) => w.length > 3 && !["with", "from", "that", "this", "which", "into"].includes(w),
+          );
         if (kws.some((k) => cleanUser.includes(k))) {
           covered++;
           correct.push(`Addressed concept: ${p}`);
@@ -202,17 +205,18 @@ export function StudySetWrittenTab({
       const coverageRatio = points.length > 0 ? covered / points.length : 0.6;
       const scorePct = Math.min(
         100,
-        Math.max(
-          20,
-          Math.round(coverageRatio * 75 + Math.min(25, words.length * 0.5)),
-        ),
+        Math.max(20, Math.round(coverageRatio * 75 + Math.min(25, words.length * 0.5))),
       );
 
       recordWrittenTestEvaluation(studySet.id, currentQ.id, userAnswer.trim(), {
         scorePct,
-        whatWasCorrect: correct.length > 0 ? correct : ["Answer submitted for institutional evaluation."],
+        whatWasCorrect:
+          correct.length > 0 ? correct : ["Answer submitted for institutional evaluation."],
         whatWasMissing: missing,
-        whatWasIncorrect: words.length < 15 ? ["Response is very concise; provide step-by-step reasoning for maximum score."] : [],
+        whatWasIncorrect:
+          words.length < 15
+            ? ["Response is very concise; provide step-by-step reasoning for maximum score."]
+            : [],
         aiFeedback:
           "Graded using university exit exam rubric dimensions. Study the model answer points below to refine conceptual depth.",
         evaluatedAt: new Date().toISOString(),
@@ -309,7 +313,9 @@ export function StudySetWrittenTab({
           </p>
           <ul className="space-y-1 text-xs text-slate-600 dark:text-slate-400 pl-5 list-disc">
             {currentQ.keyRubricPoints.map((point, idx) => (
-              <li key={idx} className="leading-relaxed">{point}</li>
+              <li key={idx} className="leading-relaxed">
+                {point}
+              </li>
             ))}
           </ul>
         </div>
@@ -376,7 +382,9 @@ export function StudySetWrittenTab({
           <div className="flex items-start gap-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 p-2.5 text-[11px] text-slate-500 dark:text-slate-400 border border-slate-200/60 dark:border-slate-800">
             <HelpCircle className="size-3.5 text-slate-400 shrink-0 mt-0.5" />
             <span>
-              <strong>Educational Guidance Notice:</strong> AI-generated evaluation and feedback are provided for active study and self-assessment, representing an educational estimate rather than an official university or Ministry of Education grade.
+              <strong>Educational Guidance Notice:</strong> AI-generated evaluation and feedback are
+              provided for active study and self-assessment, representing an educational estimate
+              rather than an official university or Ministry of Education grade.
             </span>
           </div>
 
@@ -414,7 +422,11 @@ export function StudySetWrittenTab({
                         : "Needs Conceptual Revision"}
                   </h4>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Evaluated against collegiate exit exam rubrics · <span className="font-semibold text-amber-600 dark:text-amber-400">AI grading is an automated formative estimate, not an official university grade.</span>
+                    Evaluated against collegiate exit exam rubrics ·{" "}
+                    <span className="font-semibold text-amber-600 dark:text-amber-400">
+                      AI grading is an automated formative estimate, not an official university
+                      grade.
+                    </span>
                   </p>
                 </div>
               </div>

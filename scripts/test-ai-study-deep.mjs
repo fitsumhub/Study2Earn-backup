@@ -83,9 +83,7 @@ async function getWsUrl() {
       const tabs = await res.json();
       const pageTarget = tabs.find(
         (t) =>
-          t.type === "page" &&
-          !t.url.startsWith("chrome-extension://") &&
-          t.webSocketDebuggerUrl,
+          t.type === "page" && !t.url.startsWith("chrome-extension://") && t.webSocketDebuggerUrl,
       );
       if (pageTarget) return pageTarget.webSocketDebuggerUrl;
     } catch {}
@@ -162,12 +160,9 @@ async function run() {
     console.log(`  Header Greeting: "${greetingUser.trim()}"`);
     assert.ok(
       greetingUser.includes("Hey Abebe"),
-      `Expected 'Hey Abebe', but got: '${greetingUser}'`
+      `Expected 'Hey Abebe', but got: '${greetingUser}'`,
     );
-    assert.ok(
-      !greetingUser.includes("Hey Aplus"),
-      `Heading must NOT say 'Hey Aplus'`
-    );
+    assert.ok(!greetingUser.includes("Hey Aplus"), `Heading must NOT say 'Hey Aplus'`);
     console.log("  ✓ Correctly displays: 'Hey Abebe, what do you wanna master?'");
 
     // ─── TEST 2: Greeting for Student "Selamawit Tadesse" ────────────────
@@ -192,7 +187,7 @@ async function run() {
     console.log(`  Header Greeting: "${greetingSelamawit.trim()}"`);
     assert.ok(
       greetingSelamawit.includes("Hey Selamawit"),
-      `Expected 'Hey Selamawit', but got: '${greetingSelamawit}'`
+      `Expected 'Hey Selamawit', but got: '${greetingSelamawit}'`,
     );
     console.log("  ✓ Correctly displays: 'Hey Selamawit, what do you wanna master?'");
 
@@ -212,13 +207,12 @@ async function run() {
     console.log(`  Guest Greeting: "${greetingGuest.trim()}"`);
     assert.ok(
       greetingGuest.includes("Hey Scholar"),
-      `Expected 'Hey Scholar', but got: '${greetingGuest}'`
+      `Expected 'Hey Scholar', but got: '${greetingGuest}'`,
     );
-    assert.ok(
-      !greetingGuest.includes("Hey Aplus"),
-      `Heading must NEVER say 'Hey Aplus' for guest`
+    assert.ok(!greetingGuest.includes("Hey Aplus"), `Heading must NEVER say 'Hey Aplus' for guest`);
+    console.log(
+      "  ✓ Unauthenticated visitor correctly greeted: 'Hey Scholar, what do you wanna master?'",
     );
-    console.log("  ✓ Unauthenticated visitor correctly greeted: 'Hey Scholar, what do you wanna master?'");
 
     // ─── TEST 4: Study Set Deep-Linking & Detail Workspace ───────────────
     console.log("\n[TEST 4] Testing Study Set Deep Linking & Detail Workspace...");
@@ -228,17 +222,24 @@ async function run() {
     const pageText = await cdp.eval(`document.body.innerText`);
     assert.ok(
       pageText.includes("Network Design Requirements"),
-      "Network Design Requirements set should be rendered"
+      "Network Design Requirements set should be rendered",
     );
     assert.ok(
       pageText.includes("Executive Overview") || pageText.includes("Summarize Notes"),
-      "Summarize Notes should be displayed"
+      "Summarize Notes should be displayed",
     );
     console.log("  ✓ Deep linking into set 'set-net-3021' and 'notes' tab works seamlessly");
 
     // ─── TEST 5: Tab Transitions within Study Set ────────────────────────
     console.log("\n[TEST 5] Testing Study Set Workspace Tab Transitions...");
-    const tabsToTest = ["Overview", "Flashcards", "Quiz", "Cheat Sheet", "Written Test", "Fill Blanks"];
+    const tabsToTest = [
+      "Overview",
+      "Flashcards",
+      "Quiz",
+      "Cheat Sheet",
+      "Written Test",
+      "Fill Blanks",
+    ];
     for (const tab of tabsToTest) {
       const switched = await cdp.eval(`
         (() => {
@@ -265,7 +266,7 @@ async function run() {
     console.log(`  Cleaned URL after invalid set access: ${currentUrl}`);
     assert.ok(
       !currentUrl.includes("invalid-id-xyz"),
-      "URL should have invalid set ID parameter stripped"
+      "URL should have invalid set ID parameter stripped",
     );
     console.log("  ✓ Invalid set ID parameter cleaned up gracefully without crashing");
 

@@ -25,7 +25,16 @@ export const getBlogHomeFn = createServerFn({ method: "POST" }).handler(async ()
 
 export const listArticlesFn = createServerFn({ method: "POST" })
   .validator(
-    input<{ category?: string; tag?: string; author?: string; kind?: string; q?: string; sort?: "latest" | "oldest" | "popular"; page?: number; pageSize?: number }>(),
+    input<{
+      category?: string;
+      tag?: string;
+      author?: string;
+      kind?: string;
+      q?: string;
+      sort?: "latest" | "oldest" | "popular";
+      page?: number;
+      pageSize?: number;
+    }>(),
   )
   .handler(async ({ data }) => {
     const { apiRun, parse, blog, schemas } = await mods();
@@ -35,7 +44,11 @@ export const listArticlesFn = createServerFn({ method: "POST" })
 /** Categories, popular tags and authors for filter bars / the footer. */
 export const getBlogTaxonomyFn = createServerFn({ method: "POST" }).handler(async () => {
   const { apiRun, blog } = await mods();
-  return apiRun(async () => ({ categories: await blog.listCategories(), tags: await blog.listTags(30), authors: await blog.listAuthors() }));
+  return apiRun(async () => ({
+    categories: await blog.listCategories(),
+    tags: await blog.listTags(30),
+    authors: await blog.listAuthors(),
+  }));
 });
 
 export const getCategoryFn = createServerFn({ method: "POST" })
@@ -69,12 +82,23 @@ export const getArticleFn = createServerFn({ method: "POST" })
 
 /** Fire-and-forget read counter (once per visitor per 30 min; crawlers ignored). */
 export const recordArticleViewFn = createServerFn({ method: "POST" })
-  .validator(input<{ articleId: string; visitor?: string | null; referrer?: string | null; lang?: string | null }>())
+  .validator(
+    input<{
+      articleId: string;
+      visitor?: string | null;
+      referrer?: string | null;
+      lang?: string | null;
+    }>(),
+  )
   .handler(async ({ data }) => {
     const { apiRun, parse, blog, schemas } = await mods();
     return apiRun(async (ctx) => {
       const v = parse(schemas.articleViewSchema, data);
-      return blog.recordArticleView(ctx, v.articleId, { visitor: v.visitor, referrer: v.referrer, lang: v.lang });
+      return blog.recordArticleView(ctx, v.articleId, {
+        visitor: v.visitor,
+        referrer: v.referrer,
+        lang: v.lang,
+      });
     });
   });
 
@@ -84,21 +108,45 @@ export const saveArticleFn = createServerFn({ method: "POST" })
   .validator(input<ArticleInputDto>())
   .handler(async ({ data }) => {
     const { apiRun, parse, ctxMod, articles, schemas } = await mods();
-    return apiRun(async (ctx) => articles.saveArticle(ctx, ctxMod.requireUser(ctx), parse(schemas.articleInputSchema, data) as ArticleInputDto));
+    return apiRun(async (ctx) =>
+      articles.saveArticle(
+        ctx,
+        ctxMod.requireUser(ctx),
+        parse(schemas.articleInputSchema, data) as ArticleInputDto,
+      ),
+    );
   });
 
 export const getArticleForEditFn = createServerFn({ method: "POST" })
   .validator(input<{ id: string }>())
   .handler(async ({ data }) => {
     const { apiRun, parse, ctxMod, articles, schemas } = await mods();
-    return apiRun(async (ctx) => articles.getArticleForEdit(ctxMod.requireUser(ctx), parse(schemas.idSchema, data).id));
+    return apiRun(async (ctx) =>
+      articles.getArticleForEdit(ctxMod.requireUser(ctx), parse(schemas.idSchema, data).id),
+    );
   });
 
 export const listAdminArticlesFn = createServerFn({ method: "POST" })
-  .validator(input<{ status?: string; kind?: string; q?: string; categoryId?: string; trash?: boolean; mine?: boolean; page?: number; pageSize?: number }>())
+  .validator(
+    input<{
+      status?: string;
+      kind?: string;
+      q?: string;
+      categoryId?: string;
+      trash?: boolean;
+      mine?: boolean;
+      page?: number;
+      pageSize?: number;
+    }>(),
+  )
   .handler(async ({ data }) => {
     const { apiRun, parse, ctxMod, articles, schemas } = await mods();
-    return apiRun(async (ctx) => articles.listAdminArticles(ctxMod.requireUser(ctx), parse(schemas.adminArticleListSchema, data ?? {})));
+    return apiRun(async (ctx) =>
+      articles.listAdminArticles(
+        ctxMod.requireUser(ctx),
+        parse(schemas.adminArticleListSchema, data ?? {}),
+      ),
+    );
   });
 
 export const reviewArticleFn = createServerFn({ method: "POST" })
@@ -108,6 +156,16 @@ export const reviewArticleFn = createServerFn({ method: "POST" })
     return apiRun(async (ctx) => {
       const v = parse(schemas.reviewDecisionSchema, data);
       return articles.reviewArticle(ctx, ctxMod.requireUser(ctx), v.id, v.decision, v.note);
+    });
+  });
+
+export const reviewArticleEditFn = createServerFn({ method: "POST" })
+  .validator(input<{ id: string; decision: "approve" | "reject"; note?: string | null }>())
+  .handler(async ({ data }) => {
+    const { apiRun, parse, ctxMod, articles, schemas } = await mods();
+    return apiRun(async (ctx) => {
+      const v = parse(schemas.reviewDecisionSchema, data);
+      return articles.reviewArticleEdit(ctx, ctxMod.requireUser(ctx), v.id, v.decision, v.note);
     });
   });
 
@@ -146,7 +204,9 @@ export const listRevisionsFn = createServerFn({ method: "POST" })
   .validator(input<{ id: string }>())
   .handler(async ({ data }) => {
     const { apiRun, parse, ctxMod, articles, schemas } = await mods();
-    return apiRun(async (ctx) => articles.listRevisions(ctxMod.requireUser(ctx), parse(schemas.idSchema, data).id));
+    return apiRun(async (ctx) =>
+      articles.listRevisions(ctxMod.requireUser(ctx), parse(schemas.idSchema, data).id),
+    );
   });
 
 export const restoreRevisionFn = createServerFn({ method: "POST" })

@@ -3,14 +3,38 @@
  * and the server (the real gate) — the server always re-validates.
  */
 import { z } from "zod";
+import { HERO_SCENE_IDS, HERO_SHOWCASES } from "./hero-card";
+
+const heroImage = z
+  .string()
+  .regex(/^$|^\/api\/files\/[0-9a-f-]{36}$/, "Upload the photo from this page.");
 
 import { PROMO_KINDS, PROMO_PLACEMENTS } from "./constants";
 
-export const TAXONOMY_KINDS = ["university", "faculty", "department", "course", "category", "tag", "author"] as const;
+export const TAXONOMY_KINDS = [
+  "university",
+  "faculty",
+  "department",
+  "course",
+  "category",
+  "tag",
+  "author",
+] as const;
 export type TaxonomyKind = (typeof TAXONOMY_KINDS)[number];
 
 export const COURSE_LEVELS = ["freshman", "department", "exit"] as const;
-export const CATEGORY_COLORS = ["sky", "blue", "indigo", "violet", "emerald", "teal", "amber", "orange", "rose", "slate"] as const;
+export const CATEGORY_COLORS = [
+  "sky",
+  "blue",
+  "indigo",
+  "violet",
+  "emerald",
+  "teal",
+  "amber",
+  "orange",
+  "rose",
+  "slate",
+] as const;
 
 const text = (max: number) => z.string().trim().max(max);
 const opt = (max: number) => text(max).nullish();
@@ -22,7 +46,13 @@ const slug = z
   .or(z.literal(""))
   .nullish();
 
-export const dashboardSchema = z.object({ days: z.coerce.number().int().refine((d) => [7, 30, 90].includes(d)).optional() });
+export const dashboardSchema = z.object({
+  days: z.coerce
+    .number()
+    .int()
+    .refine((d) => [7, 30, 90].includes(d))
+    .optional(),
+});
 
 export const auditListSchema = z.object({
   page: z.coerce.number().int().min(1).max(10_000).optional(),
@@ -76,7 +106,11 @@ export const taxonomySaveSchema = z.object({
 export type TaxonomySaveInput = z.infer<typeof taxonomySaveSchema>;
 
 export const taxonomyRefSchema = z.object({ kind: z.enum(TAXONOMY_KINDS), id: z.string().uuid() });
-export const taxonomyMergeSchema = z.object({ kind: z.enum(TAXONOMY_KINDS), fromId: z.string().uuid(), intoId: z.string().uuid() });
+export const taxonomyMergeSchema = z.object({
+  kind: z.enum(TAXONOMY_KINDS),
+  fromId: z.string().uuid(),
+  intoId: z.string().uuid(),
+});
 
 const path = z
   .string()
@@ -93,7 +127,10 @@ export const redirectSaveSchema = z.object({
   statusCode: z.union([z.literal(301), z.literal(302), z.literal(307), z.literal(308)]).optional(),
   isActive: z.boolean().optional(),
 });
-export const redirectListSchema = z.object({ q: opt(120), page: z.coerce.number().int().min(1).max(10_000).optional() });
+export const redirectListSchema = z.object({
+  q: opt(120),
+  page: z.coerce.number().int().min(1).max(10_000).optional(),
+});
 
 export const seoPageSaveSchema = z.object({
   path,
@@ -104,7 +141,15 @@ export const seoPageSaveSchema = z.object({
 });
 export const pathSchema = z.object({ path });
 
-export const SETTINGS_KEYS = ["site.identity", "seo.global", "blog.submissions", "exams.submissions", "comments.policy", "features"] as const;
+export const SETTINGS_KEYS = [
+  "home.hero",
+  "site.identity",
+  "seo.global",
+  "blog.submissions",
+  "exams.submissions",
+  "comments.policy",
+  "features",
+] as const;
 export type SettingsKeyName = (typeof SETTINGS_KEYS)[number];
 
 const ga4 = z
@@ -121,14 +166,47 @@ const verification = z
 
 /** Partial patches per settings group; unknown keys are rejected. */
 export const SETTINGS_PATCH_SCHEMAS = {
+  "home.hero": z
+    .object({
+      showcase: z.enum(HERO_SHOWCASES).optional(),
+      background: z.boolean().optional(),
+      scenes: z
+        .array(
+          z
+            .object({
+              id: z.enum(HERO_SCENE_IDS),
+              title: z.string().trim().min(1, "Give the design a title.").max(60),
+              titleAm: z.string().trim().max(60),
+              points: z
+                .array(z.string().trim().min(1, "Fill in all three lines.").max(80))
+                .length(3),
+              imageUrl: heroImage,
+            })
+            .strict(),
+        )
+        .length(HERO_SCENE_IDS.length)
+        .refine((s) => new Set(s.map((x) => x.id)).size === s.length, "Each design appears once.")
+        .optional(),
+    })
+    .strict(),
   "site.identity": z
     .object({
       name: text(60).min(2).optional(),
       tagline: opt(120),
       description: opt(300),
-      contactEmail: z.string().trim().max(254).regex(/^$|^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/, "Enter a valid email address.").optional(),
+      contactEmail: z
+        .string()
+        .trim()
+        .max(254)
+        .regex(/^$|^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/, "Enter a valid email address.")
+        .optional(),
       telegramUrl: opt(300),
-      twitterHandle: z.string().trim().max(40).regex(/^$|^@?[A-Za-z0-9_]{1,30}$/, "Use a handle like @Study2EarnET.").optional(),
+      twitterHandle: z
+        .string()
+        .trim()
+        .max(40)
+        .regex(/^$|^@?[A-Za-z0-9_]{1,30}$/, "Use a handle like @Study2EarnET.")
+        .optional(),
     })
     .strict(),
   "seo.global": z
@@ -138,7 +216,14 @@ export const SETTINGS_PATCH_SCHEMAS = {
       ga4MeasurementId: ga4,
       googleSiteVerification: verification,
       bingSiteVerification: verification,
-      adsensePublisherId: z.string().trim().regex(/^(ca-pub-\d{10,20})?$/, "An AdSense publisher ID looks like ca-pub-1234567890123456.").optional(),
+      adsensePublisherId: z
+        .string()
+        .trim()
+        .regex(
+          /^(ca-pub-\d{10,20})?$/,
+          "An AdSense publisher ID looks like ca-pub-1234567890123456.",
+        )
+        .optional(),
       robotsExtra: text(2000).optional(),
     })
     .strict(),
@@ -167,10 +252,15 @@ export const SETTINGS_PATCH_SCHEMAS = {
       minSecondsBetween: z.coerce.number().int().min(0).max(3600).optional(),
     })
     .strict(),
-  features: z.object({ premiumEnabled: z.boolean().optional(), registrationOpen: z.boolean().optional() }).strict(),
+  features: z
+    .object({ premiumEnabled: z.boolean().optional(), registrationOpen: z.boolean().optional() })
+    .strict(),
 } as const;
 
-export const settingsUpdateSchema = z.object({ key: z.enum(SETTINGS_KEYS), patch: z.record(z.unknown()) });
+export const settingsUpdateSchema = z.object({
+  key: z.enum(SETTINGS_KEYS),
+  patch: z.record(z.unknown()),
+});
 
 export const promotionSaveSchema = z.object({
   id: z.string().uuid().nullish(),
@@ -183,14 +273,23 @@ export const promotionSaveSchema = z.object({
   ctaLabel: opt(40),
   ctaUrl: opt(500),
   sponsorName: opt(120),
-  adsenseSlot: z.string().trim().regex(/^(\d{6,20})?$/, "An ad slot ID is a number like 1234567890.").nullish(),
+  adsenseSlot: z
+    .string()
+    .trim()
+    .regex(/^(\d{6,20})?$/, "An ad slot ID is a number like 1234567890.")
+    .nullish(),
   isActive: z.boolean().optional(),
   startsAt: z.string().datetime({ offset: true }).nullish().or(z.literal("")),
   endsAt: z.string().datetime({ offset: true }).nullish().or(z.literal("")),
 });
 export const promotionListSchema = z.object({ placement: z.enum(PROMO_PLACEMENTS).nullish() });
-export const promotionsForSchema = z.object({ placements: z.array(z.enum(PROMO_PLACEMENTS)).min(1).max(7) });
-export const promotionTrackSchema = z.object({ id: z.string().uuid(), event: z.enum(["impression", "click"]) });
+export const promotionsForSchema = z.object({
+  placements: z.array(z.enum(PROMO_PLACEMENTS)).min(1).max(7),
+});
+export const promotionTrackSchema = z.object({
+  id: z.string().uuid(),
+  event: z.enum(["impression", "click"]),
+});
 
 export const mediaListSchema = z.object({
   kind: z.enum(["image", "pdf"]).nullish(),

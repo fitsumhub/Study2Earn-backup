@@ -122,9 +122,7 @@ export function AiProviderSettingsModal({ isOpen, onClose }: AiProviderSettingsM
     integrations.aiStudy.provider || "gemini",
   );
   const [apiKey, setApiKey] = useState(
-    integrations.aiStudy.providers?.[provider]?.apiKey ||
-      integrations.aiStudy.apiKey ||
-      "",
+    integrations.aiStudy.providers?.[provider]?.apiKey || integrations.aiStudy.apiKey || "",
   );
   const [model, setModel] = useState(
     integrations.aiStudy.providers?.[provider]?.model ||
@@ -277,7 +275,8 @@ export function AiProviderSettingsModal({ isOpen, onClose }: AiProviderSettingsM
                 Configure Google Gemini & Real AI
               </DialogTitle>
               <DialogDescription className="text-xs text-slate-500 dark:text-slate-400">
-                Activate real-time Google Gemini generation for flashcards, practice quizzes, and executive notes.
+                Activate real-time Google Gemini generation for flashcards, practice quizzes, and
+                executive notes.
               </DialogDescription>
             </div>
           </div>
@@ -338,7 +337,10 @@ export function AiProviderSettingsModal({ isOpen, onClose }: AiProviderSettingsM
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
               Select AI Engine
             </label>
-            <Select value={provider} onValueChange={(v) => handleProviderChange(v as AiStudyProvider)}>
+            <Select
+              value={provider}
+              onValueChange={(v) => handleProviderChange(v as AiStudyProvider)}
+            >
               <SelectTrigger className="h-10 rounded-xl text-xs font-bold">
                 <Cpu className="mr-2 size-4 text-blue-600 shrink-0" />
                 <SelectValue placeholder="Choose provider" />
@@ -470,7 +472,7 @@ export function AiProviderSettingsModal({ isOpen, onClose }: AiProviderSettingsM
                       "px-2 py-0.5 rounded-md text-[10px] font-semibold border transition-all cursor-pointer",
                       model === m
                         ? "bg-blue-600 text-white border-blue-600 shadow-2xs"
-                        : "bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700"
+                        : "bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700",
                     )}
                   >
                     {m.replace("gemini-", "").replace("-versatile", "")}
@@ -511,7 +513,9 @@ export function AiProviderSettingsModal({ isOpen, onClose }: AiProviderSettingsM
                 <Plug className="size-4 shrink-0 text-rose-600 mt-0.5" />
               )}
               <div className="min-w-0 flex-1">
-                <p className="font-semibold">{testResult.ok ? "Connected Successfully" : "Connection Failed"}</p>
+                <p className="font-semibold">
+                  {testResult.ok ? "Connected Successfully" : "Connection Failed"}
+                </p>
                 <p className="mt-0.5 text-[11px] leading-relaxed">{testResult.message}</p>
               </div>
             </div>
@@ -541,7 +545,13 @@ export function AiProviderSettingsModal({ isOpen, onClose }: AiProviderSettingsM
             </Button>
 
             <div className="flex items-center gap-2">
-              <Button type="button" variant="ghost" size="sm" onClick={onClose} className="rounded-xl text-xs">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={onClose}
+                className="rounded-xl text-xs"
+              >
                 Cancel
               </Button>
               <Button

@@ -557,11 +557,7 @@ export function APlusExam({
                   type="button"
                   onClick={() => {
                     const weakChapters = Array.from(
-                      new Set(
-                        bank
-                          .filter((q) => history.wrong[q.id])
-                          .map((q) => q.chapterTitle),
-                      ),
+                      new Set(bank.filter((q) => history.wrong[q.id]).map((q) => q.chapterTitle)),
                     );
                     onPracticeWeakWithAi(weakChapters);
                   }}

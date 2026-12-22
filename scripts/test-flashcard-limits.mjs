@@ -41,7 +41,8 @@ console.log("  ✓ All boundary calculations satisfy minimum 10 cards and scalin
 
 // 2. Offline Synthesis Guaranteed Minimum 10 Flashcards
 console.log("[TEST 2] Offline Study Set Generation & Flashcard Decks");
-const smallSnippet = "Freshman Physics covers Newtonian mechanics, kinematics, and energy conservation.";
+const smallSnippet =
+  "Freshman Physics covers Newtonian mechanics, kinematics, and energy conservation.";
 const res = await runCompleteStudySetGeneration({
   text: smallSnippet,
   titleHint: "Introductory Physics",
@@ -59,7 +60,9 @@ res.data.flashcards.forEach((card, idx) => {
   assert.ok(card.front && card.front.length > 5, `Card ${idx} front must not be empty`);
   assert.ok(card.back && card.back.length > 5, `Card ${idx} back must not be empty`);
 });
-console.log(`  ✓ Generated study set contains ${res.data.flashcards.length} cards (strictly >= 10).\n`);
+console.log(
+  `  ✓ Generated study set contains ${res.data.flashcards.length} cards (strictly >= 10).\n`,
+);
 
 // 3. Scaled Generation with Higher Page Count
 console.log("[TEST 3] Scaled Study Set Generation with 16 Pages");
@@ -77,7 +80,9 @@ assert.equal(
   24,
   `16 pages with target 24 must produce exactly 24 cards, got ${res16Pages.data.flashcards.length}`,
 );
-console.log(`  ✓ Generated study set scaled to ${res16Pages.data.flashcards.length} cards based on 16 pages.\n`);
+console.log(
+  `  ✓ Generated study set scaled to ${res16Pages.data.flashcards.length} cards based on 16 pages.\n`,
+);
 
 // 4. On-Demand Flashcard Generation (runMoreFlashcardsGeneration)
 console.log("[TEST 4] On-Demand Flashcard Generation (runMoreFlashcardsGeneration)");
@@ -91,9 +96,10 @@ assert.ok(
   moreRes.data.length >= 10,
   `runMoreFlashcardsGeneration must enforce minimum 10 cards, got ${moreRes.data.length}`,
 );
-console.log(`  ✓ On-demand generation enforced minimum 10 cards (produced ${moreRes.data.length} cards).\n`);
+console.log(
+  `  ✓ On-demand generation enforced minimum 10 cards (produced ${moreRes.data.length} cards).\n`,
+);
 
 console.log("=====================================================");
 console.log("  All Flashcard Limit & Minimum 10 Tests PASSED! 🎉");
 console.log("=====================================================\n");
-

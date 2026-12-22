@@ -178,7 +178,10 @@ async function extractPdfBufferText(
   return null;
 }
 
-async function extractPdfTextWithPages(file: File, maxPages = 250): Promise<{ text: string; pageCount: number }> {
+async function extractPdfTextWithPages(
+  file: File,
+  maxPages = 250,
+): Promise<{ text: string; pageCount: number }> {
   const buffer = await file.arrayBuffer();
   const parsed = await extractPdfBufferText(buffer, maxPages);
   if (parsed) return parsed;
@@ -227,7 +230,10 @@ async function extractDocxText(file: File): Promise<string> {
 }
 
 /** PPTX is a zip of one XML file per slide — pull visible text runs from slides and speaker notes. */
-async function extractPptxTextWithSlides(file: File, maxSlides = 60): Promise<{ text: string; slideCount: number }> {
+async function extractPptxTextWithSlides(
+  file: File,
+  maxSlides = 60,
+): Promise<{ text: string; slideCount: number }> {
   const buffer = await file.arrayBuffer();
   const entries = unzipSync(new Uint8Array(buffer), {
     filter: (entry) =>
@@ -489,7 +495,6 @@ export async function extractFileText(file: File): Promise<string> {
 }
 
 export const extractTextFromFile = extractFileText;
-
 
 /** Trims extracted text down to a short, presentable excerpt for the "what we read" panel. */
 export function cleanExcerpt(text: string, maxLength = 480): string {

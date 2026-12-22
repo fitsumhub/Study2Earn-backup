@@ -67,14 +67,9 @@ import {
   subscribeStudySets,
 } from "@/lib/study-set-store";
 
-import {
-  safeParseJson,
-} from "@/lib/ai-study-generation.server";
+import { safeParseJson } from "@/lib/ai-study-generation.server";
 
-import {
-  detectSubject,
-  detectSubjectFromText,
-} from "@/components/ai-study/subject";
+import { detectSubject, detectSubjectFromText } from "@/components/ai-study/subject";
 
 import { cleanExcerpt } from "@/components/ai-study/text-extraction";
 
@@ -175,7 +170,10 @@ async function run() {
 
     const updated = getStudySetById(set.id);
     assert.equal(updated.writtenTests[0].evaluation.scorePct, 95);
-    assert.equal(updated.writtenTests[0].userAnswer, "Work is dot product of force and displacement.");
+    assert.equal(
+      updated.writtenTests[0].userAnswer,
+      "Work is dot product of force and displacement.",
+    );
     assert.ok(typeof updated.progress.overallPct === "number");
     assert.ok(updated.progress.overallPct >= 0 && updated.progress.overallPct <= 100);
   });
@@ -188,7 +186,11 @@ async function run() {
 
     // Normalize test
     const normalize = (s) =>
-      s.trim().toLowerCase().replace(/^[.,;:!?"'"`]+|[.,;:!?"'"`]+$/g, "").replace(/\s+/g, " ");
+      s
+        .trim()
+        .toLowerCase()
+        .replace(/^[.,;:!?"'"`]+|[.,;:!?"'"`]+$/g, "")
+        .replace(/\s+/g, " ");
 
     const input = `  ${blank.blankAnswer.toUpperCase()}.  `;
     const matched = normalize(input) === normalize(blank.blankAnswer);

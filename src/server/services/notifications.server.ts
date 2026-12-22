@@ -3,18 +3,20 @@ import { roleCan, ROLES, type Permission, type SessionUser } from "../../lib/pla
 import type { NotificationDto, Paged } from "../../lib/platform/types";
 import { q, q1, run } from "../db/client.server";
 
-export type NotificationInput = { kind: string; title: string; body?: string | null; link?: string | null };
+export type NotificationInput = {
+  kind: string;
+  title: string;
+  body?: string | null;
+  link?: string | null;
+};
 
 export async function notifyUser(userId: string | null | undefined, n: NotificationInput) {
   if (!userId) return;
   try {
-    await run(`insert into notifications (user_id, kind, title, body, link) values ($1, $2, $3, $4, $5)`, [
-      userId,
-      n.kind,
-      n.title.slice(0, 200),
-      n.body ? n.body.slice(0, 500) : null,
-      n.link ?? null,
-    ]);
+    await run(
+      `insert into notifications (user_id, kind, title, body, link) values ($1, $2, $3, $4, $5)`,
+      [userId, n.kind, n.title.slice(0, 200), n.body ? n.body.slice(0, 500) : null, n.link ?? null],
+    );
   } catch (e) {
     // A failed notification must never fail the action that caused it.
     console.error("[notify] failed:", (e as Error).message);
@@ -22,7 +24,11 @@ export async function notifyUser(userId: string | null | undefined, n: Notificat
 }
 
 /** Tell everyone who holds a permission (editors reviewing submissions, moderators…). */
-export async function notifyStaff(perm: Permission, n: NotificationInput, exceptUserId?: string | null) {
+export async function notifyStaff(
+  perm: Permission,
+  n: NotificationInput,
+  exceptUserId?: string | null,
+) {
   try {
     const roles = ROLES.filter((r) => roleCan(r, perm));
     if (!roles.length) return;
@@ -36,7 +42,15 @@ export async function notifyStaff(perm: Permission, n: NotificationInput, except
   }
 }
 
-type Row = { id: string; kind: string; title: string; body: string | null; link: string | null; read_at: string | null; created_at: string };
+type Row = {
+  id: string;
+  kind: string;
+  title: string;
+  body: string | null;
+  link: string | null;
+  read_at: string | null;
+  created_at: string;
+};
 
 export async function listNotifications(
   user: SessionUser,
@@ -45,7 +59,10 @@ export async function listNotifications(
   const page = Math.max(1, opts.page ?? 1);
   const pageSize = Math.min(50, Math.max(5, opts.pageSize ?? 20));
   const where = `user_id = $1${opts.unreadOnly ? " and read_at is null" : ""}`;
-  const total = (await q1<{ n: number }>(`select count(*)::int as n from notifications where ${where}`, [user.id]))!.n;
+  const total = (await q1<{ n: number }>(
+    `select count(*)::int as n from notifications where ${where}`,
+    [user.id],
+  ))!.n;
   const rows = await q<Row>(
     `select id, kind, title, body, link, read_at, created_at from notifications where ${where}
       order by created_at desc limit ${pageSize} offset ${(page - 1) * pageSize}`,
@@ -70,14 +87,22 @@ export async function listNotifications(
 }
 
 export async function unreadCount(userId: string): Promise<number> {
-  return (await q1<{ n: number }>(`select count(*)::int as n from notifications where user_id = $1 and read_at is null`, [userId]))!.n;
+  return (await q1<{ n: number }>(
+    `select count(*)::int as n from notifications where user_id = $1 and read_at is null`,
+    [userId],
+  ))!.n;
 }
 
 export async function markRead(user: SessionUser, ids: string[] | "all") {
   if (ids === "all") {
-    await run(`update notifications set read_at = now() where user_id = $1 and read_at is null`, [user.id]);
+    await run(`update notifications set read_at = now() where user_id = $1 and read_at is null`, [
+      user.id,
+    ]);
   } else if (ids.length) {
-    await run(`update notifications set read_at = now() where user_id = $1 and id = any($2::uuid[]) and read_at is null`, [user.id, ids.slice(0, 100)]);
+    await run(
+      `update notifications set read_at = now() where user_id = $1 and id = any($2::uuid[]) and read_at is null`,
+      [user.id, ids.slice(0, 100)],
+    );
   }
   return unreadCount(user.id);
 }

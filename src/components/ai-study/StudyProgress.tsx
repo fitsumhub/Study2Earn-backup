@@ -102,7 +102,9 @@ export function StudyProgress({ onStartStudy, onOpenStudySet, className }: Study
 
     const avg =
       activeSets.length > 0
-        ? Math.round(activeSets.reduce((acc, s) => acc + s.progress.overallPct, 0) / activeSets.length)
+        ? Math.round(
+            activeSets.reduce((acc, s) => acc + s.progress.overallPct, 0) / activeSets.length,
+          )
         : 0;
 
     return {
@@ -144,7 +146,10 @@ export function StudyProgress({ onStartStudy, onOpenStudySet, className }: Study
       icon: BookOpen,
       color: "text-violet-600 dark:text-violet-400",
       bg: "bg-violet-500/10",
-      progress: Math.min(100, Math.round((activeSets.length / Math.max(8, activeSets.length)) * 100)),
+      progress: Math.min(
+        100,
+        Math.round((activeSets.length / Math.max(8, activeSets.length)) * 100),
+      ),
     },
     {
       label: "Consecutive Study Streak",
@@ -210,7 +215,8 @@ export function StudyProgress({ onStartStudy, onOpenStudySet, className }: Study
             </h2>
 
             <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-              Live composite score from your spaced-repetition flashcards, evaluated written rubrics, and timed practice quizzes across the Ethiopian MoE syllabus.
+              Live composite score from your spaced-repetition flashcards, evaluated written
+              rubrics, and timed practice quizzes across the Ethiopian MoE syllabus.
             </p>
 
             <div className="pt-1 flex flex-wrap items-center gap-4 text-xs text-slate-300">
@@ -229,13 +235,22 @@ export function StudyProgress({ onStartStudy, onOpenStudySet, className }: Study
           <div className="flex items-center gap-4 shrink-0 rounded-2xl border border-white/15 bg-white/[0.06] p-4 sm:p-5 backdrop-blur-xl">
             <div className="relative flex size-22 items-center justify-center">
               <svg viewBox="0 0 88 88" className="size-full -rotate-90">
-                <circle cx="44" cy="44" r="36" fill="none" stroke="rgba(255,255,255,0.12)" strokeWidth="7" />
                 <circle
                   cx="44"
                   cy="44"
                   r="36"
                   fill="none"
-                  stroke={averageMastery >= 80 ? "#10b981" : averageMastery >= 40 ? "#f59e0b" : "#38bdf8"}
+                  stroke="rgba(255,255,255,0.12)"
+                  strokeWidth="7"
+                />
+                <circle
+                  cx="44"
+                  cy="44"
+                  r="36"
+                  fill="none"
+                  stroke={
+                    averageMastery >= 80 ? "#10b981" : averageMastery >= 40 ? "#f59e0b" : "#38bdf8"
+                  }
                   strokeWidth="7"
                   strokeLinecap="round"
                   strokeDasharray={String(circumference)}
@@ -270,7 +285,13 @@ export function StudyProgress({ onStartStudy, onOpenStudySet, className }: Study
               className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900 transition-all hover:shadow-md"
             >
               <div className="flex items-center justify-between mb-3">
-                <div className={cn("flex size-10 items-center justify-center rounded-xl", m.bg, m.color)}>
+                <div
+                  className={cn(
+                    "flex size-10 items-center justify-center rounded-xl",
+                    m.bg,
+                    m.color,
+                  )}
+                >
                   <Icon className="size-5" />
                 </div>
                 <span className="font-mono text-xs font-bold text-slate-500 dark:text-slate-400 tabular-nums">
@@ -281,7 +302,9 @@ export function StudyProgress({ onStartStudy, onOpenStudySet, className }: Study
               <p className="font-serif text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
                 {m.value}
               </p>
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 leading-snug">{m.label}</p>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 leading-snug">
+                {m.label}
+              </p>
 
               <div className="mt-3">
                 <Progress value={m.progress} className="h-1.5" />
@@ -316,7 +339,12 @@ export function StudyProgress({ onStartStudy, onOpenStudySet, className }: Study
                 >
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <div className="flex items-center gap-2 min-w-0">
-                      <span className={cn("rounded border px-1.5 py-0.2 text-[10px] font-mono font-bold shrink-0", course.codeBadge)}>
+                      <span
+                        className={cn(
+                          "rounded border px-1.5 py-0.2 text-[10px] font-mono font-bold shrink-0",
+                          course.codeBadge,
+                        )}
+                      >
                         {course.code}
                       </span>
                       <span className="font-semibold text-slate-800 group-hover/item:text-blue-600 dark:text-slate-100 dark:group-hover/item:text-cyan-400 transition-colors truncate">
@@ -336,7 +364,10 @@ export function StudyProgress({ onStartStudy, onOpenStudySet, className }: Study
                   <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
                     <div
                       style={{ width: `${course.score}%` }}
-                      className={cn("h-full rounded-full bg-gradient-to-r transition-all duration-500", course.barGradient)}
+                      className={cn(
+                        "h-full rounded-full bg-gradient-to-r transition-all duration-500",
+                        course.barGradient,
+                      )}
                     />
                   </div>
                 </div>
@@ -364,7 +395,9 @@ export function StudyProgress({ onStartStudy, onOpenStudySet, className }: Study
           <div className="space-y-3 pt-1">
             <button
               type="button"
-              onClick={() => (dueSetId ? onOpenStudySet?.(dueSetId, "flashcards") : onStartStudy?.())}
+              onClick={() =>
+                dueSetId ? onOpenStudySet?.(dueSetId, "flashcards") : onStartStudy?.()
+              }
               className="flex w-full items-center justify-between p-3.5 rounded-xl bg-rose-50/70 hover:bg-rose-50 border border-rose-200/70 dark:bg-rose-950/25 dark:hover:bg-rose-950/40 dark:border-rose-900/50 transition text-left cursor-pointer group"
             >
               <div className="space-y-0.5">
@@ -383,7 +416,9 @@ export function StudyProgress({ onStartStudy, onOpenStudySet, className }: Study
 
             <button
               type="button"
-              onClick={() => (dueSetId ? onOpenStudySet?.(dueSetId, "flashcards") : onStartStudy?.())}
+              onClick={() =>
+                dueSetId ? onOpenStudySet?.(dueSetId, "flashcards") : onStartStudy?.()
+              }
               className="flex w-full items-center justify-between p-3.5 rounded-xl bg-amber-50/70 hover:bg-amber-50 border border-amber-200/70 dark:bg-amber-950/25 dark:hover:bg-amber-950/40 dark:border-amber-900/50 transition text-left cursor-pointer group"
             >
               <div className="space-y-0.5">
@@ -402,7 +437,9 @@ export function StudyProgress({ onStartStudy, onOpenStudySet, className }: Study
 
             <button
               type="button"
-              onClick={() => (weakestSet ? onOpenStudySet?.(weakestSet.id, "quiz") : onStartStudy?.())}
+              onClick={() =>
+                weakestSet ? onOpenStudySet?.(weakestSet.id, "quiz") : onStartStudy?.()
+              }
               className="flex w-full items-center justify-between p-3.5 rounded-xl bg-emerald-50/70 hover:bg-emerald-50 border border-emerald-200/70 dark:bg-emerald-950/25 dark:hover:bg-emerald-950/40 dark:border-emerald-900/50 transition text-left cursor-pointer group"
             >
               <div className="space-y-0.5">
@@ -445,14 +482,17 @@ export function StudyProgress({ onStartStudy, onOpenStudySet, className }: Study
                 : "Complete Today's Active Recall Practice"}
             </h3>
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              Maintain your {stats.studyStreakDays || 3}-day study streak, solidify weak concepts, and push your readiness index past 80%.
+              Maintain your {stats.studyStreakDays || 3}-day study streak, solidify weak concepts,
+              and push your readiness index past 80%.
             </p>
           </div>
         </div>
 
         <Button
           type="button"
-          onClick={() => (weakestSet ? onOpenStudySet?.(weakestSet.id, "flashcards") : onStartStudy?.())}
+          onClick={() =>
+            weakestSet ? onOpenStudySet?.(weakestSet.id, "flashcards") : onStartStudy?.()
+          }
           className="rounded-xl bg-slate-900 px-5 py-2.5 font-bold text-white hover:bg-slate-800 shadow-xs dark:bg-white dark:text-slate-950 dark:hover:bg-slate-100 shrink-0 cursor-pointer"
         >
           Start Practice

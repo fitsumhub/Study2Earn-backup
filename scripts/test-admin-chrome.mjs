@@ -112,9 +112,7 @@ async function getWsUrl(port) {
       const tabs = await res.json();
       const pageTarget = tabs.find(
         (t) =>
-          t.type === "page" &&
-          !t.url.startsWith("chrome-extension://") &&
-          t.webSocketDebuggerUrl,
+          t.type === "page" && !t.url.startsWith("chrome-extension://") && t.webSocketDebuggerUrl,
       );
       if (pageTarget) {
         return pageTarget.webSocketDebuggerUrl;
@@ -295,7 +293,9 @@ async function runTester() {
       const sectionTitle = await cdp.eval(`document.querySelector('h1')?.textContent || ''`);
       const hasContent = await cdp.eval(`Boolean(document.querySelector("${sec.selector}"))`);
 
-      console.log(`  ✓ Section [${sec.id.padEnd(12)}]: "${sectionTitle}" (Active: ${clicked}, Rendered: ${hasContent})`);
+      console.log(
+        `  ✓ Section [${sec.id.padEnd(12)}]: "${sectionTitle}" (Active: ${clicked}, Rendered: ${hasContent})`,
+      );
     }
 
     // ─── TEST 4: Deep Testing of AI Study Admin Section ───────────────────────
@@ -311,11 +311,16 @@ async function runTester() {
     await wait(800);
 
     // Verify all 6 AI provider cards exist
-    const providerNames = ["OpenAI", "Anthropic Claude", "DeepSeek", "Groq LPU", "Google Gemini", "Custom"];
+    const providerNames = [
+      "OpenAI",
+      "Anthropic Claude",
+      "DeepSeek",
+      "Groq LPU",
+      "Google Gemini",
+      "Custom",
+    ];
     for (const pName of providerNames) {
-      const exists = await cdp.eval(
-        `Boolean(document.body?.innerText?.includes('${pName}'))`
-      );
+      const exists = await cdp.eval(`Boolean(document.body?.innerText?.includes('${pName}'))`);
       console.log(`  ✓ Provider card for ${pName.padEnd(18)} exists: ${exists}`);
     }
 
@@ -344,7 +349,12 @@ async function runTester() {
     console.log("  ✓ API Key input handles masked input cleanly");
 
     // Test tab navigation inside AI Study
-    const aiTabs = ["Prompt & Parameters", "Live Test Sandbox", "Generation Logs", "API Keys & Providers"];
+    const aiTabs = [
+      "Prompt & Parameters",
+      "Live Test Sandbox",
+      "Generation Logs",
+      "API Keys & Providers",
+    ];
     for (const tab of aiTabs) {
       const switched = await cdp.eval(`
         (() => {

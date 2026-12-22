@@ -165,12 +165,14 @@ export function APlusProgressDashboard({
 
       <details className="rounded-xl border border-border">
         <summary className="cursor-pointer px-3 py-2 text-xs font-semibold">
-          Pipeline stages ({PIPELINE_STAGES.filter((s) => progress?.stages?.[s.id] === "done").length}/
+          Pipeline stages (
+          {PIPELINE_STAGES.filter((s) => progress?.stages?.[s.id] === "done").length}/
           {PIPELINE_STAGES.length})
         </summary>
         <ol className="grid gap-1 border-t border-border px-3 py-2 sm:grid-cols-2">
           {PIPELINE_STAGES.map((st, idx) => {
-            const state = progress?.stages?.[st.id] ?? (progress?.stage === st.id ? "running" : "pending");
+            const state =
+              progress?.stages?.[st.id] ?? (progress?.stage === st.id ? "running" : "pending");
             return (
               <li key={st.id} className="flex items-center gap-2 text-xs">
                 {state === "done" ? (

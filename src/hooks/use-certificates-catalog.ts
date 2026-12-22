@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import {
-  CERTIFICATE_TEMPLATES,
-} from "@/lib/certificate-data";
+import { CERTIFICATE_TEMPLATES } from "@/lib/certificate-data";
 import {
   calcStudyStreakAndDays,
   deriveStudyMetricsSummary,
@@ -97,10 +95,7 @@ export function useCertificatesCatalog() {
       () => setCertificatesGlobalEnabled(!readCertificatesGlobalEnabled()),
       [],
     ),
-    setGlobalEnabled: useCallback(
-      (enabled: boolean) => setCertificatesGlobalEnabled(enabled),
-      [],
-    ),
+    setGlobalEnabled: useCallback((enabled: boolean) => setCertificatesGlobalEnabled(enabled), []),
     toggleActive: useCallback((id: string) => toggleCertificateActive(id), []),
     save: useCallback((cert: ManagedCertificate) => saveCertificate(cert), []),
     remove: useCallback((id: string) => deleteCertificate(id), []),
@@ -206,9 +201,7 @@ export function useEvaluatedCertificates() {
   const summary = useMemo(() => deriveStudyMetricsSummary(metrics), [metrics]);
 
   const evaluatedCertificates: EvaluatedCertificate<ManagedCertificate>[] = useMemo(() => {
-    return activeCertificates.map((tmpl) =>
-      evaluateCertificate(tmpl, metrics, isClaimed(tmpl.id)),
-    );
+    return activeCertificates.map((tmpl) => evaluateCertificate(tmpl, metrics, isClaimed(tmpl.id)));
   }, [activeCertificates, metrics, isClaimed]);
 
   const counts = useMemo(() => {
@@ -237,6 +230,3 @@ export function useEvaluatedCertificates() {
     ...counts,
   };
 }
-
-
-

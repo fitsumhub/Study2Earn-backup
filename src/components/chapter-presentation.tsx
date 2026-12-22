@@ -195,7 +195,7 @@ export function ChapterPresentation({
               <Button
                 size="sm"
                 onClick={goNext}
-                className="gap-1.5 bg-brand-gold text-white hover:bg-brand-gold/90"
+                className="gap-1.5 bg-brand-gold text-[color:var(--accent-foreground,#0f172a)] font-semibold hover:bg-brand-gold/90"
               >
                 Next
                 <ChevronRight className="size-4" />
@@ -204,7 +204,7 @@ export function ChapterPresentation({
               <Button
                 asChild
                 size="sm"
-                className="gap-1.5 bg-brand-gold text-white hover:bg-brand-gold/90"
+                className="gap-1.5 bg-brand-gold text-[color:var(--accent-foreground,#0f172a)] font-semibold hover:bg-brand-gold/90"
                 onClick={onClose}
               >
                 <Link
@@ -518,7 +518,7 @@ function ReadySlide({
         <Button
           asChild
           size="lg"
-          className="h-14 flex-1 gap-2 bg-brand-gold text-lg font-bold text-white hover:bg-brand-gold/90 shadow-lg shadow-brand-gold/30"
+          className="h-14 flex-1 gap-2 bg-brand-gold text-lg font-bold text-[color:var(--accent-foreground,#0f172a)] hover:bg-brand-gold/90 shadow-lg shadow-brand-gold/30"
           onClick={onClose}
         >
           <Link

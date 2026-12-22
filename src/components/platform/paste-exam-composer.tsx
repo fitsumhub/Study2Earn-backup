@@ -10,6 +10,8 @@ import {
   Lock,
   Plus,
   Send,
+  Sparkles,
+  Trash2,
   X,
 } from "lucide-react";
 import { useEffect, useId, useMemo, useState, type FormEvent } from "react";
@@ -47,6 +49,16 @@ const OTHER = "__other";
 const selectCls =
   "h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 shadow-2xs outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-200 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-sky-900";
 
+const EXAM_TEXT_TEMPLATE = `Part I — Multiple Choice
+1. Write the first question here...
+   A) Option A
+   B) Option B
+   C) Option C
+   D) Option D
+
+Part II — Short Answer
+2. Write the second question here...`;
+
 /** Reusable Question-Text + optional Answer-Text editor with live formatted preview. */
 export function ExamTextFields({
   paperText,
@@ -56,6 +68,7 @@ export function ExamTextFields({
   error,
   showAnswerToggle = false,
   compact = false,
+  showHelpers = false,
 }: {
   paperText: string;
   onPaperTextChange: (next: string) => void;
@@ -64,17 +77,35 @@ export function ExamTextFields({
   error?: string;
   showAnswerToggle?: boolean;
   compact?: boolean;
+  showHelpers?: boolean;
 }) {
   const { t } = useLang();
   const uid = useId();
   const [preview, setPreview] = useState(false);
   const [showAnswers, setShowAnswers] = useState(!!answerText.trim() || !showAnswerToggle);
 
+  const trimmedLen = paperText.trim().length;
   const paperWords = useMemo(() => countWords(paperText), [paperText]);
   const paperLines = useMemo(
-    () => (paperText.trim() ? paperText.trim().split("\n").length : 0),
-    [paperText],
+    () => (trimmedLen ? paperText.trim().split("\n").length : 0),
+    [paperText, trimmedLen],
   );
+  const estPages = useMemo(
+    () => (paperWords > 0 ? Math.max(1, Math.ceil(paperWords / 260)) : 0),
+    [paperWords],
+  );
+
+  const cleanSpacing = () => {
+    const cleaned = paperText
+      .replace(/\r\n/g, "\n")
+      .split("\n")
+      .map((line) => line.replace(/[ \t]+$/g, ""))
+      .join("\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+    onPaperTextChange(cleaned);
+    toast.success("Cleaned spacing and extra blank lines.");
+  };
 
   return (
     <div className="space-y-4">
@@ -87,19 +118,49 @@ export function ExamTextFields({
               *
             </span>
           </label>
-          <div className="flex items-center gap-2">
-            {paperText.trim().length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {trimmedLen > 0 && (
               <span className="text-xs text-slate-500 dark:text-slate-400">
                 {t("exams.textStats", {
                   words: paperWords.toLocaleString(),
                   lines: paperLines.toLocaleString(),
                 })}
+                {estPages > 0 ? ` · ~${estPages}p` : ""}
               </span>
+            )}
+            {showHelpers && trimmedLen === 0 && (
+              <button
+                type="button"
+                onClick={() => onPaperTextChange(EXAM_TEXT_TEMPLATE)}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 transition hover:border-sky-300 hover:text-sky-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              >
+                <Sparkles className="size-3.5 text-sky-600" />
+                {t("submit.insertTemplate")}
+              </button>
+            )}
+            {showHelpers && trimmedLen > 0 && !preview && (
+              <>
+                <button
+                  type="button"
+                  onClick={cleanSpacing}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-600 transition hover:border-sky-300 hover:text-sky-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                >
+                  {t("submit.cleanLines")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onPaperTextChange("")}
+                  aria-label="Clear exam text"
+                  className="inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-xs text-slate-400 transition hover:text-red-600"
+                >
+                  <Trash2 className="size-3.5" />
+                </button>
+              </>
             )}
             <button
               type="button"
               onClick={() => setPreview((v) => !v)}
-              disabled={!paperText.trim()}
+              disabled={!trimmedLen}
               className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 transition hover:border-sky-300 hover:text-sky-700 disabled:opacity-45 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
             >
               {preview ? <FileText className="size-3.5" /> : <Eye className="size-3.5" />}
@@ -108,7 +169,7 @@ export function ExamTextFields({
           </div>
         </div>
 
-        {preview && paperText.trim() ? (
+        {preview && trimmedLen > 0 ? (
           <ExamTextViewer text={paperText} title={t("submit.paperTextLabel")} />
         ) : (
           <Textarea
@@ -123,13 +184,22 @@ export function ExamTextFields({
           />
         )}
 
-        {error ? (
-          <p role="alert" className="text-xs font-medium text-red-600 dark:text-red-400">
-            {error}
-          </p>
-        ) : (
-          <p className="text-xs text-slate-500 dark:text-slate-400">{t("submit.paperTextHint")}</p>
-        )}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {error ? (
+            <p role="alert" className="text-xs font-medium text-red-600 dark:text-red-400">
+              {error}
+            </p>
+          ) : (
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {t("submit.paperTextHint")}
+            </p>
+          )}
+          {showHelpers && trimmedLen > 0 && trimmedLen < 40 && (
+            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900 dark:bg-amber-950/50 dark:text-amber-200">
+              {t("submit.charsMin", { n: trimmedLen })}
+            </span>
+          )}
+        </div>
       </div>
 
       {showAnswerToggle && !showAnswers ? (

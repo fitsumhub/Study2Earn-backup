@@ -71,7 +71,11 @@ assert.equal(created.status, "pending");
 const approved = updated.map((r) => (r.id === "WD-9999" ? { ...r, status: "approved" } : r));
 writeWithdrawals(approved);
 updated = readWithdrawals();
-assert.equal(updated.find((r) => r.id === "WD-9999")?.status, "approved", "Status transitioned to approved");
+assert.equal(
+  updated.find((r) => r.id === "WD-9999")?.status,
+  "approved",
+  "Status transitioned to approved",
+);
 
 // Simulate Admin Settlement & Payment with FT Ref
 const ftRef = generateDemoTxReference("bank");

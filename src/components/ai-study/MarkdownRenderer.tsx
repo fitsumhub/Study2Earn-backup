@@ -129,10 +129,7 @@ export function MarkdownRenderer({
     }
 
     return (
-      <strong
-        key={`bold-${keyId}`}
-        className="font-semibold text-foreground"
-      >
+      <strong key={`bold-${keyId}`} className="font-semibold text-foreground">
         {renderFormattedText(trimmed)}
       </strong>
     );
@@ -253,7 +250,11 @@ export function MarkdownRenderer({
       borderAccent = "border-l-purple-600 dark:border-l-purple-400";
       bgTint = "bg-purple-50/50 dark:bg-purple-950/20";
       badgeText = "Targeted Outcomes";
-    } else if (lower.includes("comparative") || lower.includes("matrix") || lower.includes("table")) {
+    } else if (
+      lower.includes("comparative") ||
+      lower.includes("matrix") ||
+      lower.includes("table")
+    ) {
       icon = <Scale className="size-5 text-sky-600 dark:text-sky-400" />;
       borderAccent = "border-l-sky-600 dark:border-l-sky-400";
       bgTint = "bg-sky-50/50 dark:bg-sky-950/20";
@@ -268,12 +269,20 @@ export function MarkdownRenderer({
       borderAccent = "border-l-rose-600 dark:border-l-rose-400";
       bgTint = "bg-rose-50/50 dark:bg-rose-950/20";
       badgeText = "Examiner Traps";
-    } else if (lower.includes("protocol") || lower.includes("problem-solving") || lower.includes("step-by-step")) {
+    } else if (
+      lower.includes("protocol") ||
+      lower.includes("problem-solving") ||
+      lower.includes("step-by-step")
+    ) {
       icon = <Compass className="size-5 text-teal-600 dark:text-teal-400" />;
       borderAccent = "border-l-teal-600 dark:border-l-teal-400";
       bgTint = "bg-teal-50/50 dark:bg-teal-950/20";
       badgeText = "Problem Solving Protocol";
-    } else if (lower.includes("terminology") || lower.includes("definition") || lower.includes("glossary")) {
+    } else if (
+      lower.includes("terminology") ||
+      lower.includes("definition") ||
+      lower.includes("glossary")
+    ) {
       icon = <Pin className="size-5 text-cyan-600 dark:text-cyan-400" />;
       borderAccent = "border-l-cyan-600 dark:border-l-cyan-400";
       bgTint = "bg-cyan-50/50 dark:bg-cyan-950/20";
@@ -413,7 +422,10 @@ export function MarkdownRenderer({
     // Headings
     if (line.startsWith("# ")) {
       blocks.push(
-        <div key={`h1-${blockKey++}`} className="mt-2 mb-5 border-b border-border pb-3 scroll-mt-36">
+        <div
+          key={`h1-${blockKey++}`}
+          className="mt-2 mb-5 border-b border-border pb-3 scroll-mt-36"
+        >
           <h1 className="font-serif text-2xl sm:text-3xl font-bold tracking-tight text-foreground leading-tight">
             {renderFormattedText(line.slice(2))}
           </h1>
@@ -458,29 +470,47 @@ export function MarkdownRenderer({
       const bText = line.slice(2);
       const lower = bText.toLowerCase();
 
-      const isTip = lower.includes("exam tip") || lower.includes("high-yield") || bText.includes("🎯");
-      const isWarn = lower.includes("trap") || lower.includes("warning") || lower.includes("pitfall") || bText.includes("⚠️");
-      const isTakeaway = lower.includes("takeaway") || lower.includes("core takeaway") || bText.includes("💡");
-      const isFormula = lower.includes("calculation") || lower.includes("shortcut") || bText.includes("⚡");
+      const isTip =
+        lower.includes("exam tip") || lower.includes("high-yield") || bText.includes("🎯");
+      const isWarn =
+        lower.includes("trap") ||
+        lower.includes("warning") ||
+        lower.includes("pitfall") ||
+        bText.includes("⚠️");
+      const isTakeaway =
+        lower.includes("takeaway") || lower.includes("core takeaway") || bText.includes("💡");
+      const isFormula =
+        lower.includes("calculation") || lower.includes("shortcut") || bText.includes("⚡");
 
-      let cardStyle = "border-l-4 border-indigo-500 bg-indigo-50/70 text-indigo-950 dark:bg-indigo-950/30 dark:text-indigo-200 border border-indigo-200/60 dark:border-indigo-900/40";
-      let headerIcon = <Lightbulb className="size-4 text-indigo-600 dark:text-indigo-400 shrink-0" />;
+      let cardStyle =
+        "border-l-4 border-indigo-500 bg-indigo-50/70 text-indigo-950 dark:bg-indigo-950/30 dark:text-indigo-200 border border-indigo-200/60 dark:border-indigo-900/40";
+      let headerIcon = (
+        <Lightbulb className="size-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+      );
       let headerLabel = "Key Note";
 
       if (isTakeaway) {
-        cardStyle = "border-l-4 border-emerald-500 bg-emerald-50/80 text-emerald-950 dark:bg-emerald-950/30 dark:text-emerald-200 border border-emerald-200/80 dark:border-emerald-900/40";
-        headerIcon = <Sparkles className="size-4 text-emerald-600 dark:text-emerald-400 shrink-0" />;
+        cardStyle =
+          "border-l-4 border-emerald-500 bg-emerald-50/80 text-emerald-950 dark:bg-emerald-950/30 dark:text-emerald-200 border border-emerald-200/80 dark:border-emerald-900/40";
+        headerIcon = (
+          <Sparkles className="size-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+        );
         headerLabel = "Core Theoretical Takeaway";
       } else if (isTip) {
-        cardStyle = "border-l-4 border-indigo-600 bg-indigo-50/80 text-indigo-950 dark:bg-indigo-950/40 dark:text-indigo-200 border border-indigo-200/80 dark:border-indigo-900/50";
-        headerIcon = <GraduationCap className="size-4 text-indigo-600 dark:text-indigo-400 shrink-0" />;
+        cardStyle =
+          "border-l-4 border-indigo-600 bg-indigo-50/80 text-indigo-950 dark:bg-indigo-950/40 dark:text-indigo-200 border border-indigo-200/80 dark:border-indigo-900/50";
+        headerIcon = (
+          <GraduationCap className="size-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+        );
         headerLabel = "High-Yield University Exam Tip";
       } else if (isWarn) {
-        cardStyle = "border-l-4 border-rose-500 bg-rose-50/80 text-rose-950 dark:bg-rose-950/30 dark:text-rose-200 border border-rose-200/80 dark:border-rose-900/40";
+        cardStyle =
+          "border-l-4 border-rose-500 bg-rose-50/80 text-rose-950 dark:bg-rose-950/30 dark:text-rose-200 border border-rose-200/80 dark:border-rose-900/40";
         headerIcon = <AlertTriangle className="size-4 text-rose-600 dark:text-rose-400 shrink-0" />;
         headerLabel = "Crucial Examiner Trap to Avoid";
       } else if (isFormula) {
-        cardStyle = "border-l-4 border-amber-500 bg-amber-50/80 text-amber-950 dark:bg-amber-950/30 dark:text-amber-200 border border-amber-200/80 dark:border-amber-900/40";
+        cardStyle =
+          "border-l-4 border-amber-500 bg-amber-50/80 text-amber-950 dark:bg-amber-950/30 dark:text-amber-200 border border-amber-200/80 dark:border-amber-900/40";
         headerIcon = <Zap className="size-4 text-amber-600 dark:text-amber-400 shrink-0" />;
         headerLabel = "Calculation Shortcut & Method";
       }
@@ -507,10 +537,7 @@ export function MarkdownRenderer({
     // Horizontal Rule
     if (line.trim() === "---" || line.trim() === "***") {
       blocks.push(
-        <hr
-          key={`hr-${blockKey++}`}
-          className="my-8 border-slate-200/90 dark:border-slate-800"
-        />,
+        <hr key={`hr-${blockKey++}`} className="my-8 border-slate-200/90 dark:border-slate-800" />,
       );
       i++;
       continue;
@@ -595,14 +622,10 @@ export function MarkdownRenderer({
           <span
             className={cn(
               "mt-2 size-1.5 shrink-0 rounded-full",
-              isBoldStart
-                ? "bg-sky-600 dark:bg-sky-400"
-                : "bg-slate-400 dark:bg-slate-500",
+              isBoldStart ? "bg-sky-600 dark:bg-sky-400" : "bg-slate-400 dark:bg-slate-500",
             )}
           />
-          <div className="min-w-0 flex-1">
-            {renderFormattedText(itemContent)}
-          </div>
+          <div className="min-w-0 flex-1">{renderFormattedText(itemContent)}</div>
         </div>,
       );
       i++;
@@ -623,9 +646,7 @@ export function MarkdownRenderer({
           <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border border-sky-500/25 bg-sky-500/10 text-[11px] font-semibold tabular-nums text-sky-700 dark:text-sky-300">
             {orderedMatch[1]}
           </span>
-          <div className="min-w-0 flex-1">
-            {renderFormattedText(orderedMatch[2])}
-          </div>
+          <div className="min-w-0 flex-1">{renderFormattedText(orderedMatch[2])}</div>
         </div>,
       );
       i++;

@@ -29,7 +29,9 @@ globalThis.localStorage = {
   clear: () => storage.clear(),
 };
 globalThis.Event = class Event {
-  constructor(type) { this.type = type; }
+  constructor(type) {
+    this.type = type;
+  }
 };
 
 import { calculateFlashcardLimit } from "../src/components/ai-study/text-extraction.ts";
@@ -105,7 +107,10 @@ runTest("UploadMaterial.tsx contains NO demo banner or demo buttons", () => {
   );
   assert.ok(!content.includes("Try Demo Study Set"), "Must not contain 'Try Demo Study Set'");
   assert.ok(!content.includes("Demo Set Banner"), "Must not contain 'Demo Set Banner'");
-  assert.ok(content.includes("Powered by Google Gemini 2.5 Flash"), "Contains official Gemini AI banner");
+  assert.ok(
+    content.includes("Powered by Google Gemini 2.5 Flash"),
+    "Contains official Gemini AI banner",
+  );
 });
 
 runTest("UploadStep.tsx contains NO demo banner or demo mode text", () => {
@@ -114,9 +119,15 @@ runTest("UploadStep.tsx contains NO demo banner or demo mode text", () => {
     "utf-8",
   );
   assert.ok(!content.includes("Try Demo Study Set"), "Must not contain 'Try Demo Study Set'");
-  assert.ok(!content.includes("Ready-Made Demo Banner"), "Must not contain 'Ready-Made Demo Banner'");
+  assert.ok(
+    !content.includes("Ready-Made Demo Banner"),
+    "Must not contain 'Ready-Made Demo Banner'",
+  );
   assert.ok(!content.includes("Demo mode ready"), "Must not contain 'Demo mode ready'");
-  assert.ok(content.includes("Curriculum Engine Active"), "Contains Curriculum Engine Active status");
+  assert.ok(
+    content.includes("Curriculum Engine Active"),
+    "Contains Curriculum Engine Active status",
+  );
 });
 
 runTest("SourceBadge.tsx displays Curriculum Standard instead of Demo", () => {
@@ -125,7 +136,10 @@ runTest("SourceBadge.tsx displays Curriculum Standard instead of Demo", () => {
     "utf-8",
   );
   assert.ok(!content.includes("Demo question bank"), "Must not say 'Demo question bank'");
-  assert.ok(content.includes("Curriculum Standard Engine"), "Must label as Curriculum Standard Engine");
+  assert.ok(
+    content.includes("Curriculum Standard Engine"),
+    "Must label as Curriculum Standard Engine",
+  );
   assert.ok(content.includes("Google Gemini AI"), "Must label as Google Gemini AI");
 });
 
@@ -135,7 +149,10 @@ runTest("ResultsStep.tsx retake button does not reference demo questions", () =>
     "utf-8",
   );
   assert.ok(!content.includes("demo questions"), "Must not mention demo questions");
-  assert.ok(content.includes("curriculum-aligned exit exam questions"), "Mentions curriculum questions");
+  assert.ok(
+    content.includes("curriculum-aligned exit exam questions"),
+    "Mentions curriculum questions",
+  );
 });
 
 runTest("use-ai-study-flow.ts contains NO demo toast warnings", () => {
@@ -143,9 +160,18 @@ runTest("use-ai-study-flow.ts contains NO demo toast warnings", () => {
     path.resolve(process.cwd(), "src/hooks/use-ai-study-flow.ts"),
     "utf-8",
   );
-  assert.ok(!content.includes("Using demo question bank"), "Must not display 'Using demo question bank'");
-  assert.ok(!content.includes("showing demo questions instead"), "Must not say 'showing demo questions instead'");
-  assert.ok(content.includes("Curriculum Standard Engine Active"), "Informs user of curriculum engine");
+  assert.ok(
+    !content.includes("Using demo question bank"),
+    "Must not display 'Using demo question bank'",
+  );
+  assert.ok(
+    !content.includes("showing demo questions instead"),
+    "Must not say 'showing demo questions instead'",
+  );
+  assert.ok(
+    content.includes("Curriculum Standard Engine Active"),
+    "Informs user of curriculum engine",
+  );
 });
 
 // -------------------------------------------------------------
@@ -182,7 +208,10 @@ await runAsyncTest("runCompleteStudySetGeneration guarantees at least 10 flashca
     pageCount: 1,
   });
   assert.equal(res.ok, true);
-  assert.ok(res.data.flashcards.length >= 10, `Expected >= 10 flashcards, got ${res.data.flashcards.length}`);
+  assert.ok(
+    res.data.flashcards.length >= 10,
+    `Expected >= 10 flashcards, got ${res.data.flashcards.length}`,
+  );
 });
 
 await runAsyncTest("runMoreFlashcardsGeneration guarantees at least 10 flashcards", async () => {
@@ -204,22 +233,31 @@ runTest("QUESTION_COUNT_OPTIONS matches strictly [5, 10, 20, 25]", () => {
 });
 
 for (const count of [5, 10, 20, 25]) {
-  await runAsyncTest(`runMoreQuizGeneration generates exactly ${count} MCQs with full rationales`, async () => {
-    const res = await runMoreQuizGeneration({
-      topic: "Network Security: Symmetric and Asymmetric Cryptography",
-      count,
-      difficulty: "medium",
-    });
-    assert.equal(res.ok, true);
-    assert.equal(res.data.length, count, `Must return exactly ${count} questions`);
-    res.data.forEach((q, idx) => {
-      assert.ok(q.question && q.question.length > 10, `Question ${idx} prompt is valid`);
-      assert.equal(q.options.length, 4, `Question ${idx} has 4 options`);
-      assert.ok(q.correctIndex >= 0 && q.correctIndex <= 3, `Question ${idx} correctIndex in range`);
-      assert.ok(q.explanation && q.explanation.length > 5, `Question ${idx} explanation is valid`);
-      assert.ok(q.topic, `Question ${idx} topic is valid`);
-    });
-  });
+  await runAsyncTest(
+    `runMoreQuizGeneration generates exactly ${count} MCQs with full rationales`,
+    async () => {
+      const res = await runMoreQuizGeneration({
+        topic: "Network Security: Symmetric and Asymmetric Cryptography",
+        count,
+        difficulty: "medium",
+      });
+      assert.equal(res.ok, true);
+      assert.equal(res.data.length, count, `Must return exactly ${count} questions`);
+      res.data.forEach((q, idx) => {
+        assert.ok(q.question && q.question.length > 10, `Question ${idx} prompt is valid`);
+        assert.equal(q.options.length, 4, `Question ${idx} has 4 options`);
+        assert.ok(
+          q.correctIndex >= 0 && q.correctIndex <= 3,
+          `Question ${idx} correctIndex in range`,
+        );
+        assert.ok(
+          q.explanation && q.explanation.length > 5,
+          `Question ${idx} explanation is valid`,
+        );
+        assert.ok(q.topic, `Question ${idx} topic is valid`);
+      });
+    },
+  );
 }
 
 // -------------------------------------------------------------
@@ -306,13 +344,15 @@ runTest("Initializes complete study sets with all 8 learning modules", () => {
 await runAsyncTest("Evaluates student written test with rubric criteria", async () => {
   const evalRes = await runWrittenAnswerEvaluation({
     prompt: "State and explain Ohm's Law and its mathematical relationship.",
-    modelAnswer: "Ohm's Law states that current (I) is directly proportional to voltage (V) and inversely proportional to resistance (R): I = V/R.",
+    modelAnswer:
+      "Ohm's Law states that current (I) is directly proportional to voltage (V) and inversely proportional to resistance (R): I = V/R.",
     keyRubricPoints: [
       "Mentions direct proportionality between voltage and current",
       "Mentions inverse proportionality to resistance",
       "Provides governing formula I = V/R or V = IR",
     ],
-    userAnswer: "Ohm's Law means voltage equals current times resistance, so V = IR. When voltage increases, current increases proportionally.",
+    userAnswer:
+      "Ohm's Law means voltage equals current times resistance, so V = IR. When voltage increases, current increases proportionally.",
   });
 
   assert.ok(typeof evalRes.scorePct === "number", "Score is a number");
@@ -342,13 +382,14 @@ runTest("Recalculates user progress & mastery score on student activity", () => 
 console.log("\n\x1b[1m[SUITE 6] JSON Resilience & Error Recovery\x1b[0m");
 
 runTest("Extracts JSON wrapped in markdown code fences", () => {
-  const raw = "```json\n{\n  \"status\": \"success\",\n  \"items\": [1, 2, 3]\n}\n```";
+  const raw = '```json\n{\n  "status": "success",\n  "items": [1, 2, 3]\n}\n```';
   const parsed = safeParseJson(raw);
   assert.deepEqual(parsed, { status: "success", items: [1, 2, 3] });
 });
 
 runTest("Repairs unclosed brackets in truncated LLM responses", () => {
-  const truncated = '{"title": "Mechanics", "flashcards": [{"front": "What is mass?", "back": "Scalar measure of inertia"}';
+  const truncated =
+    '{"title": "Mechanics", "flashcards": [{"front": "What is mass?", "back": "Scalar measure of inertia"}';
   const parsed = safeParseJson(truncated);
   assert.ok(parsed, "Should recover truncated JSON");
   assert.equal(parsed.title, "Mechanics");

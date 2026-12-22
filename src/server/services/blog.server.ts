@@ -3,7 +3,7 @@
  * to their own author / an editor previewing a draft. Numbers (views, comments, …) are real
  * counters; nothing here fabricates popularity.
  */
-import { roleCan } from "../../lib/platform/constants";
+import { roleCan, type ReactionKind } from "../../lib/platform/constants";
 import type {
   ArticleCardDto,
   ArticleDetailDto,
@@ -15,7 +15,7 @@ import type {
   TagDto,
 } from "../../lib/platform/types";
 import type { Ctx } from "../auth/ctx.server";
-import { q, q1, run } from "../db/client.server";
+import { q, q1, run, type Row } from "../db/client.server";
 import { tocFromHtml } from "../html/sanitize.server";
 import { maybePromoteScheduled } from "./articles.server";
 import { cached } from "./cache.server";
@@ -37,13 +37,18 @@ const CARD_FROM = `from articles a
   left join authors au on au.id = a.author_id
   left join files f on f.id = a.cover_file_id`;
 
-type CardRow = Record<string, any>;
+type CardRow = Row;
 
 const iso = (d: unknown) => (d ? new Date(d as string).toISOString() : null);
 
 export function mapCard(r: CardRow): ArticleCardDto {
   const cover = r.cover_file_id
-    ? { url: `/api/files/${r.cover_file_id}`, alt: r.cover_alt ?? r.title, width: r.cover_w ?? null, height: r.cover_h ?? null }
+    ? {
+        url: `/api/files/${r.cover_file_id}`,
+        alt: r.cover_alt ?? r.title,
+        width: r.cover_w ?? null,
+        height: r.cover_h ?? null,
+      }
     : r.cover_url
       ? { url: r.cover_url as string, alt: r.cover_alt ?? r.title, width: null, height: null }
       : null;
@@ -56,8 +61,18 @@ export function mapCard(r: CardRow): ArticleCardDto {
     excerpt: r.excerpt,
     excerptAm: r.excerpt_am,
     cover,
-    category: r.cat_slug ? { slug: r.cat_slug, name: r.cat_name, nameAm: r.cat_name_am, color: r.cat_color } : null,
-    author: r.au_slug ? { slug: r.au_slug, name: r.au_name, nameAm: r.au_name_am, avatarUrl: r.au_avatar, title: r.au_title } : null,
+    category: r.cat_slug
+      ? { slug: r.cat_slug, name: r.cat_name, nameAm: r.cat_name_am, color: r.cat_color }
+      : null,
+    author: r.au_slug
+      ? {
+          slug: r.au_slug,
+          name: r.au_name,
+          nameAm: r.au_name_am,
+          avatarUrl: r.au_avatar,
+          title: r.au_title,
+        }
+      : null,
     publishedAt: iso(r.published_at),
     updatedAt: iso(r.updated_at)!,
     readingMinutes: r.reading_minutes,
@@ -67,7 +82,9 @@ export function mapCard(r: CardRow): ArticleCardDto {
     bookmarkCount: r.bookmark_count,
     featured: r.featured,
     sponsorName: r.sponsor_name,
-    scholarshipDeadline: r.scholarship_deadline ? String(r.scholarship_deadline).slice(0, 10) : null,
+    scholarshipDeadline: r.scholarship_deadline
+      ? String(r.scholarship_deadline).slice(0, 10)
+      : null,
     hasAmharic: !!r.has_am,
   };
 }
@@ -77,7 +94,10 @@ const score = `(a.view_count + a.reaction_count * 3 + a.comment_count * 2 + a.bo
 /** Public cards for specific articles (a student's saved / recent lists). Unpublished ones are simply absent. */
 export async function articleCardsByIds(ids: string[]): Promise<Map<string, ArticleCardDto>> {
   if (!ids.length) return new Map();
-  const rows = await q<CardRow>(`select ${CARD_COLS} ${CARD_FROM} where ${PUBLIC} and a.id = any($1::uuid[])`, [ids]);
+  const rows = await q<CardRow>(
+    `select ${CARD_COLS} ${CARD_FROM} where ${PUBLIC} and a.id = any($1::uuid[])`,
+    [ids],
+  );
   return new Map(rows.map((r) => [r.id as string, mapCard(r)]));
 }
 
@@ -85,13 +105,20 @@ export async function articleCardsByIds(ids: string[]): Promise<Map<string, Arti
 
 export async function listCategories(): Promise<CategoryDto[]> {
   return cached("blog:categories", 60_000, async () => {
-    const rows = await q<Record<string, any>>(
+    const rows = await q<Row>(
       `select c.id, c.slug, c.name, c.name_am, c.description, c.description_am, c.color,
               (select count(*)::int from articles a where a.category_id = c.id and ${PUBLIC}) as count
          from categories c where c.is_active order by c.sort_order, c.name`,
     );
     return rows.map((r) => ({
-      id: r.id, slug: r.slug, name: r.name, nameAm: r.name_am, description: r.description, descriptionAm: r.description_am, color: r.color, count: r.count,
+      id: r.id,
+      slug: r.slug,
+      name: r.name,
+      nameAm: r.name_am,
+      description: r.description,
+      descriptionAm: r.description_am,
+      color: r.color,
+      count: r.count,
     }));
   });
 }
@@ -102,7 +129,7 @@ export async function getCategory(slug: string): Promise<CategoryDto | null> {
 
 export async function listTags(limit = 24): Promise<TagDto[]> {
   return cached(`blog:tags:${limit}`, 60_000, async () => {
-    const rows = await q<Record<string, any>>(
+    const rows = await q<Row>(
       `select t.slug, t.name, t.name_am, count(*)::int as count
          from tags t join article_tags x on x.tag_id = t.id join articles a on a.id = x.article_id and ${PUBLIC}
         group by t.id order by count desc, t.name limit $1`,
@@ -113,7 +140,7 @@ export async function listTags(limit = 24): Promise<TagDto[]> {
 }
 
 export async function getTag(slug: string): Promise<TagDto | null> {
-  const r = await q1<Record<string, any>>(
+  const r = await q1<Row>(
     `select t.slug, t.name, t.name_am, (select count(*)::int from article_tags x join articles a on a.id = x.article_id and ${PUBLIC} where x.tag_id = t.id) as count
        from tags t where t.slug = $1`,
     [slug],
@@ -124,18 +151,33 @@ export async function getTag(slug: string): Promise<TagDto | null> {
 const AUTHOR_COLS = `au.id, au.slug, au.name, au.name_am, au.title, au.bio, au.bio_am, au.avatar_url, au.website, au.telegram, au.twitter,
   (select count(*)::int from articles a where a.author_id = au.id and ${PUBLIC}) as article_count`;
 
-const mapAuthor = (r: Record<string, any>): AuthorDto => ({
-  id: r.id, slug: r.slug, name: r.name, nameAm: r.name_am, title: r.title, bio: r.bio, bioAm: r.bio_am, avatarUrl: r.avatar_url,
-  website: r.website, telegram: r.telegram, twitter: r.twitter, articleCount: r.article_count,
+const mapAuthor = (r: Row): AuthorDto => ({
+  id: r.id,
+  slug: r.slug,
+  name: r.name,
+  nameAm: r.name_am,
+  title: r.title,
+  bio: r.bio,
+  bioAm: r.bio_am,
+  avatarUrl: r.avatar_url,
+  website: r.website,
+  telegram: r.telegram,
+  twitter: r.twitter,
+  articleCount: r.article_count,
 });
 
 export async function getAuthor(slug: string): Promise<AuthorDto | null> {
-  const r = await q1<Record<string, any>>(`select ${AUTHOR_COLS} from authors au where au.slug = $1 and au.is_active`, [slug]);
+  const r = await q1<Row>(
+    `select ${AUTHOR_COLS} from authors au where au.slug = $1 and au.is_active`,
+    [slug],
+  );
   return r ? mapAuthor(r) : null;
 }
 
 export async function listAuthors(): Promise<AuthorDto[]> {
-  const rows = await q<Record<string, any>>(`select ${AUTHOR_COLS} from authors au where au.is_active order by article_count desc, au.name`);
+  const rows = await q<Row>(
+    `select ${AUTHOR_COLS} from authors au where au.is_active order by article_count desc, au.name`,
+  );
   return rows.filter((r) => r.article_count > 0).map(mapAuthor);
 }
 
@@ -165,19 +207,39 @@ export async function listArticles(opts: ArticleListOpts = {}): Promise<Paged<Ar
   if (opts.category) add("c.slug = ?", opts.category);
   if (opts.author) add("au.slug = ?", opts.author);
   if (opts.kind) add("a.kind = ?", opts.kind);
-  if (opts.tag) add("exists (select 1 from article_tags x join tags t on t.id = x.tag_id where x.article_id = a.id and t.slug = ?)", opts.tag);
+  if (opts.tag)
+    add(
+      "exists (select 1 from article_tags x join tags t on t.id = x.tag_id where x.article_id = a.id and t.slug = ?)",
+      opts.tag,
+    );
   if (opts.q?.trim()) {
-    add("(a.title ilike ? or a.excerpt ilike ? or coalesce(a.title_am, '') ilike ?)", `%${opts.q.trim().replace(/[%_]/g, " ")}%`);
+    add(
+      "(a.title ilike ? or a.excerpt ilike ? or coalesce(a.title_am, '') ilike ?)",
+      `%${opts.q.trim().replace(/[%_]/g, " ")}%`,
+    );
   }
   const order =
-    opts.sort === "popular" ? `${score} desc, a.published_at desc` : opts.sort === "oldest" ? "a.published_at asc" : "a.published_at desc";
+    opts.sort === "popular"
+      ? `${score} desc, a.published_at desc`
+      : opts.sort === "oldest"
+        ? "a.published_at asc"
+        : "a.published_at desc";
   const w = where.join(" and ");
-  const total = (await q1<{ n: number }>(`select count(*)::int as n ${CARD_FROM} where ${w}`, params))!.n;
+  const total = (await q1<{ n: number }>(
+    `select count(*)::int as n ${CARD_FROM} where ${w}`,
+    params,
+  ))!.n;
   const rows = await q<CardRow>(
     `select ${CARD_COLS} ${CARD_FROM} where ${w} order by ${order} limit ${pageSize} offset ${(page - 1) * pageSize}`,
     params,
   );
-  return { items: rows.map(mapCard), total, page, pageSize, pageCount: Math.max(1, Math.ceil(total / pageSize)) };
+  return {
+    items: rows.map(mapCard),
+    total,
+    page,
+    pageSize,
+    pageCount: Math.max(1, Math.ceil(total / pageSize)),
+  };
 }
 
 export async function getBlogHome(): Promise<BlogHomeDto> {
@@ -222,7 +284,11 @@ export async function getBlogHome(): Promise<BlogHomeDto> {
       categories,
       tags: await listTags(12),
       scholarships: scholarshipRows.map(mapCard),
-      stats: { articles: stats?.articles ?? 0, categories: categories.filter((c) => c.count > 0).length, authors: stats?.authors ?? 0 },
+      stats: {
+        articles: stats?.articles ?? 0,
+        categories: categories.filter((c) => c.count > 0).length,
+        authors: stats?.authors ?? 0,
+      },
     };
   });
 }
@@ -233,7 +299,9 @@ export type ArticleLookup = { article: ArticleDetailDto } | { redirect: string }
 
 export async function getArticle(ctx: Ctx, slug: string): Promise<ArticleLookup> {
   await maybePromoteScheduled();
-  const clean = String(slug ?? "").toLowerCase().slice(0, 120);
+  const clean = String(slug ?? "")
+    .toLowerCase()
+    .slice(0, 120);
   const row = await q1<CardRow>(
     `select ${CARD_COLS}, a.status, a.created_by, a.content_html, a.content_html_am, a.category_id, a.author_id, a.revision,
             a.sponsor_url, a.sponsor_disclosure, a.scholarship_url, a.seo_title, a.seo_description, a.canonical_url, a.noindex
@@ -246,7 +314,9 @@ export async function getArticle(ctx: Ctx, slug: string): Promise<ArticleLookup>
       [`/blog/${clean}`],
     );
     if (red) {
-      void run(`update redirects set hits = hits + 1, last_hit_at = now() where id = $1`, [red.id]).catch(() => {});
+      void run(`update redirects set hits = hits + 1, last_hit_at = now() where id = $1`, [
+        red.id,
+      ]).catch(() => {});
       return { redirect: red.to_path };
     }
     return null;
@@ -256,7 +326,7 @@ export async function getArticle(ctx: Ctx, slug: string): Promise<ArticleLookup>
   const mayPreview = !!user && (roleCan(user.role, "article.manage") || row.created_by === user.id);
   if (!isLive && !mayPreview) return null;
 
-  const tagRows = await q<Record<string, any>>(
+  const tagRows = await q<Row>(
     `select t.id, t.slug, t.name, t.name_am from article_tags x join tags t on t.id = x.tag_id where x.article_id = $1 order by t.name`,
     [row.id],
   );
@@ -270,7 +340,8 @@ export async function getArticle(ctx: Ctx, slug: string): Promise<ArticleLookup>
     [row.id, tagIds, row.category_id],
   );
 
-  const mini = (r: Record<string, any> | null): ArticleMini | null => (r ? { slug: r.slug, title: r.title, titleAm: r.title_am } : null);
+  const mini = (r: Row | null): ArticleMini | null =>
+    r ? { slug: r.slug, title: r.title, titleAm: r.title_am } : null;
   const prev = isLive
     ? await q1(
         `select slug, title, title_am from articles a where ${PUBLIC} and a.published_at < $1 and ($2::uuid is null or a.category_id = $2) order by a.published_at desc limit 1`,
@@ -287,15 +358,24 @@ export async function getArticle(ctx: Ctx, slug: string): Promise<ArticleLookup>
   let viewer: ArticleDetailDto["viewer"] = null;
   if (user) {
     const [bm, rx, hist] = await Promise.all([
-      q1(`select 1 as x from bookmarks where user_id = $1 and entity_type = 'article' and entity_id = $2`, [user.id, row.id]),
-      q1<{ kind: any }>(`select kind from reactions where user_id = $1 and entity_type = 'article' and entity_id = $2`, [user.id, row.id]),
-      q1<{ progress: number }>(`select progress from reading_history where user_id = $1 and entity_type = 'article' and entity_id = $2`, [user.id, row.id]),
+      q1(
+        `select 1 as x from bookmarks where user_id = $1 and entity_type = 'article' and entity_id = $2`,
+        [user.id, row.id],
+      ),
+      q1<{ kind: ReactionKind }>(
+        `select kind from reactions where user_id = $1 and entity_type = 'article' and entity_id = $2`,
+        [user.id, row.id],
+      ),
+      q1<{ progress: number }>(
+        `select progress from reading_history where user_id = $1 and entity_type = 'article' and entity_id = $2`,
+        [user.id, row.id],
+      ),
     ]);
     viewer = { bookmarked: !!bm, reaction: rx?.kind ?? null, progress: hist?.progress ?? 0 };
   }
 
   const authorFull = row.author_id
-    ? await q1<Record<string, any>>(`select ${AUTHOR_COLS} from authors au where au.id = $1`, [row.author_id])
+    ? await q1<Row>(`select ${AUTHOR_COLS} from authors au where au.id = $1`, [row.author_id])
     : null;
   const card = mapCard(row);
   const comments = await getSetting("comments.policy");
@@ -310,8 +390,13 @@ export async function getArticle(ctx: Ctx, slug: string): Promise<ArticleLookup>
       tocAm: row.content_html_am ? tocFromHtml(row.content_html_am) : [],
       tags: tagRows.map((t) => ({ slug: t.slug, name: t.name, nameAm: t.name_am })),
       authorFull: authorFull ? mapAuthor(authorFull) : null,
-      sponsor: row.sponsor_name ? { name: row.sponsor_name, url: row.sponsor_url, disclosure: row.sponsor_disclosure } : null,
-      scholarship: row.kind === "scholarship" ? { deadline: card.scholarshipDeadline, url: row.scholarship_url } : null,
+      sponsor: row.sponsor_name
+        ? { name: row.sponsor_name, url: row.sponsor_url, disclosure: row.sponsor_disclosure }
+        : null,
+      scholarship:
+        row.kind === "scholarship"
+          ? { deadline: card.scholarshipDeadline, url: row.scholarship_url }
+          : null,
       seo: {
         title: row.seo_title || row.title,
         description: String(description).slice(0, 170),
@@ -339,9 +424,17 @@ export async function recordArticleView(
   input: { visitor?: string | null; referrer?: string | null; lang?: string | null } = {},
 ): Promise<{ counted: boolean }> {
   if (isBot(ctx.userAgent)) return { counted: false };
-  const a = await q1<{ slug: string }>(`select slug from articles a where a.id = $1 and ${PUBLIC}`, [articleId]);
+  const a = await q1<{ slug: string }>(
+    `select slug from articles a where a.id = $1 and ${PUBLIC}`,
+    [articleId],
+  );
   if (!a) return { counted: false };
-  const counted = await recordPageView(ctx, { entityType: "article", entityId: articleId, path: `/blog/${a.slug}`, ...input });
+  const counted = await recordPageView(ctx, {
+    entityType: "article",
+    entityId: articleId,
+    path: `/blog/${a.slug}`,
+    ...input,
+  });
   if (!counted) return { counted: false };
   await run(`update articles set view_count = view_count + 1 where id = $1`, [articleId]);
   if (ctx.user) {

@@ -9,6 +9,7 @@ import {
   BUILTIN_THEMES,
   CLASSIC,
   CLASSIC_SLUG,
+  DEFAULT_THEME_SLUG,
 } from "../../lib/theme/builtin-themes";
 import { diffConfig, fingerprint, mergeConfig } from "../../lib/theme/engine";
 import { resolveTheme, validateRule } from "../../lib/theme/schedule";
@@ -17,6 +18,7 @@ import type {
   PublicTheme,
   ResolvedTheme,
   ScheduleRule,
+  ThemeChoiceSettings,
   ThemeEvent,
   ThemeEventKind,
   ThemeOverrides,
@@ -29,13 +31,19 @@ import { audit } from "./audit.server";
 
 const ACTIVE_KEY = "appearance.theme";
 const EFFECTIVE_KEY = "appearance.effective";
+const CHOICE_KEY = "appearance.choice";
 const MAX_CUSTOM_THEMES = 40;
 const MAX_SCHEDULES = 100;
 
 // A short cache: theme lookups happen on every page view. Writes clear it at once on this
 // instance; other instances catch up within a few seconds.
 const TTL_MS = 5_000;
-type Snapshot = { themes: ThemeRecord[]; activation: ActivationState; schedules: ThemeSchedule[] };
+type Snapshot = {
+  themes: ThemeRecord[];
+  activation: ActivationState;
+  schedules: ThemeSchedule[];
+  choice: ThemeChoiceSettings;
+};
 type G = typeof globalThis & {
   __s2eThemes?: { at: number; data: Promise<Snapshot> };
   /** The schedule state this instance last saw recorded, so most requests skip that query. */
@@ -113,9 +121,21 @@ async function readActivation(): Promise<ActivationState> {
     [ACTIVE_KEY],
   );
   return {
-    slug: typeof row?.value?.slug === "string" ? row.value.slug : CLASSIC_SLUG,
+    slug: typeof row?.value?.slug === "string" ? row.value.slug : DEFAULT_THEME_SLUG,
     activatedAt: row?.value?.activatedAt ?? null,
     activatedBy: row?.value?.activatedBy ?? null,
+  };
+}
+
+async function readChoice(): Promise<ThemeChoiceSettings> {
+  const row = await q1<{ value: Partial<ThemeChoiceSettings> }>(
+    `select value from site_settings where key = $1`,
+    [CHOICE_KEY],
+  );
+  const slugs = row?.value?.slugs;
+  return {
+    slugs: Array.isArray(slugs) ? slugs.filter((s) => typeof s === "string") : [],
+    scheduleOverrides: row?.value?.scheduleOverrides !== false,
   };
 }
 
@@ -152,12 +172,8 @@ async function loadSchedules(): Promise<ThemeSchedule[]> {
 function snapshot(): Promise<Snapshot> {
   const hit = g.__s2eThemes;
   if (hit && Date.now() - hit.at < TTL_MS) return hit.data;
-  const data = Promise.all([loadThemes(), readActivation(), loadSchedules()]).then(
-    ([themes, activation, schedules]) => ({
-      themes,
-      activation,
-      schedules,
-    }),
+  const data = Promise.all([loadThemes(), readActivation(), loadSchedules(), readChoice()]).then(
+    ([themes, activation, schedules, choice]) => ({ themes, activation, schedules, choice }),
   );
   g.__s2eThemes = { at: Date.now(), data };
   data.catch(() => clearThemeCache()); // never cache a failure
@@ -254,25 +270,45 @@ async function noteTransition(s: Snapshot, resolved: ResolvedTheme, now: number)
   g.__s2eThemeSeen = { key, at: Date.now() };
 }
 
-function toPublic(s: Snapshot, resolved: ResolvedTheme): PublicTheme {
-  const theme =
+function toPublic(s: Snapshot, resolved: ResolvedTheme, picked?: string | null): PublicTheme {
+  const platform =
     s.themes.find((t) => t.slug === resolved.slug) ??
     s.themes.find((t) => t.slug === CLASSIC_SLUG)!;
-  const until = resolved.occurrence?.end ?? null;
+  const offered = s.themes.filter((t) => t.enabled && s.choice.slugs.includes(t.slug));
+  const locked = resolved.source === "schedule" && s.choice.scheduleOverrides;
+  const mine = locked ? undefined : offered.find((t) => t.slug === picked);
+  const theme = mine ?? platform;
+  const until = mine ? null : (resolved.occurrence?.end ?? null);
+  const choices = offered.map((t) => ({
+    slug: t.slug,
+    name: t.name,
+    nameAm: t.nameAm,
+    swatches: [t.config.colors.background, t.config.colors.primary, t.config.colors.accent] as [
+      string,
+      string,
+      string,
+    ],
+  }));
   return {
     slug: theme.slug,
     name: theme.name,
     nameAm: theme.nameAm,
     config: theme.config,
-    source: resolved.source,
+    source: mine ? "personal" : resolved.source,
     until,
     nextChangeAt: resolved.nextChangeAt,
-    version: fingerprint([theme.slug, theme.config, until]),
+    platformName: platform.name,
+    choices,
+    locked,
+    version: fingerprint([theme.slug, theme.config, until, platform.name, choices, locked]),
   };
 }
 
-/** The theme every visitor should see right now. */
-export async function getPublicTheme(now = Date.now()): Promise<PublicTheme> {
+/** The theme this visitor should see right now; `picked` is their own choice, if any. */
+export async function getPublicTheme(
+  now = Date.now(),
+  picked?: string | null,
+): Promise<PublicTheme> {
   const s = await snapshot();
   const resolved = resolve(s, now);
   try {
@@ -280,7 +316,7 @@ export async function getPublicTheme(now = Date.now()): Promise<PublicTheme> {
   } catch (e) {
     console.error("[themes] could not record a schedule change:", (e as Error).message);
   }
-  return toPublic(s, resolved);
+  return toPublic(s, resolved, picked);
 }
 
 // ── Studio ──────────────────────────────────────────────────────────────────
@@ -322,6 +358,7 @@ export async function getThemeStudio(ctx: Ctx, now = Date.now()) {
     activation: s.activation,
     current: resolved,
     schedules: s.schedules,
+    choice: s.choice,
     events,
     now: new Date(now).toISOString(),
   };
@@ -373,6 +410,44 @@ async function writeActivation(ctx: Ctx, slug: string) {
   clearThemeCache();
 }
 
+async function writeChoice(ctx: Ctx, value: ThemeChoiceSettings) {
+  await run(
+    `insert into site_settings (key, value, updated_by, updated_at) values ($1, $2::jsonb, $3, now())
+     on conflict (key) do update set value = excluded.value, updated_by = excluded.updated_by, updated_at = now()`,
+    [CHOICE_KEY, JSON.stringify(value), ctx.user!.id],
+  );
+  clearThemeCache();
+}
+
+/** Let users pick this theme, or withdraw it. */
+export async function setThemeOffered(ctx: Ctx, slug: string, offered: boolean) {
+  requirePerm(ctx, "theme.manage");
+  const theme = await findTheme(slug);
+  if (offered && !theme.enabled)
+    throw new ApiError(409, "theme_disabled", "Enable this theme before offering it to users.");
+  const current = await readChoice();
+  const others = current.slugs.filter((s) => s !== slug);
+  await writeChoice(ctx, { ...current, slugs: offered ? [...others, slug] : others });
+  await audit(
+    ctx,
+    offered ? "theme.offer" : "theme.withdraw",
+    { type: "theme", id: slug },
+    theme.name,
+  );
+}
+
+/** Whether a running schedule replaces users' own picks. */
+export async function setScheduleOverrides(ctx: Ctx, scheduleOverrides: boolean) {
+  requirePerm(ctx, "theme.manage");
+  await writeChoice(ctx, { ...(await readChoice()), scheduleOverrides });
+  await audit(
+    ctx,
+    "theme.schedule_override",
+    { type: "setting", id: CHOICE_KEY },
+    scheduleOverrides ? "Scheduled themes override user picks" : "User picks beat schedules",
+  );
+}
+
 export async function activateTheme(ctx: Ctx, slug: string) {
   requirePerm(ctx, "theme.manage");
   const theme = await findTheme(slug);
@@ -385,9 +460,9 @@ export async function activateTheme(ctx: Ctx, slug: string) {
 
 export async function resetToDefault(ctx: Ctx) {
   requirePerm(ctx, "theme.manage");
-  const classic = await findTheme(CLASSIC_SLUG);
-  await writeActivation(ctx, CLASSIC_SLUG);
-  await record(ctx, classic, "reset", "Platform reset to the default theme");
+  const fallback = await findTheme(DEFAULT_THEME_SLUG);
+  await writeActivation(ctx, DEFAULT_THEME_SLUG);
+  await record(ctx, fallback, "reset", "Platform reset to the default theme");
   return getPublicTheme();
 }
 
@@ -531,6 +606,9 @@ export async function deleteTheme(ctx: Ctx, slug: string) {
       "theme_active",
       "This is the platform theme. Activate another one first.",
     );
+  const choice = await readChoice();
+  if (choice.slugs.includes(slug))
+    await writeChoice(ctx, { ...choice, slugs: choice.slugs.filter((s) => s !== slug) });
   await run(`delete from theme_schedules where theme_slug = $1`, [slug]);
   await run(`delete from theme_custom where slug = $1 and builtin = false`, [slug]);
   await record(ctx, theme, "delete", "Deleted, with its schedules");
@@ -545,6 +623,8 @@ export async function setThemeEnabled(ctx: Ctx, slug: string, enabled: boolean) 
       "classic_required",
       "The classic theme is the safety net and stays on.",
     );
+  if (!enabled && slug === DEFAULT_THEME_SLUG)
+    throw new ApiError(409, "theme_required", "This is the default theme and stays on.");
   if (!enabled && (await readActivation()).slug === slug) {
     throw new ApiError(
       409,

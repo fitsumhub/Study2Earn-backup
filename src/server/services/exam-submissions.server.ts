@@ -43,7 +43,7 @@ import type {
   ExamInputDto,
 } from "../../lib/platform/types";
 import type { Ctx } from "../auth/ctx.server";
-import { q, q1, run, tx, getDb, type Db } from "../db/client.server";
+import { q, q1, run, tx, getDb, type Db, type Row } from "../db/client.server";
 import { plainMultiline, plainText } from "../html/sanitize.server";
 import { enforceRate } from "../security/ratelimit.server";
 import { audit } from "./audit.server";
@@ -54,7 +54,6 @@ import { notifyStaff, notifyUser } from "./notifications.server";
 import { indexExam, reindexTaxonomy, removeExamDoc } from "./search-index.server";
 import { getSetting } from "./settings.server";
 
-type Row = Record<string, any>;
 const iso = (d: unknown) => (d ? new Date(d as string).toISOString() : null);
 const can = (u: SessionUser | null | undefined, p: Permission) => !!u && roleCan(u.role, p);
 const isUuid = (s: unknown): s is string =>
@@ -657,7 +656,7 @@ export async function submitExam(
         kind: "exam.submitted",
         title: "Past exam awaiting review",
         body: title,
-        link: `/cms/exams/${created.id}`,
+        link: `/admin?section=pastExams&item=${created.id}`,
       },
       user.id,
     );
@@ -887,7 +886,7 @@ export async function updateExam(
         kind: "exam.submitted",
         title: "Past exam resubmitted",
         body: title,
-        link: `/cms/exams/${id}`,
+        link: `/admin?section=pastExams&item=${id}`,
       },
       user.id,
     );

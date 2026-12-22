@@ -22,14 +22,20 @@ async function check(name, fn) {
 const assert = (cond, msg) => {
   if (!cond) throw new Error(msg || "assertion failed");
 };
-const eq = (a, b, msg) => assert(a === b, `${msg ?? "expected equal"}: got ${JSON.stringify(a)}, want ${JSON.stringify(b)}`);
+const eq = (a, b, msg) =>
+  assert(
+    a === b,
+    `${msg ?? "expected equal"}: got ${JSON.stringify(a)}, want ${JSON.stringify(b)}`,
+  );
 
 const { getDb, q, q1, run, tx, dbInfo } = await import("@/server/db/client.server");
 const { hashPassword, verifyPassword } = await import("@/server/auth/password.server");
-const { sanitizeArticleHtml, markdownToHtml, plainText, plainMultiline, tocFromHtml } = await import("@/server/html/sanitize.server");
+const { sanitizeArticleHtml, markdownToHtml, plainText, plainMultiline, tocFromHtml } =
+  await import("@/server/html/sanitize.server");
 const { rateLimit, resetRateLimits } = await import("@/server/security/ratelimit.server");
 const { getSetting, setSetting } = await import("@/server/services/settings.server");
-const { slugify, formatAcademicYear, readingMinutes, htmlToText } = await import("@/lib/platform/text");
+const { slugify, formatAcademicYear, readingMinutes, htmlToText } =
+  await import("@/lib/platform/text");
 const { roleCan } = await import("@/lib/platform/constants");
 
 const t0 = Date.now();
@@ -42,8 +48,45 @@ await check("database boots and runs migrations", async () => {
 });
 
 await check("schema has every required table", async () => {
-  const want = ["users","sessions","files","universities","faculties","departments","courses","categories","tags","authors","articles","article_tags","article_revisions","exams","exam_submissions","bookmarks","reading_history","downloads","comments","reactions","reports","notifications","search_docs","search_queries","site_settings","seo_pages","redirects","promotions","audit_logs","page_views","login_attempts","password_resets"];
-  const have = new Set((await q("select table_name from information_schema.tables where table_schema='public'")).map((r) => r.table_name));
+  const want = [
+    "users",
+    "sessions",
+    "files",
+    "universities",
+    "faculties",
+    "departments",
+    "courses",
+    "categories",
+    "tags",
+    "authors",
+    "articles",
+    "article_tags",
+    "article_revisions",
+    "exams",
+    "exam_submissions",
+    "bookmarks",
+    "reading_history",
+    "downloads",
+    "comments",
+    "reactions",
+    "reports",
+    "notifications",
+    "search_docs",
+    "search_queries",
+    "site_settings",
+    "seo_pages",
+    "redirects",
+    "promotions",
+    "audit_logs",
+    "page_views",
+    "login_attempts",
+    "password_resets",
+  ];
+  const have = new Set(
+    (await q("select table_name from information_schema.tables where table_schema='public'")).map(
+      (r) => r.table_name,
+    ),
+  );
   const missing = want.filter((t) => !have.has(t));
   assert(missing.length === 0, `missing tables: ${missing.join(", ")}`);
 });
@@ -57,18 +100,25 @@ await check("seeds: taxonomy, categories, articles, dev users", async () => {
   eq(await n("categories"), 7);
   eq(await n("articles"), 5, "articles");
   assert((await n("users")) >= 8, "dev users");
-  const dep = await q1("select f.slug from departments d join faculties f on f.id=d.faculty_id where d.slug='computer-science'");
+  const dep = await q1(
+    "select f.slug from departments d join faculties f on f.id=d.faculty_id where d.slug='computer-science'",
+  );
   eq(dep.slug, "computing-and-informatics", "department→faculty link");
 });
 
 await check("seeded articles are sanitised HTML with tags and reading time", async () => {
-  const a = await q1("select * from articles where slug='how-to-prepare-for-the-exit-exam-in-8-weeks'");
+  const a = await q1(
+    "select * from articles where slug='how-to-prepare-for-the-exit-exam-in-8-weeks'",
+  );
   assert(a.content_html.includes("<h2 id="), "headings have ids");
   assert(a.content_html.includes("<blockquote>"), "blockquote kept");
   assert(!/<script|onerror|javascript:/i.test(a.content_html), "no script");
   assert(a.reading_minutes >= 1 && a.word_count > 100, "reading stats");
   eq(a.view_count, 0, "views start at zero (no fake analytics)");
-  const tags = await q("select t.slug from article_tags x join tags t on t.id=x.tag_id where x.article_id=$1", [a.id]);
+  const tags = await q(
+    "select t.slug from article_tags x join tags t on t.id=x.tag_id where x.article_id=$1",
+    [a.id],
+  );
   assert(tags.length === 4, `tags: ${tags.length}`);
 });
 
@@ -83,14 +133,22 @@ await check("search index built for published articles + taxonomy rules", async 
 });
 
 await check("search: english prefix, amharic, and weighting work in SQL", async () => {
-  const en = await q("select title from search_docs where tsv @@ to_tsquery('simple','flashc:*') and entity_type='article'");
+  const en = await q(
+    "select title from search_docs where tsv @@ to_tsquery('simple','flashc:*') and entity_type='article'",
+  );
   assert(en.length >= 1, "prefix search finds 'flashcards'");
-  await run(`update articles set title_am = 'ለመውጫ ፈተና ዝግጅት' where slug='how-to-prepare-for-the-exit-exam-in-8-weeks'`);
+  await run(
+    `update articles set title_am = 'ለመውጫ ፈተና ዝግጅት' where slug='how-to-prepare-for-the-exit-exam-in-8-weeks'`,
+  );
   const { indexArticle } = await import("@/server/services/search-index.server");
   const db = await getDb();
-  const a = await q1("select id from articles where slug='how-to-prepare-for-the-exit-exam-in-8-weeks'");
+  const a = await q1(
+    "select id from articles where slug='how-to-prepare-for-the-exit-exam-in-8-weeks'",
+  );
   await indexArticle(db, a.id);
-  const am = await q("select title from search_docs where entity_type='article' and (tsv @@ to_tsquery('simple', 'ፈተና:*') or lower(keywords) like '%ፈተና%')");
+  const am = await q(
+    "select title from search_docs where entity_type='article' and (tsv @@ to_tsquery('simple', 'ፈተና:*') or lower(keywords) like '%ፈተና%')",
+  );
   assert(am.length >= 1, "Amharic keyword search finds the article");
 });
 
@@ -157,19 +215,35 @@ await check("sanitiser blocks XSS vectors", async () => {
   ];
   for (const v of vectors) {
     const out = sanitizeArticleHtml(v);
-    assert(!/<script|<iframe|<svg|<form|<object|<embed|<style|onerror|onload|onclick|javascript:/i.test(out), `leaked: ${v} -> ${out}`);
+    assert(
+      !/<script|<iframe|<svg|<form|<object|<embed|<style|onerror|onload|onclick|javascript:/i.test(
+        out,
+      ),
+      `leaked: ${v} -> ${out}`,
+    );
     assert(!/src="data:/i.test(out), `data: image survived: ${out}`);
     assert(!/href="\/\//i.test(out), `protocol-relative link survived: ${out}`);
   }
-  const keep = sanitizeArticleHtml(`<h2>Title</h2><p><strong>b</strong> <em>i</em> <a href="https://example.org">l</a></p><ul><li>x</li></ul><img src="https://example.org/a.png" alt="a">`);
-  assert(keep.includes("<strong>b</strong>") && keep.includes("<ul>") && keep.includes('alt="a"'), `allowed markup kept: ${keep}`);
-  assert(keep.includes('rel="noopener noreferrer"') && keep.includes('target="_blank"'), "external links hardened");
+  const keep = sanitizeArticleHtml(
+    `<h2>Title</h2><p><strong>b</strong> <em>i</em> <a href="https://example.org">l</a></p><ul><li>x</li></ul><img src="https://example.org/a.png" alt="a">`,
+  );
+  assert(
+    keep.includes("<strong>b</strong>") && keep.includes("<ul>") && keep.includes('alt="a"'),
+    `allowed markup kept: ${keep}`,
+  );
+  assert(
+    keep.includes('rel="noopener noreferrer"') && keep.includes('target="_blank"'),
+    "external links hardened",
+  );
   assert(keep.includes('loading="lazy"'), "images lazy");
   assert(/<h2 id="title">/.test(keep), `heading id added by us: ${keep}`);
   const ugc = sanitizeArticleHtml(`<a href="https://example.org">l</a>`, { ugc: true });
   assert(ugc.includes("nofollow") && ugc.includes("ugc"), "user-generated links are nofollow/ugc");
   const align = sanitizeArticleHtml(`<p style="text-align:center;color:red;position:fixed">x</p>`);
-  assert(align.includes("text-align:center") && !/color|position/.test(align), `only text-align style survives: ${align}`);
+  assert(
+    align.includes("text-align:center") && !/color|position/.test(align),
+    `only text-align style survives: ${align}`,
+  );
   const h1 = sanitizeArticleHtml(`<h1>Big</h1>`);
   assert(h1.startsWith("<h2"), "h1 demoted to h2 (the page already has one)");
 });

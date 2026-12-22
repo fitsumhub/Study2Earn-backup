@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useRouter } from "@tanstack/react-router";
 import {
   AlignLeft,
   Award,
@@ -8,7 +8,6 @@ import {
   Flame,
   FolderOpen,
   Newspaper,
-  PenSquare,
   ShieldCheck,
   Sparkles,
   UploadCloud,
@@ -23,6 +22,7 @@ import {
   ARTICLE_KIND_LABELS,
   EXAM_TYPE_LABELS,
   pick as pickLabel,
+  type ApiResult,
   type ArticleKind,
 } from "@/lib/platform/constants";
 import {
@@ -52,6 +52,7 @@ import { PromoSlot } from "@/components/platform/promo-slot";
 import {
   AppLink,
   Container,
+  ErrorState,
   PageShell,
   Pager,
   SectionHeading,
@@ -68,6 +69,22 @@ type Search = ExamSearch & {
   page?: number;
   kind?: ArticleKind;
 };
+
+/**
+ * For calls the page can live without (past papers, categories, tags): a failure resolves to
+ * `null` so the rest of the page still renders. The real error is still reported, by the
+ * server's error handler and, in dev, by `unwrap`.
+ */
+async function orNull<T>(call: Promise<ApiResult<T>>): Promise<T | null> {
+  try {
+    return await unwrap(call);
+  } catch {
+    return null;
+  }
+}
+
+/** Stand-in when categories/tags couldn't load: the posts render, just without those filters. */
+const noTaxonomy = () => ({ categories: [], tags: [], authors: [] });
 
 export const Route = createFileRoute("/blog/")({
   validateSearch: (s: Record<string, unknown>): Search => {
@@ -100,11 +117,13 @@ export const Route = createFileRoute("/blog/")({
     format: search.format,
     sort: search.sort,
   }),
+  // Only the call that provides the page's main content may fail the route. Past papers,
+  // categories and tags degrade to an empty or "couldn't load" state instead (see `orNull`).
   loader: async ({ deps }) => {
     if (deps.tab === "papers") {
       const [examList, examFacets, taxonomy] = await Promise.all([
-        unwrap(listExamsFn({ data: toExamQuery(deps, 12) })),
-        unwrap(
+        orNull(listExamsFn({ data: toExamQuery(deps, 12) })),
+        orNull(
           getExamFacetsFn({
             data: {
               university: deps.university,
@@ -113,28 +132,29 @@ export const Route = createFileRoute("/blog/")({
             },
           }),
         ),
-        unwrap(getBlogTaxonomyFn()),
+        orNull(getBlogTaxonomyFn()),
       ]);
       return {
         mode: "papers" as const,
         search: deps,
         examList,
         examFacets,
-        taxonomy,
+        taxonomy: taxonomy ?? noTaxonomy(),
       };
     }
 
     if (deps.page || deps.kind || deps.tab === "articles") {
       const [list, taxonomy, examFacets] = await Promise.all([
         unwrap(listArticlesFn({ data: { page: deps.page, kind: deps.kind, pageSize: 12 } })),
-        unwrap(getBlogTaxonomyFn()),
-        unwrap(getExamFacetsFn({ data: {} })),
+        orNull(getBlogTaxonomyFn()),
+        orNull(getExamFacetsFn({ data: {} })),
       ]);
       return {
         mode: "list" as const,
         list,
-        taxonomy,
-        papersTotal: examFacets.total,
+        taxonomy: taxonomy ?? noTaxonomy(),
+        /** null when the paper archive couldn't be reached (unknown, not zero). */
+        papersTotal: examFacets?.total ?? null,
         page: deps.page ?? 1,
         kind: deps.kind,
         tab: deps.tab,
@@ -143,8 +163,8 @@ export const Route = createFileRoute("/blog/")({
 
     const [home, papersPreview, examFacets] = await Promise.all([
       unwrap(getBlogHomeFn()),
-      unwrap(listExamsFn({ data: { sort: "newest", page: 1, pageSize: 6 } })),
-      unwrap(getExamFacetsFn({ data: {} })),
+      orNull(listExamsFn({ data: { sort: "newest", page: 1, pageSize: 6 } })),
+      orNull(getExamFacetsFn({ data: {} })),
     ]);
 
     return {
@@ -176,7 +196,7 @@ export const Route = createFileRoute("/blog/")({
             rel: "prev",
             href: `${SITE_URL}${examHref("/blog?tab=papers", { page: page === 2 ? undefined : page - 1 })}`,
           });
-        if (page < loaderData.examList.pageCount)
+        if (page < (loaderData.examList?.pageCount ?? 1))
           links.push({
             rel: "next",
             href: `${SITE_URL}${examHref("/blog?tab=papers", { page: page + 1 })}`,
@@ -216,15 +236,18 @@ export const Route = createFileRoute("/blog/")({
 
 function BlogHubPage() {
   const data = Route.useLoaderData();
+  const router = useRouter();
   const { lang, t, text } = useLang();
   const [pasteOpen, setPasteOpen] = useState(false);
+  const retry = () => void router.invalidate();
 
+  /** Verified papers in the archive, or null when it couldn't be reached (unknown, not zero). */
   const papersTotal =
-    data.mode === "papers"
-      ? data.examFacets.total
+    data.mode === "list"
+      ? data.papersTotal
       : data.mode === "home"
-        ? data.examFacets.total
-        : data.papersTotal;
+        ? (data.examFacets?.total ?? data.papersPreview?.total ?? null)
+        : (data.examFacets?.total ?? null);
 
   const categories = data.mode === "home" ? data.home.categories : data.taxonomy.categories;
 
@@ -235,9 +258,9 @@ function BlogHubPage() {
 
   const schemaItems =
     data.mode === "home"
-      ? [...articleItems(data.home.latest), ...examItems(data.papersPreview.items)]
+      ? [...articleItems(data.home.latest), ...examItems(data.papersPreview?.items ?? [])]
       : data.mode === "papers"
-        ? examItems(data.examList.items)
+        ? examItems(data.examList?.items ?? [])
         : articleItems(data.list.items);
 
   const schemaPath =
@@ -247,11 +270,17 @@ function BlogHubPage() {
         ? "/blog?tab=articles"
         : "/blog";
 
-  const papersStat = {
-    icon: BookOpenCheck,
-    value: formatCount(papersTotal),
-    label: t("exams.statPapersLabel"),
-  };
+  // No "0 papers" stat when the count is unknown because the archive failed to load.
+  const papersStat =
+    papersTotal === null
+      ? []
+      : [
+          {
+            icon: BookOpenCheck,
+            value: formatCount(papersTotal),
+            label: t("exams.statPapersLabel"),
+          },
+        ];
   const guidesStat = (n: number) => ({
     icon: Newspaper,
     value: formatCount(n),
@@ -264,22 +293,26 @@ function BlogHubPage() {
   });
   const stats =
     data.mode === "papers"
-      ? [
-          papersStat,
-          answersStat(data.examFacets.withAnswers),
-          {
-            icon: Building2,
-            value: formatCount(data.examFacets.universities.length),
-            label: t("exams.statUniversitiesLabel"),
-          },
-        ]
+      ? data.examFacets
+        ? [
+            ...papersStat,
+            answersStat(data.examFacets.withAnswers),
+            {
+              icon: Building2,
+              value: formatCount(data.examFacets.universities.length),
+              label: t("exams.statUniversitiesLabel"),
+            },
+          ]
+        : []
       : data.mode === "home"
         ? [
             guidesStat(data.home.stats.articles),
-            papersStat,
-            ...(data.examFacets.withAnswers > 0 ? [answersStat(data.examFacets.withAnswers)] : []),
+            ...papersStat,
+            ...(data.examFacets && data.examFacets.withAnswers > 0
+              ? [answersStat(data.examFacets.withAnswers)]
+              : []),
           ]
-        : [guidesStat(data.list.total), papersStat];
+        : [guidesStat(data.list.total), ...papersStat];
 
   const tabs = [
     { href: "/blog", label: t("blog.tabAll"), icon: Sparkles, active: data.mode === "home" },
@@ -294,12 +327,12 @@ function BlogHubPage() {
       label: t("blog.tabPapers"),
       icon: BookOpenCheck,
       active: isPapers,
-      count: papersTotal > 0 ? formatCount(papersTotal) : undefined,
+      count: papersTotal ? formatCount(papersTotal) : undefined,
     },
   ];
 
   const secondaryAction =
-    "inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:border-sky-300 hover:text-sky-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200";
+    "inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:border-sky-300 hover:text-sky-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200";
 
   const heroArticle = data.mode === "home" ? data.home.hero : null;
   const featuredList =
@@ -361,7 +394,7 @@ function BlogHubPage() {
                   onClick={() => setPasteOpen((v) => !v)}
                   aria-expanded={pasteOpen}
                   className={cn(
-                    "inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition",
+                    "inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition",
                     pasteOpen
                       ? "border-violet-600 bg-violet-600 text-white shadow-xs"
                       : "border-violet-200 bg-violet-50/80 text-violet-800 hover:border-violet-400 dark:border-violet-800 dark:bg-violet-950/40 dark:text-violet-200",
@@ -374,14 +407,10 @@ function BlogHubPage() {
                   <FolderOpen className="size-3.5" /> {t("exams.mine")}
                 </AppLink>
               </>
-            ) : (
-              <AppLink href="/blog/write" className={secondaryAction}>
-                <PenSquare className="size-3.5" /> {t("blog.write")}
-              </AppLink>
-            )}
+            ) : null}
             <AppLink
               href="/past-exams/submit"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-sky-700"
+              className="order-first inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-sky-700 sm:order-last"
             >
               <UploadCloud className="size-3.5" /> {t("exams.submit")}
             </AppLink>
@@ -391,20 +420,28 @@ function BlogHubPage() {
 
       <Container className="space-y-10 py-8 sm:py-10">
         {!isPapers && (
-          <CategoryBar categories={categories} papersCount={papersTotal} papersActive={isPapers} />
+          <CategoryBar
+            categories={categories}
+            papersCount={papersTotal ?? undefined}
+            papersActive={isPapers}
+          />
         )}
 
         {data.mode === "papers" ? (
           <>
             <PromoSlot placement="exams_top" />
-            <PastPapersArchive
-              list={data.examList}
-              facets={data.examFacets}
-              search={data.search}
-              base="/blog?tab=papers"
-              pasteOpen={pasteOpen}
-              onTogglePaste={setPasteOpen}
-            />
+            {data.examList && data.examFacets ? (
+              <PastPapersArchive
+                list={data.examList}
+                facets={data.examFacets}
+                search={data.search}
+                base="/blog?tab=papers"
+                pasteOpen={pasteOpen}
+                onTogglePaste={setPasteOpen}
+              />
+            ) : (
+              <ErrorState message={t("exams.loadFailed")} onRetry={retry} />
+            )}
           </>
         ) : data.mode === "home" ? (
           <>
@@ -444,7 +481,14 @@ function BlogHubPage() {
               </section>
             )}
 
-            {data.papersPreview.items.length > 0 && (
+            {!data.papersPreview && (
+              <section aria-label={t("blog.latestPapers")}>
+                <SectionHeading title={t("blog.latestPapers")} />
+                <ErrorState message={t("exams.loadFailed")} onRetry={retry} />
+              </section>
+            )}
+
+            {data.papersPreview && data.papersPreview.items.length > 0 && (
               <section
                 aria-labelledby="blog-papers-h"
                 className="relative overflow-hidden rounded-3xl border border-emerald-200/80 bg-gradient-to-br from-emerald-50/70 via-white to-sky-50/70 p-5 shadow-sm dark:border-emerald-900/40 dark:from-emerald-950/20 dark:via-slate-900 dark:to-sky-950/20 sm:p-7"
@@ -475,13 +519,16 @@ function BlogHubPage() {
                       href="/blog?tab=papers"
                       className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-700"
                     >
-                      {t("blog.browseAllPapers", { n: formatCount(data.examFacets.total) })} →
+                      {t("blog.browseAllPapers", {
+                        n: formatCount(data.examFacets?.total ?? data.papersPreview.total),
+                      })}{" "}
+                      →
                     </AppLink>
                   </div>
                 </div>
 
                 <div className="mt-4 flex flex-wrap items-center gap-1.5">
-                  {data.examFacets.withAnswers > 0 && (
+                  {data.examFacets && data.examFacets.withAnswers > 0 && (
                     <AppLink
                       href="/blog?tab=papers&answers=1"
                       className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800 transition hover:border-emerald-400 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
@@ -491,7 +538,7 @@ function BlogHubPage() {
                       <span className="opacity-75">{data.examFacets.withAnswers}</span>
                     </AppLink>
                   )}
-                  {data.examFacets.types
+                  {data.examFacets?.types
                     .filter((item) => item.count > 0)
                     .slice(0, 4)
                     .map((item) => (
@@ -504,7 +551,7 @@ function BlogHubPage() {
                         <span className="opacity-70">{item.count}</span>
                       </AppLink>
                     ))}
-                  {data.examFacets.universities.slice(0, 6).map((u) => (
+                  {data.examFacets?.universities.slice(0, 6).map((u) => (
                     <AppLink
                       key={u.slug}
                       href={`/blog?tab=papers&university=${u.slug}`}

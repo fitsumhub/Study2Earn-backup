@@ -32,16 +32,12 @@ import {
   Camera,
   RotateCcw,
 } from "lucide-react";
-import React, { useId, useMemo, useRef, useState, type ReactNode } from "react";
+import React, { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { BookCover } from "@/components/book-cover";
 import { CategoryDialog } from "@/components/admin/category-dialog";
-import {
-  AdminEmptyState,
-  AdminKpiCard,
-  AdminSectionBanner,
-} from "@/components/admin/admin-ui";
+import { AdminEmptyState, AdminKpiCard, AdminSectionBanner } from "@/components/admin/admin-ui";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -106,10 +102,7 @@ import {
   specOf,
   unitOf,
 } from "@/lib/library-upload";
-import {
-  generateThumbnailFromFile,
-  renderAcademicCoverCanvas,
-} from "@/lib/thumbnail-generator";
+import { generateThumbnailFromFile, renderAcademicCoverCanvas } from "@/lib/thumbnail-generator";
 import { cn } from "@/lib/utils";
 
 type SortKey = "recent" | "name" | "students" | "pages";
@@ -138,16 +131,39 @@ function formatTitleFromFilename(name: string): string {
 
 function guessCategory(title: string, categoryNames: string[]): string {
   const t = title.toLowerCase();
-  if (t.includes("phys") || t.includes("chem") || t.includes("bio") || t.includes("math") || t.includes("calc")) {
-    const match = categoryNames.find((c) => c.toLowerCase().includes("natural") || c.toLowerCase().includes("science"));
+  if (
+    t.includes("phys") ||
+    t.includes("chem") ||
+    t.includes("bio") ||
+    t.includes("math") ||
+    t.includes("calc")
+  ) {
+    const match = categoryNames.find(
+      (c) => c.toLowerCase().includes("natural") || c.toLowerCase().includes("science"),
+    );
     if (match) return match;
   }
-  if (t.includes("psych") || t.includes("econ") || t.includes("geo") || t.includes("logic") || t.includes("hist")) {
+  if (
+    t.includes("psych") ||
+    t.includes("econ") ||
+    t.includes("geo") ||
+    t.includes("logic") ||
+    t.includes("hist")
+  ) {
     const match = categoryNames.find((c) => c.toLowerCase().includes("social"));
     if (match) return match;
   }
-  if (t.includes("comp") || t.includes("code") || t.includes("prog") || t.includes("net") || t.includes("data") || t.includes("software")) {
-    const match = categoryNames.find((c) => c.toLowerCase().includes("comp") || c.toLowerCase().includes("tech"));
+  if (
+    t.includes("comp") ||
+    t.includes("code") ||
+    t.includes("prog") ||
+    t.includes("net") ||
+    t.includes("data") ||
+    t.includes("software")
+  ) {
+    const match = categoryNames.find(
+      (c) => c.toLowerCase().includes("comp") || c.toLowerCase().includes("tech"),
+    );
     if (match) return match;
   }
   if (t.includes("law") || t.includes("legal") || t.includes("civic")) {
@@ -155,7 +171,9 @@ function guessCategory(title: string, categoryNames: string[]): string {
     if (match) return match;
   }
   if (t.includes("med") || t.includes("nurs") || t.includes("health") || t.includes("anat")) {
-    const match = categoryNames.find((c) => c.toLowerCase().includes("health") || c.toLowerCase().includes("med"));
+    const match = categoryNames.find(
+      (c) => c.toLowerCase().includes("health") || c.toLowerCase().includes("med"),
+    );
     if (match) return match;
   }
   return categoryNames[0] || "Common";
@@ -184,6 +202,12 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
   const [catFilter, setCatFilter] = useState<string>("All");
   const [formatFilter, setFormatFilter] = useState<FormatFilter>("all");
   const [selected, setSelected] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (catFilter !== "All" && !categoryNames.includes(catFilter)) {
+      setCatFilter("All");
+    }
+  }, [catFilter, categoryNames]);
   const [pendingDelete, setPendingDelete] = useState<AdminContent | null>(null);
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
   const [viewMode, setViewMode] = useState<"table" | "grid">("table");
@@ -647,7 +671,8 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
                 <span
                   className={cn(
                     "flex size-10 shrink-0 items-center justify-center rounded-xl font-bold text-[10px] border shadow-2xs",
-                    specOf(stagedFormat)?.badgeClass ?? "bg-slate-100 text-slate-700 border-slate-300",
+                    specOf(stagedFormat)?.badgeClass ??
+                      "bg-slate-100 text-slate-700 border-slate-300",
                   )}
                 >
                   {extOf(stagedFile.name).toUpperCase().slice(0, 4)}
@@ -696,7 +721,9 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
                   {isGeneratingCover ? (
                     <div className="aspect-[2/3] w-full bg-slate-100 dark:bg-slate-800 flex flex-col items-center justify-center gap-2 p-3 text-center rounded-lg border border-slate-200 dark:border-slate-700">
                       <Loader2 className="size-5 animate-spin text-indigo-600" />
-                      <span className="text-[10px] text-slate-500 font-medium">Extracting cover…</span>
+                      <span className="text-[10px] text-slate-500 font-medium">
+                        Extracting cover…
+                      </span>
                     </div>
                   ) : (
                     <BookCover
@@ -969,7 +996,10 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
         <div className="flex flex-wrap items-center gap-2">
           {/* Sort By */}
           <Select value={sortBy} onValueChange={(v) => setSortBy(v as SortKey)}>
-            <SelectTrigger className="w-[165px] bg-card border-border h-9 text-xs" aria-label="Sort books">
+            <SelectTrigger
+              className="w-[165px] bg-card border-border h-9 text-xs"
+              aria-label="Sort books"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -1021,7 +1051,11 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
           {/* Catalog Data Transfer (Export / Import) */}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="sm" className="h-9 gap-1.5 border-border bg-card text-xs font-semibold cursor-pointer rounded-xl">
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-9 gap-1.5 border-border bg-card text-xs font-semibold cursor-pointer rounded-xl"
+              >
                 <Download className="size-3.5 text-sky-600 dark:text-sky-400" />
                 Backup JSON
               </Button>
@@ -1058,13 +1092,33 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
             Format:
           </span>
           {[
-            { id: "all", label: `All (${content.length})`, bg: "bg-gradient-to-r from-sky-600 to-blue-600 text-white shadow-xs" },
+            {
+              id: "all",
+              label: `All (${content.length})`,
+              bg: "bg-gradient-to-r from-sky-600 to-blue-600 text-white shadow-xs",
+            },
             { id: "pdf", label: `PDF (${materialStats.pdf})`, bg: "bg-rose-600 text-white" },
-            { id: "ppt", label: `PPT Slides (${materialStats.ppt})`, bg: "bg-amber-600 text-white" },
+            {
+              id: "ppt",
+              label: `PPT Slides (${materialStats.ppt})`,
+              bg: "bg-amber-600 text-white",
+            },
             { id: "doc", label: `Word DOC (${materialStats.doc})`, bg: "bg-blue-600 text-white" },
-            { id: "data", label: `Sheets & Text (${materialStats.data})`, bg: "bg-emerald-600 text-white" },
-            { id: "media", label: `Images, Audio & Video (${materialStats.media})`, bg: "bg-indigo-600 text-white" },
-            { id: "published", label: `Published (${publishedCount})`, bg: "bg-emerald-600 text-white" },
+            {
+              id: "data",
+              label: `Sheets & Text (${materialStats.data})`,
+              bg: "bg-emerald-600 text-white",
+            },
+            {
+              id: "media",
+              label: `Images, Audio & Video (${materialStats.media})`,
+              bg: "bg-indigo-600 text-white",
+            },
+            {
+              id: "published",
+              label: `Published (${publishedCount})`,
+              bg: "bg-emerald-600 text-white",
+            },
             { id: "draft", label: `Drafts (${draftCount})`, bg: "bg-slate-700 text-white" },
           ].map((tab) => (
             <button
@@ -1299,7 +1353,8 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
                   </div>
 
                   <p className="mt-1 text-[10px] text-slate-400">
-                    {item.pages != null ? lengthLabel(fmt, item.pages) : "—"} · {item.students} students
+                    {item.pages != null ? lengthLabel(fmt, item.pages) : "—"} · {item.students}{" "}
+                    students
                   </p>
                 </div>
 
@@ -1356,7 +1411,9 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
               <TableRow>
                 <TableHead className="w-10">
                   <Checkbox
-                    checked={allFilteredSelected ? true : someFilteredSelected ? "indeterminate" : false}
+                    checked={
+                      allFilteredSelected ? true : someFilteredSelected ? "indeterminate" : false
+                    }
                     onCheckedChange={(v) => toggleAllFiltered(v === true)}
                     aria-label="Select all"
                   />
@@ -1524,8 +1581,8 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
             <AlertDialogTitle>Delete this courseware material?</AlertDialogTitle>
             <AlertDialogDescription>
               Are you sure you want to delete{" "}
-              <strong className="text-slate-900 dark:text-white">{pendingDelete?.name}</strong>? This material will
-              be permanently removed from the student library catalog and reader.
+              <strong className="text-slate-900 dark:text-white">{pendingDelete?.name}</strong>?
+              This material will be permanently removed from the student library catalog and reader.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1535,6 +1592,12 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
               onClick={() => {
                 if (pendingDelete) {
                   deleteContent(pendingDelete.id);
+                  setSelected((prev) => {
+                    if (!prev.has(pendingDelete.id)) return prev;
+                    const next = new Set(prev);
+                    next.delete(pendingDelete.id);
+                    return next;
+                  });
                   setPendingDelete(null);
                 }
               }}
@@ -1551,8 +1614,8 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
           <AlertDialogHeader>
             <AlertDialogTitle>Delete {selected.size} selected materials?</AlertDialogTitle>
             <AlertDialogDescription>
-              This will permanently delete all {selected.size} selected books from the student library.
-              This action cannot be undone.
+              This will permanently delete all {selected.size} selected books from the student
+              library. This action cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1646,7 +1709,10 @@ function ContentRowActions({
               <Download className="mr-2 size-3.5 text-indigo-600" />
               Download file ({formatLabel})
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => onCopyMaterialUrl(item.pdfUrl)} className="text-xs cursor-pointer">
+            <DropdownMenuItem
+              onClick={() => onCopyMaterialUrl(item.pdfUrl)}
+              className="text-xs cursor-pointer"
+            >
               <Copy className="mr-2 size-3.5 text-slate-400" />
               Copy material link
             </DropdownMenuItem>
@@ -1711,7 +1777,10 @@ function MaterialFormatBadge({ url }: { url: string }) {
     case "video": {
       const spec = specOf(fmt)!;
       return (
-        <Badge variant="outline" className={cn("text-[10px] font-bold gap-1 px-1.5 py-0", spec.badgeClass)}>
+        <Badge
+          variant="outline"
+          className={cn("text-[10px] font-bold gap-1 px-1.5 py-0", spec.badgeClass)}
+        >
           <FileText className="size-2.5" /> {spec.label}
         </Badge>
       );

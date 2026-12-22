@@ -45,6 +45,19 @@ export function markBooksDeleted(ids: string[]) {
   window.dispatchEvent(new Event("library-change"));
 }
 
+/** Remove book IDs from the deleted tombstone list (e.g. when re-imported or explicitly re-created). */
+export function unmarkBooksDeleted(ids: string[]) {
+  if (typeof window === "undefined" || ids.length === 0) return;
+  const deleted = readDeletedBookIds();
+  let changed = false;
+  for (const id of ids) {
+    if (deleted.delete(id)) changed = true;
+  }
+  if (!changed) return;
+  localStorage.setItem(DELETED_KEY, JSON.stringify([...deleted]));
+  window.dispatchEvent(new Event("library-change"));
+}
+
 /** A book students may see and open: not a draft. */
 export function isBookPublished(book: Pick<LibraryBook, "published">): boolean {
   return book.published !== false;
@@ -55,7 +68,9 @@ export function isBookPublished(book: Pick<LibraryBook, "published">): boolean {
  * entries used to silently open an unrelated sample PDF (and award reading XP for it).
  * The explicit "sample" resource is the one intentional exception.
  */
-export function isBookAvailable(book: Pick<LibraryBook, "id" | "pdfUrl" | "resourceType">): boolean {
+export function isBookAvailable(
+  book: Pick<LibraryBook, "id" | "pdfUrl" | "resourceType">,
+): boolean {
   if (book.resourceType === "sample") return true;
   return hasDedicatedPdf(book);
 }

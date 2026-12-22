@@ -7,7 +7,7 @@
  */
 import { ApiError } from "../../lib/platform/constants";
 import { ctxFromRequest } from "../auth/ctx.server";
-import { q1 } from "../db/client.server";
+import { q1, type Row } from "../db/client.server";
 import { rateLimit } from "../security/ratelimit.server";
 import { assertExamVisible, isLockedFor, logDownload } from "../services/exams.server";
 import { serveFile } from "./files-route.server";
@@ -29,6 +29,8 @@ const json = (
 /** "Study2Earn - <title> (Answer key).pdf", safe for every OS. */
 export function examDownloadName(title: string, kind: "paper" | "answer", ext = ".pdf"): string {
   const clean = title
+    // Control characters are exactly what a file name must not contain.
+    // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u001f\u007f<>:"/\\|?*]+/g, " ")
     .replace(/\s+/g, " ")
     .trim()
@@ -44,7 +46,7 @@ export async function handleExamDownload(request: Request, slug: string): Promis
     const ctx = await ctxFromRequest(request);
     const url = new URL(request.url);
     const kind = url.searchParams.get("kind") === "answer" ? "answer" : "paper";
-    const e = await q1<Record<string, any>>(
+    const e = await q1<Row>(
       `select e.id, e.title, e.verification_status, e.access_tier, e.submitted_by,
               e.file_id, e.extra_file_ids, e.answer_file_id, e.answer_extra_file_ids,
               e.paper_text, e.answer_text,

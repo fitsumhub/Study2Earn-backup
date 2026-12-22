@@ -195,6 +195,27 @@ export type ArticleEditorDto = {
   revision: number;
   createdBy: string | null;
   updatedAt: string;
+  /** A writer's change to this live article that is waiting, or was rejected. */
+  edit: ArticleEditDto | null;
+};
+
+export type ArticleEditPayload = {
+  title: string;
+  titleAm: string | null;
+  excerpt: string;
+  excerptAm: string | null;
+  contentHtml: string;
+  contentHtmlAm: string | null;
+  coverFileId: string | null;
+  coverAlt: string | null;
+  categoryId: string;
+  tags: string[];
+};
+
+export type ArticleEditDto = ArticleEditPayload & {
+  coverUrl: string | null;
+  status: "pending" | "rejected";
+  reason: string | null;
 };
 
 export type AdminArticleRow = {
@@ -214,6 +235,9 @@ export type AdminArticleRow = {
   updatedAt: string;
   /** Why an editor sent it back (shown to its writer). */
   rejectReason: string | null;
+  /** Set when a change to this live article is waiting or was rejected. */
+  editStatus: "pending" | "rejected" | null;
+  coverUrl: string | null;
 };
 
 export type RevisionDto = {

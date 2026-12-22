@@ -29,11 +29,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  addSourceToStudySet,
-  type StudySet,
-  type StudySetSource,
-} from "@/lib/study-set-store";
+import { addSourceToStudySet, type StudySet, type StudySetSource } from "@/lib/study-set-store";
 import { encodePdfPath } from "@/lib/book-pdfs";
 import { cn } from "@/lib/utils";
 import { extractFileWithMetadata } from "./text-extraction";
@@ -87,9 +83,7 @@ export function StudySetSourcesTab({ studySet }: StudySetSourcesTabProps) {
         });
         added++;
       } catch (err) {
-        toast.error(
-          err instanceof Error ? err.message : `Failed to read "${file.name}".`,
-        );
+        toast.error(err instanceof Error ? err.message : `Failed to read "${file.name}".`);
       }
     }
     setIsUploading(false);
@@ -160,7 +154,8 @@ export function StudySetSourcesTab({ studySet }: StudySetSourcesTabProps) {
             Raw Course Materials & Lecture Transcripts
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            These original materials serve as the single source of truth for the other 7 AI study modules.
+            These original materials serve as the single source of truth for the other 7 AI study
+            modules.
           </p>
         </div>
 
@@ -180,7 +175,7 @@ export function StudySetSourcesTab({ studySet }: StudySetSourcesTabProps) {
         {/* Source Cards List */}
         <div className="md:col-span-5 space-y-2.5">
           {sources.map((src) => {
-            const isSelected = (activeSource?.id === src.id);
+            const isSelected = activeSource?.id === src.id;
             return (
               <div
                 key={src.id}
@@ -301,7 +296,9 @@ export function StudySetSourcesTab({ studySet }: StudySetSourcesTabProps) {
               <div>
                 <h4 className="text-xs font-bold text-slate-700 dark:text-slate-300 mb-2 flex items-center justify-between">
                   <span>Extracted Original Content:</span>
-                  <span className="text-[10px] font-normal text-slate-400">Preserved unmodified from source</span>
+                  <span className="text-[10px] font-normal text-slate-400">
+                    Preserved unmodified from source
+                  </span>
                 </h4>
                 <div className="max-h-96 overflow-y-auto rounded-2xl bg-slate-50 p-4 text-xs text-slate-700 dark:bg-slate-800/60 dark:text-slate-300 leading-relaxed font-mono whitespace-pre-wrap border border-slate-100 dark:border-slate-800">
                   {activeText || "Text extracted successfully."}
@@ -339,7 +336,9 @@ export function StudySetSourcesTab({ studySet }: StudySetSourcesTabProps) {
                 onClick={() => setAddMode("file")}
                 className={cn(
                   "flex-1 py-1.5 text-xs font-semibold rounded-lg transition",
-                  addMode === "file" ? "bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-white" : "text-slate-500",
+                  addMode === "file"
+                    ? "bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-white"
+                    : "text-slate-500",
                 )}
               >
                 Upload File
@@ -349,7 +348,9 @@ export function StudySetSourcesTab({ studySet }: StudySetSourcesTabProps) {
                 onClick={() => setAddMode("paste")}
                 className={cn(
                   "flex-1 py-1.5 text-xs font-semibold rounded-lg transition",
-                  addMode === "paste" ? "bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-white" : "text-slate-500",
+                  addMode === "paste"
+                    ? "bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-white"
+                    : "text-slate-500",
                 )}
               >
                 Paste Text
@@ -410,4 +411,3 @@ export function StudySetSourcesTab({ studySet }: StudySetSourcesTabProps) {
     </div>
   );
 }
-

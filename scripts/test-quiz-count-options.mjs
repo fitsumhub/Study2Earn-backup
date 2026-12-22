@@ -35,8 +35,14 @@ for (const targetCount of testCounts) {
 
   res.data.forEach((q, idx) => {
     assert.ok(q.question && q.question.length > 10, `Question ${idx} must have non-empty prompt`);
-    assert.ok(Array.isArray(q.options) && q.options.length === 4, `Question ${idx} must have 4 options`);
-    assert.ok(q.correctIndex >= 0 && q.correctIndex <= 3, `Question ${idx} correctIndex must be 0-3`);
+    assert.ok(
+      Array.isArray(q.options) && q.options.length === 4,
+      `Question ${idx} must have 4 options`,
+    );
+    assert.ok(
+      q.correctIndex >= 0 && q.correctIndex <= 3,
+      `Question ${idx} correctIndex must be 0-3`,
+    );
     assert.ok(q.explanation && q.explanation.length > 5, `Question ${idx} must have explanation`);
     assert.ok(q.topic, `Question ${idx} must have topic`);
   });
@@ -47,4 +53,3 @@ for (const targetCount of testCounts) {
 console.log("\n=====================================================");
 console.log("  All Quiz Question Count (5, 10, 20, 25) Tests PASSED! 🎉");
 console.log("=====================================================\n");
-

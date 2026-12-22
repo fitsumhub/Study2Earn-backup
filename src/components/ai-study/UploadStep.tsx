@@ -31,7 +31,14 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { useState, useRef, useEffect, type ChangeEvent, type DragEvent, type RefObject } from "react";
+import {
+  useState,
+  useRef,
+  useEffect,
+  type ChangeEvent,
+  type DragEvent,
+  type RefObject,
+} from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -92,7 +99,9 @@ export function UploadStep({
   const [pastedText, setPastedText] = useState("");
   const [youtubeUrl, setYoutubeUrl] = useState("");
   const [bookSearch, setBookSearch] = useState("");
-  const [selectedDifficulty, setSelectedDifficulty] = useState<"standard" | "conceptual" | "exit-exam">("standard");
+  const [selectedDifficulty, setSelectedDifficulty] = useState<
+    "standard" | "conceptual" | "exit-exam"
+  >("standard");
 
   // Voice recording state
   const [isRecording, setIsRecording] = useState(false);
@@ -122,7 +131,9 @@ export function UploadStep({
         setRecordingDuration((prev) => prev + 1);
       }, 1000);
     } catch {
-      toast.error("Microphone access denied or unavailable. You can also upload an audio file instead.");
+      toast.error(
+        "Microphone access denied or unavailable. You can also upload an audio file instead.",
+      );
     }
   };
 
@@ -133,7 +144,9 @@ export function UploadStep({
       mediaRecorderRef.current.stream.getTracks().forEach((t) => t.stop());
     }
     setIsRecording(false);
-    toast.success(`Lecture audio recorded (${recordingDuration}s). Processing voice lecture notes...`);
+    toast.success(
+      `Lecture audio recorded (${recordingDuration}s). Processing voice lecture notes...`,
+    );
     // Pass transcription placeholder to generation
     onTextSubmit(
       `Audio Lecture Recording (${recordingDuration} seconds)\n\nKey discussion points covered:\n- Primary lecture topic definitions and core laws of motion\n- Experimental kinematics formulas and vector decomposition\n- Conservation principles and exam preparation advice.`,
@@ -166,8 +179,7 @@ export function UploadStep({
         className="relative overflow-hidden px-6 py-14 text-white shadow-lg"
         style={{
           backgroundColor: "#0e1420",
-          backgroundImage:
-            "radial-gradient(circle, rgba(255,255,255,0.04) 1px, transparent 1px)",
+          backgroundImage: "radial-gradient(circle, rgba(255,255,255,0.04) 1px, transparent 1px)",
           backgroundSize: "24px 24px",
         }}
       >
@@ -206,11 +218,11 @@ export function UploadStep({
           </div>
 
           <h1 className="font-serif text-4xl font-bold leading-tight md:text-5xl text-white">
-            Turn any material into a{" "}
-            <span className="text-brand-gold">full study set.</span>
+            Turn any material into a <span className="text-brand-gold">full study set.</span>
           </h1>
           <p className="mt-4 max-w-2xl text-base text-white/65 md:text-lg">
-            Upload, paste, or pick a book — get flashcards, quizzes, notes and an AI tutor in seconds.
+            Upload, paste, or pick a book — get flashcards, quizzes, notes and an AI tutor in
+            seconds.
           </p>
         </div>
       </div>
@@ -420,7 +432,9 @@ export function UploadStep({
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <div>
-                    <h3 className="font-serif text-lg font-bold text-brand-navy">Paste Study Notes</h3>
+                    <h3 className="font-serif text-lg font-bold text-brand-navy">
+                      Paste Study Notes
+                    </h3>
                     <p className="text-xs text-slate-500">
                       Paste lecture summaries, textbook excerpts, or revision points
                     </p>
@@ -463,7 +477,8 @@ export function UploadStep({
                     Generate from YouTube or Video Lecture
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Paste any YouTube lecture link, Coursera URL, or video lesson to extract concepts
+                    Paste any YouTube lecture link, Coursera URL, or video lesson to extract
+                    concepts
                   </p>
                 </div>
 
@@ -481,7 +496,9 @@ export function UploadStep({
                   </div>
 
                   <div className="rounded-2xl border border-slate-100 bg-slate-50 p-4 text-xs text-slate-500">
-                    💡 <strong>Tip:</strong> Works with full lecture recordings, tutorial videos, and crash courses. Our AI analyzes the transcript and structures it into active study tools.
+                    💡 <strong>Tip:</strong> Works with full lecture recordings, tutorial videos,
+                    and crash courses. Our AI analyzes the transcript and structures it into active
+                    study tools.
                   </div>
 
                   <div className="flex justify-end">
@@ -509,7 +526,8 @@ export function UploadStep({
                     Record Live Lecture Audio
                   </h3>
                   <p className="mt-1 text-sm text-slate-500 max-w-md mx-auto">
-                    Record a live professor explanation or study group discussion to create study materials.
+                    Record a live professor explanation or study group discussion to create study
+                    materials.
                   </p>
                 </div>
 
@@ -546,7 +564,9 @@ export function UploadStep({
                   )}
 
                   <div className="pt-2">
-                    <span className="text-xs text-slate-400">or drop an audio file (.mp3, .wav, .m4a) in the file tab</span>
+                    <span className="text-xs text-slate-400">
+                      or drop an audio file (.mp3, .wav, .m4a) in the file tab
+                    </span>
                   </div>
                 </div>
               </div>
@@ -611,7 +631,9 @@ export function UploadStep({
 
         {/* ── Suggested prompts ── */}
         <div className="space-y-2">
-          <p className="text-xs font-bold uppercase tracking-wider text-slate-400">Quick study prompts</p>
+          <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
+            Quick study prompts
+          </p>
           <div className="flex flex-wrap gap-2">
             {[
               "Explain Newton's laws step by step",
@@ -642,11 +664,10 @@ export function UploadStep({
               <Zap className="size-5" />
             </div>
             <div>
-              <p className="text-sm font-bold text-slate-900">
-                Powered by Google Gemini 2.5 Flash
-              </p>
+              <p className="text-sm font-bold text-slate-900">Powered by Google Gemini 2.5 Flash</p>
               <p className="text-xs text-slate-600">
-                Generate 3D flashcards, practice quizzes, and executive notes directly from your lecture notes.
+                Generate 3D flashcards, practice quizzes, and executive notes directly from your
+                lecture notes.
               </p>
             </div>
           </div>

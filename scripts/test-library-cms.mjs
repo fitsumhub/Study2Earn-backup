@@ -40,7 +40,8 @@ const pptBook = {
   short: "CompArch",
   students: "1.2k",
   category: "Computer Science",
-  description: "Official slide deck covering pipelining, cache hierarchies, and RISC-V instructions.",
+  description:
+    "Official slide deck covering pipelining, cache hierarchies, and RISC-V instructions.",
   pages: 45,
   pdfUrl: "local:ppt-test-arch",
   coverUrl: "",

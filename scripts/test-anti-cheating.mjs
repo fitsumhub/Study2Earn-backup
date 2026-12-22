@@ -40,7 +40,11 @@ console.log("============================================================\n");
 
 // [SUITE 1] Rule Definitions & Metadata Coverage
 console.log("[SUITE 1] 12 Enterprise Anti-Cheat Shields & Metadata");
-assert.equal(INTEGRITY_RULE_META.length, 12, "Must contain exactly 12 configured anti-cheat shields");
+assert.equal(
+  INTEGRITY_RULE_META.length,
+  12,
+  "Must contain exactly 12 configured anti-cheat shields",
+);
 
 const ruleIds = INTEGRITY_RULE_META.map((m) => m.id);
 const requiredRules = [
@@ -74,9 +78,21 @@ console.log("  ✓ Shields span all 4 security vectors (exam, reading, fraud, ac
 // [SUITE 2] Default Rules & Updates
 console.log("\n[SUITE 2] Rule Reading, Updating & Persistence");
 const initialRules = readIntegrityRules();
-assert.equal(initialRules.tabSwitchProctor.enabled, true, "tabSwitchProctor must be enabled by default");
-assert.equal(initialRules.tabSwitchProctor.threshold, 3, "tabSwitchProctor threshold defaults to 3");
-assert.equal(initialRules.copyPasteBlock.enabled, true, "copyPasteBlock must be enabled by default");
+assert.equal(
+  initialRules.tabSwitchProctor.enabled,
+  true,
+  "tabSwitchProctor must be enabled by default",
+);
+assert.equal(
+  initialRules.tabSwitchProctor.threshold,
+  3,
+  "tabSwitchProctor threshold defaults to 3",
+);
+assert.equal(
+  initialRules.copyPasteBlock.enabled,
+  true,
+  "copyPasteBlock must be enabled by default",
+);
 assert.equal(initialRules.devtoolsBlock.enabled, true, "devtoolsBlock must be enabled by default");
 assert.equal(initialRules.bankSyndicate.enabled, true, "bankSyndicate must be enabled by default");
 console.log("  ✓ Default rule configuration contains all live shields armed");
@@ -138,7 +154,11 @@ console.log("\n[SUITE 4] Administrative Review & Batch Actions");
 const eventId = loggedEvents[0].id;
 setIntegrityEventStatus(eventId, "reviewed");
 const afterReview = readIntegrityEvents();
-assert.equal(afterReview.find((e) => e.id === eventId)?.status, "reviewed", "Status updated to reviewed");
+assert.equal(
+  afterReview.find((e) => e.id === eventId)?.status,
+  "reviewed",
+  "Status updated to reviewed",
+);
 console.log("  ✓ Individual flag confirmed/reviewed successfully");
 
 // Batch resolve all remaining auto events
@@ -146,7 +166,11 @@ resolveAllIntegrityEvents();
 const afterBatch = readIntegrityEvents();
 const openEvents = afterBatch.filter((e) => e.status === "auto");
 assert.equal(openEvents.length, 0, "No open events remaining after batch resolution");
-assert.equal(afterBatch.filter((e) => e.status === "reviewed").length, 3, "All 3 events are now reviewed");
+assert.equal(
+  afterBatch.filter((e) => e.status === "reviewed").length,
+  3,
+  "All 3 events are now reviewed",
+);
 console.log("  ✓ 1-Click resolve all auto-flags successfully marks pending incidents reviewed");
 
 // Batch dismiss
@@ -166,4 +190,3 @@ console.log("  ✓ 1-Click dismiss marks false-positive incidents dismissed");
 console.log("\n============================================================");
 console.log("  🎉 ALL 4/4 ANTI-CHEATING CONTROL TEST SUITES PASSED!");
 console.log("============================================================\n");
-

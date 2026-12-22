@@ -10,15 +10,27 @@
  *   · if that is still empty, trigram similarity catches typos ("calculas") when pg_trgm exists.
  */
 import { ApiError, LIMITS } from "../../lib/platform/constants";
-import type { SearchEntity, SearchHitDto, SearchResultDto, SuggestDto, SuggestionDto } from "../../lib/platform/types";
+import type {
+  SearchEntity,
+  SearchHitDto,
+  SearchResultDto,
+  SuggestDto,
+  SuggestionDto,
+} from "../../lib/platform/types";
 import type { Ctx } from "../auth/ctx.server";
-import { dbInfo, q, q1, run } from "../db/client.server";
+import { dbInfo, q, q1, run, type Row } from "../db/client.server";
 import { rateLimit } from "../security/ratelimit.server";
 import { isBot } from "./traffic.server";
 
-type Row = Record<string, any>;
-
-export const SEARCH_ENTITIES: readonly SearchEntity[] = ["article", "exam", "course", "university", "department", "category", "tag"];
+export const SEARCH_ENTITIES: readonly SearchEntity[] = [
+  "article",
+  "exam",
+  "course",
+  "university",
+  "department",
+  "category",
+  "tag",
+];
 
 export type SearchOpts = {
   q: string;
@@ -65,7 +77,11 @@ const HAY = `lower(d.title || ' ' || d.keywords || ' ' || coalesce(d.subtitle, '
 type Where = { where: string; params: unknown[] };
 
 /** Type + per-type filters (exam university/year/…, article category/…), shared by every match strategy. */
-function filterClauses(opts: SearchOpts, withTypeFilter: boolean, p: (v: unknown) => string): string[] {
+function filterClauses(
+  opts: SearchOpts,
+  withTypeFilter: boolean,
+  p: (v: unknown) => string,
+): string[] {
   const where: string[] = [];
   if (withTypeFilter && opts.type && opts.type !== "all") {
     if (opts.type === "topic") where.push(`d.entity_type in ('category', 'tag')`);
@@ -90,7 +106,12 @@ function filterClauses(opts: SearchOpts, withTypeFilter: boolean, p: (v: unknown
 }
 
 /** The match condition (and filters) for a set of tokens. Parameters are only the ones it uses. */
-function buildWhere(tokens: string[], mode: "all" | "any", opts: SearchOpts, withTypeFilter: boolean): Where {
+function buildWhere(
+  tokens: string[],
+  mode: "all" | "any",
+  opts: SearchOpts,
+  withTypeFilter: boolean,
+): Where {
   const params: unknown[] = [];
   const p = (v: unknown) => {
     params.push(v);
@@ -100,7 +121,10 @@ function buildWhere(tokens: string[], mode: "all" | "any", opts: SearchOpts, wit
     const k = p(t);
     return `(d.tsv @@ to_tsquery('simple', ${k} || ':*') or ${HAY} like '%' || ${k} || '%')`;
   });
-  const where = [`(${conds.join(mode === "all" ? " and " : " or ")})`, ...filterClauses(opts, withTypeFilter, p)];
+  const where = [
+    `(${conds.join(mode === "all" ? " and " : " or ")})`,
+    ...filterClauses(opts, withTypeFilter, p),
+  ];
   return { where: where.join(" and "), params };
 }
 
@@ -127,7 +151,8 @@ const snippetOf = (token: string) =>
           then substr(d.body, greatest(strpos(lower(d.body), '${token.replace(/'/g, "''")}') - 70, 1), 190)
         else left(d.body, 160) end`;
 
-const COLS = (token: string) => `d.entity_type, d.entity_id, d.title, d.subtitle, d.url, d.meta, d.updated_at, ${snippetOf(token)} as snippet`;
+const COLS = (token: string) =>
+  `d.entity_type, d.entity_id, d.title, d.subtitle, d.url, d.meta, d.updated_at, ${snippetOf(token)} as snippet`;
 
 const hit = (r: Row): SearchHitDto => ({
   type: r.entity_type,
@@ -139,13 +164,26 @@ const hit = (r: Row): SearchHitDto => ({
   meta: r.meta ?? {},
 });
 
-async function run3(tokens: string[], mode: "all" | "any", opts: SearchOpts, raw: string, page: number, pageSize: number) {
+async function run3(
+  tokens: string[],
+  mode: "all" | "any",
+  opts: SearchOpts,
+  raw: string,
+  page: number,
+  pageSize: number,
+) {
   const w = buildWhere(tokens, mode, opts, true);
-  const total = (await q1<{ n: number }>(`select count(*)::int as n from search_docs d where ${w.where}`, w.params))!.n;
+  const total = (await q1<{ n: number }>(
+    `select count(*)::int as n from search_docs d where ${w.where}`,
+    w.params,
+  ))!.n;
   if (!total) return { total, rows: [] as Row[] };
   const params = [...w.params];
   const score = buildScore(tokens, mode, raw, params);
-  const order = opts.sort === "newest" ? `coalesce((d.meta->>'publishedAt')::timestamptz, d.updated_at) desc, score desc` : `score desc, d.updated_at desc`;
+  const order =
+    opts.sort === "newest"
+      ? `coalesce((d.meta->>'publishedAt')::timestamptz, d.updated_at) desc, score desc`
+      : `score desc, d.updated_at desc`;
   const rows = await q<Row>(
     `select ${COLS(tokens[0])}, ${score} as score from search_docs d where ${w.where} order by ${order} limit ${pageSize} offset ${(page - 1) * pageSize}`,
     params,
@@ -155,26 +193,52 @@ async function run3(tokens: string[], mode: "all" | "any", opts: SearchOpts, raw
 
 async function countsByType(tokens: string[], mode: "all" | "any", opts: SearchOpts) {
   const w = buildWhere(tokens, mode, { ...opts, type: "all" }, false);
-  const rows = await q<Row>(`select d.entity_type as t, count(*)::int as n from search_docs d where ${w.where} group by d.entity_type`, w.params);
+  const rows = await q<Row>(
+    `select d.entity_type as t, count(*)::int as n from search_docs d where ${w.where} group by d.entity_type`,
+    w.params,
+  );
   const counts: Partial<Record<SearchEntity, number>> = {};
   for (const r of rows) counts[r.t as SearchEntity] = r.n;
   return counts;
 }
 
 export async function search(ctx: Ctx, opts: SearchOpts): Promise<SearchResultDto> {
-  const raw = String(opts.q ?? "").replace(/\s+/g, " ").trim().slice(0, LIMITS.searchQueryMax);
+  const raw = String(opts.q ?? "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, LIMITS.searchQueryMax);
   const page = Math.max(1, Math.floor(Number(opts.page) || 1));
   const pageSize = Math.min(30, Math.max(3, Math.floor(Number(opts.pageSize) || 10)));
-  const empty: SearchResultDto = { query: raw, total: 0, page, pageSize, pageCount: 1, items: [], counts: {}, relaxed: false, suggestion: null };
+  const empty: SearchResultDto = {
+    query: raw,
+    total: 0,
+    page,
+    pageSize,
+    pageCount: 1,
+    items: [],
+    counts: {},
+    relaxed: false,
+    suggestion: null,
+  };
   const tokens = queryTokens(raw);
   if (!tokens.length) return empty;
-  if (opts.type && opts.type !== "all" && opts.type !== "topic" && !SEARCH_ENTITIES.includes(opts.type)) {
+  if (
+    opts.type &&
+    opts.type !== "all" &&
+    opts.type !== "topic" &&
+    !SEARCH_ENTITIES.includes(opts.type)
+  ) {
     throw new ApiError(400, "bad_type", "Unknown search type.");
   }
 
   // Search is public, so it must be cheap to defend: a per-address limit well above human use.
   const rate = rateLimit(`search:${ctx.ipHash}`, 120, 60_000);
-  if (!rate.ok) throw new ApiError(429, "rate_limited", "You're searching very fast — wait a few seconds and try again.");
+  if (!rate.ok)
+    throw new ApiError(
+      429,
+      "rate_limited",
+      "You're searching very fast — wait a few seconds and try again.",
+    );
 
   let relaxed = false;
   let suggestion: string | null = null;
@@ -188,7 +252,10 @@ export async function search(ctx: Ctx, opts: SearchOpts): Promise<SearchResultDt
   if (!total && dbInfo()?.hasTrgm) {
     // Typos: the closest titles by trigram similarity to the whole query.
     const params: unknown[] = [raw.toLowerCase()];
-    const where = [`word_similarity($1, ${HAY}) > 0.5`, ...filterClauses(opts, true, (v) => (params.push(v), `$${params.length}`))].join(" and ");
+    const where = [
+      `word_similarity($1, ${HAY}) > 0.5`,
+      ...filterClauses(opts, true, (v) => (params.push(v), `$${params.length}`)),
+    ].join(" and ");
     const near = await q<Row>(
       `select ${COLS(tokens[0])} from search_docs d where ${where} order by word_similarity($1, ${HAY}) desc, d.boost desc limit ${pageSize} offset ${(page - 1) * pageSize}`,
       params,
@@ -203,7 +270,9 @@ export async function search(ctx: Ctx, opts: SearchOpts): Promise<SearchResultDt
   const counts = total ? await countsByType(tokens, mode, opts) : {};
 
   if (opts.log !== false && page === 1 && !isBot(ctx.userAgent)) {
-    await logSearch(ctx, raw, total).catch((e) => console.error("[search] log failed:", (e as Error).message));
+    await logSearch(ctx, raw, total).catch((e) =>
+      console.error("[search] log failed:", (e as Error).message),
+    );
   }
   return {
     query: raw,
@@ -222,10 +291,18 @@ export async function search(ctx: Ctx, opts: SearchOpts): Promise<SearchResultDt
 
 const TYPE_RANK = `case d.entity_type when 'course' then 0 when 'university' then 1 when 'department' then 2 when 'exam' then 3 when 'article' then 4 when 'category' then 5 else 6 end`;
 
-const sug = (r: Row): SuggestionDto => ({ type: r.entity_type, title: r.title, subtitle: r.subtitle, url: r.url });
+const sug = (r: Row): SuggestionDto => ({
+  type: r.entity_type,
+  title: r.title,
+  subtitle: r.subtitle,
+  url: r.url,
+});
 
 export async function suggest(ctx: Ctx, raw: string): Promise<SuggestDto> {
-  const text = String(raw ?? "").replace(/\s+/g, " ").trim().slice(0, LIMITS.searchQueryMax);
+  const text = String(raw ?? "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, LIMITS.searchQueryMax);
   const tokens = queryTokens(text);
   const recent = ctx.user ? await listSearchHistory(ctx.user.id, 6) : [];
   if (!tokens.length) {
@@ -235,7 +312,8 @@ export async function suggest(ctx: Ctx, raw: string): Promise<SuggestDto> {
     );
     return { items: [], recent, popular: popular.map(sug) };
   }
-  if (!rateLimit(`suggest:${ctx.ipHash}`, 240, 60_000).ok) return { items: [], recent: [], popular: [] };
+  if (!rateLimit(`suggest:${ctx.ipHash}`, 240, 60_000).ok)
+    return { items: [], recent: [], popular: [] };
   const params: unknown[] = [];
   const p = (v: unknown) => (params.push(v), `$${params.length}`);
   const conds = tokens.map((t) => `${HAY} like '%' || ${p(t)} || '%'`).join(" and ");
@@ -265,8 +343,16 @@ export async function logSearch(ctx: Ctx, query: string, resultCount: number) {
     [query, uid],
   );
   if (dupe) return;
-  await run(`insert into search_queries (user_id, query, result_count) values ($1, $2, $3)`, [uid, query, resultCount]);
-  if (uid) await run(`delete from search_queries where user_id = $1 and id not in (select id from search_queries where user_id = $1 order by id desc limit 100)`, [uid]);
+  await run(`insert into search_queries (user_id, query, result_count) values ($1, $2, $3)`, [
+    uid,
+    query,
+    resultCount,
+  ]);
+  if (uid)
+    await run(
+      `delete from search_queries where user_id = $1 and id not in (select id from search_queries where user_id = $1 order by id desc limit 100)`,
+      [uid],
+    );
 }
 
 export async function listSearchHistory(userId: string, limit = 10): Promise<string[]> {
@@ -277,21 +363,34 @@ export async function listSearchHistory(userId: string, limit = 10): Promise<str
     [userId],
   );
   const seen = new Set<string>();
-  return rows.map((r) => r.query).filter((s) => (seen.has(s.toLowerCase()) ? false : (seen.add(s.toLowerCase()), true)));
+  return rows
+    .map((r) => r.query)
+    .filter((s) => (seen.has(s.toLowerCase()) ? false : (seen.add(s.toLowerCase()), true)));
 }
 
 export async function clearSearchHistory(userId: string, query?: string | null) {
-  if (query) await run(`delete from search_queries where user_id = $1 and lower(query) = lower($2)`, [userId, query]);
+  if (query)
+    await run(`delete from search_queries where user_id = $1 and lower(query) = lower($2)`, [
+      userId,
+      query,
+    ]);
   else await run(`delete from search_queries where user_id = $1`, [userId]);
 }
 
 /** What people searched for and found nothing — a to-do list for editors (staff reports use this). */
-export async function zeroResultQueries(days = 30, limit = 25): Promise<Array<{ query: string; searches: number; lastAt: string }>> {
+export async function zeroResultQueries(
+  days = 30,
+  limit = 25,
+): Promise<Array<{ query: string; searches: number; lastAt: string }>> {
   const rows = await q<Row>(
     `select lower(query) as query, count(*)::int as searches, max(created_at) as last_at from search_queries
       where result_count = 0 and created_at > now() - ($1 || ' days')::interval
       group by lower(query) order by searches desc, last_at desc limit ${Math.min(100, Math.max(1, Math.floor(limit)))}`,
     [String(Math.floor(days))],
   );
-  return rows.map((r) => ({ query: r.query, searches: r.searches, lastAt: new Date(r.last_at).toISOString() }));
+  return rows.map((r) => ({
+    query: r.query,
+    searches: r.searches,
+    lastAt: new Date(r.last_at).toISOString(),
+  }));
 }

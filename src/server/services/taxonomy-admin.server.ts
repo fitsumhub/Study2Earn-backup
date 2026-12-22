@@ -13,7 +13,7 @@ import type { TaxonomyKind, TaxonomySaveInput } from "../../lib/platform/cms-sch
 import { plainText } from "../html/sanitize.server";
 import { randomSuffix, safeUrl, slugify } from "../../lib/platform/text";
 import type { Ctx } from "../auth/ctx.server";
-import { getDb, q, q1, tx, type Db } from "../db/client.server";
+import { getDb, q, q1, tx, type Db, type Row } from "../db/client.server";
 import { audit } from "./audit.server";
 import { invalidateCache } from "./cache.server";
 import { generateExamTitle } from "./exams.server";
@@ -83,7 +83,8 @@ const DEFS: Record<TaxonomyKind, Def> = {
 function guard(user: SessionUser, kind: TaxonomyKind): Def {
   const def = DEFS[kind];
   if (!def) throw new ApiError(400, "bad_kind", "Unknown list.");
-  if (!roleCan(user.role, def.perm)) throw new ApiError(403, "forbidden", "You don't have permission to manage this list.");
+  if (!roleCan(user.role, def.perm))
+    throw new ApiError(403, "forbidden", "You don't have permission to manage this list.");
   return def;
 }
 
@@ -141,7 +142,7 @@ const ORDER: Record<TaxonomyKind, string> = {
   author: "t.name",
 };
 
-function mapRow(kind: TaxonomyKind, r: Record<string, any>): TaxonomyRow {
+function mapRow(kind: TaxonomyKind, r: Row): TaxonomyRow {
   const v = <T>(k: string): T | null => (r[k] === undefined ? null : (r[k] as T));
   return {
     id: r.id,
@@ -179,7 +180,14 @@ function mapRow(kind: TaxonomyKind, r: Record<string, any>): TaxonomyRow {
 
 export async function listTaxonomy(
   user: SessionUser,
-  opts: { kind: TaxonomyKind; q?: string | null; page?: number; pageSize?: number; parentId?: string | null; inactive?: boolean },
+  opts: {
+    kind: TaxonomyKind;
+    q?: string | null;
+    page?: number;
+    pageSize?: number;
+    parentId?: string | null;
+    inactive?: boolean;
+  },
 ) {
   const def = guard(user, opts.kind);
   const page = Math.max(1, opts.page ?? 1);
@@ -196,29 +204,49 @@ export async function listTaxonomy(
   }
   if (opts.parentId && (opts.kind === "department" || opts.kind === "course")) {
     params.push(opts.parentId);
-    where.push(`t.${opts.kind === "department" ? "faculty_id" : "department_id"} = $${params.length}`);
+    where.push(
+      `t.${opts.kind === "department" ? "faculty_id" : "department_id"} = $${params.length}`,
+    );
   }
   if (opts.inactive && opts.kind !== "tag") where.push("t.is_active = false");
   const w = where.length ? `where ${where.join(" and ")}` : "";
   const usage = def.usage.replaceAll("$1", "t.id");
   const base = SELECT[opts.kind];
-  const total = (await q1<{ n: number }>(`select count(*)::int as n from (${base} ${w}) x`, params))!.n;
-  const rows = await q<Record<string, any>>(
+  const total = (await q1<{ n: number }>(
+    `select count(*)::int as n from (${base} ${w}) x`,
+    params,
+  ))!.n;
+  const rows = await q<Row>(
     `select z.*, ${usage.replaceAll("t.id", "z.id")} as usage from (${base} ${w} order by ${ORDER[opts.kind]} limit ${pageSize} offset ${(page - 1) * pageSize}) z`,
     params,
   );
-  return { items: rows.map((r) => mapRow(opts.kind, r)), total, page, pageSize, pageCount: Math.max(1, Math.ceil(total / pageSize)) };
+  return {
+    items: rows.map((r) => mapRow(opts.kind, r)),
+    total,
+    page,
+    pageSize,
+    pageCount: Math.max(1, Math.ceil(total / pageSize)),
+  };
 }
 
 // ── save ────────────────────────────────────────────────────────────────────
 
-const clean = (s: string | null | undefined, max: number) => (s == null ? null : plainText(s, max) || null);
+const clean = (s: string | null | undefined, max: number) =>
+  s == null ? null : plainText(s, max) || null;
 
-async function uniqueSlugFor(db: Db, table: string, wanted: string, excludeId: string | null): Promise<string> {
+async function uniqueSlugFor(
+  db: Db,
+  table: string,
+  wanted: string,
+  excludeId: string | null,
+): Promise<string> {
   const base = wanted.slice(0, 70) || `item-${randomSuffix(5)}`;
   let slug = base;
   for (let i = 0; i < 8; i++) {
-    const r = await db.query(`select 1 from ${table} where slug = $1 and ($2::uuid is null or id <> $2)`, [slug, excludeId]);
+    const r = await db.query(
+      `select 1 from ${table} where slug = $1 and ($2::uuid is null or id <> $2)`,
+      [slug, excludeId],
+    );
     if (!r.rows.length) return slug;
     slug = `${base}-${randomSuffix(4)}`;
   }
@@ -242,8 +270,9 @@ async function exists(db: Db, table: string, id: string | null | undefined) {
 }
 
 /** Fields per kind → db columns (only the ones that kind has). */
-function columnsFor(kind: TaxonomyKind, v: TaxonomySaveInput, existing: Record<string, any> | null) {
-  const keep = <T>(val: T | undefined, col: string, fallback: unknown = null) => (val === undefined ? (existing?.[col] ?? fallback) : val);
+function columnsFor(kind: TaxonomyKind, v: TaxonomySaveInput, existing: Row | null) {
+  const keep = <T>(val: T | undefined, col: string, fallback: unknown = null) =>
+    val === undefined ? (existing?.[col] ?? fallback) : val;
   const c: Record<string, unknown> = {
     name: plainText(v.name, 160),
     name_am: keep(v.nameAm === undefined ? undefined : clean(v.nameAm, 160), "name_am"),
@@ -251,7 +280,10 @@ function columnsFor(kind: TaxonomyKind, v: TaxonomySaveInput, existing: Record<s
   if (kind !== "tag") c.is_active = keep(v.isActive, "is_active", true);
   switch (kind) {
     case "university":
-      c.short_name = keep(v.shortName === undefined ? undefined : clean(v.shortName, 30), "short_name");
+      c.short_name = keep(
+        v.shortName === undefined ? undefined : clean(v.shortName, 30),
+        "short_name",
+      );
       c.city = keep(v.city === undefined ? undefined : clean(v.city, 80), "city");
       c.region = keep(v.region === undefined ? undefined : clean(v.region, 80), "region");
       c.website = keep(v.website === undefined ? undefined : safeUrl(v.website), "website");
@@ -261,16 +293,33 @@ function columnsFor(kind: TaxonomyKind, v: TaxonomySaveInput, existing: Record<s
       c.sort_order = keep(v.sortOrder, "sort_order", 0);
       break;
     case "department":
-      c.faculty_id = keep(v.facultyId === undefined ? undefined : v.facultyId || null, "faculty_id");
+      c.faculty_id = keep(
+        v.facultyId === undefined ? undefined : v.facultyId || null,
+        "faculty_id",
+      );
       break;
     case "course":
-      c.department_id = keep(v.departmentId === undefined ? undefined : v.departmentId || null, "department_id");
-      c.code = keep(v.code === undefined ? undefined : clean(v.code, 30)?.toUpperCase().replace(/\s+/g, " ") ?? null, "code");
+      c.department_id = keep(
+        v.departmentId === undefined ? undefined : v.departmentId || null,
+        "department_id",
+      );
+      c.code = keep(
+        v.code === undefined
+          ? undefined
+          : (clean(v.code, 30)?.toUpperCase().replace(/\s+/g, " ") ?? null),
+        "code",
+      );
       c.level = keep(v.level, "level", "freshman");
       break;
     case "category":
-      c.description = keep(v.description === undefined ? undefined : clean(v.description, 400), "description");
-      c.description_am = keep(v.descriptionAm === undefined ? undefined : clean(v.descriptionAm, 400), "description_am");
+      c.description = keep(
+        v.description === undefined ? undefined : clean(v.description, 400),
+        "description",
+      );
+      c.description_am = keep(
+        v.descriptionAm === undefined ? undefined : clean(v.descriptionAm, 400),
+        "description_am",
+      );
       c.color = keep(v.color, "color", "sky");
       c.sort_order = keep(v.sortOrder, "sort_order", 0);
       break;
@@ -278,49 +327,85 @@ function columnsFor(kind: TaxonomyKind, v: TaxonomySaveInput, existing: Record<s
       c.title = keep(v.title === undefined ? undefined : clean(v.title, 120), "title");
       c.bio = keep(v.bio === undefined ? undefined : clean(v.bio, 1200), "bio");
       c.bio_am = keep(v.bioAm === undefined ? undefined : clean(v.bioAm, 1200), "bio_am");
-      c.avatar_url = keep(v.avatarUrl === undefined ? undefined : safeUrl(v.avatarUrl), "avatar_url");
+      c.avatar_url = keep(
+        v.avatarUrl === undefined ? undefined : safeUrl(v.avatarUrl),
+        "avatar_url",
+      );
       c.website = keep(v.website === undefined ? undefined : safeUrl(v.website), "website");
       c.telegram = keep(v.telegram === undefined ? undefined : clean(v.telegram, 120), "telegram");
-      c.twitter = keep(v.twitter === undefined ? undefined : clean(v.twitter, 60)?.replace(/^@/, "") ?? null, "twitter");
+      c.twitter = keep(
+        v.twitter === undefined ? undefined : (clean(v.twitter, 60)?.replace(/^@/, "") ?? null),
+        "twitter",
+      );
       c.user_id = keep(v.userId === undefined ? undefined : v.userId || null, "user_id");
       break;
   }
   return c;
 }
 
-export async function saveTaxonomy(ctx: Ctx, user: SessionUser, v: TaxonomySaveInput): Promise<TaxonomyRow> {
+export async function saveTaxonomy(
+  ctx: Ctx,
+  user: SessionUser,
+  v: TaxonomySaveInput,
+): Promise<TaxonomyRow> {
   const def = guard(user, v.kind);
-  const existing = v.id ? await q1<Record<string, any>>(`select * from ${def.table} where id = $1`, [v.id]) : null;
-  if (v.id && !existing) throw new ApiError(404, "not_found", `That ${def.label} no longer exists.`);
+  const existing = v.id ? await q1<Row>(`select * from ${def.table} where id = $1`, [v.id]) : null;
+  if (v.id && !existing)
+    throw new ApiError(404, "not_found", `That ${def.label} no longer exists.`);
 
   const affectedExams: string[] = [];
   const affectedArticles: string[] = [];
   const result = await tx(async (t) => {
     const cols = columnsFor(v.kind, v, existing);
-    if (!(await exists(t, "faculties", cols.faculty_id as string | null))) throw new ApiError(400, "bad_parent", "That faculty doesn't exist.");
-    if (!(await exists(t, "departments", cols.department_id as string | null))) throw new ApiError(400, "bad_parent", "That department doesn't exist.");
+    if (!(await exists(t, "faculties", cols.faculty_id as string | null)))
+      throw new ApiError(400, "bad_parent", "That faculty doesn't exist.");
+    if (!(await exists(t, "departments", cols.department_id as string | null)))
+      throw new ApiError(400, "bad_parent", "That department doesn't exist.");
     if (cols.user_id) {
-      if (!(await exists(t, "users", cols.user_id as string))) throw new ApiError(400, "bad_user", "That account doesn't exist.");
-      const taken = await t.query(`select 1 from authors where user_id = $1 and ($2::uuid is null or id <> $2)`, [cols.user_id, v.id ?? null]);
-      if (taken.rows.length) throw new ApiError(409, "user_taken", "That account already has an author profile.");
+      if (!(await exists(t, "users", cols.user_id as string)))
+        throw new ApiError(400, "bad_user", "That account doesn't exist.");
+      const taken = await t.query(
+        `select 1 from authors where user_id = $1 and ($2::uuid is null or id <> $2)`,
+        [cols.user_id, v.id ?? null],
+      );
+      if (taken.rows.length)
+        throw new ApiError(409, "user_taken", "That account already has an author profile.");
     }
     if (v.kind === "course" && cols.code) {
       const dup = await t.query<{ name: string }>(
         `select name from courses where lower(code) = lower($1) and coalesce(department_id::text, '') = coalesce($2::text, '') and ($3::uuid is null or id <> $3) limit 1`,
         [cols.code, cols.department_id ?? null, v.id ?? null],
       );
-      if (dup.rows[0]) throw new ApiError(409, "duplicate", `${cols.code} is already used by “${dup.rows[0].name}”. Merge them instead.`);
+      if (dup.rows[0])
+        throw new ApiError(
+          409,
+          "duplicate",
+          `${cols.code} is already used by “${dup.rows[0].name}”. Merge them instead.`,
+        );
     }
     const dupName = await t.query<{ id: string }>(
       `select id from ${def.table} where lower(name) = lower($1) and ($2::uuid is null or id <> $2)
          ${v.kind === "course" ? "and coalesce(department_id::text, '') = coalesce($3::text, '') and coalesce(lower(code), '') = coalesce(lower($4), '')" : ""}
          ${v.kind === "department" ? "and coalesce(faculty_id::text, '') = coalesce($3::text, '')" : ""} limit 1`,
-      v.kind === "course" ? [cols.name, v.id ?? null, cols.department_id ?? null, cols.code ?? null] : v.kind === "department" ? [cols.name, v.id ?? null, cols.faculty_id ?? null] : [cols.name, v.id ?? null],
+      v.kind === "course"
+        ? [cols.name, v.id ?? null, cols.department_id ?? null, cols.code ?? null]
+        : v.kind === "department"
+          ? [cols.name, v.id ?? null, cols.faculty_id ?? null]
+          : [cols.name, v.id ?? null],
     );
-    if (dupName.rows[0]) throw new ApiError(409, "duplicate", `There is already a ${def.label} called “${cols.name}”.`);
+    if (dupName.rows[0])
+      throw new ApiError(
+        409,
+        "duplicate",
+        `There is already a ${def.label} called “${cols.name}”.`,
+      );
 
-    const wanted = slugify(v.slug || "", 80) || (existing ? existing.slug : slugify(String(cols.name), 70));
-    const slug = existing && wanted === existing.slug ? existing.slug : await uniqueSlugFor(t, def.table, wanted, v.id ?? null);
+    const wanted =
+      slugify(v.slug || "", 80) || (existing ? existing.slug : slugify(String(cols.name), 70));
+    const slug =
+      existing && wanted === existing.slug
+        ? existing.slug
+        : await uniqueSlugFor(t, def.table, wanted, v.id ?? null);
     cols.slug = slug;
 
     const names = Object.keys(cols);
@@ -328,8 +413,12 @@ export async function saveTaxonomy(ctx: Ctx, user: SessionUser, v: TaxonomySaveI
     let id: string;
     if (existing) {
       id = existing.id;
-      await t.query(`update ${def.table} set ${names.map((n, i) => `${n} = $${i + 2}`).join(", ")} where id = $1`, [id, ...values]);
-      if (slug !== existing.slug && def.url) await addRedirect(t, def.url(existing.slug), def.url(slug), user.id);
+      await t.query(
+        `update ${def.table} set ${names.map((n, i) => `${n} = $${i + 2}`).join(", ")} where id = $1`,
+        [id, ...values],
+      );
+      if (slug !== existing.slug && def.url)
+        await addRedirect(t, def.url(existing.slug), def.url(slug), user.id);
     } else {
       const r = await t.query<{ id: string }>(
         `insert into ${def.table} (${names.join(", ")}) values (${names.map((_, i) => `$${i + 1}`).join(", ")}) returning id`,
@@ -339,40 +428,89 @@ export async function saveTaxonomy(ctx: Ctx, user: SessionUser, v: TaxonomySaveI
     }
 
     // Keep exam titles / course names in step with a renamed university or course.
-    if (existing && v.kind === "university" && (existing.name !== cols.name || existing.short_name !== cols.short_name)) {
+    if (
+      existing &&
+      v.kind === "university" &&
+      (existing.name !== cols.name || existing.short_name !== cols.short_name)
+    ) {
       const oldLabel = existing.short_name || existing.name;
       const newLabel = (cols.short_name as string | null) || (cols.name as string);
-      const exams = await t.query<Record<string, any>>(`select * from exams where university_id = $1`, [id]);
+      const exams = await t.query<Row>(`select * from exams where university_id = $1`, [id]);
       for (const e of exams.rows) {
-        const m = { courseName: e.course_name, courseCode: e.course_code, examType: e.exam_type, yearStart: e.year_start, semester: e.semester };
+        const m = {
+          courseName: e.course_name,
+          courseCode: e.course_code,
+          examType: e.exam_type,
+          yearStart: e.year_start,
+          semester: e.semester,
+        };
         if (e.title === generateExamTitle({ ...m, university: oldLabel })) {
-          await t.query(`update exams set title = $2, updated_at = now() where id = $1`, [e.id, generateExamTitle({ ...m, university: newLabel })]);
+          await t.query(`update exams set title = $2, updated_at = now() where id = $1`, [
+            e.id,
+            generateExamTitle({ ...m, university: newLabel }),
+          ]);
         }
         affectedExams.push(e.id);
       }
     }
-    if (existing && v.kind === "course" && (existing.name !== cols.name || existing.code !== cols.code)) {
-      const exams = await t.query<Record<string, any>>(
+    if (
+      existing &&
+      v.kind === "course" &&
+      (existing.name !== cols.name || existing.code !== cols.code)
+    ) {
+      const exams = await t.query<Row>(
         `select e.*, u.name as uni_name, u.short_name as uni_short from exams e left join universities u on u.id = e.university_id where e.course_id = $1`,
         [id],
       );
       for (const e of exams.rows) {
         const uni = e.uni_short || e.uni_name || null;
-        const before = { courseName: e.course_name, courseCode: e.course_code, examType: e.exam_type, yearStart: e.year_start, semester: e.semester, university: uni };
+        const before = {
+          courseName: e.course_name,
+          courseCode: e.course_code,
+          examType: e.exam_type,
+          yearStart: e.year_start,
+          semester: e.semester,
+          university: uni,
+        };
         const courseName = e.course_name === existing.name ? (cols.name as string) : e.course_name;
-        const courseCode = (e.course_code ?? null) === (existing.code ?? null) ? ((cols.code as string | null) ?? null) : e.course_code;
-        const title = e.title === generateExamTitle(before) ? generateExamTitle({ ...before, courseName, courseCode }) : e.title;
-        await t.query(`update exams set course_name = $2, course_code = $3, title = $4, updated_at = now() where id = $1`, [e.id, courseName, courseCode, title]);
+        const courseCode =
+          (e.course_code ?? null) === (existing.code ?? null)
+            ? ((cols.code as string | null) ?? null)
+            : e.course_code;
+        const title =
+          e.title === generateExamTitle(before)
+            ? generateExamTitle({ ...before, courseName, courseCode })
+            : e.title;
+        await t.query(
+          `update exams set course_name = $2, course_code = $3, title = $4, updated_at = now() where id = $1`,
+          [e.id, courseName, courseCode, title],
+        );
         affectedExams.push(e.id);
       }
     }
-    if (existing && (v.kind === "department" || v.kind === "faculty") && existing.name !== cols.name) {
+    if (
+      existing &&
+      (v.kind === "department" || v.kind === "faculty") &&
+      existing.name !== cols.name
+    ) {
       const col = v.kind === "department" ? "department_id" : "faculty_id";
-      affectedExams.push(...(await t.query<{ id: string }>(`select id from exams where ${col} = $1`, [id])).rows.map((r) => r.id));
+      affectedExams.push(
+        ...(await t.query<{ id: string }>(`select id from exams where ${col} = $1`, [id])).rows.map(
+          (r) => r.id,
+        ),
+      );
     }
-    if (existing && (v.kind === "category" || v.kind === "author") && (existing.name !== cols.name || existing.slug !== slug)) {
+    if (
+      existing &&
+      (v.kind === "category" || v.kind === "author") &&
+      (existing.name !== cols.name || existing.slug !== slug)
+    ) {
       const col = v.kind === "category" ? "category_id" : "author_id";
-      affectedArticles.push(...(await t.query<{ id: string }>(`select id from articles where ${col} = $1`, [id])).rows.map((r) => r.id));
+      affectedArticles.push(
+        ...(
+          await t.query<{ id: string }>(`select id from articles where ${col} = $1`, [id])
+        ).rows.map((r) => r.id),
+      );
     }
     return { id, slug };
   });
@@ -382,9 +520,13 @@ export async function saveTaxonomy(ctx: Ctx, user: SessionUser, v: TaxonomySaveI
     ctx,
     `taxonomy.${existing ? "update" : "create"}`,
     { type: v.kind, id: result.id },
-    existing && existing.slug !== result.slug ? `${v.name} (/${existing.slug} → /${result.slug})` : v.name,
+    existing && existing.slug !== result.slug
+      ? `${v.name} (/${existing.slug} → /${result.slug})`
+      : v.name,
   );
-  const row = (await listTaxonomy(user, { kind: v.kind, q: result.slug, pageSize: 200 })).items.find((x) => x.id === result.id);
+  const row = (
+    await listTaxonomy(user, { kind: v.kind, q: result.slug, pageSize: 200 })
+  ).items.find((x) => x.id === result.id);
   return row!;
 }
 
@@ -400,13 +542,22 @@ async function afterChange(examIds: string[], articleIds: string[]) {
 
 export async function deleteTaxonomy(ctx: Ctx, user: SessionUser, kind: TaxonomyKind, id: string) {
   const def = guard(user, kind);
-  const row = await q1<{ name: string; slug: string }>(`select name, slug from ${def.table} where id = $1`, [id]);
+  const row = await q1<{ name: string; slug: string }>(
+    `select name, slug from ${def.table} where id = $1`,
+    [id],
+  );
   if (!row) throw new ApiError(404, "not_found", `That ${def.label} no longer exists.`);
   const used = Number((await q1<{ n: number }>(`select ${def.usage} as n`, [id]))?.n ?? 0);
   const affectedArticles: string[] = [];
   if (kind === "tag") {
     // Tags are labels: deleting one simply takes it off its articles.
-    affectedArticles.push(...(await q<{ article_id: string }>(`select article_id from article_tags where tag_id = $1`, [id])).map((r) => r.article_id));
+    affectedArticles.push(
+      ...(
+        await q<{ article_id: string }>(`select article_id from article_tags where tag_id = $1`, [
+          id,
+        ])
+      ).map((r) => r.article_id),
+    );
   } else if (used > 0) {
     throw new ApiError(
       409,
@@ -416,38 +567,58 @@ export async function deleteTaxonomy(ctx: Ctx, user: SessionUser, kind: Taxonomy
     );
   }
   await tx(async (t) => {
-    if (kind === "author") await t.query(`update articles set author_id = null where author_id = $1`, [id]); // trashed articles
+    if (kind === "author")
+      await t.query(`update articles set author_id = null where author_id = $1`, [id]); // trashed articles
     await t.query(`delete from ${def.table} where id = $1`, [id]);
   });
   await afterChange([], affectedArticles);
   await audit(ctx, "taxonomy.delete", { type: kind, id }, row.name);
 }
 
-export async function mergeTaxonomy(ctx: Ctx, user: SessionUser, kind: TaxonomyKind, fromId: string, intoId: string) {
+export async function mergeTaxonomy(
+  ctx: Ctx,
+  user: SessionUser,
+  kind: TaxonomyKind,
+  fromId: string,
+  intoId: string,
+) {
   const def = guard(user, kind);
   if (fromId === intoId) throw new ApiError(400, "same", "Pick a different entry to merge into.");
-  const from = await q1<Record<string, any>>(`select * from ${def.table} where id = $1`, [fromId]);
-  const into = await q1<Record<string, any>>(`select * from ${def.table} where id = $1`, [intoId]);
+  const from = await q1<Row>(`select * from ${def.table} where id = $1`, [fromId]);
+  const into = await q1<Row>(`select * from ${def.table} where id = $1`, [intoId]);
   if (!from || !into) throw new ApiError(404, "not_found", `That ${def.label} no longer exists.`);
 
   const exams: string[] = [];
   const articles: string[] = [];
   await tx(async (t) => {
-    const ids = async (sql: string) => (await t.query<{ id: string }>(sql, [fromId])).rows.map((r) => r.id);
+    const ids = async (sql: string) =>
+      (await t.query<{ id: string }>(sql, [fromId])).rows.map((r) => r.id);
     switch (kind) {
       case "university":
         exams.push(...(await ids(`select id from exams where university_id = $1`)));
-        await t.query(`update exams set university_id = $2 where university_id = $1`, [fromId, intoId]);
+        await t.query(`update exams set university_id = $2 where university_id = $1`, [
+          fromId,
+          intoId,
+        ]);
         break;
       case "faculty":
         exams.push(...(await ids(`select id from exams where faculty_id = $1`)));
-        await t.query(`update departments set faculty_id = $2 where faculty_id = $1`, [fromId, intoId]);
+        await t.query(`update departments set faculty_id = $2 where faculty_id = $1`, [
+          fromId,
+          intoId,
+        ]);
         await t.query(`update exams set faculty_id = $2 where faculty_id = $1`, [fromId, intoId]);
         break;
       case "department":
         exams.push(...(await ids(`select id from exams where department_id = $1`)));
-        await t.query(`update courses set department_id = $2 where department_id = $1`, [fromId, intoId]);
-        await t.query(`update exams set department_id = $2 where department_id = $1`, [fromId, intoId]);
+        await t.query(`update courses set department_id = $2 where department_id = $1`, [
+          fromId,
+          intoId,
+        ]);
+        await t.query(`update exams set department_id = $2 where department_id = $1`, [
+          fromId,
+          intoId,
+        ]);
         break;
       case "course":
         exams.push(...(await ids(`select id from exams where course_id = $1`)));
@@ -461,11 +632,19 @@ export async function mergeTaxonomy(ctx: Ctx, user: SessionUser, kind: TaxonomyK
         break;
       case "category":
         articles.push(...(await ids(`select id from articles where category_id = $1`)));
-        await t.query(`update articles set category_id = $2 where category_id = $1`, [fromId, intoId]);
+        await t.query(`update articles set category_id = $2 where category_id = $1`, [
+          fromId,
+          intoId,
+        ]);
         break;
       case "tag":
-        articles.push(...(await ids(`select article_id as id from article_tags where tag_id = $1`)));
-        await t.query(`insert into article_tags (article_id, tag_id) select article_id, $2 from article_tags where tag_id = $1 on conflict do nothing`, [fromId, intoId]);
+        articles.push(
+          ...(await ids(`select article_id as id from article_tags where tag_id = $1`)),
+        );
+        await t.query(
+          `insert into article_tags (article_id, tag_id) select article_id, $2 from article_tags where tag_id = $1 on conflict do nothing`,
+          [fromId, intoId],
+        );
         break;
       case "author":
         articles.push(...(await ids(`select id from articles where author_id = $1`)));
@@ -476,13 +655,17 @@ export async function mergeTaxonomy(ctx: Ctx, user: SessionUser, kind: TaxonomyK
     if (def.url) await addRedirect(t, def.url(from.slug), def.url(into.slug), user.id);
   });
   await afterChange(exams, articles);
-  await audit(ctx, "taxonomy.merge", { type: kind, id: intoId }, `${from.name} → ${into.name}`, { fromId, moved: exams.length + articles.length });
+  await audit(ctx, "taxonomy.merge", { type: kind, id: intoId }, `${from.name} → ${into.name}`, {
+    fromId,
+    moved: exams.length + articles.length,
+  });
   return { moved: exams.length + articles.length };
 }
 
 /** Rebuild every search entry (articles, exams, taxonomy pages). For after bulk imports. */
 export async function reindexEverything(ctx: Ctx, user: SessionUser) {
-  if (!roleCan(user.role, "settings.manage")) throw new ApiError(403, "forbidden", "Only administrators can rebuild the search index.");
+  if (!roleCan(user.role, "settings.manage"))
+    throw new ApiError(403, "forbidden", "Only administrators can rebuild the search index.");
   const { reindexAll } = await import("./search-index.server");
   const started = Date.now();
   const res = await reindexAll(await getDb());

@@ -2,7 +2,7 @@
 
 How the server-backed parts of Study2Earn work, how to deploy them, and what is still missing.
 Covers the blog (`/blog`), the past-exam archive (`/past-exams`, also shown as the "Past papers" tab
-of `/blog`), unified search (`/search`), the studio (`/cms`) and the SEO files.
+of `/blog`), unified search (`/search`), blog and past-exam management (`/admin`) and the SEO files.
 
 The older browser-only parts of the site (mock exams, library, rewards, the `/admin` panel and
 its sign-in) still keep their data in the browser's localStorage; they are not covered here.
@@ -52,8 +52,7 @@ its sign-in) still keep their data in the browser's localStorage; they are not c
    target) is **not** supported (database and image processing need Node).
    A production build always needs `DATABASE_URL`: the embedded PGlite database is for
    development only and its data files are not bundled into the build.
-6. In the studio, under **SEO & analytics**: add the GA4 measurement ID, the Search Console and
-   Bing verification values, and (if used) the AdSense publisher ID.
+6. The studio has no SEO page, so GA4, search-engine verification and AdSense stay unset.
 7. In Google Search Console, verify the site and submit `https://<your domain>/sitemap.xml`.
 
 ## 4. Roles
@@ -69,23 +68,12 @@ its sign-in) still keep their data in the browser's localStorage; they are not c
 Roles are changed under **Studio → Users**. The last active administrator can't be demoted, and
 nobody can change their own role or suspend themselves.
 
-## 5. The studio (`/cms`)
+## 5. Managing content
 
-| Page | For | What it does |
-|---|---|---|
-| Dashboard | everyone with studio access | Review queues, own writing, traffic (views, readers, sources, devices), top content. |
-| Past exams | exam managers, reviewers | Review queue (verify / reject with reason), edit, archive, restore. |
-| Articles | writers | List, rich-text editor (English + Amharic), drafts, scheduling, revisions, review, SEO fields, cover image. |
-| Moderation | editors | Comments (approve / hide / spam) and reports (resolve / dismiss with a note). |
-| Taxonomy | editors | Universities, faculties, departments, courses, categories, tags, authors: edit, merge, hide, delete. Renames leave redirects. |
-| Media | writers with uploads | All uploaded files, where each is used, alt text, delete unused. |
-| Promotions | editors | House, sponsored and AdSense placements on the blog, articles and exam pages, with schedules and view/click counts. |
-| SEO & analytics | editors | GA4, Search Console / Bing verification, AdSense publisher ID, default share image, robots.txt rules, redirects, searches that found nothing. |
-| Users | administrators | Search accounts, change roles, suspend / reactivate. |
-| Settings | administrators | Article and past-exam submission rules, comment moderation, open/closed sign-up. |
-| Audit log | administrators | Every sign-in, permission change, publication and settings change. |
-
-`/blog/write` sends writers to the studio editor; other visitors get an explanation.
+Admins manage articles (`/admin?section=blog`) and past exams (`/admin?section=pastExams`); both are
+saved on the server. The separate `/cms` studio was removed, so there is no screen for comment
+moderation, taxonomy, media, promotions, user roles, platform settings or the audit log. Their
+server code is still in place.
 
 ## 6. SEO
 

@@ -726,7 +726,7 @@ export function buildThemeCss(config: ThemeConfig): string {
         : ensureContrastWithWhite(config.colors.primary, 4);
     const to =
       config.gradient === "flat" ? from : ensureContrastWithWhite(config.colors.secondary, 4);
-    css += `[class*="from-sky-"][class*="to-blue-"]{--tw-gradient-from:${from};--tw-gradient-to:${to}}`;
+    css += `[class*="from-sky-400"][class*="to-blue-"],[class*="from-sky-500"][class*="to-blue-"],[class*="from-sky-600"][class*="to-blue-"]{--tw-gradient-from:${from};--tw-gradient-to:${to}}`;
   }
   return css;
 }

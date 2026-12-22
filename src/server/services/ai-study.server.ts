@@ -63,13 +63,18 @@ export const DEFAULT_AI_STUDY_POLICY: AiStudyPolicy = {
 };
 
 const POLICY_SETTING_KEY = "ai_study.policy";
-type GlobalPolicyCache = typeof globalThis & { __s2eAiPolicy?: { value: AiStudyPolicy; at: number } };
+type GlobalPolicyCache = typeof globalThis & {
+  __s2eAiPolicy?: { value: AiStudyPolicy; at: number };
+};
 const gp = globalThis as GlobalPolicyCache;
 
 function normalizePolicy(raw: unknown): AiStudyPolicy {
   const v = (raw && typeof raw === "object" ? raw : {}) as Partial<AiStudyPolicy>;
   const prompts = Array.isArray(v.suggestedPrompts)
-    ? v.suggestedPrompts.map((s) => String(s).trim()).filter(Boolean).slice(0, 12)
+    ? v.suggestedPrompts
+        .map((s) => String(s).trim())
+        .filter(Boolean)
+        .slice(0, 12)
     : DEFAULT_AI_STUDY_POLICY.suggestedPrompts;
   return {
     aiEnabled: v.aiEnabled !== false,
@@ -97,10 +102,9 @@ export async function getAiStudyPolicy(): Promise<AiStudyPolicy> {
   const hit = gp.__s2eAiPolicy;
   if (hit && Date.now() - hit.at < 10_000) return hit.value;
   try {
-    const row = await q1<{ value: unknown }>(
-      `select value from site_settings where key = $1`,
-      [POLICY_SETTING_KEY],
-    );
+    const row = await q1<{ value: unknown }>(`select value from site_settings where key = $1`, [
+      POLICY_SETTING_KEY,
+    ]);
     const merged = normalizePolicy(row?.value);
     gp.__s2eAiPolicy = { value: merged, at: Date.now() };
     return merged;
@@ -130,13 +134,19 @@ export async function saveAiStudyPolicy(
     [POLICY_SETTING_KEY, JSON.stringify(next), actor.id],
   );
   gp.__s2eAiPolicy = { value: next, at: Date.now() };
-  await audit(ctx, "ai_study.policy_updated", { type: "ai_study", id: "policy" }, "Updated AI Study policy", {
-    aiEnabled: next.aiEnabled,
-    tutorPersona: next.tutorPersona,
-    tutorTone: next.tutorTone,
-    maxQuestionLimit: next.maxQuestionLimit,
-    dailyCallLimit: next.dailyCallLimit,
-  });
+  await audit(
+    ctx,
+    "ai_study.policy_updated",
+    { type: "ai_study", id: "policy" },
+    "Updated AI Study policy",
+    {
+      aiEnabled: next.aiEnabled,
+      tutorPersona: next.tutorPersona,
+      tutorTone: next.tutorTone,
+      maxQuestionLimit: next.maxQuestionLimit,
+      dailyCallLimit: next.dailyCallLimit,
+    },
+  );
   return next;
 }
 
@@ -235,13 +245,7 @@ export async function consumeUserQuota(
              tokens_est = ai_study_usage_quotas.tokens_est + excluded.tokens_est,
              uploads_count = ai_study_usage_quotas.uploads_count + excluded.uploads_count,
              updated_at = now()`,
-      [
-        userId,
-        day,
-        deltaCalls,
-        Math.max(0, Math.round(tokensEst)),
-        deltaUploads,
-      ],
+      [userId, day, deltaCalls, Math.max(0, Math.round(tokensEst)), deltaUploads],
     );
 
     return {
@@ -282,7 +286,10 @@ export async function listFolders(user: SessionUser) {
   return rows.map((f) => ({ ...f, created_at: iso(f.created_at) }));
 }
 
-export async function createFolder(user: SessionUser, input: { id?: string; name: string; color?: string }) {
+export async function createFolder(
+  user: SessionUser,
+  input: { id?: string; name: string; color?: string },
+) {
   const id = input.id?.trim() || `fld-${randomUUID().slice(0, 12)}`;
   const name = input.name.trim().slice(0, 80);
   if (!name) throw new ApiError(400, "invalid_folder", "Folder name cannot be empty.");
@@ -616,8 +623,8 @@ export async function saveStudySet(user: SessionUser, input: PersistedStudySetPa
       input.lastStudiedAt || null,
     ],
   );
-  const docId =
-    (input.data as { aplusMeta?: { documentId?: string } } | undefined)?.aplusMeta?.documentId;
+  const docId = (input.data as { aplusMeta?: { documentId?: string } } | undefined)?.aplusMeta
+    ?.documentId;
   if (typeof docId === "string" && docId.trim()) {
     await run(
       `update ai_study_documents set study_set_id = $1 where id = $2 and user_id = $3 and study_set_id is null`,
@@ -635,14 +642,38 @@ export async function deleteStudySet(ctx: Ctx, user: SessionUser, setId: string)
   if (!row) throw new ApiError(404, "not_found", "Study set not found.");
 
   const summary = await tx(async (db) => {
-    const docsDel = await db.query(`delete from ai_study_documents where study_set_id = $1 and user_id = $2`, [setId, user.id]);
-    const jobsDel = await db.query(`delete from ai_study_jobs where study_set_id = $1 and user_id = $2`, [setId, user.id]);
-    const fpDel = await db.query(`delete from ai_study_flashcard_progress where study_set_id = $1 and user_id = $2`, [setId, user.id]);
-    const attDel = await db.query(`delete from ai_study_quiz_attempts where study_set_id = $1 and user_id = $2`, [setId, user.id]);
-    const misDel = await db.query(`delete from ai_study_mistakes where study_set_id = $1 and user_id = $2`, [setId, user.id]);
-    const npDel = await db.query(`delete from ai_study_notes_progress where study_set_id = $1 and user_id = $2`, [setId, user.id]);
-    const chDel = await db.query(`delete from ai_study_chat_sessions where study_set_id = $1 and user_id = $2`, [setId, user.id]);
-    const setDel = await db.query(`delete from ai_study_sets where id = $1 and user_id = $2`, [setId, user.id]);
+    const docsDel = await db.query(
+      `delete from ai_study_documents where study_set_id = $1 and user_id = $2`,
+      [setId, user.id],
+    );
+    const jobsDel = await db.query(
+      `delete from ai_study_jobs where study_set_id = $1 and user_id = $2`,
+      [setId, user.id],
+    );
+    const fpDel = await db.query(
+      `delete from ai_study_flashcard_progress where study_set_id = $1 and user_id = $2`,
+      [setId, user.id],
+    );
+    const attDel = await db.query(
+      `delete from ai_study_quiz_attempts where study_set_id = $1 and user_id = $2`,
+      [setId, user.id],
+    );
+    const misDel = await db.query(
+      `delete from ai_study_mistakes where study_set_id = $1 and user_id = $2`,
+      [setId, user.id],
+    );
+    const npDel = await db.query(
+      `delete from ai_study_notes_progress where study_set_id = $1 and user_id = $2`,
+      [setId, user.id],
+    );
+    const chDel = await db.query(
+      `delete from ai_study_chat_sessions where study_set_id = $1 and user_id = $2`,
+      [setId, user.id],
+    );
+    const setDel = await db.query(`delete from ai_study_sets where id = $1 and user_id = $2`, [
+      setId,
+      user.id,
+    ]);
     return {
       sets: setDel.rowCount,
       documents: docsDel.rowCount,
@@ -746,11 +777,17 @@ export async function saveDocument(ctx: Ctx, user: SessionUser, input: SaveDocum
     ],
   );
 
-  await audit(ctx, "ai_study.document.upload", { type: "ai_study_document", id: docId }, input.fileName, {
-    words,
-    ext,
-    sha256: digest.slice(0, 16),
-  });
+  await audit(
+    ctx,
+    "ai_study.document.upload",
+    { type: "ai_study_document", id: docId },
+    input.fileName,
+    {
+      words,
+      ext,
+      sha256: digest.slice(0, 16),
+    },
+  );
 
   return { id: docId, sha256: digest, wordCount: words };
 }
@@ -774,7 +811,12 @@ export async function findDuplicateDocument(user: SessionUser, sha256: string) {
     [user.id, sha256],
   );
   if (activeJob) {
-    return { kind: "unfinished" as const, jobId: activeJob.id, fileName: activeJob.file_name, status: activeJob.status };
+    return {
+      kind: "unfinished" as const,
+      jobId: activeJob.id,
+      fileName: activeJob.file_name,
+      status: activeJob.status,
+    };
   }
   return null;
 }
@@ -803,22 +845,28 @@ export async function upsertJob(
     error?: string | null;
   },
 ) {
-  const existingOwner = await q1<{ user_id: string }>(`select user_id from ai_study_jobs where id = $1`, [
-    input.id,
-  ]);
+  const existingOwner = await q1<{ user_id: string }>(
+    `select user_id from ai_study_jobs where id = $1`,
+    [input.id],
+  );
   if (existingOwner && existingOwner.user_id !== user.id) {
     throw new ApiError(403, "forbidden", "Job belongs to another user.");
   }
 
   let studySetId = input.studySetId ?? null;
   if (studySetId) {
-    const s = await q1<{ user_id: string }>(`select user_id from ai_study_sets where id = $1`, [studySetId]);
+    const s = await q1<{ user_id: string }>(`select user_id from ai_study_sets where id = $1`, [
+      studySetId,
+    ]);
     if (!s || s.user_id !== user.id) studySetId = null;
   }
 
   let docId = input.documentId ?? null;
   if (docId) {
-    const d = await q1<{ user_id: string }>(`select user_id from ai_study_documents where id = $1`, [docId]);
+    const d = await q1<{ user_id: string }>(
+      `select user_id from ai_study_documents where id = $1`,
+      [docId],
+    );
     if (!d || d.user_id !== user.id) docId = null;
   }
 
@@ -1320,9 +1368,10 @@ export async function upsertChatSession(
     activeMode: string;
   },
 ) {
-  const owner = await q1<{ user_id: string }>(`select user_id from ai_study_chat_sessions where id = $1`, [
-    input.id,
-  ]);
+  const owner = await q1<{ user_id: string }>(
+    `select user_id from ai_study_chat_sessions where id = $1`,
+    [input.id],
+  );
   if (owner && owner.user_id !== user.id) {
     throw new ApiError(403, "forbidden", "Chat session belongs to another user.");
   }
@@ -1360,7 +1409,10 @@ export async function upsertChatSession(
 }
 
 export async function deleteChatSession(user: SessionUser, sessionId: string) {
-  await run(`delete from ai_study_chat_sessions where id = $1 and user_id = $2`, [sessionId, user.id]);
+  await run(`delete from ai_study_chat_sessions where id = $1 and user_id = $2`, [
+    sessionId,
+    user.id,
+  ]);
   return { ok: true };
 }
 
@@ -1547,7 +1599,10 @@ export async function adminGetOverview() {
     subjectCounts[subj] = (subjectCounts[subj] || 0) + 1;
 
     for (const rawCard of flashcards) {
-      const c = rawCard && typeof rawCard === "object" && !Array.isArray(rawCard) ? (rawCard as JsonObj) : null;
+      const c =
+        rawCard && typeof rawCard === "object" && !Array.isArray(rawCard)
+          ? (rawCard as JsonObj)
+          : null;
       if (c?.mastery === "mastered") setMasteryCounts.mastered++;
       else if (c?.mastery === "familiar") setMasteryCounts.familiar++;
       else if (c?.mastery === "learning") setMasteryCounts.learning++;
@@ -1763,13 +1818,18 @@ export async function adminGetSetDetail(setId: string) {
   };
 }
 
-export async function adminSaveStudySet(ctx: Ctx, actor: SessionUser, input: PersistedStudySetPayload) {
+export async function adminSaveStudySet(
+  ctx: Ctx,
+  actor: SessionUser,
+  input: PersistedStudySetPayload,
+) {
   if (!input.id || input.id.length > 120) {
     throw new ApiError(400, "invalid_id", "Invalid study set id.");
   }
-  const existing = await q1<{ user_id: string }>(`select user_id from ai_study_sets where id = $1`, [
-    input.id,
-  ]);
+  const existing = await q1<{ user_id: string }>(
+    `select user_id from ai_study_sets where id = $1`,
+    [input.id],
+  );
   const ownerId = existing?.user_id ?? actor.id;
 
   let folderId: string | null = input.folderId?.trim() || null;
@@ -1849,6 +1909,11 @@ export async function adminDeleteStudySet(ctx: Ctx, _actor: SessionUser, setId: 
 
 export async function adminDeleteJob(ctx: Ctx, _actor: SessionUser, jobId: string) {
   await run(`delete from ai_study_jobs where id = $1`, [jobId]);
-  await audit(ctx, "ai_study.admin_job_deleted", { type: "ai_study_job", id: jobId }, "Dismissed AI study job");
+  await audit(
+    ctx,
+    "ai_study.admin_job_deleted",
+    { type: "ai_study_job", id: jobId },
+    "Dismissed AI study job",
+  );
   return { ok: true };
 }

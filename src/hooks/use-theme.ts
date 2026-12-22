@@ -5,37 +5,16 @@
 import { useCallback, useSyncExternalStore } from "react";
 
 import { isThemePreview } from "@/lib/theme/preview";
-import {
-  STUDY_THEME_SLUGS,
-  type ModePreference,
-  type StudyThemePreference,
-  type StudyThemeSlug,
-  type ThemeMode,
-} from "@/lib/theme/types";
+import type { ModePreference, ThemeMode } from "@/lib/theme/types";
 
 const STORAGE_KEY = "study2earn-theme";
 export const MODE_CHANGE_EVENT = "study2earn-theme-change";
-
-export const STUDY_THEME_KEY = "study2earn-study-theme";
-export const STUDY_THEME_EVENT = "study2earn-study-theme-change";
-
-const STUDY_SLUG_SET: ReadonlySet<string> = new Set<StudyThemeSlug>(STUDY_THEME_SLUGS);
 
 export function readModePreference(): ModePreference {
   if (typeof window === "undefined") return "platform";
   try {
     const v = localStorage.getItem(STORAGE_KEY);
     return v === "light" || v === "dark" ? v : "platform";
-  } catch {
-    return "platform";
-  }
-}
-
-export function readStudyThemePreference(): StudyThemePreference {
-  if (typeof window === "undefined") return "platform";
-  try {
-    const v = localStorage.getItem(STUDY_THEME_KEY);
-    return v && STUDY_SLUG_SET.has(v) ? (v as StudyThemeSlug) : "platform";
   } catch {
     return "platform";
   }
@@ -69,7 +48,6 @@ function currentMode(): ThemeMode {
 // with the real one after hydration, so server and client HTML always match.
 const serverMode = (): ThemeMode => "light";
 const serverPreference = (): ModePreference => "platform";
-const serverStudyPreference = (): StudyThemePreference => "platform";
 
 function subscribe(onChange: () => void) {
   const onStorage = (event: StorageEvent) => {
@@ -81,19 +59,6 @@ function subscribe(onChange: () => void) {
   window.addEventListener("storage", onStorage);
   return () => {
     window.removeEventListener(MODE_CHANGE_EVENT, onChange);
-    window.removeEventListener("storage", onStorage);
-  };
-}
-
-function subscribeStudyTheme(onChange: () => void) {
-  const onStorage = (event: StorageEvent) => {
-    if (event.key !== STUDY_THEME_KEY) return;
-    onChange();
-  };
-  window.addEventListener(STUDY_THEME_EVENT, onChange);
-  window.addEventListener("storage", onStorage);
-  return () => {
-    window.removeEventListener(STUDY_THEME_EVENT, onChange);
     window.removeEventListener("storage", onStorage);
   };
 }
@@ -115,21 +80,6 @@ export function setModePreference(pref: ModePreference) {
   window.dispatchEvent(new Event(MODE_CHANGE_EVENT));
 }
 
-export function setStudyThemePreference(pref: StudyThemePreference) {
-  if (!isThemePreview()) {
-    try {
-      if (pref === "platform") localStorage.removeItem(STUDY_THEME_KEY);
-      else localStorage.setItem(STUDY_THEME_KEY, pref);
-      // Follow the newly selected study palette's own signature light/dark polarity.
-      localStorage.removeItem(STORAGE_KEY);
-    } catch {
-      // Ignore private-browsing storage errors.
-    }
-  }
-  window.dispatchEvent(new Event(STUDY_THEME_EVENT));
-  window.dispatchEvent(new Event(MODE_CHANGE_EVENT));
-}
-
 export function useTheme() {
   const theme = useSyncExternalStore(subscribe, currentMode, serverMode);
   const preference = useSyncExternalStore(subscribe, readModePreference, serverPreference);
@@ -144,17 +94,5 @@ export function useTheme() {
     toggleTheme,
     preference,
     setPreference: setModePreference,
-  };
-}
-
-export function useStudyTheme() {
-  const studyTheme = useSyncExternalStore(
-    subscribeStudyTheme,
-    readStudyThemePreference,
-    serverStudyPreference,
-  );
-  return {
-    studyTheme,
-    setStudyTheme: setStudyThemePreference,
   };
 }

@@ -1,3 +1,4 @@
+import { useLiveRates } from "@/hooks/use-live-rates";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   ArrowRight,
@@ -31,7 +32,6 @@ import {
   Sparkles,
   Star,
   Trophy,
-  Users,
   Wallet,
   X,
   Zap,
@@ -53,10 +53,12 @@ import { useSiteContent } from "@/hooks/use-site-content";
 import { getBookIdByShort } from "@/lib/book-lookup";
 import { subjects, leaderboard } from "@/lib/mock-data";
 import { getPlatformStats } from "@/lib/platform-stats";
-import { xpToEtb, xpToUsdt, ETB_PER_USDT, XP_PER_ETB, XP_PER_USDT } from "@/lib/withdrawal-data";
 import { ETHIOPIAN_EXAM_UNIVERSITIES } from "@/lib/curriculum-question-engine";
 import type { FaqEntry } from "@/lib/site-content-store";
-import heroImg from "@/assets/hero-student.jpg";
+import { HeroStage } from "@/components/home/HeroStage";
+import { unwrap } from "@/lib/api/client";
+import { getHeroCardFn } from "@/lib/api/cms.functions";
+import { DEFAULT_HERO } from "@/lib/platform/hero-card";
 import { cn } from "@/lib/utils";
 import { buildSeoHead, buildFaqPageSchema, JsonLd } from "@/lib/seo-metadata";
 
@@ -68,126 +70,63 @@ export const Route = createFileRoute("/")({
       description:
         "Gamified Exit Exam prep platform built for Ethiopian freshman university students. Access the full MoE curriculum, take mock exams, practice with AI study sets, and withdraw earnings to Ethiopian banks or Binance USDT.",
     }),
+  loader: async () => {
+    try {
+      return { heroCard: await unwrap(getHeroCardFn()) };
+    } catch {
+      return { heroCard: DEFAULT_HERO };
+    }
+  },
   component: HomePage,
 });
 
 // Select prominent Ethiopian banks to showcase in the trust & payout section
 const FEATURED_BANKS = ethiopianBanks.slice(0, 8);
 
-// Live verified bank payouts for the hero showcase card
-const HERO_PAYOUT_FEED = [
-  {
-    name: "Abebe Balcha",
-    uni: "Addis Ababa University (4 Kilo)",
-    bankId: "cbe",
-    destination: "CBE Account",
-    bank: "CBE Account",
-    bankFullName: "Commercial Bank of Ethiopia",
-    bankShort: "CBE",
-    bankColor: "#5B2182",
-    amount: "250 ETB",
-    time: "Just now",
-  },
-  {
-    name: "Selamawit Tadesse",
-    uni: "ASTU (Adama Science & Tech)",
-    bankId: "telebirr",
-    destination: "Telebirr Mobile",
-    bank: "Telebirr Instant",
-    bankFullName: "Ethio Telecom Telebirr",
-    bankShort: "Telebirr",
-    bankColor: "#0082CB",
-    amount: "480 ETB",
-    time: "1m ago",
-  },
-  {
-    name: "Kidus Yohannes",
-    uni: "Jimma University (Technology)",
-    bankId: "awash",
-    destination: "Awash Account",
-    bank: "Awash Bank Account",
-    bankFullName: "Awash International Bank",
-    bankShort: "Awash",
-    bankColor: "#003366",
-    amount: "350 ETB",
-    time: "3m ago",
-  },
-  {
-    name: "Bethlehem Haile",
-    uni: "Bahir Dar University",
-    bankId: "abyssinia",
-    destination: "BoA Account",
-    bank: "Bank of Abyssinia",
-    bankFullName: "Bank of Abyssinia (BoA)",
-    bankShort: "BoA",
-    bankColor: "#0B1B3D",
-    amount: "600 ETB",
-    time: "5m ago",
-  },
-  {
-    name: "Dawit Mengistu",
-    uni: "Hawassa University",
-    bankId: "usdt",
-    destination: "Binance Wallet",
-    bank: "Binance USDT (Zero Gas)",
-    bankFullName: "Binance Pay Network",
-    bankShort: "USDT",
-    bankColor: "#D97706",
-    amount: "15 USDT",
-    time: "7m ago",
-  },
-];
-
-// Live verified activities across campuses for dynamic ticker
+// Sample activity for the ticker under the header. An illustration, labelled "Sample activity" on
+// the page: these are not real students, and nothing here happened live.
 const LIVE_CAMPUS_FEED = [
   {
     student: "Kidus Y.",
     uni: "Addis Ababa University",
     action: "Scored 92% on Phys 1011 Mock Exam",
     reward: "+185 XP",
-    time: "Just now",
   },
   {
     student: "Bethlehem H.",
     uni: "ASTU (Adama)",
-    action: "Withdrew 575 ETB via Awash Bank (0% fee)",
+    action: "Withdrew 575 ETB via Awash Bank",
     reward: "575 ETB Paid",
-    time: "2m ago",
   },
   {
     student: "Yonas B.",
     uni: "Jimma University",
     action: "Equipped Cyber Alchemist Insignia Frame",
     reward: "SSR Frame",
-    time: "4m ago",
   },
   {
     student: "Hanna D.",
     uni: "Bahir Dar University",
     action: "Completed 2 hrs MoE Biology reading",
     reward: "+200 XP",
-    time: "7m ago",
   },
   {
     student: "Dawit H.",
     uni: "Mekelle University",
     action: "Withdrew 10 USDT via Binance Pay",
     reward: "10 USDT Paid",
-    time: "11m ago",
   },
   {
     student: "Abinet T.",
     uni: "Hawassa University",
     action: "Generated 24 AI Study Flashcards for Chemistry",
     reward: "+50 XP",
-    time: "14m ago",
   },
   {
     student: "Selamawit T.",
     uni: "Addis Ababa University",
     action: "Hit 7-Day National Study Streak",
     reward: "+250 XP",
-    time: "18m ago",
   },
 ];
 
@@ -261,40 +200,6 @@ const EXIT_EXAM_CHALLENGE_QUESTIONS = [
   },
 ];
 
-// Verified student testimonials across key Ethiopian universities
-const TESTIMONIALS = [
-  {
-    quote:
-      "The chapter mock exams match the actual Ethiopian Exit Exam format 100%. Practicing timed questions here boosted my confidence, and I withdrew my first 250 ETB to my CBE account within minutes!",
-    author: "Kidus Yohannes",
-    university: "Addis Ababa University",
-    department: "Pre-Engineering / Freshman",
-    xpEarned: "3,840 XP",
-    withdrawn: "480 ETB",
-    rating: 5,
-  },
-  {
-    quote:
-      "Reading verified MoE textbooks while earning XP makes studying addictive in the best way. My study group at ASTU uses Study2Earn daily for Calculus and Physics exam prep.",
-    author: "Bethlehem Haile",
-    university: "Adama Science and Technology University",
-    department: "Software Engineering",
-    xpEarned: "4,620 XP",
-    withdrawn: "575 ETB",
-    rating: 5,
-  },
-  {
-    quote:
-      "The AI Study Sets feature is a game-changer! I upload lecture summaries and get instant 3D flashcards and mock questions. Plus, withdrawing 10 USDT to Binance was seamless.",
-    author: "Abinet Tadesse",
-    university: "Hawassa University",
-    department: "Medicine & Health Sciences",
-    xpEarned: "5,120 XP",
-    withdrawn: "640 ETB (Equiv)",
-    rating: 5,
-  },
-];
-
 /** Editorial Study-to-Cash Financial Card with Transparent Payout Mechanics */
 function StudyEarningsCard({
   xp,
@@ -305,6 +210,7 @@ function StudyEarningsCard({
   currency?: "etb" | "usdt";
   value: number;
 }) {
+  const rates = useLiveRates();
   const hoursStudied = (xp / 100).toFixed(1);
   const examsPassed = Math.round(xp / 180);
 
@@ -322,7 +228,9 @@ function StudyEarningsCard({
           </span>
         </div>
         <span className="text-[11px] font-mono text-brand-gold font-bold bg-amber-500/10 px-2.5 py-0.5 rounded-md border border-amber-500/25">
-          {currency === "etb" ? "8 XP = 1.00 ETB" : "1,080 XP ≈ 1.00 USDT"}
+          {currency === "etb"
+            ? `${rates.rate} XP = 1.00 ETB`
+            : `${rates.usdtXp.toLocaleString()} XP ≈ 1.00 USDT`}
         </span>
       </div>
 
@@ -384,7 +292,7 @@ function StudyEarningsCard({
       </div>
 
       {/* Destination Bank Note */}
-      <div className="mt-3.5 pt-3 border-t border-slate-800 flex items-center justify-between text-[11px] text-slate-400">
+      <div className="mt-3.5 pt-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
         <span className="flex items-center gap-1.5 font-medium">
           {currency === "etb" ? (
             <>
@@ -398,7 +306,7 @@ function StudyEarningsCard({
           )}
         </span>
         <span className="font-mono text-emerald-400 text-[10px] font-bold bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
-          {currency === "etb" ? "Min: 50 ETB" : "Min: 3 USDT"}
+          {currency === "etb" ? `Min: ${rates.minEtb} ETB` : `Min: ${rates.minUsdt} USDT`}
         </span>
       </div>
     </div>
@@ -442,7 +350,7 @@ function ExitExamQuickChallenge() {
   };
 
   return (
-    <div className="relative w-full max-w-3xl overflow-hidden rounded-3xl bg-white/95 dark:bg-[color:var(--s2e-night-2,#0c1527)]/95 backdrop-blur-xl border border-sky-200/90 dark:border-sky-500/25 shadow-[0_24px_60px_-15px_rgba(14,116,204,0.2)] dark:shadow-[0_24px_60px_-15px_rgba(0,0,0,0.65)] text-left mt-10 transition-colors">
+    <div className="relative w-full max-w-3xl lg:max-w-4xl overflow-hidden rounded-3xl bg-white/95 dark:bg-[color:var(--s2e-night-2,#0c1527)]/95 backdrop-blur-xl border border-sky-200/90 dark:border-sky-500/25 shadow-[0_24px_60px_-15px_rgba(14,116,204,0.2)] dark:shadow-[0_24px_60px_-15px_rgba(0,0,0,0.65)] text-left mt-10 transition-colors">
       {/* Top luminous gradient bar */}
       <div className="h-1.5 w-full bg-gradient-to-r from-sky-400 via-blue-500 to-cyan-400" />
 
@@ -672,17 +580,30 @@ function ExitExamQuickChallenge() {
 }
 
 function HomePage() {
+  const rates = useLiveRates();
   const top3 = leaderboard.slice(0, 3);
   const stats = getPlatformStats();
   const { books } = useLibraryProgress();
   const { content } = useSiteContent();
-  const { hero, faqs, payoutStat, howItWorks, exitExam, finalCta } = content;
+  const {
+    hero,
+    trustStrip,
+    cohorts,
+    faqs,
+    faqSection,
+    payoutStat,
+    howItWorks,
+    exitExam,
+    testimonials,
+    finalCta,
+  } = content;
 
   // Currency & slider state in the bank section
   const [calcCurrency, setCalcCurrency] = useState<"etb" | "usdt">("etb");
-  const [calcXp, setCalcXp] = useState(1600);
-  const calculatedEtb = xpToEtb(calcXp);
-  const calculatedUsdt = xpToUsdt(calcXp);
+  const [pickedXp, setCalcXp] = useState<number | null>(null);
+  const calcXp = pickedXp ?? (calcCurrency === "etb" ? rates.toXp(200) : rates.usdtXp * 5);
+  const calculatedEtb = rates.toEtb(calcXp);
+  const calculatedUsdt = rates.toUsdt(calcXp);
   const calculatedValue = calcCurrency === "etb" ? calculatedEtb : calculatedUsdt;
 
   // Track filter state in the Freshman Curriculum Library section
@@ -706,34 +627,25 @@ function HomePage() {
     return () => clearInterval(timer);
   }, []);
 
-  // Live hero showcase bank settlement ticker index
-  const [heroPayoutIndex, setHeroPayoutIndex] = useState(0);
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setHeroPayoutIndex((prev) => (prev + 1) % HERO_PAYOUT_FEED.length);
-    }, 3800);
-    return () => clearInterval(timer);
-  }, []);
+  const { heroCard } = Route.useLoaderData();
 
   const activeFeedItem = LIVE_CAMPUS_FEED[tickerIndex];
-  const activeHeroPayout = HERO_PAYOUT_FEED[heroPayoutIndex];
-  const heroBankObj = activeHeroPayout.bankId ? getBankById(activeHeroPayout.bankId) : undefined;
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col selection:bg-brand-gold/30">
       <JsonLd data={buildFaqPageSchema(faqs)} />
       <SiteHeader />
 
-      {/* ─── LIVE CAMPUS ACTIVITY TICKER ──────────────────────────────── */}
+      {/* ─── SAMPLE ACTIVITY TICKER (illustration, not real students) ─── */}
       <aside
-        aria-label="Live campus achievements"
+        aria-label="Sample activity, not real students"
         className="bg-sky-50/95 border-b border-sky-200/80 text-slate-800 dark:bg-[color:var(--s2e-night-bar,#070c18)] dark:border-slate-800 dark:text-slate-300 py-2.5 px-4 text-xs transition-colors"
       >
-        <div className="mx-auto max-w-7xl flex items-center justify-between gap-4">
+        <div className="mx-auto max-w-7xl 2xl:max-w-[1440px] flex items-center justify-between gap-4 px-0 lg:px-2">
           <div className="flex items-center gap-3 min-w-0">
-            <span className="flex items-center gap-1.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400 font-mono text-[10px] font-bold px-2.5 py-0.5 border border-emerald-200 dark:border-emerald-500/25 shrink-0">
-              <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              LIVE CAMPUS DISPATCH
+            <span className="flex items-center gap-1.5 rounded-full bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300 font-mono text-[10px] font-bold px-2.5 py-0.5 border border-amber-200 dark:border-amber-500/25 shrink-0">
+              <span className="size-1.5 rounded-full bg-amber-500" />
+              SAMPLE ACTIVITY
             </span>
             <div className="flex items-center gap-2 truncate text-xs">
               <span className="font-semibold text-slate-900 dark:text-white">
@@ -752,7 +664,7 @@ function HomePage() {
           </div>
           <div className="flex items-center gap-3 shrink-0">
             <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono hidden md:inline">
-              {activeFeedItem.time}
+              Illustration
             </span>
             <div className="flex items-center gap-1">
               <button
@@ -763,7 +675,7 @@ function HomePage() {
                   )
                 }
                 className="size-6 rounded-md grid place-items-center bg-white hover:bg-sky-100 text-slate-700 dark:bg-[color:var(--s2e-night-3,#151c2c)] dark:hover:bg-slate-800 dark:text-slate-400 dark:hover:text-white transition-colors border border-sky-200/80 dark:border-white/5"
-                aria-label="Previous live activity"
+                aria-label="Previous sample activity"
               >
                 <ChevronLeft className="size-3.5" />
               </button>
@@ -771,7 +683,7 @@ function HomePage() {
                 type="button"
                 onClick={() => setTickerIndex((prev) => (prev + 1) % LIVE_CAMPUS_FEED.length)}
                 className="size-6 rounded-md grid place-items-center bg-white hover:bg-sky-100 text-slate-700 dark:bg-[color:var(--s2e-night-3,#151c2c)] dark:hover:bg-slate-800 dark:text-slate-400 dark:hover:text-white transition-colors border border-sky-200/80 dark:border-white/5"
-                aria-label="Next live activity"
+                aria-label="Next sample activity"
               >
                 <ChevronRight className="size-3.5" />
               </button>
@@ -781,44 +693,38 @@ function HomePage() {
       </aside>
 
       {/* ─── Hero Section ────────────────────────────────────────────── */}
-      <header className="relative overflow-hidden bg-gradient-to-b from-white/85 via-sky-50/75 to-blue-100/50 dark:from-[color:var(--s2e-night-1,#090e1a)]/90 dark:via-[color:var(--s2e-night-2,#0d172e)]/88 dark:to-[color:var(--s2e-night-1,#090e1a)]/92 text-slate-900 dark:text-white pt-10 pb-16 md:pt-14 md:pb-24 border-b border-sky-200/70 dark:border-slate-800/80">
+      <header className="relative overflow-hidden bg-gradient-to-b from-white/85 via-sky-50/75 to-blue-100/50 dark:from-[color:var(--s2e-night-1,#090e1a)]/90 dark:via-[color:var(--s2e-night-2,#0d172e)]/88 dark:to-[color:var(--s2e-night-1,#090e1a)]/92 text-slate-900 dark:text-white pt-10 pb-14 md:pt-14 md:pb-20 xl:pt-16 xl:pb-24 border-b border-sky-200/70 dark:border-slate-800/80">
         <div
           className="pointer-events-none absolute inset-0 opacity-85"
           style={{ backgroundImage: "var(--s2e-pattern)" }}
           aria-hidden="true"
         />
         {/* Decorative background glows */}
-        <div className="pointer-events-none absolute -top-32 -right-32 size-[520px] rounded-full bg-gradient-to-br from-sky-300/25 to-blue-400/15 dark:from-sky-500/10 dark:to-blue-600/10 blur-3xl" />
-        <div className="pointer-events-none absolute top-1/3 -left-32 size-[440px] rounded-full bg-sky-400/15 blur-3xl" />
+        <div className="pointer-events-none absolute -top-32 -right-32 size-[520px] xl:size-[620px] rounded-full bg-gradient-to-br from-sky-300/25 to-blue-400/15 dark:from-sky-500/10 dark:to-blue-600/10 blur-3xl" />
+        <div className="pointer-events-none absolute top-1/3 -left-32 size-[440px] xl:size-[520px] rounded-full bg-sky-400/15 blur-3xl" />
         <div className="pointer-events-none absolute bottom-10 right-1/4 size-[360px] rounded-full bg-emerald-400/10 blur-3xl" />
 
-        <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:grid lg:grid-cols-12 lg:gap-12 xl:gap-16 lg:items-center">
+        <div className="relative mx-auto max-w-7xl 2xl:max-w-[1440px] px-4 sm:px-6 lg:px-8 lg:grid lg:grid-cols-12 lg:gap-8 xl:gap-12 2xl:gap-16 lg:items-center">
           {/* Left Column: Value Prop & Conversion Engine */}
-          <div className="lg:col-span-7 section-enter">
+          <div className="min-w-0 lg:col-span-7 section-enter">
             {/* High-Impact Accreditation & Status Pill */}
             <div className="mb-6 inline-flex flex-wrap items-center gap-2 rounded-full border border-sky-200/90 dark:border-sky-500/30 bg-white/95 dark:bg-slate-900/80 p-1 pr-4 backdrop-blur-md shadow-xs">
               <span className="flex items-center gap-1.5 rounded-full bg-gradient-to-r from-sky-500 to-blue-600 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-white shadow-xs">
-                <span className="relative flex size-2">
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-300 opacity-75" />
-                  <span className="relative inline-flex size-2 rounded-full bg-emerald-300" />
-                </span>
-                2017 E.C. MoE Blueprint
+                <span className="relative inline-flex size-2 rounded-full bg-emerald-300" />
+                {hero.eyebrow}
               </span>
-              <span className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300">
-                <span>Verified Exit Curriculum</span>
-                <span className="text-sky-300 dark:text-slate-600">•</span>
-                <span className="flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-bold">
-                  <Zap className="size-3 text-emerald-600 fill-emerald-500" />
-                  Instant 0% Fee Payouts Active
+              {hero.eyebrowFlash && (
+                <span className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  <span>{hero.eyebrowFlash}</span>
                 </span>
-              </span>
+              )}
             </div>
 
             {/* Striking Typographic Scale Headline */}
-            <h1 className="font-serif text-4xl sm:text-5xl md:text-6xl lg:text-[62px] xl:text-[66px] font-black leading-[1.08] tracking-tight text-slate-900 dark:text-white">
-              Master Your Exit Exams.{" "}
+            <h1 className="font-serif text-4xl sm:text-5xl lg:text-[46px] xl:text-[58px] 2xl:text-[66px] font-black leading-[1.08] tracking-tight text-slate-900 dark:text-white">
+              {hero.headline}{" "}
               <span className="block mt-1 sm:mt-2 bg-gradient-to-r from-sky-600 via-blue-600 to-cyan-500 dark:from-sky-300 dark:via-blue-300 dark:to-cyan-200 bg-clip-text text-transparent italic">
-                Earn Real Ethiopian Birr.
+                {hero.headlineAccent}
               </span>
             </h1>
 
@@ -828,25 +734,22 @@ function HomePage() {
                 <span className="text-amber-600 dark:text-amber-300">🇪🇹</span>
                 <span>{hero.amharic}</span>
               </span>
-              <span className="text-xs font-medium text-slate-500">
-                Official Ethiopian Freshman Exit Exam & Academic Earning Network
-              </span>
+              {hero.amharicCaption && (
+                <span className="text-xs font-medium text-slate-500">{hero.amharicCaption}</span>
+              )}
             </div>
 
             {/* Description */}
-            <p className="mt-5 text-base sm:text-lg leading-relaxed text-slate-600 max-w-xl font-normal">
-              The premier gamified Exit Exam prep platform built for Ethiopian university freshman
-              scholars. Study verified Ministry of Education textbooks, simulate timed mock exit
-              exams, practice with AI study sets, and withdraw your earned XP directly to your
-              Ethiopian bank account or Binance USDT.
+            <p className="mt-5 text-base sm:text-lg leading-relaxed text-slate-600 max-w-xl xl:max-w-2xl font-normal">
+              {hero.description}
             </p>
 
             {/* Conversion-Optimized CTA Buttons */}
-            <div className="mt-8 flex flex-col sm:flex-row items-stretch sm:items-center gap-3.5 sm:gap-4">
+            <div className="mt-8 flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3 xl:gap-2.5 2xl:gap-4">
               <Link
                 to="/register"
                 search={{ ref: undefined, redirect: undefined }}
-                className="group relative inline-flex items-center justify-center gap-3 overflow-hidden rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 px-8 py-4 text-base font-bold text-white shadow-lg shadow-sky-500/25 hover:from-sky-600 hover:to-blue-700 hover:shadow-xl hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200"
+                className="group relative inline-flex items-center justify-center gap-2 overflow-hidden whitespace-nowrap rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 px-6 py-3.5 xl:px-5.5 2xl:px-8 2xl:py-4 text-sm xl:text-[14.5px] 2xl:text-base font-bold text-white shadow-lg shadow-sky-500/25 hover:from-sky-600 hover:to-blue-700 hover:shadow-xl hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200"
               >
                 <span>{hero.primaryCta}</span>
                 <ArrowRight className="size-4 text-white transition-transform duration-200 group-hover:translate-x-1" />
@@ -854,7 +757,7 @@ function HomePage() {
 
               <Link
                 to="/library"
-                className="group inline-flex items-center justify-center gap-2.5 rounded-xl border border-sky-200 bg-white px-6 py-4 text-base font-bold text-sky-900 shadow-xs hover:border-sky-300 hover:bg-sky-50 hover:-translate-y-0.5 transition-all duration-200"
+                className="group inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-sky-200 bg-white px-5 py-3.5 xl:px-4.5 2xl:px-6 2xl:py-4 text-sm xl:text-[14.5px] 2xl:text-base font-bold text-sky-900 shadow-xs hover:border-sky-300 hover:bg-sky-50 hover:-translate-y-0.5 transition-all duration-200"
               >
                 <BookOpen className="size-4.5 text-sky-600 transition-transform duration-200 group-hover:scale-105" />
                 <span>{hero.secondaryCta}</span>
@@ -862,43 +765,35 @@ function HomePage() {
 
               <Link
                 to="/ai-study"
-                className="group inline-flex items-center justify-center gap-2 rounded-xl border border-amber-300/80 bg-amber-50/70 px-5 py-4 text-sm font-bold text-amber-950 shadow-xs hover:bg-amber-100/80 hover:-translate-y-0.5 transition-all duration-200"
+                className="group inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-amber-300/80 bg-amber-50/70 px-4 py-3.5 xl:px-3.5 2xl:px-5 2xl:py-4 text-sm 2xl:text-[15px] font-bold text-amber-950 shadow-xs hover:bg-amber-100/80 hover:-translate-y-0.5 transition-all duration-200"
               >
                 <Sparkles className="size-4 text-amber-600" />
-                <span>AI Study Hub</span>
-                <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-800">
-                  NEW
-                </span>
+                <span>{hero.tertiaryCta}</span>
+                {hero.tertiaryBadge && (
+                  <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-800">
+                    {hero.tertiaryBadge}
+                  </span>
+                )}
               </Link>
             </div>
 
             {/* High-Value Trust Metric Pills Directly Under Primary CTAs */}
             <div className="mt-6 flex flex-wrap items-center gap-2 sm:gap-2.5 text-xs text-slate-600">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200/80 bg-white/95 px-3 py-1 font-semibold shadow-2xs">
-                <Users className="size-3.5 text-emerald-600 shrink-0" />
-                <span>
-                  <strong className="text-slate-900 font-bold">14,800+</strong> Students Enrolled
-                </span>
-              </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200/80 bg-white/95 px-3 py-1 font-semibold shadow-2xs">
-                <Landmark className="size-3.5 text-amber-600 shrink-0" />
-                <span>
-                  <strong className="text-slate-900 font-bold">Instant Payouts</strong> to 15+ Banks
-                </span>
-              </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200/80 bg-white/95 px-3 py-1 font-semibold shadow-2xs">
-                <BadgeCheck className="size-3.5 text-blue-600 shrink-0" />
-                <span>
-                  <strong className="text-slate-900 font-bold">Official MoE</strong> 2017 E.C.
-                  Blueprint
-                </span>
-              </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200/80 bg-white/95 px-3 py-1 font-semibold shadow-2xs">
-                <ShieldCheck className="size-3.5 text-emerald-600 shrink-0" />
-                <span>
-                  <strong className="text-slate-900 font-bold">100% Free</strong> Platform
-                </span>
-              </span>
+              {[
+                { Icon: Landmark, color: "text-amber-600", label: trustStrip[0] },
+                { Icon: BadgeCheck, color: "text-blue-600", label: trustStrip[1] },
+                { Icon: ShieldCheck, color: "text-emerald-600", label: trustStrip[2] },
+              ]
+                .filter((item) => item.label.trim().length > 0)
+                .map(({ Icon, color, label }, idx) => (
+                  <span
+                    key={idx}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-slate-200/80 bg-white/95 px-3 py-1 font-semibold text-slate-800 shadow-2xs"
+                  >
+                    <Icon className={cn("size-3.5 shrink-0", color)} />
+                    <span>{label}</span>
+                  </span>
+                ))}
             </div>
 
             {/* Quick Course Jump Pills */}
@@ -976,202 +871,80 @@ function HomePage() {
           </div>
 
           {/* Right Column: Deeply Integrated 3D Product Showcase Card */}
-          <div className="mt-12 lg:mt-0 lg:col-span-5 relative section-enter delay-150">
-            <div className="relative mx-auto max-w-md lg:max-w-none">
-              {/* Multi-layered ambient illumination halo */}
-              <div className="pointer-events-none absolute -inset-4 rounded-3xl bg-gradient-to-tr from-brand-gold/20 via-emerald-500/10 to-blue-600/10 blur-3xl opacity-70" />
+          <div className="mt-10 min-w-0 lg:mt-0 lg:col-span-5 relative section-enter delay-150">
+            <div className="relative mx-auto max-w-md sm:max-w-lg lg:max-w-none">
+              {heroCard.background ? (
+                <>
+                  {/* Multi-layered ambient illumination halo */}
+                  <div className="pointer-events-none absolute -inset-4 rounded-3xl bg-gradient-to-tr from-brand-gold/20 via-emerald-500/10 to-blue-600/10 blur-3xl opacity-70" />
 
-              {/* Main Product Showcase Card */}
-              <div className="group relative overflow-hidden rounded-3xl bg-white shadow-[0_20px_50px_-12px_rgba(15,23,42,0.18)] ring-1 ring-slate-900/10 border border-slate-200/80 transition-all duration-500 hover:shadow-[0_25px_60px_-12px_rgba(15,23,42,0.22)]">
-                {/* Ethiopian Flag Tricolor Micro-Ribbon on Top */}
-                <div className="relative z-30 h-1.5 w-full bg-gradient-to-r from-emerald-500 via-amber-400 to-rose-500" />
+                  {/* Main Product Showcase Card */}
+                  <div className="group relative overflow-hidden rounded-3xl bg-white shadow-[0_20px_50px_-12px_rgba(15,23,42,0.18)] ring-1 ring-slate-900/10 border border-slate-200/80 transition-all duration-500 hover:shadow-[0_25px_60px_-12px_rgba(15,23,42,0.22)]">
+                    {/* Ethiopian Flag Tricolor Micro-Ribbon on Top */}
+                    <div className="relative z-30 h-1.5 w-full bg-gradient-to-r from-emerald-500 via-amber-400 to-rose-500" />
 
-                {/* Relative container for hero media and overlays */}
-                <div className="relative aspect-[4/3] sm:aspect-[16/13] w-full overflow-hidden">
-                  {/* Student Hero Image */}
-                  <img
-                    src={heroImg}
-                    alt="Ethiopian university freshman student studying verified Exit Exam curriculum"
-                    width={1280}
-                    height={1024}
-                    fetchPriority="high"
-                    decoding="async"
-                    className="size-full object-cover transition-transform duration-700 group-hover:scale-[1.02]"
-                  />
-
-                  {/* Floating Live Bank Settlement Voucher */}
-                  <div className="absolute bottom-3 inset-x-3 sm:bottom-3.5 sm:inset-x-3.5 rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl p-3 sm:p-3.5 shadow-2xl border border-white/90 dark:border-slate-800 ring-1 ring-slate-900/10 dark:ring-white/10 transition-all duration-300">
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-3 min-w-0">
-                        {/* Official Bank / Payment Method Vector Logo */}
-                        <div className="relative shrink-0">
-                          {activeHeroPayout.bankId === "usdt" ? (
-                            <UsdtLogo
-                              size="sm"
-                              className="size-11 sm:size-12 rounded-xl shadow-xs"
-                            />
-                          ) : heroBankObj ? (
-                            <BankLogo
-                              key={heroBankObj.id}
-                              bank={heroBankObj}
-                              size="sm"
-                              className="size-11 sm:size-12 p-1.5 rounded-xl border border-slate-200/90 bg-white shadow-xs dark:border-slate-700/80 dark:bg-white"
-                            />
-                          ) : (
-                            <div
-                              className="size-11 sm:size-12 rounded-xl flex items-center justify-center text-white shrink-0 shadow-sm font-black text-xs sm:text-sm tracking-wider"
-                              style={{ backgroundColor: activeHeroPayout.bankColor }}
-                            >
-                              {activeHeroPayout.bankShort}
-                            </div>
-                          )}
-                          {/* Verified micro-badge seal */}
-                          <span
-                            className="absolute -bottom-1 -right-1 size-4 rounded-full bg-emerald-500 text-white flex items-center justify-center ring-2 ring-white dark:ring-slate-900 shadow-xs"
-                            title="Verified Direct Settlement"
-                          >
-                            <CheckCircle2 className="size-2.5 text-white stroke-[3]" />
-                          </span>
-                        </div>
-
-                        <div className="min-w-0">
-                          {/* Live Beacon Header */}
-                          <div className="flex items-center gap-1.5">
-                            <span className="relative flex size-2">
-                              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                              <span className="relative inline-flex rounded-full size-2 bg-emerald-500" />
-                            </span>
-                            <p className="text-[10px] font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-                              Verified Bank Settlement • {activeHeroPayout.time}
-                            </p>
-                          </div>
-
-                          {/* Payout Details */}
-                          <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate mt-0.5">
-                            <span className="text-emerald-600 dark:text-emerald-400 font-extrabold">
-                              {activeHeroPayout.amount}
-                            </span>{" "}
-                            <span className="text-slate-500 dark:text-slate-400 font-normal">
-                              transferred to
-                            </span>{" "}
-                            <span className="font-semibold text-slate-800 dark:text-slate-200">
-                              {activeHeroPayout.destination || activeHeroPayout.bank}
-                            </span>
-                          </p>
-
-                          {/* Student & Campus Details */}
-                          <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 truncate flex items-center gap-1.5 mt-0.5">
-                            <span className="font-semibold text-slate-700 dark:text-slate-200">
-                              {activeHeroPayout.name}
-                            </span>
-                            <span className="text-slate-300 dark:text-slate-600">•</span>
-                            <span className="truncate">{activeHeroPayout.uni}</span>
-                          </p>
-                        </div>
-                      </div>
-
-                      {/* Right Instant Badge */}
-                      <div className="flex flex-col items-end gap-1 shrink-0 pl-1">
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/80 shadow-xs">
-                          <CheckCircle2 className="size-3 text-emerald-600 dark:text-emerald-400" />
-                          0% Fee
-                        </span>
-                        <span className="text-[9px] font-medium text-slate-400 dark:text-slate-500 flex items-center gap-0.5">
-                          <Zap className="size-2.5 text-amber-500 fill-amber-500" /> Instant
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Settlement Carousel Indicators */}
-                    <div className="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                      <span className="text-[9px] font-medium text-slate-400 dark:text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
-                        <Landmark className="size-3 text-emerald-600 dark:text-emerald-400" /> NBE
-                        Real-Time Network
-                      </span>
-                      <div className="flex items-center gap-1">
-                        {HERO_PAYOUT_FEED.map((payout, i) => (
-                          <button
-                            key={i}
-                            type="button"
-                            onClick={() => setHeroPayoutIndex(i)}
-                            className={cn(
-                              "h-1.5 rounded-full transition-all duration-300 focus:outline-none focus-visible:ring-1 focus-visible:ring-emerald-500",
-                              i === heroPayoutIndex
-                                ? "w-5 bg-emerald-600 dark:bg-emerald-500 shadow-xs"
-                                : "w-1.5 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600",
-                            )}
-                            aria-label={`Show ${payout.bankShort} settlement`}
-                            aria-selected={i === heroPayoutIndex}
-                          />
-                        ))}
-                      </div>
-                    </div>
+                    <HeroStage hero={heroCard} />
                   </div>
-                </div>
-              </div>
+                </>
+              ) : (
+                <HeroStage hero={heroCard} />
+              )}
             </div>
           </div>
         </div>
       </header>
 
       {/* ─── LIVE UNIVERSITY COHORT BANNER BAR ───────────────────────── */}
-      <section className="border-y border-slate-200/80 bg-white/95 backdrop-blur-md py-4 sm:py-4.5 shadow-2xs">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6">
-          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5">
-            {/* Title & Live Status Indicator */}
-            <div className="flex items-center gap-2.5 shrink-0">
-              <span className="relative flex size-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                <span className="relative inline-flex size-2 rounded-full bg-emerald-500" />
-              </span>
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-700">
-                <Building2 className="size-4 text-brand-gold shrink-0" />
-                <span>Active Exit Exam Cohorts Across Ethiopian Universities:</span>
+      {cohorts.enabled && cohorts.items.length > 0 && (
+        <section className="border-y border-slate-200/80 bg-white/95 backdrop-blur-md py-4 sm:py-4.5 shadow-2xs">
+          <div className="mx-auto max-w-7xl 2xl:max-w-[1440px] px-4 sm:px-6 lg:px-8">
+            <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3.5 xl:gap-6">
+              {/* Title & Live Status Indicator */}
+              <div className="flex items-center gap-2.5 shrink-0">
+                <span className="relative flex size-2">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                  <span className="relative inline-flex size-2 rounded-full bg-emerald-500" />
+                </span>
+                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-700">
+                  <Building2 className="size-4 text-brand-gold shrink-0" />
+                  <span>{cohorts.title}</span>
+                </div>
+              </div>
+
+              {/* University Cohort Badges with Unified Institutional Styling */}
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                {cohorts.items.map((uni) => (
+                  <span
+                    key={uni.id}
+                    className="group/uni inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border border-slate-200 bg-slate-50/80 text-slate-700 transition-all duration-150 hover:bg-white hover:border-slate-300 hover:text-brand-navy cursor-default"
+                    title={`${uni.name} — ${uni.students} active scholars`}
+                  >
+                    <span className="size-1.5 rounded-full bg-emerald-500" />
+                    <span>{uni.short}</span>
+                    {uni.students && (
+                      <span className="text-[10px] font-mono text-slate-500 group-hover/uni:text-slate-800">
+                        {uni.students}
+                      </span>
+                    )}
+                  </span>
+                ))}
               </div>
             </div>
-
-            {/* University Cohort Badges with Unified Institutional Styling */}
-            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-              {[
-                { name: "Addis Ababa University", short: "AAU", students: "3.4k" },
-                { name: "Adama Science & Technology", short: "ASTU", students: "2.8k" },
-                { name: "Addis Ababa Science & Tech", short: "AASTU", students: "2.1k" },
-                { name: "Bahir Dar University", short: "BDU", students: "2.2k" },
-                { name: "Jimma University", short: "JU", students: "1.9k" },
-                { name: "Mekelle University", short: "MU", students: "1.7k" },
-                { name: "Hawassa University", short: "HU", students: "1.6k" },
-                { name: "University of Gondar", short: "UoG", students: "1.5k" },
-                { name: "Haramaya University", short: "Haramaya", students: "1.4k" },
-                { name: "Arba Minch University", short: "AMU", students: "1.2k" },
-              ].map((uni) => (
-                <span
-                  key={uni.short}
-                  className="group/uni inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border border-slate-200 bg-slate-50/80 text-slate-700 transition-all duration-150 hover:bg-white hover:border-slate-300 hover:text-brand-navy cursor-default"
-                  title={`${uni.name} — ${uni.students} active scholars`}
-                >
-                  <span className="size-1.5 rounded-full bg-emerald-500" />
-                  <span>{uni.short}</span>
-                  <span className="text-[10px] font-mono text-slate-500 group-hover/uni:text-slate-800">
-                    {uni.students}
-                  </span>
-                </span>
-              ))}
-            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* ─── Platform Stats Bar (Tactile 3D Metric Dashboard) ────────── */}
-      <section className="mx-auto -mt-3 sm:-mt-5 max-w-7xl px-4 sm:px-6 relative z-10 pt-6">
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-5">
+      <section className="mx-auto -mt-3 sm:-mt-5 max-w-7xl 2xl:max-w-[1440px] px-4 sm:px-6 lg:px-8 relative z-10 pt-6">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 xl:gap-5">
           {[
             {
               icon: BookOpen,
               label: "MoE Textbooks",
               value: String(stats.bookCount),
-              badge: "2017/2027 E.C. Blueprint",
+              badge: "2017 E.C. exit exam",
               badgeColor: "bg-blue-50 text-blue-700 border-blue-200/80",
-              sub: "Verified curriculum coverage",
+              sub: "Based on the MoE curriculum",
               iconBg:
                 "bg-gradient-to-br from-brand-navy to-slate-900 text-white shadow-md shadow-brand-navy/20",
               borderAccent: "hover:border-blue-400/80",
@@ -1217,7 +990,7 @@ function HomePage() {
             <div
               key={s.label}
               className={cn(
-                "group relative overflow-hidden rounded-2xl bg-white p-4.5 sm:p-5 border border-slate-200/90 shadow-[0_4px_20px_-4px_rgba(15,23,42,0.06)] transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_12px_28px_-6px_rgba(15,23,42,0.12)] cursor-default",
+                "group relative min-w-0 overflow-hidden rounded-2xl bg-white p-4 xl:p-5 border border-slate-200/90 shadow-[0_4px_20px_-4px_rgba(15,23,42,0.06)] transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_12px_28px_-6px_rgba(15,23,42,0.12)] cursor-default",
                 s.borderAccent,
               )}
             >
@@ -1241,17 +1014,19 @@ function HomePage() {
                     {s.badge}
                   </span>
                   <p className="text-2xl sm:text-3xl font-extrabold font-serif text-brand-navy leading-none tracking-tight">
-                    {s.value}
+                    {rates.text(s.value)}
                   </p>
-                  <p className="text-xs sm:text-sm font-bold text-slate-800 mt-1.5 truncate">
+                  <p className="text-xs sm:text-sm font-bold text-slate-800 mt-1.5 leading-snug">
                     {s.label}
                   </p>
-                  <p className="text-[11px] text-slate-400 font-medium mt-0.5 truncate">{s.sub}</p>
+                  <p className="text-[11px] text-slate-400 font-medium mt-0.5 leading-snug">
+                    {rates.text(s.sub)}
+                  </p>
                 </div>
 
                 <div
                   className={cn(
-                    "size-11 sm:size-12 rounded-2xl grid place-items-center text-lg shrink-0 transition-transform duration-300 group-hover:scale-110 group-hover:rotate-3",
+                    "size-10 xl:size-12 rounded-2xl grid place-items-center text-lg shrink-0 transition-transform duration-300 group-hover:scale-110 group-hover:rotate-3",
                     s.iconBg,
                   )}
                 >
@@ -1264,14 +1039,14 @@ function HomePage() {
       </section>
 
       {/* ─── OFFICIAL ETHIOPIAN BANK & CRYPTO PAYOUT SHOWCASE ────────── */}
-      <section className="mx-auto max-w-7xl px-4 sm:px-6 py-14 sm:py-20">
-        <div className="rounded-3xl border border-slate-200/80 dark:border-slate-800/90 bg-gradient-to-br from-white via-slate-50 to-amber-50/20 dark:from-[color:var(--s2e-night-1,#090e1a)] dark:via-[color:var(--s2e-night-2,#0d172e)] dark:to-[color:var(--s2e-night-3,#111c3a)] p-6 sm:p-10 lg:p-12 shadow-xl shadow-slate-200/40 dark:shadow-2xl relative overflow-hidden">
+      <section className="mx-auto max-w-7xl 2xl:max-w-[1440px] px-4 sm:px-6 lg:px-8 py-14 sm:py-20">
+        <div className="rounded-3xl border border-slate-200/80 dark:border-slate-800/90 bg-gradient-to-br from-white via-slate-50 to-amber-50/20 dark:from-[color:var(--s2e-night-1,#090e1a)] dark:via-[color:var(--s2e-night-2,#0d172e)] dark:to-[color:var(--s2e-night-3,#111c3a)] p-5 sm:p-8 lg:p-9 xl:p-12 shadow-xl shadow-slate-200/40 dark:shadow-2xl relative overflow-hidden">
           {/* Subtle background glow */}
           <div className="pointer-events-none absolute -right-20 -bottom-20 size-72 rounded-full bg-brand-gold/10 dark:bg-amber-500/10 blur-3xl" />
 
-          <div className="relative z-10 lg:grid lg:grid-cols-12 lg:gap-10 lg:items-center">
+          <div className="relative z-10 lg:grid lg:grid-cols-12 lg:gap-8 xl:gap-12 lg:items-center">
             {/* Left Column: Bank Explainer */}
-            <div className="lg:col-span-7 space-y-4">
+            <div className="min-w-0 lg:col-span-6 xl:col-span-7 space-y-4">
               <div className="inline-flex items-center gap-2 rounded-full bg-amber-100/80 dark:bg-amber-500/15 px-3.5 py-1 text-xs font-bold text-amber-900 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 shadow-2xs">
                 <Landmark className="size-3.5 text-brand-gold dark:text-amber-400" />
                 Real Financial Rewards
@@ -1297,7 +1072,7 @@ function HomePage() {
                 </span>
                 <span className="flex items-center gap-1.5 font-semibold">
                   <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" /> Minimum
-                  50 ETB (or 3 USDT) Payout
+                  {rates.minEtb} ETB (or {rates.minUsdt} USDT) Payout
                 </span>
                 <span className="flex items-center gap-1.5 font-semibold">
                   <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" /> CBE,
@@ -1307,10 +1082,10 @@ function HomePage() {
             </div>
 
             {/* Right Column: Interactive Conversion Calculator & Study Earnings Card */}
-            <div className="mt-8 lg:mt-0 lg:col-span-5">
-              <div className="rounded-3xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[color:var(--s2e-night-2,#0d1526)] p-6 sm:p-7 shadow-[0_20px_50px_-10px_rgba(15,23,42,0.12)] dark:shadow-2xl relative preserve-3d">
+            <div className="mt-8 min-w-0 lg:mt-0 lg:col-span-6 xl:col-span-5">
+              <div className="rounded-3xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[color:var(--s2e-night-2,#0d1526)] p-5 sm:p-6 xl:p-7 shadow-[0_20px_50px_-10px_rgba(15,23,42,0.12)] dark:shadow-2xl relative preserve-3d">
                 {/* Ethiopian Flag Tricolor Hairline Accent */}
-                <div className="h-1 w-full bg-gradient-to-r from-emerald-500 via-amber-400 to-rose-500 rounded-t-3xl -mt-6 -mx-6 mb-5 sm:-mt-7 sm:-mx-7 sm:mb-6" />
+                <div className="h-1 w-full bg-gradient-to-r from-emerald-500 via-amber-400 to-rose-500 rounded-t-3xl -mt-5 -mx-5 mb-5 sm:-mt-6 sm:-mx-6 sm:mb-5 xl:-mt-7 xl:-mx-7 xl:mb-6" />
 
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800 gap-3">
                   <div>
@@ -1330,7 +1105,7 @@ function HomePage() {
                       type="button"
                       onClick={() => {
                         setCalcCurrency("etb");
-                        setCalcXp(1600);
+                        setCalcXp(null);
                       }}
                       className={cn(
                         "rounded-lg px-3 py-1.5 text-xs font-bold transition-all",
@@ -1345,7 +1120,7 @@ function HomePage() {
                       type="button"
                       onClick={() => {
                         setCalcCurrency("usdt");
-                        setCalcXp(5400);
+                        setCalcXp(null);
                       }}
                       className={cn(
                         "rounded-lg px-3 py-1.5 text-xs font-bold transition-all",
@@ -1368,10 +1143,10 @@ function HomePage() {
                 <div className="flex flex-wrap gap-1.5 pb-2">
                   {calcCurrency === "etb"
                     ? [
-                        { xp: 400, label: "50 ETB (Min)" },
-                        { xp: 1600, label: "200 ETB (Popular)" },
-                        { xp: 4000, label: "500 ETB" },
-                        { xp: 8000, label: "1,000 ETB (Max)" },
+                        { xp: rates.minXp, label: `${rates.minEtb} ETB (Min)` },
+                        { xp: rates.toXp(200), label: "200 ETB (Popular)" },
+                        { xp: rates.toXp(500), label: "500 ETB" },
+                        { xp: rates.toXp(1000), label: "1,000 ETB (Max)" },
                       ].map((p) => (
                         <button
                           key={p.xp}
@@ -1388,10 +1163,10 @@ function HomePage() {
                         </button>
                       ))
                     : [
-                        { xp: 3240, label: "3 USDT (Min)" },
-                        { xp: 5400, label: "5 USDT" },
-                        { xp: 10800, label: "10 USDT (Popular)" },
-                        { xp: 21600, label: "20 USDT (Max)" },
+                        { xp: rates.usdtXp * rates.minUsdt, label: `${rates.minUsdt} USDT (Min)` },
+                        { xp: rates.usdtXp * 5, label: "5 USDT" },
+                        { xp: rates.usdtXp * 10, label: "10 USDT (Popular)" },
+                        { xp: rates.usdtXp * 20, label: "20 USDT (Max)" },
                       ].map((p) => (
                         <button
                           key={p.xp}
@@ -1426,9 +1201,9 @@ function HomePage() {
                     name="calcXpRange"
                     aria-label="XP amount slider"
                     type="range"
-                    min={calcCurrency === "etb" ? 400 : 1080}
-                    max={calcCurrency === "etb" ? 8000 : 21600}
-                    step={calcCurrency === "etb" ? 200 : 540}
+                    min={calcCurrency === "etb" ? rates.minXp : rates.usdtXp}
+                    max={calcCurrency === "etb" ? rates.toXp(1000) : rates.usdtXp * 20}
+                    step={calcCurrency === "etb" ? rates.toXp(25) : rates.usdtXp / 2}
                     value={calcXp}
                     onChange={(e) => setCalcXp(Number(e.target.value))}
                     className="w-full accent-amber-500 cursor-pointer h-2.5 bg-slate-100 dark:bg-slate-800 rounded-lg shadow-inner"
@@ -1437,21 +1212,23 @@ function HomePage() {
                   <div className="flex justify-between text-[10px] sm:text-[11px] text-slate-400 dark:text-slate-400 font-mono">
                     {calcCurrency === "etb" ? (
                       <>
-                        <span>400 XP (50 ETB)</span>
-                        <span>4,000 XP (500 ETB)</span>
-                        <span>8,000 XP (1,000 ETB)</span>
+                        <span>
+                          {rates.minXp.toLocaleString()} XP ({rates.minEtb} ETB)
+                        </span>
+                        <span>{rates.toXp(500).toLocaleString()} XP (500 ETB)</span>
+                        <span>{rates.toXp(1000).toLocaleString()} XP (1,000 ETB)</span>
                       </>
                     ) : (
                       <>
-                        <span>1,080 XP (~1 USDT)</span>
-                        <span>10,800 XP (~10 USDT)</span>
-                        <span>21,600 XP (~20 USDT)</span>
+                        <span>{rates.usdtXp.toLocaleString()} XP (~1 USDT)</span>
+                        <span>{(rates.usdtXp * 10).toLocaleString()} XP (~10 USDT)</span>
+                        <span>{(rates.usdtXp * 20).toLocaleString()} XP (~20 USDT)</span>
                       </>
                     )}
                   </div>
 
                   {/* High-End Result Box with White-Blue Luminance */}
-                  <div className="rounded-2xl bg-gradient-to-br from-white via-sky-50 to-blue-100/90 dark:from-[color:var(--s2e-night-2,#0d172e)] dark:via-[color:var(--s2e-night-2,#0f172a)] dark:to-[color:var(--s2e-night-3,#111c3a)] p-4.5 sm:p-5 text-slate-900 dark:text-white flex items-center justify-between shadow-lg shadow-sky-900/5 border border-sky-200/90 dark:border-sky-500/25 relative overflow-hidden">
+                  <div className="rounded-2xl bg-gradient-to-br from-white via-sky-50 to-blue-100/90 dark:from-[color:var(--s2e-night-2,#0d172e)] dark:via-[color:var(--s2e-night-2,#0f172a)] dark:to-[color:var(--s2e-night-3,#111c3a)] p-4 sm:p-5 text-slate-900 dark:text-white flex flex-wrap items-center justify-between gap-3 shadow-lg shadow-sky-900/5 border border-sky-200/90 dark:border-sky-500/25 relative overflow-hidden">
                     <div className="pointer-events-none absolute -right-6 -bottom-6 size-24 rounded-full bg-sky-300/25 blur-xl" />
                     <div className="relative z-10">
                       <p className="text-[11px] text-slate-600 dark:text-slate-300 font-semibold flex items-center gap-1.5">
@@ -1490,15 +1267,15 @@ function HomePage() {
       </section>
 
       {/* ─── AI STUDY HUB SPOTLIGHT ──────────────────────────────────── */}
-      <section className="mx-auto max-w-7xl px-4 sm:px-6 pb-14 sm:pb-20">
-        <div className="rounded-3xl bg-gradient-to-br from-white via-sky-50/90 to-blue-100/80 dark:from-[color:var(--s2e-night-1,#090e1a)] dark:via-[color:var(--s2e-night-2,#0d172e)] dark:to-[color:var(--s2e-night-3,#0c1c38)] p-6 sm:p-10 lg:p-12 text-slate-900 dark:text-white border border-sky-200/90 dark:border-slate-800 relative overflow-hidden shadow-xl">
+      <section className="mx-auto max-w-7xl 2xl:max-w-[1440px] px-4 sm:px-6 lg:px-8 pb-14 sm:pb-20">
+        <div className="rounded-3xl bg-gradient-to-br from-white via-sky-50/90 to-blue-100/80 dark:from-[color:var(--s2e-night-1,#090e1a)] dark:via-[color:var(--s2e-night-2,#0d172e)] dark:to-[color:var(--s2e-night-3,#0c1c38)] p-5 sm:p-8 lg:p-9 xl:p-12 text-slate-900 dark:text-white border border-sky-200/90 dark:border-slate-800 relative overflow-hidden shadow-xl">
           {/* Luminous white-blue ambient orbs */}
           <div className="pointer-events-none absolute -top-24 -right-24 size-96 rounded-full bg-sky-300/25 dark:bg-sky-500/15 blur-3xl" />
           <div className="pointer-events-none absolute -bottom-24 -left-24 size-96 rounded-full bg-blue-300/20 dark:bg-blue-500/15 blur-3xl" />
 
-          <div className="relative lg:grid lg:grid-cols-12 lg:gap-12 lg:items-center">
+          <div className="relative lg:grid lg:grid-cols-12 lg:gap-8 xl:gap-12 lg:items-center">
             {/* Left Column: AI Study sets info */}
-            <div className="lg:col-span-7 space-y-4">
+            <div className="min-w-0 lg:col-span-6 xl:col-span-7 space-y-4">
               <div className="inline-flex items-center gap-2 rounded-full bg-white/90 dark:bg-sky-500/15 px-3.5 py-1 text-xs font-bold text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-500/30 shadow-2xs">
                 <Sparkles className="size-3.5 text-sky-600 dark:text-sky-300" />
                 Curriculum-Trained AI Study Sets
@@ -1514,7 +1291,7 @@ function HomePage() {
                 universities.
               </p>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 xl:gap-3 pt-2">
                 {[
                   {
                     icon: Layers,
@@ -1534,7 +1311,7 @@ function HomePage() {
                 ].map((item) => (
                   <div
                     key={item.title}
-                    className="rounded-xl bg-white/90 dark:bg-white/5 border border-sky-200/80 dark:border-white/10 p-3.5 shadow-2xs transition hover:bg-white dark:hover:bg-white/10"
+                    className="min-w-0 rounded-xl bg-white/90 dark:bg-white/5 border border-sky-200/80 dark:border-white/10 p-3 xl:p-3.5 shadow-2xs transition hover:bg-white dark:hover:bg-white/10"
                   >
                     <item.icon className="size-5 text-sky-600 dark:text-sky-400 mb-2" />
                     <p className="text-xs font-bold text-slate-900 dark:text-white">{item.title}</p>
@@ -1560,11 +1337,11 @@ function HomePage() {
             </div>
 
             {/* Right Column: Real Interactive Flip Card */}
-            <div className="mt-8 lg:mt-0 lg:col-span-5 perspective-1000">
+            <div className="mt-8 min-w-0 lg:mt-0 lg:col-span-6 xl:col-span-5 perspective-1000">
               <div
                 onClick={() => setIsCardFlipped(!isCardFlipped)}
                 className={cn(
-                  "relative w-full min-h-[320px] cursor-pointer transition-transform duration-700 preserve-3d select-none",
+                  "relative w-full min-h-[360px] sm:min-h-[350px] lg:min-h-[380px] xl:min-h-[340px] cursor-pointer transition-transform duration-700 preserve-3d select-none",
                   isCardFlipped ? "rotate-y-180" : "",
                 )}
                 role="button"
@@ -1663,7 +1440,7 @@ function HomePage() {
       </section>
 
       {/* ─── COLLECTIBLE PROFILE FRAMES SHOWCASE ─────────────────────── */}
-      <section className="mx-auto max-w-7xl px-4 sm:px-6 pb-14 sm:pb-20">
+      <section className="mx-auto w-full min-w-0 max-w-7xl 2xl:max-w-[1440px] px-4 sm:px-6 lg:px-8 pb-14 sm:pb-20">
         <div className="text-center mb-4 sm:mb-6">
           <div className="inline-flex items-center gap-1.5 rounded-full bg-brand-gold/15 px-3 py-1 text-xs font-bold text-amber-900 border border-brand-gold/30 mb-2.5">
             <Trophy className="size-3.5 text-brand-gold" />
@@ -1692,7 +1469,7 @@ function HomePage() {
       </section>
 
       {/* ─── How it works ────────────────────────────────────────────── */}
-      <section className="mx-auto max-w-7xl px-4 sm:px-6 py-12 sm:py-20 border-t border-slate-200/80">
+      <section className="mx-auto max-w-7xl 2xl:max-w-[1440px] px-4 sm:px-6 lg:px-8 py-12 sm:py-20 border-t border-slate-200/80">
         <div className="text-center mb-10 sm:mb-14">
           <h2 className="font-serif text-2xl sm:text-3xl font-bold text-brand-navy">
             {howItWorks.title}
@@ -1708,7 +1485,7 @@ function HomePage() {
             .map((st, i) => ({
               n: String(i + 1).padStart(2, "0"),
               t: st.title,
-              d: st.description,
+              d: rates.text(st.description),
             }))
             .map((step) => (
               <div
@@ -1728,18 +1505,18 @@ function HomePage() {
       </section>
 
       {/* ─── MoE Subject Library with Academic Track Tabs ────────────── */}
-      <section className="mx-auto max-w-7xl px-4 sm:px-6 pb-16 sm:pb-24">
+      <section className="mx-auto max-w-7xl 2xl:max-w-[1440px] px-4 sm:px-6 lg:px-8 pb-16 sm:pb-24">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6 sm:mb-8">
           <div>
             <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800 border border-emerald-200 mb-2">
               <BookOpen className="size-3.5 text-emerald-600" />
-              Official Ministry of Education Syllabus
+              Based on the MoE freshman curriculum
             </div>
             <h2 className="font-serif text-2xl sm:text-3xl font-bold text-brand-navy">
               Freshman Curriculum Library
             </h2>
             <p className="mt-1 text-xs sm:text-sm text-slate-500">
-              Verified textbooks and reading time tracking across academic streams.
+              Course books and reading-time tracking across academic streams.
             </p>
           </div>
           <Link
@@ -1793,7 +1570,7 @@ function HomePage() {
         </div>
 
         {/* Dynamic Book Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3.5 sm:gap-6">
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6 gap-4 sm:gap-5 xl:gap-6">
           {filteredSubjects.slice(0, selectedTrack === "all" ? 6 : 12).map((b) => {
             const bookId = getBookIdByShort(b.short);
             const matchedBook = books.find((lb) => lb.id === bookId);
@@ -1843,7 +1620,7 @@ function HomePage() {
         />
         <div className="pointer-events-none absolute -right-24 -top-24 size-80 rounded-full bg-sky-300/25 dark:bg-sky-500/15 blur-3xl" />
 
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 flex flex-col items-center text-center relative z-10">
+        <div className="mx-auto max-w-7xl 2xl:max-w-[1440px] px-4 sm:px-6 lg:px-8 flex flex-col items-center text-center relative z-10">
           <div className="size-16 rounded-2xl bg-sky-100 dark:bg-white/10 flex items-center justify-center mb-6 ring-1 ring-sky-200 dark:ring-white/20 shadow-md">
             <ClipboardList className="size-8 text-sky-600 dark:text-sky-400" />
           </div>
@@ -1859,14 +1636,14 @@ function HomePage() {
               to="/exams"
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 px-8 py-4 font-bold text-white transition-all hover:brightness-110 hover:-translate-y-0.5 active:translate-y-0 shadow-lg shadow-sky-500/25"
             >
-              <span>Start Free Mock Exam</span>
+              <span>{exitExam.primaryLabel}</span>
               <ArrowRight className="size-4" />
             </Link>
             <Link
               to="/exams/mistakes"
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-white dark:bg-white/10 hover:bg-sky-50 dark:hover:bg-white/15 px-7 py-4 font-bold text-sky-900 dark:text-white transition-all border border-sky-200 dark:border-white/20 hover:-translate-y-0.5 active:translate-y-0 shadow-xs"
             >
-              <span>Mistake Notebook</span>
+              <span>{exitExam.secondaryLabel}</span>
             </Link>
           </div>
 
@@ -1874,22 +1651,19 @@ function HomePage() {
           <ExitExamQuickChallenge />
 
           <div className="mt-12 flex flex-wrap items-center justify-center gap-6 md:gap-10 text-sm text-slate-600 dark:text-slate-300">
-            {[
-              "Official Past Exit Questions",
-              "Authentic Time Limits",
-              "National Rank Scoreboard",
-              "XP Rewards on Pass",
-            ].map((f) => (
-              <div key={f} className="flex items-center gap-2 font-medium">
-                <span className="text-sky-600 dark:text-sky-400 font-bold">✓</span> {f}
-              </div>
-            ))}
+            {exitExam.highlights
+              .filter((f) => f.trim().length > 0)
+              .map((f, idx) => (
+                <div key={`${f}-${idx}`} className="flex items-center gap-2 font-medium">
+                  <span className="text-sky-600 dark:text-sky-400 font-bold">✓</span> {f}
+                </div>
+              ))}
           </div>
         </div>
       </section>
 
       {/* ─── National Leaderboard Teaser ─────────────────────────────── */}
-      <section className="mx-auto max-w-4xl px-4 sm:px-6 py-16 sm:py-24">
+      <section className="mx-auto max-w-4xl lg:max-w-5xl px-4 sm:px-6 lg:px-8 py-16 sm:py-24">
         <div className="text-center mb-12">
           <div className="flex items-center justify-center gap-2 mb-2">
             <Trophy className="size-5 text-brand-gold" />
@@ -1913,7 +1687,7 @@ function HomePage() {
         <div className="flex items-end justify-center gap-3 sm:gap-6 mb-10">
           {/* 2nd place (Silver Scholar) */}
           {top3[1] && (
-            <div className="flex flex-col items-center gap-2 flex-1 max-w-[170px]">
+            <div className="flex flex-col items-center gap-2 flex-1 max-w-[170px] sm:max-w-[190px] lg:max-w-[210px]">
               <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold text-slate-600 border border-slate-200">
                 <Medal className="size-3 text-slate-400" /> Silver Rank
               </span>
@@ -1950,7 +1724,7 @@ function HomePage() {
 
           {/* 1st place (Gold Scholar Champion) */}
           {top3[0] && (
-            <div className="flex flex-col items-center gap-2 flex-1 max-w-[180px]">
+            <div className="flex flex-col items-center gap-2 flex-1 max-w-[180px] sm:max-w-[210px] lg:max-w-[230px]">
               <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 dark:bg-amber-500/20 px-3 py-1 text-xs font-bold text-amber-900 dark:text-amber-300 border border-amber-300 dark:border-amber-400/40 shadow-2xs">
                 <Trophy className="size-3.5 text-amber-600 dark:text-amber-400" /> Champion
               </span>
@@ -1989,7 +1763,7 @@ function HomePage() {
 
           {/* 3rd place (Bronze Scholar) */}
           {top3[2] && (
-            <div className="flex flex-col items-center gap-2 flex-1 max-w-[170px]">
+            <div className="flex flex-col items-center gap-2 flex-1 max-w-[170px] sm:max-w-[190px] lg:max-w-[210px]">
               <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 dark:bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-bold text-amber-900 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30">
                 <Medal className="size-3 text-amber-700 dark:text-amber-400" /> Bronze Rank
               </span>
@@ -2037,63 +1811,73 @@ function HomePage() {
       </section>
 
       {/* ─── Student Testimonials ───────────────────────────────────── */}
-      <section className="mx-auto max-w-7xl px-4 sm:px-6 pb-16 sm:pb-24 border-t border-slate-200/80 pt-16">
-        <div className="text-center mb-12">
-          <h2 className="font-serif text-2xl sm:text-3xl font-bold text-brand-navy">
-            Trusted by Freshman Students Across Ethiopia
-          </h2>
-          <p className="mt-2 text-sm text-slate-500">
-            Real feedback from students studying at government universities.
-          </p>
-        </div>
+      {testimonials.items.length > 0 && (
+        <section className="mx-auto max-w-7xl 2xl:max-w-[1440px] px-4 sm:px-6 lg:px-8 pb-16 sm:pb-24 border-t border-slate-200/80 pt-16">
+          <div className="text-center mb-12">
+            {testimonials.badge && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-amber-800 mb-3">
+                <span className="size-1.5 rounded-full bg-amber-500" />
+                {testimonials.badge}
+              </span>
+            )}
+            <h2 className="font-serif text-2xl sm:text-3xl font-bold text-brand-navy">
+              {testimonials.title}
+            </h2>
+            {testimonials.subtitle && (
+              <p className="mt-2 text-sm text-slate-500">{testimonials.subtitle}</p>
+            )}
+          </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {TESTIMONIALS.map((t) => (
-            <div
-              key={t.author}
-              className="card-iso-3d rounded-2xl border border-slate-200 bg-white p-6 shadow-sm flex flex-col justify-between hover:shadow-lg transition-all"
-            >
-              <div>
-                <div className="flex gap-1 text-amber-400 mb-3">
-                  {Array.from({ length: t.rating }).map((_, i) => (
-                    <Star key={i} className="size-4 fill-amber-400 text-amber-400" />
-                  ))}
-                </div>
-                <p className="text-sm text-slate-600 leading-relaxed italic">"{t.quote}"</p>
-              </div>
-
-              <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 xl:gap-6">
+            {testimonials.items.map((t) => (
+              <div
+                key={t.id}
+                className="card-iso-3d min-w-0 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm flex flex-col justify-between hover:shadow-lg transition-all"
+              >
                 <div>
-                  <p className="font-bold text-sm text-brand-navy">{t.author}</p>
-                  <p className="text-[11px] text-slate-500">{t.university}</p>
-                  <p className="text-[10px] text-slate-400">{t.department}</p>
+                  <div className="flex gap-1 text-amber-400 mb-3">
+                    {Array.from({ length: Math.min(5, Math.max(1, t.rating)) }).map((_, i) => (
+                      <Star key={i} className="size-4 fill-amber-400 text-amber-400" />
+                    ))}
+                  </div>
+                  <p className="text-sm text-slate-600 leading-relaxed italic">"{t.quote}"</p>
                 </div>
-                <div className="text-right">
-                  <span className="text-[11px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-100">
-                    +{t.withdrawn} Paid
-                  </span>
+
+                <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-bold text-sm text-brand-navy">{t.author}</p>
+                    <p className="text-[11px] text-slate-500">{t.university}</p>
+                    <p className="text-[10px] text-slate-400">{t.department}</p>
+                  </div>
+                  {testimonials.cardBadge && (
+                    <div className="shrink-0 text-right">
+                      <span className="text-[11px] font-bold text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                        {testimonials.cardBadge}
+                      </span>
+                    </div>
+                  )}
                 </div>
               </div>
-            </div>
-          ))}
-        </div>
-      </section>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* ─── FAQ Section ─────────────────────────────────────────────── */}
-      <section className="mx-auto max-w-3xl px-4 sm:px-6 pb-20 sm:pb-28">
+      <section className="mx-auto max-w-3xl lg:max-w-4xl px-4 sm:px-6 lg:px-8 pb-20 sm:pb-28">
         <div className="text-center mb-10">
           <h2 className="font-serif text-2xl sm:text-3xl font-bold text-brand-navy">
-            Frequently Asked Questions
+            {faqSection.title}
           </h2>
-          <p className="mt-2 text-sm text-slate-500">
-            Everything an Ethiopian freshman needs to know about Study2Earn.
-          </p>
+          {faqSection.subtitle && (
+            <p className="mt-2 text-sm text-slate-500">{faqSection.subtitle}</p>
+          )}
         </div>
         <FaqList faqs={faqs} />
       </section>
 
       {/* ─── Final CTA Banner ────────────────────────────────────────── */}
-      <section className="mx-auto max-w-6xl px-4 sm:px-6 pb-16">
+      <section className="mx-auto max-w-6xl 2xl:max-w-7xl px-4 sm:px-6 lg:px-8 pb-16">
         <div className="rounded-3xl bg-gradient-to-br from-white via-sky-50 to-blue-100/90 dark:from-[color:var(--s2e-night-1,#090e1a)] dark:via-[color:var(--s2e-night-2,#0d172e)] dark:to-[color:var(--s2e-night-3,#0c1c38)] p-8 sm:p-12 text-slate-900 dark:text-white text-center shadow-xl relative overflow-hidden border border-sky-200/90 dark:border-slate-800">
           <div className="pointer-events-none absolute -right-20 -bottom-20 size-64 bg-sky-300/25 dark:bg-sky-500/15 rounded-full blur-3xl" />
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/90 dark:bg-white/10 text-xs font-semibold text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-white/10 mb-4">
@@ -2131,6 +1915,7 @@ function HomePage() {
 }
 
 function FaqList({ faqs }: { faqs: FaqEntry[] }) {
+  const rates = useLiveRates();
   const [open, setOpen] = useState<number | null>(null);
   return (
     <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200/90 bg-white shadow-sm overflow-hidden">
@@ -2148,7 +1933,7 @@ function FaqList({ faqs }: { faqs: FaqEntry[] }) {
           </button>
           {open === i && (
             <div className="px-6 pb-5 text-sm text-slate-600 leading-relaxed animate-in fade-in-0 slide-in-from-top-1 duration-200">
-              {faq.a}
+              {rates.text(faq.a)}
             </div>
           )}
         </div>

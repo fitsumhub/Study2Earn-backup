@@ -431,7 +431,10 @@ export async function processDocumentFile(file: File): Promise<{
   };
 }
 
-const KNOWN_EXT_AT_END = new RegExp(`\\.(${[...FORMATS.flatMap((f) => f.exts), "bin"].join("|")})$`, "i");
+const KNOWN_EXT_AT_END = new RegExp(
+  `\\.(${[...FORMATS.flatMap((f) => f.exts), "bin"].join("|")})$`,
+  "i",
+);
 
 /** "Intro notes.pdf" + "docx" → "Intro notes.docx" (only known file extensions are replaced). */
 function withExtension(name: string, ext: string): string {

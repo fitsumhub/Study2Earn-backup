@@ -7,12 +7,7 @@
  * falling back to placeholder text.
  */
 
-export type PdfResourceKind =
-  | "module"
-  | "textbook"
-  | "solutions"
-  | "past-exam"
-  | "sample";
+export type PdfResourceKind = "module" | "textbook" | "solutions" | "past-exam" | "sample";
 
 export interface PdfAssetEntry {
   bookId: string;

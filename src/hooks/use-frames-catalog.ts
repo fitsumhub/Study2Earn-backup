@@ -41,10 +41,7 @@ function getServerSnapshot(): ProfileFrame[] {
 export function useFramesCatalog() {
   const frames = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 
-  const activeFrames = useMemo(
-    () => frames.filter((f) => f.active !== false),
-    [frames],
-  );
+  const activeFrames = useMemo(() => frames.filter((f) => f.active !== false), [frames]);
 
   return {
     frames,
@@ -56,4 +53,3 @@ export function useFramesCatalog() {
     reset: useCallback(() => resetFramesCatalog(), []),
   };
 }
-

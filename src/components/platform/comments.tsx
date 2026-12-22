@@ -8,6 +8,7 @@ import {
   deleteCommentFn,
   editCommentFn,
   listCommentsFn,
+  moderateCommentFn,
   toggleCommentLikeFn,
 } from "@/lib/api/engagement.functions";
 import { errorMessage, unwrap } from "@/lib/api/client";
@@ -15,7 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useLang } from "@/hooks/use-lang";
 import { usePlatformSession } from "@/hooks/use-platform-session";
-import { LIMITS, ROLE_LABELS, pick as pickLabel } from "@/lib/platform/constants";
+import { LIMITS, ROLE_LABELS, pick as pickLabel, roleCan } from "@/lib/platform/constants";
 import type { CommentDto } from "@/lib/platform/types";
 import { cn } from "@/lib/utils";
 import { DefaultStudentAvatar } from "@/components/frames/DefaultStudentAvatar";
@@ -149,6 +150,17 @@ function CommentItem({
   const [editing, setEditing] = useState(false);
   const [liked, setLiked] = useState(c.likedByViewer);
   const [likes, setLikes] = useState(c.likeCount);
+  const { user: viewer } = usePlatformSession();
+  const canModerate = roleCan(viewer?.role, "comment.moderate");
+
+  const moderate = async (action: "approve" | "hide" | "spam") => {
+    try {
+      await unwrap(moderateCommentFn({ data: { id: c.id, action } }));
+      onChanged();
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
 
   const like = async () => {
     const user = await ensure("Sign in to like comments.");
@@ -195,6 +207,11 @@ function CommentItem({
           {c.status === "pending" && (
             <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
               Awaiting approval
+            </span>
+          )}
+          {(c.status === "hidden" || c.status === "spam") && (
+            <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-800">
+              {c.status === "spam" ? "Marked as spam" : "Hidden"} · readers can't see this
             </span>
           )}
         </div>
@@ -260,6 +277,37 @@ function CommentItem({
                 >
                   <Trash2 className="size-3.5" /> {t("blog.delete")}
                 </button>
+              </>
+            )}
+            {canModerate && (
+              <>
+                {c.status !== "visible" && (
+                  <button
+                    type="button"
+                    onClick={() => moderate("approve")}
+                    className="rounded-full px-2 py-1 font-semibold text-emerald-700 transition hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950/30"
+                  >
+                    Approve
+                  </button>
+                )}
+                {c.status !== "hidden" && (
+                  <button
+                    type="button"
+                    onClick={() => moderate("hide")}
+                    className="rounded-full px-2 py-1 font-semibold text-amber-700 transition hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-amber-950/30"
+                  >
+                    Hide
+                  </button>
+                )}
+                {c.status !== "spam" && (
+                  <button
+                    type="button"
+                    onClick={() => moderate("spam")}
+                    className="rounded-full px-2 py-1 font-semibold text-amber-700 transition hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-amber-950/30"
+                  >
+                    Spam
+                  </button>
+                )}
               </>
             )}
             {!c.mine && (

@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { detectProviderFromKey } from "../src/lib/integrations-store.ts";
-import { readAdminApiConfig, writeAdminApiConfig, resolveApiKey, resolveActiveProvider } from "../src/lib/admin-api-config.server.ts";
+import {
+  readAdminApiConfig,
+  writeAdminApiConfig,
+  resolveApiKey,
+  resolveActiveProvider,
+} from "../src/lib/admin-api-config.server.ts";
 
 console.log("\n============================================================");
 console.log("   STUDY2EARN EASY API INTEGRATION VERIFICATION SUITE       ");
@@ -56,13 +61,29 @@ const testCases = [
 for (const tc of testCases) {
   const result = detectProviderFromKey(tc.input);
   assert.ok(result, `Failed to detect key for ${tc.input}`);
-  assert.equal(result.provider, tc.expectedProvider, `Expected provider ${tc.expectedProvider}, got ${result.provider}`);
-  assert.equal(result.confidence, tc.expectedConfidence, `Expected confidence ${tc.expectedConfidence}, got ${result.confidence}`);
+  assert.equal(
+    result.provider,
+    tc.expectedProvider,
+    `Expected provider ${tc.expectedProvider}, got ${result.provider}`,
+  );
+  assert.equal(
+    result.confidence,
+    tc.expectedConfidence,
+    `Expected confidence ${tc.expectedConfidence}, got ${result.confidence}`,
+  );
   if (tc.cleanKey) {
-    assert.equal(result.cleanKey, tc.cleanKey, `Expected clean key ${tc.cleanKey}, got ${result.cleanKey}`);
+    assert.equal(
+      result.cleanKey,
+      tc.cleanKey,
+      `Expected clean key ${tc.cleanKey}, got ${result.cleanKey}`,
+    );
   }
   if (tc.expectedName) {
-    assert.equal(result.name, tc.expectedName, `Expected name ${tc.expectedName}, got ${result.name}`);
+    assert.equal(
+      result.name,
+      tc.expectedName,
+      `Expected name ${tc.expectedName}, got ${result.name}`,
+    );
   }
 }
 console.log("  ✓ [PASS] All 7 provider key signature patterns auto-detected with 100% precision");
@@ -113,4 +134,3 @@ try {
 console.log("\n============================================================");
 console.log("  🎉 ALL EASY API INTEGRATION SUITES PASSED!               ");
 console.log("============================================================\n");
-

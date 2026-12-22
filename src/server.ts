@@ -40,21 +40,28 @@ async function normalizeCatastrophicSsrResponse(response: Response): Promise<Res
 // ── Studio redirects ────────────────────────────────────────────────────────
 // Paths that never go through the redirect table (framework, API, build assets).
 const NO_REDIRECT = /^\/(?:_serverFn|api|assets|@vite|@fs|@id|@react-refresh|node_modules|src|__)/;
-const ASSET_EXT = /\.(?:m?js|css|map|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|webmanifest|json)$/i;
+const ASSET_EXT =
+  /\.(?:m?js|css|map|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|webmanifest|json)$/i;
 
 async function studioRedirect(request: Request): Promise<Response | null> {
   if (request.method !== "GET" && request.method !== "HEAD") return null;
   const url = new URL(request.url);
-  if (url.pathname === "/" || NO_REDIRECT.test(url.pathname) || ASSET_EXT.test(url.pathname)) return null;
+  if (url.pathname === "/" || NO_REDIRECT.test(url.pathname) || ASSET_EXT.test(url.pathname))
+    return null;
   try {
     const { resolveRedirect } = await import("./server/services/seo-admin.server");
     const hit = await resolveRedirect(url.pathname);
     if (!hit) return null;
     const target = new URL(hit.to, url);
     if (!target.search && url.search) target.search = url.search;
-    const location = hit.to.startsWith("/") ? `${target.pathname}${target.search}${target.hash}` : target.toString();
+    const location = hit.to.startsWith("/")
+      ? `${target.pathname}${target.search}${target.hash}`
+      : target.toString();
     const permanent = hit.status === 301 || hit.status === 308;
-    return new Response(null, { status: hit.status, headers: { location, "cache-control": permanent ? "public, max-age=3600" : "no-cache" } });
+    return new Response(null, {
+      status: hit.status,
+      headers: { location, "cache-control": permanent ? "public, max-age=3600" : "no-cache" },
+    });
   } catch (error) {
     // A database hiccup must never take the site down: serve the page as if there were no redirect.
     console.error("[redirects]", error);
@@ -78,13 +85,18 @@ function withSecurityHeaders(request: Request, response: Response): Response {
     extra["strict-transport-security"] = "max-age=15552000";
   }
   try {
-    for (const [k, v] of Object.entries(extra)) if (!response.headers.has(k)) response.headers.set(k, v);
+    for (const [k, v] of Object.entries(extra))
+      if (!response.headers.has(k)) response.headers.set(k, v);
     return response;
   } catch {
     // Immutable headers (e.g. a fetched response): copy into a new response.
     const headers = new Headers(response.headers);
     for (const [k, v] of Object.entries(extra)) if (!headers.has(k)) headers.set(k, v);
-    return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+    return new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
   }
 }
 

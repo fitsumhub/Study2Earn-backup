@@ -65,7 +65,8 @@ export function StudyToolsGrid({
               Specialized AI Study Engines
             </h2>
             <p className="text-xs sm:text-sm text-slate-300 max-w-2xl leading-relaxed">
-              Run deep-dive topic breakdowns, bilingual Amharic/English concept explanations, or launch straight into any active study set mode.
+              Run deep-dive topic breakdowns, bilingual Amharic/English concept explanations, or
+              launch straight into any active study set mode.
             </p>
           </div>
 
@@ -112,4 +113,3 @@ export function StudyToolsGrid({
     </div>
   );
 }
-

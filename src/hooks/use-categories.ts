@@ -85,16 +85,43 @@ export function useCategories() {
     [persist],
   );
 
+  const moveCategory = useCallback(
+    (id: string, direction: "up" | "down") => {
+      const current = readCategories();
+      const idx = current.findIndex((c) => c.id === id);
+      const swapWith = direction === "up" ? idx - 1 : idx + 1;
+      if (idx === -1 || swapWith < 0 || swapWith >= current.length) return;
+      const next = [...current];
+      [next[idx], next[swapWith]] = [next[swapWith], next[idx]];
+      persist(next);
+    },
+    [persist],
+  );
+
+  const toggleCategoryVisible = useCallback(
+    (id: string) => {
+      const current = readCategories();
+      persist(current.map((c) => (c.id === id ? { ...c, visible: c.visible === false } : c)));
+    },
+    [persist],
+  );
+
   const resetToDefaults = useCallback(() => {
     persist(DEFAULT_CATEGORIES);
   }, [persist]);
 
+  const visibleCategories = categories.filter((c) => c.visible !== false);
+
   return {
     categories,
     categoryNames: categories.map((c) => c.name),
+    visibleCategories,
+    visibleCategoryNames: visibleCategories.map((c) => c.name),
     addCategory,
     updateCategory,
     deleteCategory,
+    moveCategory,
+    toggleCategoryVisible,
     resetToDefaults,
   };
 }

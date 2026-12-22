@@ -53,7 +53,13 @@ export async function createSession(
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 86_400_000);
   await run(
     `insert into sessions (id, user_id, expires_at, ip_hash, user_agent) values ($1, $2, $3, $4, $5)`,
-    [sha256(token), userId, expiresAt.toISOString(), meta.ipHash ?? null, (meta.userAgent ?? "").slice(0, 300) || null],
+    [
+      sha256(token),
+      userId,
+      expiresAt.toISOString(),
+      meta.ipHash ?? null,
+      (meta.userAgent ?? "").slice(0, 300) || null,
+    ],
   );
   await run(`update users set last_login_at = now() where id = $1`, [userId]);
   // ~2% of logins also sweep expired sessions.
@@ -61,7 +67,9 @@ export async function createSession(
   return { token, expiresAt };
 }
 
-export async function resolveSession(token: string | undefined | null): Promise<SessionUser | null> {
+export async function resolveSession(
+  token: string | undefined | null,
+): Promise<SessionUser | null> {
   if (!token || token.length < 20 || token.length > 100) return null;
   const id = sha256(token);
   const row = await q1<UserRow & { s_last_seen: Date | string }>(
@@ -97,7 +105,10 @@ export async function destroyUserSessions(userId: string, keepToken?: string | n
 }
 
 export function listSessionCount(userId: string) {
-  return q<{ n: number }>(`select count(*)::int as n from sessions where user_id = $1 and expires_at > now()`, [userId]);
+  return q<{ n: number }>(
+    `select count(*)::int as n from sessions where user_id = $1 and expires_at > now()`,
+    [userId],
+  );
 }
 
 export function buildSessionCookie(token: string, expires: Date, secure: boolean): string {

@@ -10,11 +10,17 @@ export const Route = createFileRoute("/rss.xml")({
         const { rssXml } = await import("../server/services/feeds.server");
         try {
           return new Response(await rssXml(siteUrl(request)), {
-            headers: { "Content-Type": "application/rss+xml; charset=utf-8", "Cache-Control": "public, max-age=900" },
+            headers: {
+              "Content-Type": "application/rss+xml; charset=utf-8",
+              "Cache-Control": "public, max-age=900",
+            },
           });
         } catch (e) {
           console.error("[rss]", e);
-          return new Response("Feed temporarily unavailable", { status: 503, headers: { "Retry-After": "300" } });
+          return new Response("Feed temporarily unavailable", {
+            status: 503,
+            headers: { "Retry-After": "300" },
+          });
         }
       },
     },

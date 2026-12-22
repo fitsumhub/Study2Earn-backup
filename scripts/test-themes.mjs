@@ -16,7 +16,7 @@ process.env.S2E_DATA_DIR = mkdtempSync(join(tmpdir(), "s2e-themes-"));
 const { makeHarness } = await import("./lib/test-kit.mjs");
 const { check, assert, eq, rejects, finish } = makeHarness();
 
-const { BUILTIN_THEMES, CLASSIC } = await import("@/lib/theme/builtin-themes");
+const { BUILTIN_THEMES, CLASSIC, DEFAULT_THEME_SLUG } = await import("@/lib/theme/builtin-themes");
 const E = await import("@/lib/theme/engine");
 const C = await import("@/lib/theme/color");
 const Cal = await import("@/lib/theme/calendar");
@@ -423,7 +423,7 @@ await check("disabled schedules and unavailable themes are ignored", async () =>
       isAvailable: (x) => x !== "ghost",
       now,
     }).slug,
-    "classic",
+    DEFAULT_THEME_SLUG,
   );
 });
 
@@ -453,7 +453,7 @@ const editor = await login("editor@study2earn.et", "editor123");
 const student = await login("selamawit@aau.edu.et", "student123");
 
 await check("only administrators may change themes; anyone may read the current one", async () => {
-  eq((await T.getPublicTheme()).slug, "classic");
+  eq((await T.getPublicTheme()).slug, DEFAULT_THEME_SLUG);
   for (const who of [null, student, editor]) {
     const code = who ? "forbidden" : "unauthenticated";
     const status = who ? 403 : 401;
@@ -583,14 +583,14 @@ await check(
       priority: 20,
       enabled: true,
     });
-    eq((await T.getPublicTheme()).slug, "classic");
+    eq((await T.getPublicTheme()).slug, DEFAULT_THEME_SLUG);
     const during = await T.getPublicTheme(start + 60_000);
     eq(during.slug, "timkat");
     eq(during.source, "schedule");
     assert(during.until, "says when it ends");
     await T.getPublicTheme(start + 120_000); // a second visitor must not log it twice
     const after = await T.getPublicTheme(start + 3 * 86_400_000);
-    eq(after.slug, "classic");
+    eq(after.slug, DEFAULT_THEME_SLUG);
     const events = await T.listThemeEvents(ctx(admin), 100);
     eq(events.filter((e) => e.kind === "schedule_start" && e.themeSlug === "timkat").length, 1);
     eq(events.filter((e) => e.kind === "schedule_end" && e.themeSlug === "timkat").length, 1);
@@ -650,14 +650,6 @@ await check("expanded built-in themes and harmony helpers produce readable palet
     4,
     "academic category has 4 themes",
   );
-  const studyThemes = BUILTIN_THEMES.filter((t) => t.category === "study");
-  eq(studyThemes.length, 3, "study mode category has 3 curated themes");
-  for (const studySlug of ["study-paper", "study-sage", "study-midnight"]) {
-    const t = studyThemes.find((x) => x.slug === studySlug);
-    assert(!!t, `missing study mode theme ${studySlug}`);
-    eq(t.config.animation.enabled, false, `${studySlug} disables animation`);
-    eq(t.config.particle, "none", `${studySlug} disables particles`);
-  }
   for (const [seed, accent] of [
     ["#8d1c2b", "#d49a16"],
     ["#0b588c", "#c48b1b"],
@@ -732,5 +724,84 @@ await check(
     eq(E.mergeConfig(genna, { banner: { bilingual: false } }).banner.bilingual, false);
   },
 );
+
+await check(
+  "flat and vivid gradient overrides target saturated button stops, not soft light tints",
+  async () => {
+    const paper = BUILTIN_THEMES.find((t) => t.slug === "minimal").config;
+    const css = E.buildThemeCss(paper);
+    assert(css.includes('[class*="from-sky-500"][class*="to-blue-"]'), "overrides sky-500 buttons");
+    assert(
+      !css.includes('[class*="from-sky-"][class*="to-blue-"]'),
+      "does not hijack sky-50/100 tints",
+    );
+  },
+);
+
+await check("there is one default theme and no per-visitor theme override", async () => {
+  eq(DEFAULT_THEME_SLUG, "addis-sunrise");
+  assert(
+    BUILTIN_THEMES.some((t) => t.slug === DEFAULT_THEME_SLUG),
+    "default theme exists",
+  );
+  eq(BUILTIN_THEMES.filter((t) => t.slug.startsWith("study-")).length, 0, "no study themes");
+  await T.resetToDefault(ctx(admin));
+  await rejects(
+    () =>
+      T.setThemeEnabled(ctx(admin), "campus-green", true).then(() =>
+        T.setThemeEnabled(ctx(admin), DEFAULT_THEME_SLUG, false),
+      ),
+    "theme_required",
+    409,
+  );
+});
+
+await check("users can only pick the themes an admin offers", async () => {
+  await T.resetToDefault(ctx(admin));
+  eq((await T.getPublicTheme()).choices.length, 0, "nothing offered at first");
+  eq((await T.getPublicTheme(Date.now(), "meskel")).slug, DEFAULT_THEME_SLUG);
+  for (const who of [null, student, editor]) {
+    const code = who ? "forbidden" : "unauthenticated";
+    const status = who ? 403 : 401;
+    await rejects(() => T.setThemeOffered(ctx(who), "meskel", true), code, status);
+    await rejects(() => T.setScheduleOverrides(ctx(who), false), code, status);
+  }
+  await T.setThemeOffered(ctx(admin), "meskel", true);
+  const mine = await T.getPublicTheme(Date.now(), "meskel");
+  eq(mine.slug, "meskel");
+  eq(mine.source, "personal");
+  eq(mine.choices.map((c) => c.slug).join(), "meskel");
+  eq((await T.getPublicTheme()).slug, DEFAULT_THEME_SLUG, "everyone else is unaffected");
+  eq((await T.getPublicTheme(Date.now(), "timkat")).slug, DEFAULT_THEME_SLUG, "not offered");
+  eq((await T.getPublicTheme(Date.now(), "../x")).slug, DEFAULT_THEME_SLUG, "junk");
+  await T.setThemeEnabled(ctx(admin), "meskel", false);
+  eq((await T.getPublicTheme(Date.now(), "meskel")).slug, DEFAULT_THEME_SLUG, "disabled");
+  await rejects(() => T.setThemeOffered(ctx(admin), "meskel", true), "theme_disabled", 409);
+  await T.setThemeEnabled(ctx(admin), "meskel", true);
+  await T.setThemeOffered(ctx(admin), "meskel", false);
+  eq((await T.getPublicTheme(Date.now(), "meskel")).slug, DEFAULT_THEME_SLUG, "withdrawn");
+});
+
+await check("a scheduled theme beats user picks unless the admin says otherwise", async () => {
+  await T.setThemeOffered(ctx(admin), "meskel", true);
+  const start = Date.now() + 10 * 86_400_000;
+  const local = (ms) => new Date(ms + 3 * 3_600_000).toISOString().slice(0, 16);
+  await T.saveSchedule(ctx(admin), {
+    themeSlug: "genna",
+    title: "Holiday",
+    rule: { recurrence: "once", startsAt: local(start), endsAt: local(start + 86_400_000) },
+    timezone: "Africa/Addis_Ababa",
+    priority: 50,
+    enabled: true,
+  });
+  const locked = await T.getPublicTheme(start + 60_000, "meskel");
+  eq(locked.slug, "genna");
+  eq(locked.locked, true);
+  await T.setScheduleOverrides(ctx(admin), false);
+  const free = await T.getPublicTheme(start + 60_000, "meskel");
+  eq(free.slug, "meskel");
+  eq(free.locked, false);
+  eq((await T.getPublicTheme(start + 60_000)).slug, "genna", "no pick follows the schedule");
+});
 
 finish(startedAt);

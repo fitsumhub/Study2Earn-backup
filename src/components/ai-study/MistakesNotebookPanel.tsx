@@ -10,10 +10,7 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { useAuth } from "@/hooks/use-auth";
-import {
-  listAiStudyMistakesFn,
-  resolveAiStudyMistakeFn,
-} from "@/lib/api/ai-study-db.functions";
+import { listAiStudyMistakesFn, resolveAiStudyMistakeFn } from "@/lib/api/ai-study-db.functions";
 import type { StudySet } from "@/lib/study-set-store";
 import { cn } from "@/lib/utils";
 
@@ -93,7 +90,8 @@ export function MistakesNotebookPanel({
         <Flame className="mx-auto size-8 text-amber-500" />
         <p className="mt-2 text-sm font-bold">Sign in to use the Mistakes Notebook</p>
         <p className="mt-1 text-xs text-muted-foreground">
-          Questions you miss in quizzes and exams are tracked per account so you can review and master them.
+          Questions you miss in quizzes and exams are tracked per account so you can review and
+          master them.
         </p>
         <a
           href="/login?redirect=/ai-study"
@@ -166,7 +164,8 @@ export function MistakesNotebookPanel({
             {filter === "unresolved" ? "No unresolved mistakes!" : "No recorded mistakes yet."}
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
-            Missed exam or quiz questions will appear here automatically with their explanations and source references.
+            Missed exam or quiz questions will appear here automatically with their explanations and
+            source references.
           </p>
         </div>
       ) : (
@@ -191,7 +190,9 @@ export function MistakesNotebookPanel({
 
               <div className="grid gap-2 rounded-xl bg-muted/40 p-2.5 text-xs sm:grid-cols-2">
                 <div>
-                  <span className="font-semibold text-rose-600 dark:text-rose-400">Your answer: </span>
+                  <span className="font-semibold text-rose-600 dark:text-rose-400">
+                    Your answer:{" "}
+                  </span>
                   <span>{m.userAnswer || "—"}</span>
                 </div>
                 <div>

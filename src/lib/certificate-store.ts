@@ -1,7 +1,4 @@
-import {
-  CERTIFICATE_TEMPLATES,
-  type CertificateTemplate,
-} from "@/lib/certificate-data";
+import { CERTIFICATE_TEMPLATES, type CertificateTemplate } from "@/lib/certificate-data";
 
 const STORAGE_KEY = "study2earn-certificates-catalog";
 const CATALOG_VERSION_KEY = "study2earn-certificates-catalog-version";
@@ -143,9 +140,7 @@ export function toggleCertificateActive(id: string): boolean {
 export function saveCertificate(cert: ManagedCertificate) {
   const current = readCertificatesCatalog();
   const exists = current.some((c) => c.id === cert.id);
-  const next = exists
-    ? current.map((c) => (c.id === cert.id ? cert : c))
-    : [cert, ...current];
+  const next = exists ? current.map((c) => (c.id === cert.id ? cert : c)) : [cert, ...current];
   writeCertificatesCatalog(next);
 }
 
@@ -238,5 +233,3 @@ export function claimCertificate(certId: string, userId?: string): boolean {
   writeClaimedCertificates(userId, [...list, certId]);
   return true;
 }
-
-

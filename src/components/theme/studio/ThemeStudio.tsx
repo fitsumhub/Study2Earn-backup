@@ -43,6 +43,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { usePlatformSession } from "@/hooks/use-platform-session";
 import { errorMessage } from "@/lib/api/client";
@@ -55,9 +56,12 @@ import {
   resetThemeCustomisationFn,
   saveScheduleFn,
   saveThemeFn,
+  setScheduleOverridesFn,
   setThemeEnabledFn,
+  setThemeOfferedFn,
 } from "@/lib/api/theme.functions";
 import { roleCan } from "@/lib/platform/constants";
+import { DEFAULT_THEME, DEFAULT_THEME_SLUG } from "@/lib/theme/builtin-themes";
 import { evaluateContrast, FONTS } from "@/lib/theme/engine";
 import { MOTIF_LABELS } from "../motifs";
 import { allOccurrences } from "@/lib/theme/schedule";
@@ -357,6 +361,22 @@ function Studio({ api }: { api: ThemeStudioApi }) {
       `${theme.name} ${enabled ? "enabled" : "disabled"}`,
     );
 
+  const setOffered = (theme: ThemeRecord, offered: boolean) =>
+    api.act(
+      `offer:${theme.slug}`,
+      () => setThemeOfferedFn({ data: { slug: theme.slug, offered } }),
+      offered ? `Users can now choose ${theme.name}` : `${theme.name} withdrawn from users`,
+    );
+
+  const setOverrides = (scheduleOverrides: boolean) =>
+    api.act(
+      "schedule-override",
+      () => setScheduleOverridesFn({ data: { scheduleOverrides } }),
+      scheduleOverrides
+        ? "Scheduled themes now override users' picks"
+        : "Users keep their own pick during scheduled themes",
+    );
+
   const resetDesign = (theme: ThemeRecord) =>
     api.act(
       `reset:${theme.slug}`,
@@ -367,10 +387,10 @@ function Studio({ api }: { api: ThemeStudioApi }) {
   const resetPlatform = () =>
     setConfirm({
       title: "Reset to the default theme?",
-      body: "The platform goes back to Study2Earn Classic. Your customisations and schedules are kept.",
+      body: `The platform goes back to ${DEFAULT_THEME.name}. Your customisations and schedules are kept.`,
       action: "Reset",
       onConfirm: () =>
-        api.act("reset-platform", () => resetPlatformThemeFn(), "Back to Study2Earn Classic"),
+        api.act("reset-platform", () => resetPlatformThemeFn(), `Back to ${DEFAULT_THEME.name}`),
     });
 
   const saveSchedule = (draft: ScheduleDraft) =>
@@ -631,14 +651,36 @@ function Studio({ api }: { api: ThemeStudioApi }) {
                 size="sm"
                 className="s2e-3d-pill gap-1.5"
                 onClick={resetPlatform}
-                disabled={defaultSlug === "classic" && studio.current.source === "default"}
+                disabled={defaultSlug === DEFAULT_THEME_SLUG && studio.current.source === "default"}
               >
-                <RotateCcw className="size-3.5" /> Reset to Classic
+                <RotateCcw className="size-3.5" /> Reset to default
               </Button>
             </div>
           </div>
         </div>
       </section>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3">
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-foreground">
+            User choice:{" "}
+            {studio.choice.slugs.length
+              ? `${studio.choice.slugs.length} theme${studio.choice.slugs.length === 1 ? "" : "s"} offered`
+              : "off, everyone sees the platform theme"}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Turn on “Users can choose” on a theme card to offer it under Profile → Appearance.
+          </p>
+        </div>
+        <label className="flex items-center gap-2 text-xs font-medium text-foreground">
+          <Switch
+            checked={studio.choice.scheduleOverrides}
+            onCheckedChange={(on) => void setOverrides(on)}
+            disabled={!!api.busy}
+          />
+          Scheduled themes override users' picks
+        </label>
+      </div>
 
       <Tabs value={tab} onValueChange={setTab} className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -871,6 +913,8 @@ function Studio({ api }: { api: ThemeStudioApi }) {
                     nextRun={upcomingBySlug.get(theme.slug)}
                     busy={api.busy}
                     onPreview={() => setPreviewSlug(theme.slug)}
+                    offered={studio.choice.slugs.includes(theme.slug)}
+                    onOffer={(on) => void setOffered(theme, on)}
                     onActivate={() => void activate(theme.slug)}
                     onCustomize={() => setEditSlug(theme.slug)}
                     onSchedule={() => setScheduling({ themeSlug: theme.slug })}
@@ -961,6 +1005,8 @@ function ThemeCard({
   nextRun,
   busy,
   onPreview,
+  offered,
+  onOffer,
   onActivate,
   onCustomize,
   onSchedule,
@@ -978,6 +1024,8 @@ function ThemeCard({
   nextRun?: string;
   busy: string | null;
   onPreview: () => void;
+  offered: boolean;
+  onOffer: (offered: boolean) => void;
   onActivate: () => void;
   onCustomize: () => void;
   onSchedule: () => void;
@@ -1147,7 +1195,16 @@ function ThemeCard({
             </Badge>
           )}
         </div>
-        <div className="mt-auto flex items-center gap-1.5 pt-1">
+        <label className="mt-auto flex items-center justify-between gap-2 rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium text-foreground">
+          Users can choose
+          <Switch
+            checked={offered && theme.enabled}
+            onCheckedChange={onOffer}
+            disabled={!theme.enabled || !!busy}
+            aria-label={`Users can choose ${theme.name}`}
+          />
+        </label>
+        <div className="flex items-center gap-1.5 pt-1">
           <Button
             size="sm"
             className="s2e-3d-pill h-8 flex-1 gap-1.5 text-xs"
@@ -1216,7 +1273,11 @@ function ThemeCard({
               </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={onToggle}
-                disabled={theme.slug === "classic" || (theme.enabled && isDefault)}
+                disabled={
+                  theme.slug === "classic" ||
+                  theme.slug === DEFAULT_THEME_SLUG ||
+                  (theme.enabled && isDefault)
+                }
               >
                 <Power className="mr-2 size-4" /> {theme.enabled ? "Disable" : "Enable"}
               </DropdownMenuItem>

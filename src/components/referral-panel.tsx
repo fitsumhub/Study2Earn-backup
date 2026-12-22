@@ -1,5 +1,16 @@
 import { useMemo, useState } from "react";
-import { Check, Copy, Crown, Gift, Link2, Lock, Share2, Trophy, UserPlus, Users } from "lucide-react";
+import {
+  Check,
+  Copy,
+  Crown,
+  Gift,
+  Link2,
+  Lock,
+  Share2,
+  Trophy,
+  UserPlus,
+  Users,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -101,7 +112,9 @@ export function ReferralPanel() {
           <Lock className="mt-0.5 size-5 shrink-0" />
           <div>
             <p className="font-semibold">
-              {control.enabled ? "Referrals aren't enabled for your account" : "Referrals are paused"}
+              {control.enabled
+                ? "Referrals aren't enabled for your account"
+                : "Referrals are paused"}
             </p>
             <p className="text-sm text-amber-800/80">
               {control.enabled
@@ -127,9 +140,8 @@ export function ReferralPanel() {
             <h3 className="font-serif text-2xl font-bold">Your referral code</h3>
             <p className="mt-2 text-sm text-white/70">
               Friends get <strong className="text-brand-gold">{REFERRAL_FRIEND_BONUS} XP</strong> on
-              signup. You earn{" "}
-              <strong className="text-brand-gold">{control.referrerXp} XP</strong> instantly for
-              every friend who registers with your code.
+              signup. You earn <strong className="text-brand-gold">{control.referrerXp} XP</strong>{" "}
+              instantly for every friend who registers with your code.
             </p>
 
             <div className="mt-6 flex flex-col gap-3 sm:flex-row">
@@ -152,7 +164,7 @@ export function ReferralPanel() {
               </div>
               <Button
                 type="button"
-                className="gap-2 bg-brand-gold text-brand-navy hover:bg-brand-gold/90"
+                className="gap-2 bg-brand-gold text-[color:var(--accent-foreground,#0f172a)] font-semibold hover:bg-brand-gold/90"
                 onClick={shareNative}
               >
                 <Share2 className="size-4" />
@@ -318,7 +330,9 @@ export function ReferralPanel() {
                   <p className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-900">
                     {row.name}
                     {row.userId === user?.id && (
-                      <span className="ml-2 text-[10px] font-bold uppercase text-brand-gold">You</span>
+                      <span className="ml-2 text-[10px] font-bold uppercase text-brand-gold">
+                        You
+                      </span>
                     )}
                   </p>
                   <span className="text-xs text-slate-500">

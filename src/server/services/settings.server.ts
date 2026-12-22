@@ -1,7 +1,9 @@
 /** Typed site settings stored as JSON in `site_settings`, with defaults and a short cache. */
+import { DEFAULT_HERO, normalizeHero, type HeroCard } from "../../lib/platform/hero-card";
 import { q, q1, run } from "../db/client.server";
 
 export const SETTING_DEFAULTS = {
+  "home.hero": DEFAULT_HERO as HeroCard,
   "site.identity": {
     name: "Study2Earn",
     tagline: "Master your exams. Earn your future.",
@@ -66,7 +68,11 @@ export async function getSetting<K extends SettingKey>(key: K): Promise<SettingV
     `select value from site_settings where key = $1`,
     [key],
   );
-  const merged = { ...(SETTING_DEFAULTS[key] as object), ...(row?.value ?? {}) } as SettingValue<K>;
+  const merged = (
+    key === "home.hero"
+      ? normalizeHero(row?.value)
+      : { ...(SETTING_DEFAULTS[key] as object), ...(row?.value ?? {}) }
+  ) as SettingValue<K>;
   cache.set(key, { v: merged, at: Date.now() });
   return merged;
 }
@@ -88,7 +94,9 @@ export async function setSetting<K extends SettingKey>(
 }
 
 export async function allSettings() {
-  const rows = await q<{ key: string; updated_at: Date }>(`select key, updated_at from site_settings`);
+  const rows = await q<{ key: string; updated_at: Date }>(
+    `select key, updated_at from site_settings`,
+  );
   const out: Record<string, unknown> = {};
   for (const k of Object.keys(SETTING_DEFAULTS) as SettingKey[]) out[k] = await getSetting(k);
   return { values: out, updatedAt: Object.fromEntries(rows.map((r) => [r.key, r.updated_at])) };

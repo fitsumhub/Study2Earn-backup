@@ -9,14 +9,21 @@ export const Route = createFileRoute("/sitemaps/$file")({
         const { siteUrl } = await import("../server/env.server");
         const { SITEMAP_PARTS, sitemapPartXml } = await import("../server/services/feeds.server");
         const part = params.file.replace(/\.xml$/, "") as (typeof SITEMAP_PARTS)[number];
-        if (!params.file.endsWith(".xml") || !SITEMAP_PARTS.includes(part)) return new Response("Not found", { status: 404 });
+        if (!params.file.endsWith(".xml") || !SITEMAP_PARTS.includes(part))
+          return new Response("Not found", { status: 404 });
         try {
           return new Response(await sitemapPartXml(part, siteUrl(request)), {
-            headers: { "Content-Type": "application/xml; charset=utf-8", "Cache-Control": "public, max-age=900" },
+            headers: {
+              "Content-Type": "application/xml; charset=utf-8",
+              "Cache-Control": "public, max-age=900",
+            },
           });
         } catch (e) {
           console.error("[sitemap]", e);
-          return new Response("Sitemap temporarily unavailable", { status: 503, headers: { "Retry-After": "300" } });
+          return new Response("Sitemap temporarily unavailable", {
+            status: 503,
+            headers: { "Retry-After": "300" },
+          });
         }
       },
     },

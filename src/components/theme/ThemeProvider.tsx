@@ -5,6 +5,7 @@
  * Inside a studio preview iframe it shows the draft the studio sends instead.
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRouterState } from "@tanstack/react-router";
 import {
   createContext,
   useContext,
@@ -17,7 +18,7 @@ import {
 
 import { getPublicThemeFn } from "@/lib/api/theme.functions";
 import { unwrap } from "@/lib/api/client";
-import { BUILTIN_BY_SLUG, CLASSIC } from "@/lib/theme/builtin-themes";
+import { CLASSIC } from "@/lib/theme/builtin-themes";
 import {
   buildThemeCss,
   fontsHref,
@@ -26,19 +27,20 @@ import {
   themeColorMeta,
 } from "@/lib/theme/engine";
 import { isThemePreview, PREVIEW_APPLY, PREVIEW_READY } from "@/lib/theme/preview";
-import type { PublicTheme, StudyThemePreference, ThemeConfig, ThemeMode } from "@/lib/theme/types";
-import { applyMode, syncMode, useStudyTheme, MODE_CHANGE_EVENT } from "@/hooks/use-theme";
+import type { PublicTheme, ThemeConfig, ThemeMode } from "@/lib/theme/types";
+import { applyMode, syncMode, MODE_CHANGE_EVENT } from "@/hooks/use-theme";
 
 export const PLATFORM_THEME_KEY = ["s2e", "platform-theme"] as const;
 export const THEME_CHANNEL = "study2earn-platform-theme";
+const THEME_BUMP_KEY = "s2e-theme-bump";
 
 export const THEME_STYLE_ID = "s2e-theme-style";
 const FONTS_ID = "s2e-theme-fonts-live";
 
 type ThemeContextValue = {
   theme: PublicTheme | null;
-  platformTheme: PublicTheme | null;
-  studyTheme: StudyThemePreference;
+  /** Re-read the theme after the user picks another one. */
+  refresh: () => void;
   config: ThemeConfig;
   /** The untouched original look: no decorations, no tokens. */
   isClassic: boolean;
@@ -47,8 +49,7 @@ type ThemeContextValue = {
 
 const ThemeContext = createContext<ThemeContextValue>({
   theme: null,
-  platformTheme: null,
-  studyTheme: "platform",
+  refresh: () => {},
   config: CLASSIC.config,
   isClassic: true,
   preview: false,
@@ -64,6 +65,11 @@ export function announceThemeChange() {
     channel.close();
   } catch {
     /* older browsers still catch up by polling */
+  }
+  try {
+    localStorage.setItem(THEME_BUMP_KEY, String(Date.now()));
+  } catch {
+    /* ignore storage limits */
   }
 }
 
@@ -81,21 +87,30 @@ function applyToDocument(theme: PublicTheme) {
   if (css) root.setAttribute("data-s2e-theme", theme.slug);
   else root.removeAttribute("data-s2e-theme");
   root.setAttribute("data-s2e-default-mode", theme.config.defaultMode);
+
   document
     .querySelector('meta[name="theme-color"]')
     ?.setAttribute("content", themeColorMeta(theme.config));
 
   const href = fontsHref(theme.config);
   let link = document.getElementById(FONTS_ID) as HTMLLinkElement | null;
-  if (!href) link?.remove();
-  else {
-    if (!link) {
-      link = document.createElement("link");
-      link.id = FONTS_ID;
-      link.rel = "stylesheet";
-      document.head.appendChild(link);
+  if (!href) {
+    link?.remove();
+  } else {
+    const alreadyLoaded = Array.from(
+      document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]'),
+    ).some((el) => el.id !== FONTS_ID && el.href === href);
+    if (alreadyLoaded) {
+      link?.remove();
+    } else {
+      if (!link) {
+        link = document.createElement("link");
+        link.id = FONTS_ID;
+        link.rel = "stylesheet";
+        document.head.appendChild(link);
+      }
+      if (link.href !== href) link.href = href;
     }
-    if (link.href !== href) link.href = href;
   }
 }
 
@@ -126,26 +141,11 @@ export function ThemeProvider({
     if (initial) queryClient.setQueryData(PLATFORM_THEME_KEY, initial);
   }, [initial, queryClient]);
 
-  const { studyTheme } = useStudyTheme();
-  const platformTheme = (preview && draft ? draft.theme : (query.data ?? initial)) ?? null;
-  const theme = useMemo<PublicTheme | null>(() => {
-    if (preview || studyTheme === "platform") return platformTheme;
-    const preset = BUILTIN_BY_SLUG.get(studyTheme);
-    if (!preset) return platformTheme;
-    return {
-      slug: preset.slug,
-      name: preset.name,
-      nameAm: preset.nameAm,
-      config: preset.config,
-      source: "default",
-      until: null,
-      nextChangeAt: platformTheme?.nextChangeAt ?? null,
-      version: `${preset.slug}:${platformTheme?.version ?? "study"}`,
-    };
-  }, [preview, studyTheme, platformTheme]);
+  const theme = (preview && draft ? draft.theme : (query.data ?? initial)) ?? null;
   const config = theme?.config ?? CLASSIC.config;
   const nextChangeAt = theme?.nextChangeAt ?? null;
   const version = theme?.version ?? "";
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
 
   useLayoutEffect(() => {
     if (!theme) return;
@@ -156,16 +156,27 @@ export function ThemeProvider({
     } else {
       syncMode();
     }
-    // `version` stands for everything visible in `theme`.
+    // `version` and `pathname` ensure active tokens persist across theme updates and SPA navigations.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [version, studyTheme, preview, draft?.mode]);
+  }, [version, preview, draft?.mode, pathname]);
 
   // Studio changes made in another tab of this browser.
   useEffect(() => {
-    if (preview || typeof BroadcastChannel === "undefined") return;
-    const channel = new BroadcastChannel(THEME_CHANNEL);
-    channel.onmessage = () => void queryClient.invalidateQueries({ queryKey: PLATFORM_THEME_KEY });
-    return () => channel.close();
+    if (preview) return;
+    const refresh = () => void queryClient.invalidateQueries({ queryKey: PLATFORM_THEME_KEY });
+    let channel: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== "undefined") {
+      channel = new BroadcastChannel(THEME_CHANNEL);
+      channel.onmessage = refresh;
+    }
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === THEME_BUMP_KEY) refresh();
+    };
+    window.addEventListener("storage", onStorage);
+    return () => {
+      channel?.close();
+      window.removeEventListener("storage", onStorage);
+    };
   }, [preview, queryClient]);
 
   // Switch on time when a schedule starts or ends while the page is open.
@@ -205,13 +216,15 @@ export function ThemeProvider({
   const value = useMemo<ThemeContextValue>(
     () => ({
       theme,
-      platformTheme,
-      studyTheme: preview ? "platform" : studyTheme,
+      refresh: () => {
+        void queryClient.invalidateQueries({ queryKey: PLATFORM_THEME_KEY });
+        announceThemeChange();
+      },
       config,
       isClassic: isClassicLook(config),
       preview,
     }),
-    [theme, platformTheme, studyTheme, config, preview],
+    [theme, config, preview, queryClient],
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

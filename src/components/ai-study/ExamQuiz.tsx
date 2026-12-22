@@ -46,29 +46,19 @@ export function ExamQuiz({
         ? questions.filter((q) => progress.missedQuestionIds.includes(q.id))
         : questions;
     return base.slice(0, progress.questionLimit);
-  }, [
-    questions,
-    progress.retryMissedOnly,
-    progress.missedQuestionIds,
-    progress.questionLimit,
-  ]);
+  }, [questions, progress.retryMissedOnly, progress.missedQuestionIds, progress.questionLimit]);
 
   const total = activeQuestions.length;
   const safeIndex = total > 0 ? Math.min(progress.currentIndex, total - 1) : 0;
   const currentQ = activeQuestions[safeIndex] ?? null;
 
   const answeredCount = useMemo(
-    () =>
-      activeQuestions.filter((q) => progress.selectedAnswers[q.id] !== undefined)
-        .length,
+    () => activeQuestions.filter((q) => progress.selectedAnswers[q.id] !== undefined).length,
     [activeQuestions, progress.selectedAnswers],
   );
 
   const correctCount = useMemo(
-    () =>
-      activeQuestions.filter(
-        (q) => progress.selectedAnswers[q.id] === q.correctIndex,
-      ).length,
+    () => activeQuestions.filter((q) => progress.selectedAnswers[q.id] === q.correctIndex).length,
     [activeQuestions, progress.selectedAnswers],
   );
 
@@ -109,9 +99,7 @@ export function ExamQuiz({
       const target = e.target as HTMLElement | null;
       if (
         target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.isContentEditable)
+        (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)
       ) {
         return;
       }
@@ -221,11 +209,10 @@ export function ExamQuiz({
         <span className="mb-3 grid size-10 place-items-center rounded-xl bg-emerald-500/10 text-emerald-700 dark:text-emerald-400">
           <GraduationCap className="size-5" aria-hidden />
         </span>
-        <p className="text-sm font-semibold text-foreground">
-          Exam Arena ready
-        </p>
+        <p className="text-sm font-semibold text-foreground">Exam Arena ready</p>
         <p className="mt-1 max-w-md text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-          Generate 5–10 exam-style multiple-choice questions from your active topic or pasted notes with option-by-option explanations.
+          Generate 5–10 exam-style multiple-choice questions from your active topic or pasted notes
+          with option-by-option explanations.
         </p>
         <button
           type="button"
@@ -267,38 +254,27 @@ export function ExamQuiz({
           <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
             {topicTitle} · Exam Summary
           </p>
-          <h2 className="mt-1 font-serif text-3xl font-bold text-foreground">
-            {scorePct}% Score
-          </h2>
+          <h2 className="mt-1 font-serif text-3xl font-bold text-foreground">{scorePct}% Score</h2>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Answered {correctCount} of {total} questions correctly in{" "}
-            {mins}m {secs}s.
+            Answered {correctCount} of {total} questions correctly in {mins}m {secs}s.
           </p>
 
           <div className="mx-auto mt-5 grid max-w-md grid-cols-3 gap-2.5 rounded-xl border border-border bg-muted/40 p-3">
             <div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Correct
-              </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">Correct</p>
               <p className="text-lg font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
                 {correctCount}
               </p>
             </div>
             <div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Missed
-              </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">Missed</p>
               <p className="text-lg font-semibold tabular-nums text-rose-700 dark:text-rose-400">
                 {missedCount}
               </p>
             </div>
             <div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Accuracy
-              </p>
-              <p className="text-lg font-semibold tabular-nums text-foreground">
-                {scorePct}%
-              </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">Accuracy</p>
+              <p className="text-lg font-semibold tabular-nums text-foreground">{scorePct}%</p>
             </div>
           </div>
 
@@ -436,9 +412,7 @@ export function ExamQuiz({
               <button
                 key={q.id}
                 type="button"
-                onClick={() =>
-                  onProgressChange({ ...progress, currentIndex: idx })
-                }
+                onClick={() => onProgressChange({ ...progress, currentIndex: idx })}
                 aria-label={`Jump to question ${idx + 1}`}
                 className={cn(
                   "flex h-6 min-w-6 items-center justify-center rounded-lg border px-1.5 text-[11px] font-semibold tabular-nums transition-colors focus-visible:rounded-lg",
@@ -512,8 +486,7 @@ export function ExamQuiz({
                   styleClasses =
                     "border-rose-500/45 bg-rose-500/10 text-rose-900 dark:text-rose-200";
                 } else {
-                  styleClasses =
-                    "border-border/60 bg-muted/20 text-slate-500 dark:text-slate-400";
+                  styleClasses = "border-border/60 bg-muted/20 text-slate-500 dark:text-slate-400";
                 }
               }
 
@@ -545,10 +518,16 @@ export function ExamQuiz({
                   </div>
 
                   {isAnswered && isCorrectOption && (
-                    <CheckCircle2 className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
+                    <CheckCircle2
+                      className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400"
+                      aria-hidden
+                    />
                   )}
                   {isAnswered && isSelected && !isCorrectOption && (
-                    <XCircle className="size-4 shrink-0 text-rose-600 dark:text-rose-400" aria-hidden />
+                    <XCircle
+                      className="size-4 shrink-0 text-rose-600 dark:text-rose-400"
+                      aria-hidden
+                    />
                   )}
                 </button>
               );
@@ -569,8 +548,7 @@ export function ExamQuiz({
                     <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-700 dark:text-rose-400">
                       <XCircle className="size-4" aria-hidden />
                       <span>
-                        Incorrect — Option{" "}
-                        {OPTION_LETTERS[currentQ.correctIndex]} is correct
+                        Incorrect — Option {OPTION_LETTERS[currentQ.correctIndex]} is correct
                       </span>
                     </span>
                   )}
@@ -631,9 +609,7 @@ export function ExamQuiz({
                           Step {idx + 1} · Option {letter} —{" "}
                           {isRight ? "Why this is right" : "Why this is wrong"}
                         </p>
-                        <p className="mt-0.5 leading-relaxed">
-                          {rationale || fallbackDetail}
-                        </p>
+                        <p className="mt-0.5 leading-relaxed">{rationale || fallbackDetail}</p>
                       </div>
                     );
                   })}

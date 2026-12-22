@@ -47,7 +47,9 @@ function PrivacyPage() {
                 <Shield className="size-5 text-sky-600 dark:text-sky-400" />
               </div>
               <div>
-                <h1 className="font-serif text-3xl font-bold text-slate-900 dark:text-white">Privacy Policy</h1>
+                <h1 className="font-serif text-3xl font-bold text-slate-900 dark:text-white">
+                  Privacy Policy
+                </h1>
                 <p className="text-sm text-slate-500 dark:text-white/50">
                   Last updated: June 2026 · Effective immediately
                 </p>
@@ -247,6 +249,10 @@ function PrivacyPage() {
                     {
                       name: "study2earn-auth",
                       purpose: "Authentication session token. Expires on sign-out.",
+                    },
+                    {
+                      name: "s2e_user_theme",
+                      purpose: "Cookie holding the theme you picked. Persists for one year.",
                     },
                     {
                       name: "study2earn-theme",

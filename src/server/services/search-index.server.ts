@@ -10,7 +10,7 @@ import {
   type Semester,
 } from "../../lib/platform/constants";
 import { formatYearEc, formatYearGc, htmlToText } from "../../lib/platform/text";
-import type { Db } from "../db/client.server";
+import type { Db, Row } from "../db/client.server";
 
 /** Ethiopic punctuation would otherwise glue onto words and defeat prefix matching. */
 export function normalizeIndexText(s: string): string {
@@ -59,7 +59,7 @@ async function upsertDoc(
 
 export async function indexArticle(db: Db, id: string) {
   const a = (
-    await db.query<Record<string, any>>(
+    await db.query<Row>(
       `select a.*, c.name as category_name, c.name_am as category_name_am, c.slug as category_slug,
               au.name as author_name, au.slug as author_slug,
               coalesce((select string_agg(t.name || ' ' || coalesce(t.name_am, ''), ' ')
@@ -110,7 +110,7 @@ export async function indexArticle(db: Db, id: string) {
 
 export async function indexExam(db: Db, id: string) {
   const e = (
-    await db.query<Record<string, any>>(
+    await db.query<Row>(
       `select e.*, u.name as uni_name, u.name_am as uni_name_am, u.short_name as uni_short, u.slug as uni_slug,
               d.name as dept_name, d.name_am as dept_name_am, d.slug as dept_slug,
               f.name as fac_name, f.name_am as fac_name_am,

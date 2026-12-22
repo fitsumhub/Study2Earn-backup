@@ -1,10 +1,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useHydrated, useRouter } from "@tanstack/react-router";
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
 
 import { getSessionFn, loginFn, logoutFn, registerFn } from "@/lib/api/auth.functions";
 import { unwrap } from "@/lib/api/client";
 import { isStaffRole, roleCan, type Permission, type SessionUser } from "@/lib/platform/constants";
+import { SERVER_SESSION_EVENT } from "@/lib/platform/legacy-bridge";
 
 /**
  * The signed-in member of the real (server-side) account system that powers the blog, the
@@ -24,6 +25,15 @@ export function usePlatformSession() {
     refetchOnWindowFocus: true,
     retry: false,
   });
+
+  // Stay in sync when /login or /admin/login opens or closes the server session via legacy-bridge.
+  useEffect(() => {
+    const onChanged = () => {
+      void qc.invalidateQueries({ queryKey: SESSION_KEY });
+    };
+    window.addEventListener(SERVER_SESSION_EVENT, onChanged);
+    return () => window.removeEventListener(SERVER_SESSION_EVENT, onChanged);
+  }, [qc]);
   // The server never knows the session, and a lazily loaded page can hydrate after the header has
   // already fetched it. So the first pass must say "not known yet", exactly as the server did.
   const hydrated = useHydrated();
@@ -33,7 +43,10 @@ export function usePlatformSession() {
   const afterChange = useCallback(
     async (next: SessionUser | null) => {
       qc.setQueryData(SESSION_KEY, next);
-      await qc.invalidateQueries({ queryKey: ["platform"], predicate: (q) => q.queryKey[1] !== "session" });
+      await qc.invalidateQueries({
+        queryKey: ["platform"],
+        predicate: (q) => q.queryKey[1] !== "session",
+      });
       await router.invalidate();
     },
     [qc, router],
@@ -49,7 +62,13 @@ export function usePlatformSession() {
   );
 
   const signUp = useCallback(
-    async (input: { name: string; email: string; password: string; university?: string | null; legacyId?: string | null }) => {
+    async (input: {
+      name: string;
+      email: string;
+      password: string;
+      university?: string | null;
+      legacyId?: string | null;
+    }) => {
       const { user: u } = await unwrap(registerFn({ data: input }));
       await afterChange(u);
       return u;

@@ -97,7 +97,10 @@ const makeDocx = (words) =>
       ),
     }),
   );
-const OLE = Buffer.concat([Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), Buffer.alloc(64)]);
+const OLE = Buffer.concat([
+  Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]),
+  Buffer.alloc(64),
+]);
 const file = (name, buf, type = "") => new File([buf], name, { type });
 
 console.log("=== Library module tests ===\n");
@@ -107,16 +110,24 @@ await test("a draft (published:false) is hidden from students but kept for admin
   reset();
   const draft = { ...libraryBooks[0], id: "bk-draft-1", name: "Draft Book", published: false };
   store.writeLibraryCatalog([draft, ...store.readLibraryCatalog()]);
-  assert.ok(!store.readLibraryBooks("stu-1").some((b) => b.id === "bk-draft-1"), "student sees draft");
+  assert.ok(
+    !store.readLibraryBooks("stu-1").some((b) => b.id === "bk-draft-1"),
+    "student sees draft",
+  );
   assert.ok(!store.readLibraryBooks("").some((b) => b.id === "bk-draft-1"), "visitor sees draft");
-  assert.ok(store.readLibraryCatalog().some((b) => b.id === "bk-draft-1"), "admin lost the draft");
+  assert.ok(
+    store.readLibraryCatalog().some((b) => b.id === "bk-draft-1"),
+    "admin lost the draft",
+  );
   assert.ok(!store.readPublishedLibraryCatalog().some((b) => b.id === "bk-draft-1"));
 });
 await test("publishing a draft makes it visible to students", () => {
   reset();
   const book = { ...libraryBooks[0], id: "bk-pub-1", published: false };
   store.writeLibraryCatalog([book, ...store.readLibraryCatalog()]);
-  store.writeLibraryCatalog(store.readLibraryCatalog().map((b) => (b.id === "bk-pub-1" ? { ...b, published: true } : b)));
+  store.writeLibraryCatalog(
+    store.readLibraryCatalog().map((b) => (b.id === "bk-pub-1" ? { ...b, published: true } : b)),
+  );
   assert.ok(store.readLibraryBooks("stu-1").some((b) => b.id === "bk-pub-1"));
 });
 await test("progress stays per student", () => {
@@ -141,13 +152,19 @@ await test("deleting a built-in book sticks (admin catalog + student view)", () 
   store.markBooksDeleted(["bk-physics"]);
   store.writeLibraryCatalog(store.readLibraryCatalog().filter((b) => b.id !== "bk-physics"));
   assert.ok(!store.readLibraryCatalog().some((b) => b.id === "bk-physics"), "came back in catalog");
-  assert.ok(!store.readLibraryBooks("stu-1").some((b) => b.id === "bk-physics"), "came back for students");
+  assert.ok(
+    !store.readLibraryBooks("stu-1").some((b) => b.id === "bk-physics"),
+    "came back for students",
+  );
 });
 await test("a deleted built-in book is not re-seeded into the admin content list", () => {
   reset();
   store.markBooksDeleted(["bk-chemistry"]);
   assert.ok(!readAdminData().content.some((c) => c.id === "bk-chemistry"));
-  assert.ok(readAdminData().content.some((c) => c.id === "bk-physics"), "other books must remain");
+  assert.ok(
+    readAdminData().content.some((c) => c.id === "bk-physics"),
+    "other books must remain",
+  );
 });
 await test("deleting every book leaves an empty library instead of restoring them all", () => {
   reset();
@@ -157,7 +174,10 @@ await test("deleting every book leaves an empty library instead of restoring the
 });
 await test("deleting an admin-created book removes it", () => {
   reset();
-  store.writeLibraryCatalog([{ ...libraryBooks[0], id: "BK-9001", name: "Mine" }, ...store.readLibraryCatalog()]);
+  store.writeLibraryCatalog([
+    { ...libraryBooks[0], id: "BK-9001", name: "Mine" },
+    ...store.readLibraryCatalog(),
+  ]);
   store.markBooksDeleted(["BK-9001"]);
   store.writeLibraryCatalog(store.readLibraryCatalog().filter((b) => b.id !== "BK-9001"));
   assert.ok(!store.readLibraryCatalog().some((b) => b.id === "BK-9001"));
@@ -208,9 +228,19 @@ const rejects = (name, size, buf, code) => {
     `${name} should be rejected as ${code}`,
   );
 };
-await test("an .exe is rejected by type", () => rejects("tool.exe", 402, Buffer.from("MZ"), "unsupported"));
+await test("an .exe is rejected by type", () =>
+  rejects("tool.exe", 402, Buffer.from("MZ"), "unsupported"));
 await test("html, scripts, svg, macro files and archives are rejected by type", () => {
-  for (const n of ["page.html", "run.js", "bundle.zip", "art.svg", "setup.bat", "macro.xlsm", "x.docm", "m.msi"]) {
+  for (const n of [
+    "page.html",
+    "run.js",
+    "bundle.zip",
+    "art.svg",
+    "setup.bat",
+    "macro.xlsm",
+    "x.docm",
+    "m.msi",
+  ]) {
     rejects(n, 100, Buffer.from("x"), "unsupported");
   }
 });
@@ -228,7 +258,8 @@ await test("a rejected type explains WHY (programs / scripts / macros)", () => {
   assert.match(msg("macro.xlsm"), /macro/);
   assert.match(msg("bundle.zip"), /not a supported file type/);
 });
-await test("a file with no extension is rejected", () => rejects("README", 10, Buffer.from("x"), "unsupported"));
+await test("a file with no extension is rejected", () =>
+  rejects("README", 10, Buffer.from("x"), "unsupported"));
 await test("an empty file is rejected", () => rejects("book.pdf", 0, Buffer.alloc(0), "empty"));
 await test("a file over 50 MB is rejected", () =>
   rejects("big.pdf", 51 * 1024 * 1024, makePdf(1), "too-large"));
@@ -243,7 +274,8 @@ await test("an encrypted OOXML file (OLE container) is reported as password-prot
   rejects("locked.docx", 200, OLE, "password"));
 
 console.log("\nUpload — accepting real files");
-await test("PDF header passes", () => assert.equal(upload.checkLibraryFileHead("a.pdf", 10, head(makePdf(1))), "pdf"));
+await test("PDF header passes", () =>
+  assert.equal(upload.checkLibraryFileHead("a.pdf", 10, head(makePdf(1))), "pdf"));
 await test("pptx/docx/ppt/doc/epub signatures pass", () => {
   assert.equal(upload.checkLibraryFileHead("a.pptx", 10, head(makePptx(1))), "ppt");
   assert.equal(upload.checkLibraryFileHead("a.docx", 10, head(makeDocx(5))), "doc");
@@ -255,23 +287,36 @@ await test("extensions are matched case-insensitively", () =>
   assert.equal(upload.checkLibraryFileHead("A.PDF", 10, head(makePdf(1))), "pdf"));
 
 console.log("\nUpload — real page / slide counts");
-await test("slide count comes from the pptx archive", () => assert.equal(upload.countPptxSlides(makePptx(7)), 7));
+await test("slide count comes from the pptx archive", () =>
+  assert.equal(upload.countPptxSlides(makePptx(7)), 7));
 await test("a pptx with no slides is rejected as corrupt", () =>
-  assert.throws(() => upload.countPptxSlides(Buffer.from(zipSync({ "x.txt": strToU8("x") }))), /No slides/));
+  assert.throws(
+    () => upload.countPptxSlides(Buffer.from(zipSync({ "x.txt": strToU8("x") }))),
+    /No slides/,
+  ));
 await test("a damaged zip is rejected as corrupt", () =>
-  assert.throws(() => upload.countPptxSlides(Buffer.from("PK\x03\x04 broken")), (e) => e.code === "corrupt"));
+  assert.throws(
+    () => upload.countPptxSlides(Buffer.from("PK\x03\x04 broken")),
+    (e) => e.code === "corrupt",
+  ));
 await test("Word page count is estimated from words (450 per page)", () => {
   assert.equal(upload.estimateDocxPages(makeDocx(100)), 1);
   assert.equal(upload.estimateDocxPages(makeDocx(900)), 2);
   assert.equal(upload.estimateDocxPages(makeDocx(901)), 3);
 });
 await test("a docx with no body is rejected as corrupt", () =>
-  assert.throws(() => upload.estimateDocxPages(Buffer.from(zipSync({ "x.txt": strToU8("x") }))), (e) => e.code === "corrupt"));
+  assert.throws(
+    () => upload.estimateDocxPages(Buffer.from(zipSync({ "x.txt": strToU8("x") }))),
+    (e) => e.code === "corrupt",
+  ));
 
 console.log("\nUpload — full inspection of File objects");
 await test("pptx: format, slides and size", async () => {
   const info = await upload.inspectLibraryFile(file("deck.pptx", makePptx(4)));
-  assert.deepEqual([info.format, info.pages, info.pagesKind, info.estimated], ["ppt", 4, "slides", false]);
+  assert.deepEqual(
+    [info.format, info.pages, info.pagesKind, info.estimated],
+    ["ppt", 4, "slides", false],
+  );
 });
 await test("docx: format and an estimated page count", async () => {
   const info = await upload.inspectLibraryFile(file("notes.docx", makeDocx(1000)));
@@ -288,7 +333,11 @@ await test("exe and empty and renamed files are rejected end to end", async () =
     file("fake.pdf", Buffer.from("not a pdf")),
     file("corrupt.docx", Buffer.from("PK\x03\x04 broken")),
   ]) {
-    await assert.rejects(upload.inspectLibraryFile(f), (e) => e instanceof upload.LibraryUploadError, f.name);
+    await assert.rejects(
+      upload.inspectLibraryFile(f),
+      (e) => e instanceof upload.LibraryUploadError,
+      f.name,
+    );
   }
 });
 let pdfjsOk = true;
@@ -304,12 +353,16 @@ if (pdfjsOk) {
   });
   await test("pdf with a valid header but a broken body is rejected as damaged", async () => {
     await assert.rejects(
-      upload.inspectLibraryFile(file("broken.pdf", Buffer.from("%PDF-1.4\nthis is not really a pdf \u0000\u0001"))),
+      upload.inspectLibraryFile(
+        file("broken.pdf", Buffer.from("%PDF-1.4\nthis is not really a pdf \u0000\u0001")),
+      ),
       (e) => e.code === "corrupt",
     );
   });
 } else {
-  console.log("  - pdf page-count tests skipped (pdfjs-dist cannot load in this Node); covered in the browser run");
+  console.log(
+    "  - pdf page-count tests skipped (pdfjs-dist cannot load in this Node); covered in the browser run",
+  );
 }
 
 console.log("\nBundled sample books (PowerPoint and Word in the seeded catalog)");
@@ -331,10 +384,15 @@ console.log("\nBundled sample books (PowerPoint and Word in the seeded catalog)"
       assert.equal(info.format, getDocumentFormat(book.pdfUrl));
       assert.equal(info.pages, book.pages, `catalog says ${book.pages}, file has ${info.pages}`);
       assert.equal(store.isBookAvailable(book), true);
-      assert.equal(upload.sniffExtension(info.format, new Uint8Array(buf.subarray(0, 8))), book.pdfUrl.split(".").pop());
+      assert.equal(
+        upload.sniffExtension(info.format, new Uint8Array(buf.subarray(0, 8))),
+        book.pdfUrl.split(".").pop(),
+      );
     });
     await test(`${book.id}: the reader can extract readable text`, () => {
-      const buf = new Uint8Array(fs.readFileSync(new URL(`../public${book.pdfUrl}`, import.meta.url)));
+      const buf = new Uint8Array(
+        fs.readFileSync(new URL(`../public${book.pdfUrl}`, import.meta.url)),
+      );
       const { text } = book.pdfUrl.endsWith(".pptx") ? extractPptx(buf) : extractDocx(buf);
       assert.ok(text.split(/\s+/).length > 150, "enough text to read");
       assert.ok(!/undefined|\[object/.test(text), "no template leftovers");
@@ -342,7 +400,9 @@ console.log("\nBundled sample books (PowerPoint and Word in the seeded catalog)"
   }
   await test("sample books are visible to students and counted as available", () => {
     reset();
-    const visible = store.readLibraryBooks("STU-1").filter((b) => String(b.pdfUrl).startsWith("/library-samples/"));
+    const visible = store
+      .readLibraryBooks("STU-1")
+      .filter((b) => String(b.pdfUrl).startsWith("/library-samples/"));
     assert.equal(visible.length, samples.length);
   });
 }
@@ -350,7 +410,10 @@ console.log("\nBundled sample books (PowerPoint and Word in the seeded catalog)"
 // ── any type of STUDY file: sheets, text, images, audio, video ───────────────
 console.log("\nAny study file type — spreadsheets, text, images, audio, video");
 const sheetLib = await import("../src/lib/library-sheet.ts");
-const bytesOf = (...parts) => Buffer.concat(parts.map((p) => (typeof p === "string" ? Buffer.from(p, "latin1") : Buffer.from(p))));
+const bytesOf = (...parts) =>
+  Buffer.concat(
+    parts.map((p) => (typeof p === "string" ? Buffer.from(p, "latin1") : Buffer.from(p))),
+  );
 const filler = Buffer.alloc(40, 1);
 const PNG = bytesOf([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], filler);
 const JPG = bytesOf([0xff, 0xd8, 0xff, 0xe0], filler);
@@ -426,7 +489,19 @@ await test("size limits are per type (image 15 MB, text 5 MB, sheet 25 MB, audio
   rejects("huge.mp4", 51 * MB, MP4, "too-large");
 });
 await test("the file picker lists every supported extension and no dangerous one", () => {
-  for (const e of ["pdf", "pptx", "docx", "epub", "xlsx", "csv", "txt", "md", "png", "mp3", "mp4"]) {
+  for (const e of [
+    "pdf",
+    "pptx",
+    "docx",
+    "epub",
+    "xlsx",
+    "csv",
+    "txt",
+    "md",
+    "png",
+    "mp3",
+    "mp4",
+  ]) {
     assert.ok(upload.LIBRARY_ACCEPT.includes(`.${e}`), e);
   }
   for (const e of ["exe", "html", "svg", "js", "bat", "zip", "xlsm"]) {
@@ -441,9 +516,14 @@ await test("pointer prefixes never collide with cover images (local:img-)", () =
 
 // Full inspection of the formats that need no browser engine
 const xlsxFile = (sheets, extra = {}) => {
-  const wbSheets = sheets.map((s, i) => `<sheet name="${s.name}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("");
+  const wbSheets = sheets
+    .map((s, i) => `<sheet name="${s.name}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`)
+    .join("");
   const rels = sheets
-    .map((_, i) => `<Relationship Id="rId${i + 1}" Type="x/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`)
+    .map(
+      (_, i) =>
+        `<Relationship Id="rId${i + 1}" Type="x/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`,
+    )
     .join("");
   const files = {
     "xl/workbook.xml": strToU8(`<workbook xmlns:r="r"><sheets>${wbSheets}</sheets></workbook>`),
@@ -481,7 +561,10 @@ await test("csv: only the preview rows are kept but every row is counted", () =>
   assert.equal(t.truncated, true);
 });
 await test("an empty / header-less csv is rejected as having no rows", async () => {
-  await assert.rejects(upload.inspectLibraryFile(file("e.csv", Buffer.from("\n\n  \n".replace(/ /g, "")))), (e) => e.code === "corrupt");
+  await assert.rejects(
+    upload.inspectLibraryFile(file("e.csv", Buffer.from("\n\n  \n".replace(/ /g, "")))),
+    (e) => e.code === "corrupt",
+  );
 });
 await test("text: a word-based page estimate and a word count", async () => {
   const info = await upload.inspectLibraryFile(file("n.txt", Buffer.from("word ".repeat(1000))));
@@ -489,11 +572,17 @@ await test("text: a word-based page estimate and a word count", async () => {
   assert.match(info.detail, /1,000 words/);
 });
 await test("text: whitespace-only is rejected", async () => {
-  await assert.rejects(upload.inspectLibraryFile(file("n.md", Buffer.from("   \n\t\n"))), (e) => e.code === "corrupt");
+  await assert.rejects(
+    upload.inspectLibraryFile(file("n.md", Buffer.from("   \n\t\n"))),
+    (e) => e.code === "corrupt",
+  );
 });
 await test("xlsx: sheet count and names come from the workbook", async () => {
   const buf = xlsxFile([
-    { name: "Timetable", xml: '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Day</t></is></c></row></sheetData></worksheet>' },
+    {
+      name: "Timetable",
+      xml: '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Day</t></is></c></row></sheetData></worksheet>',
+    },
     { name: "Grades", xml: "<worksheet><sheetData/></worksheet>" },
   ]);
   const info = await upload.inspectLibraryFile(file("plan.xlsx", buf));
@@ -516,7 +605,9 @@ await test("xlsx: shared strings, numbers, booleans, dates, gaps and escaped tex
     <row r="2"><c r="A2"><v>0.30000000000000004</v></c><c r="B2" s="1"><v>45292</v></c><c r="C2" s="2"><v>45292.5</v></c><c r="E2" t="b"><v>1</v></c></row>
     <row r="3"><c r="A3" t="str"><v>=A1</v></c><c r="B3" t="e"><v>#DIV/0!</v></c></row>
   </sheetData></worksheet>`;
-  const { sheets } = sheetLib.parseXlsx(xlsxFile([{ name: "S &amp; T", xml: sheet }], { shared, styles }));
+  const { sheets } = sheetLib.parseXlsx(
+    xlsxFile([{ name: "S &amp; T", xml: sheet }], { shared, styles }),
+  );
   const s = sheets[0];
   assert.equal(s.name, "S & T");
   assert.deepEqual(s.rows[0].slice(0, 3), ["Course", "Rich text & more", "Mid  term"]);
@@ -541,11 +632,17 @@ await test("extension comes from the real bytes for the newer formats too", () =
   const ole = new Uint8Array([0xd0, 0xcf, 0x11, 0xe0]);
   assert.equal(upload.sniffExtension("sheet", zip), "xlsx");
   assert.equal(upload.sniffExtension("sheet", ole), "xls");
-  assert.equal(upload.sniffExtension("sheet", new Uint8Array([97, 44]), "text/tab-separated-values"), "tsv");
+  assert.equal(
+    upload.sniffExtension("sheet", new Uint8Array([97, 44]), "text/tab-separated-values"),
+    "tsv",
+  );
   assert.equal(upload.sniffExtension("sheet", new Uint8Array([97, 44]), "text/csv"), "csv");
   assert.equal(upload.sniffExtension("sheet", new Uint8Array([97, 44])), "csv");
   assert.equal(upload.sniffExtension("text", new Uint8Array([97]), "text/markdown"), "md");
-  assert.equal(upload.sniffExtension("text", new Uint8Array([97]), "/library-samples/notes.md"), "md");
+  assert.equal(
+    upload.sniffExtension("text", new Uint8Array([97]), "/library-samples/notes.md"),
+    "md",
+  );
   assert.equal(upload.sniffExtension("text", new Uint8Array([97]), "text/plain"), "txt");
   for (const [fmt, buf, ext] of [
     ["image", PNG, "png"],
@@ -562,7 +659,11 @@ await test("extension comes from the real bytes for the newer formats too", () =
     ["video", MOV, "mov"],
     ["video", WEBM, "webm"],
   ]) {
-    assert.equal(upload.sniffExtension(fmt, new Uint8Array(buf.subarray(0, 16))), ext, `${fmt}/${ext}`);
+    assert.equal(
+      upload.sniffExtension(fmt, new Uint8Array(buf.subarray(0, 16))),
+      ext,
+      `${fmt}/${ext}`,
+    );
   }
 });
 await test("format detection from a pointer, filename or URL", async () => {

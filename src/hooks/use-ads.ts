@@ -108,12 +108,19 @@ export function useAds() {
       const error = validate(input);
       if (error) return { ok: false as const, error };
       const clean = sanitize(input);
-      const current = readAds().find((a) => a.id === id);
-      // Clean up any browser-stored upload that's being replaced or cleared.
-      if (current && isLocalFileUrl(current.imageUrl) && current.imageUrl !== clean.imageUrl) {
+      const all = readAds();
+      const current = all.find((a) => a.id === id);
+      const next = all.map((a) => (a.id === id ? { ...a, ...clean } : a));
+      // Clean up any browser-stored upload only if no other ad still references it.
+      if (
+        current &&
+        isLocalFileUrl(current.imageUrl) &&
+        current.imageUrl !== clean.imageUrl &&
+        !next.some((a) => a.imageUrl === current.imageUrl)
+      ) {
         deleteLocalFile(current.imageUrl);
       }
-      persist(readAds().map((a) => (a.id === id ? { ...a, ...clean } : a)));
+      persist(next);
       return { ok: true as const };
     },
     [persist],
@@ -121,9 +128,13 @@ export function useAds() {
 
   const deleteAd = useCallback(
     (id: string) => {
-      const ad = readAds().find((a) => a.id === id);
-      if (ad && isLocalFileUrl(ad.imageUrl)) deleteLocalFile(ad.imageUrl);
-      persist(readAds().filter((a) => a.id !== id));
+      const all = readAds();
+      const ad = all.find((a) => a.id === id);
+      const remaining = all.filter((a) => a.id !== id);
+      if (ad && isLocalFileUrl(ad.imageUrl) && !remaining.some((a) => a.imageUrl === ad.imageUrl)) {
+        deleteLocalFile(ad.imageUrl);
+      }
+      persist(remaining);
     },
     [persist],
   );

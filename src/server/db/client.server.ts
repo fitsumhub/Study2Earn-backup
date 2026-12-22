@@ -18,6 +18,12 @@ import process from "node:process";
 import { dataDir, env, isProd } from "../env.server";
 import { MIGRATIONS } from "./migrations";
 
+/**
+ * One SQL result row. Queries are plain SQL strings, so the columns are only known at run time;
+ * services read the few columns they selected and map them into typed DTOs. This is the single
+ * deliberate `any` of the data layer: import `Row` rather than writing `Record<string, any>`.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Row = Record<string, any>;
 export type QueryResult<T = Row> = { rows: T[]; rowCount: number };
 
@@ -39,6 +45,23 @@ export class DbNotConfiguredError extends Error {
         "(see docs/PLATFORM.md).",
     );
     this.name = "DbNotConfiguredError";
+  }
+}
+
+/**
+ * The embedded dev database is already open in another live process, almost always a second
+ * `npm run dev`. PGlite allows one process per data folder, so every query here fails until that
+ * process stops (the next request then opens the database by itself).
+ */
+export class DbLockedError extends Error {
+  code = "db_locked";
+  constructor(pid: number, lockFile: string) {
+    super(
+      `The local development database is already open in another process (pid ${pid}), ` +
+        `usually a second dev server. Stop that process, or point this one at a different folder ` +
+        `with S2E_DATA_DIR. (If no such process exists, delete ${lockFile}.)`,
+    );
+    this.name = "DbLockedError";
   }
 }
 
@@ -66,13 +89,7 @@ function acquireDevLock(dir: string) {
   const lock = join(dir, "pglite.lock");
   if (existsSync(lock)) {
     const pid = Number(readFileSync(lock, "utf8").trim());
-    if (pid && pid !== process.pid && isAlive(pid)) {
-      throw new Error(
-        `The local development database is already open in another process (pid ${pid}). ` +
-          `Stop that process, or point this one at a different folder with S2E_DATA_DIR. ` +
-          `(If no such process exists, delete ${lock}.)`,
-      );
-    }
+    if (pid && pid !== process.pid && isAlive(pid)) throw new DbLockedError(pid, lock);
   }
   writeFileSync(lock, String(process.pid));
   const release = () => {

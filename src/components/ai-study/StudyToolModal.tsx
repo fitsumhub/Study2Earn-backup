@@ -294,7 +294,11 @@ export function StudyToolModal({
                   onClick={handleCopy}
                   className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
                 >
-                  {copied ? <Check className="size-3 text-emerald-500" /> : <Copy className="size-3" />}
+                  {copied ? (
+                    <Check className="size-3 text-emerald-500" />
+                  ) : (
+                    <Copy className="size-3" />
+                  )}
                   <span>{copied ? "Copied" : "Copy"}</span>
                 </button>
 
@@ -352,4 +356,3 @@ export function StudyToolModal({
     </Dialog>
   );
 }
-

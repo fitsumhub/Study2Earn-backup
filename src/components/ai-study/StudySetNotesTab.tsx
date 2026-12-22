@@ -170,12 +170,30 @@ export function buildChatGPTStyleNotesMarkdown(studySet: StudySet): string {
           ];
 
   const bloomCategories = [
-    { tier: "Remember & Recall", desc: "Retrieve accurate definitions, axioms, and formulas from long-term memory." },
-    { tier: "Understand & Explain", desc: "Articulate governing mechanisms and operational workflows without ambiguity." },
-    { tier: "Apply & Calculate", desc: "Execute multi-step mathematical derivations and worked numerical problems." },
-    { tier: "Analyze & Differentiate", desc: "Deconstruct architectural trade-offs and expose subtle examiner distractors." },
-    { tier: "Evaluate & Synthesize", desc: "Critique system bottlenecks, failure domains, and benchmark compliance." },
-    { tier: "Design & Defend", desc: "Formulate rigorous, rubric-graded solutions conforming to exit exam standards." },
+    {
+      tier: "Remember & Recall",
+      desc: "Retrieve accurate definitions, axioms, and formulas from long-term memory.",
+    },
+    {
+      tier: "Understand & Explain",
+      desc: "Articulate governing mechanisms and operational workflows without ambiguity.",
+    },
+    {
+      tier: "Apply & Calculate",
+      desc: "Execute multi-step mathematical derivations and worked numerical problems.",
+    },
+    {
+      tier: "Analyze & Differentiate",
+      desc: "Deconstruct architectural trade-offs and expose subtle examiner distractors.",
+    },
+    {
+      tier: "Evaluate & Synthesize",
+      desc: "Critique system bottlenecks, failure domains, and benchmark compliance.",
+    },
+    {
+      tier: "Design & Defend",
+      desc: "Formulate rigorous, rubric-graded solutions conforming to exit exam standards.",
+    },
   ];
 
   const categorizedObjectives = rawObjectives.map((obj, i) => {
@@ -203,7 +221,8 @@ export function buildChatGPTStyleNotesMarkdown(studySet: StudySet): string {
             explanation: `${c.details}. Real-world application: ${c.exampleOrApplication}.`,
             takeaway: c.details,
             tradeoffs: "Balancing performance efficiency against architectural overhead.",
-            examTip: "Examiners test boundary conditions and edge-case exceptions for this principle.",
+            examTip:
+              "Examiners test boundary conditions and edge-case exceptions for this principle.",
           });
         }
       });
@@ -217,10 +236,12 @@ export function buildChatGPTStyleNotesMarkdown(studySet: StudySet): string {
         unit: `Unit ${(concepts.length + 1).toFixed(1)}`,
         concept: q.conceptTested || q.topic || `Fundamental Principle #${i + 1}`,
         definition: correctOpt,
-        explanation: q.explanation || `${correctOpt}. Universally tested on university examinations.`,
+        explanation:
+          q.explanation || `${correctOpt}. Universally tested on university examinations.`,
         takeaway: correctOpt,
         tradeoffs: "Balancing execution latency with stateful validation constraints.",
-        examTip: "Carefully inspect question premises for negative constraints or false alternatives.",
+        examTip:
+          "Carefully inspect question premises for negative constraints or false alternatives.",
       });
     });
   }
@@ -240,21 +261,31 @@ export function buildChatGPTStyleNotesMarkdown(studySet: StudySet): string {
         parts.push(`- **Governing Mechanism & Working Principle:** ${k.explanation}`);
 
         if (k.whyItMatters) {
-          parts.push(`- **Theoretical & Practical Significance (Why it Matters):** ${k.whyItMatters}`);
+          parts.push(
+            `- **Theoretical & Practical Significance (Why it Matters):** ${k.whyItMatters}`,
+          );
         } else {
-          parts.push(`- **Theoretical & Practical Significance:** Forms the foundation for understanding higher-order system constraints and avoiding examiner distractor traps.`);
+          parts.push(
+            `- **Theoretical & Practical Significance:** Forms the foundation for understanding higher-order system constraints and avoiding examiner distractor traps.`,
+          );
         }
 
-        parts.push(`- **Underlying Invariants & Behavioral Characteristics:** Operates under strict boundary constraints; violations produce non-deterministic failure modes or degraded efficiency.`);
+        parts.push(
+          `- **Underlying Invariants & Behavioral Characteristics:** Operates under strict boundary constraints; violations produce non-deterministic failure modes or degraded efficiency.`,
+        );
 
         if (k.example || k.lecturerExample) {
-          parts.push(`- **Real-World Application & Industrial Context:** ${k.example || k.lecturerExample}`);
+          parts.push(
+            `- **Real-World Application & Industrial Context:** ${k.example || k.lecturerExample}`,
+          );
         }
 
         if (k.tradeoffs) {
           parts.push(`- **Architectural Trade-offs & Constraints:** ${k.tradeoffs}`);
         } else {
-          parts.push(`- **Architectural Trade-offs & Constraints:** Minimizing stateful coordination overhead vs. maximizing deterministic consistency across distributed components.`);
+          parts.push(
+            `- **Architectural Trade-offs & Constraints:** Minimizing stateful coordination overhead vs. maximizing deterministic consistency across distributed components.`,
+          );
         }
 
         if (k.takeaway) {
@@ -264,12 +295,22 @@ export function buildChatGPTStyleNotesMarkdown(studySet: StudySet): string {
         if (k.examTip) {
           parts.push(`> 🎯 **Examiner Tip & Marking Criteria:** ${k.examTip}`);
         } else {
-          parts.push(`> 🎯 **Examiner Tip & Marking Criteria:** State the formal definition first, followed by boundary assumptions, before presenting mathematical proofs.`);
+          parts.push(
+            `> 🎯 **Examiner Tip & Marking Criteria:** State the formal definition first, followed by boundary assumptions, before presenting mathematical proofs.`,
+          );
         }
 
-        const promptText = k.activeRecallPrompt || `How does ${k.concept} maintain invariant correctness across boundary conditions?`;
-        const ansText = k.activeRecallAnswer || k.takeaway || k.definition || "It enforces deterministic operational boundaries and isolates transient exceptions.";
-        parts.push(`> ❓ **Active Retrieval Prompt:** *${promptText}*\n> 🔑 **Model Self-Check Answer:** ${ansText}`);
+        const promptText =
+          k.activeRecallPrompt ||
+          `How does ${k.concept} maintain invariant correctness across boundary conditions?`;
+        const ansText =
+          k.activeRecallAnswer ||
+          k.takeaway ||
+          k.definition ||
+          "It enforces deterministic operational boundaries and isolates transient exceptions.";
+        parts.push(
+          `> ❓ **Active Retrieval Prompt:** *${promptText}*\n> 🔑 **Model Self-Check Answer:** ${ansText}`,
+        );
 
         return parts.join("\n\n");
       })
@@ -341,17 +382,24 @@ export function buildChatGPTStyleNotesMarkdown(studySet: StudySet): string {
           : [
               {
                 title: "Principle of Conservation & System Invariants",
-                principle: "System invariants remain strictly conserved across all state transitions in bounded domains.",
-                explanation: "Any state transformation must balance inputs against outputs and accumulated energy or state.",
-                scopeOfValidity: "Universal across all deterministic physical and computational architectures.",
-                examApplication: "Frequently tested through boundary equation balance and conservation law problems.",
+                principle:
+                  "System invariants remain strictly conserved across all state transitions in bounded domains.",
+                explanation:
+                  "Any state transformation must balance inputs against outputs and accumulated energy or state.",
+                scopeOfValidity:
+                  "Universal across all deterministic physical and computational architectures.",
+                examApplication:
+                  "Frequently tested through boundary equation balance and conservation law problems.",
               },
               {
                 title: "Principle of Failure Domain Containment",
-                principle: "A failure in an individual component must never propagate beyond its designated failure zone.",
-                explanation: "Strict boundary checkpoints, timeouts, and decoupling buffers prevent cascading collapse.",
+                principle:
+                  "A failure in an individual component must never propagate beyond its designated failure zone.",
+                explanation:
+                  "Strict boundary checkpoints, timeouts, and decoupling buffers prevent cascading collapse.",
                 scopeOfValidity: "Hierarchical systems with independent policy boundaries.",
-                examApplication: "Examiners test blast-radius isolation in high-availability and fault-tolerance questions.",
+                examApplication:
+                  "Examiners test blast-radius isolation in high-availability and fault-tolerance questions.",
               },
             ];
 
@@ -365,7 +413,9 @@ ${"examApplication" in p && p.examApplication ? `> 🎯 **Exam Application:** ${
     })
     .join("\n\n---\n\n");
 
-  sections.push(`## 🏛️ Fundamental Principles, Laws & Theoretical Foundations\n\n${principlesText}`);
+  sections.push(
+    `## 🏛️ Fundamental Principles, Laws & Theoretical Foundations\n\n${principlesText}`,
+  );
 
   // ─────────────────────────────────────────────────────────────
   // 8. GOVERNING FORMULAS, THEOREMS & STEP-BY-STEP DERIVATIONS
@@ -378,9 +428,10 @@ ${"examApplication" in p && p.examApplication ? `> 🎯 **Exam Application:** ${
             title: f.title,
             formula: f.formula,
             explanation: f.variables,
-            variables: f.variables
-              .split(",")
-              .map((v) => ({ symbol: v.split(":")[0]?.trim() || "x", label: v.split(":")[1]?.trim() || "Parameter" })),
+            variables: f.variables.split(",").map((v) => ({
+              symbol: v.split(":")[0]?.trim() || "x",
+              label: v.split(":")[1]?.trim() || "Parameter",
+            })),
             examTrick: f.quickTip,
           }))
         : [];
@@ -398,10 +449,12 @@ ${"examApplication" in p && p.examApplication ? `> 🎯 **Exam Application:** ${
           { symbol: "B", label: "Channel analog bandwidth [Hertz / Hz]" },
           { symbol: "S/N", label: "Signal-to-Noise linear power ratio (dimensionless)" },
         ],
-        validityConditions: "Gaussian noise distribution with linear time-invariant channel response.",
+        validityConditions:
+          "Gaussian noise distribution with linear time-invariant channel response.",
         derivationSummary:
           "1. **Information Entropy Bound:** Information rate H is bounded by channel mutual information: $I(X; Y) = H(Y) - H(Y|X)$.\\n2. **Gaussian Noise Optimization:** For AWGN with power $N$, Gaussian input distribution maximizes output entropy: $H(Y) \\le \\frac{1}{2}\\log_2(2\\pi e(S+N))$.\\n3. **Conditional Entropy of Noise:** The noise entropy is $H(Y|X) = H(Z) = \\frac{1}{2}\\log_2(2\\pi e N)$.\\n4. **Nyquist Sampling Rate:** By the Nyquist-Shannon sampling theorem, $2B$ independent samples per second can be transmitted, yielding $C = 2B \\cdot \\frac{1}{2}\\log_2\\left(1 + \\frac{S}{N}\\right) = B\\log_2\\left(1 + \\frac{S}{N}\\right)$.",
-        examTrick: "Bandwidth B scales capacity linearly; increasing signal power yields only logarithmic returns.",
+        examTrick:
+          "Bandwidth B scales capacity linearly; increasing signal power yields only logarithmic returns.",
       },
       {
         title: "System High-Availability Operational Equation",
@@ -413,10 +466,12 @@ ${"examApplication" in p && p.examApplication ? `> 🎯 **Exam Application:** ${
           { symbol: "MTBF", label: "Mean Time Between Failures [operating hours]" },
           { symbol: "MTTR", label: "Mean Time to Repair / Restore [hours or fractions thereof]" },
         ],
-        validityConditions: "Continuous independent renewal process with instantaneous failure detection.",
+        validityConditions:
+          "Continuous independent renewal process with instantaneous failure detection.",
         derivationSummary:
           "1. **Operational Time Ratio:** Availability $A = \\frac{\\text{Total Uptime}}{\\text{Total Uptime} + \\text{Total Downtime}}$.\\n2. **Long-Term Expectation:** As evaluation time $T \\to \\infty$, Total Uptime approaches $n \\times \\text{MTBF}$ and Total Downtime approaches $n \\times \\text{MTTR}$.\\n3. **Algebraic Simplification:** Factoring out $n$ yields the canonical ratio $A = \\frac{\\text{MTBF}}{\\text{MTBF} + \\text{MTTR}}$.",
-        examTrick: "Achieving 99.999% availability (≤5.26 min downtime/year) is mathematically accomplished by minimizing MTTR via automated failover, rather than demanding infinite MTBF.",
+        examTrick:
+          "Achieving 99.999% availability (≤5.26 min downtime/year) is mathematically accomplished by minimizing MTTR via automated failover, rather than demanding infinite MTBF.",
       },
       {
         title: "Bandwidth-Delay Product (BDP) Queue Dimensioning",
@@ -431,7 +486,8 @@ ${"examApplication" in p && p.examApplication ? `> 🎯 **Exam Application:** ${
         validityConditions: "Steady-state TCP congestion window saturation without packet drop.",
         derivationSummary:
           "1. **Fluid Pipe Analogy:** Consider the transmission path as a pipe of cross-sectional throughput $R$ and temporal length $\\text{RTT}$.\\n2. **Total Volume Integral:** $\\text{Volume} = \\int_0^{\\text{RTT}} R(t)\\,dt = R \\times \\text{RTT}$ under constant line rate.\\n3. **Socket Buffer Boundary:** To saturate the link without stalling ACK transmission, buffer capacity must satisfy $B_{\\text{sock}} \\ge \\text{BDP}$.",
-        examTrick: "Divide bits by 8 to convert to bytes; socket buffer size must equal or exceed BDP to avoid TCP pipeline starvation.",
+        examTrick:
+          "Divide bits by 8 to convert to bytes; socket buffer size must equal or exceed BDP to avoid TCP pipeline starvation.",
       },
     ];
   }
@@ -493,7 +549,9 @@ ${"examApplication" in p && p.examApplication ? `> 🎯 **Exam Application:** ${
     `> 🔍 **Sanity & Dimensional Check:** At $5{,}000$ hours between failures with $3$ minutes downtime per failure, total annual downtime is $\\frac{8760}{5000} \\times 3\\text{ min} = 5.256\\text{ min/year}$, precisely matching the theoretical Five Nines downtime ceiling.`,
   ].join("\n");
 
-  sections.push(`## 🧮 Fully Worked Numerical Problems & Multi-Step Solutions\n\n${workedProblemsText}`);
+  sections.push(
+    `## 🧮 Fully Worked Numerical Problems & Multi-Step Solutions\n\n${workedProblemsText}`,
+  );
 
   // ─────────────────────────────────────────────────────────────
   // 10. WORKED SCENARIOS & CASE ANALYSES
@@ -506,14 +564,17 @@ ${"examApplication" in p && p.examApplication ? `> 🎯 **Exam Application:** ${
         conceptIllustrated: "Boundary Condition Enforcement & Deterministic Decoupling",
         scenario: `A multi-tier enterprise architecture experiences intermittent latency spikes at peak load. The root cause is traced to packet inspection ACLs accidentally placed on the Core forwarding backbone rather than the Distribution boundary.`,
         analysis: `1. **Parameter Decomposition:** Identify where policy enforcement occurs in relation to the fast transit plane.\\n2. **Theoretical Law Application:** Core layers require zero-overhead wire-speed switching ($O(1)$ forwarding); packet inspection requires per-packet TCAM lookups ($O(k)$ processing delay).\\n3. **Correction & Verification:** Move ACL and inspection policies down to the Distribution policy layer, restoring wire-speed core throughput.`,
-        examinerTrap: "Believing that placing security ACLs closer to the core improves total network security without penalty.",
+        examinerTrap:
+          "Believing that placing security ACLs closer to the core improves total network security without penalty.",
       },
       {
-        title: "Engineering Trade-off Analysis: Microservices Latency vs. Monolithic Fault Isolation",
+        title:
+          "Engineering Trade-off Analysis: Microservices Latency vs. Monolithic Fault Isolation",
         conceptIllustrated: "Failure Domain Blast Radius vs. Network Serialization Delay",
         scenario: `An engineering team must refactor a mission-critical billing service. Decomposing it into 12 microservices increases network serialization latency by 18ms, but bounds service blast-radius to 1 domain.`,
         analysis: `1. **Quantify Constraints:** Weigh tail-latency SLO (must be <50ms) against availability requirement (99.99%).\\n2. **Axiomatic Trade-off:** Network hop latency scales linearly with service count; blast-radius risk decreases inversely with decoupling.\\n3. **Optimal Design:** Co-locate latency-sensitive components within shared memory domains while decoupling stateful billing via asynchronous queues.`,
-        examinerTrap: "Assuming microservices inherently improve performance without factoring in network serialization and distributed commit overhead.",
+        examinerTrap:
+          "Assuming microservices inherently improve performance without factoring in network serialization and distributed commit overhead.",
       },
     ];
   }
@@ -552,7 +613,8 @@ ${"examApplication" in p && p.examApplication ? `> 🎯 **Exam Application:** ${
               conceptB: "Network Latency & Propagation Delay",
               keyDistinction:
                 "Bandwidth is theoretical capacity; Throughput is measured data transfer; Goodput is useful application payload excluding headers and retransmissions.",
-              mnemonicOrRule: "Goodput is the gold; Throughput is the truck; Bandwidth is the highway width.",
+              mnemonicOrRule:
+                "Goodput is the gold; Throughput is the truck; Bandwidth is the highway width.",
             },
             {
               conceptA: "Active/Standby Gateway (HSRP/VRRP)",
@@ -580,7 +642,9 @@ ${"examApplication" in p && p.examApplication ? `> 🎯 **Exam Application:** ${
     })
     .join("\n\n---\n\n");
 
-  sections.push(`## ⚠️ Examiner Traps, Common Misconceptions & Distractor Analysis\n\n${confusionsText}`);
+  sections.push(
+    `## ⚠️ Examiner Traps, Common Misconceptions & Distractor Analysis\n\n${confusionsText}`,
+  );
 
   // ─────────────────────────────────────────────────────────────
   // 12. HIGH-SCORE ANSWER GUIDANCE & UNIVERSITY EXIT EXAM RUBRICS
@@ -642,7 +706,8 @@ ${"examApplication" in p && p.examApplication ? `> 🎯 **Exam Application:** ${
         : [
             {
               processName: "Universal Exam Problem-Solving Protocol",
-              objective: "Systematic 5-phase algorithm ensuring zero arithmetic slips and full marks.",
+              objective:
+                "Systematic 5-phase algorithm ensuring zero arithmetic slips and full marks.",
               steps: [
                 {
                   stepNumber: 1,
@@ -770,35 +835,42 @@ ${p.steps.map((s) => `${s.stepNumber}. **${s.title}:** ${s.description}`).join("
     ...rapidTips.map((t, idx) => `${idx + 5}. **Quick Trigger:** ${t}`),
   ].join("\n\n");
 
-  sections.push(`## ⏱️ Last-Minute Rapid Revision Sheet (2-Minute High-Yield Refreshers)\n\n${rapidSheetText}`);
+  sections.push(
+    `## ⏱️ Last-Minute Rapid Revision Sheet (2-Minute High-Yield Refreshers)\n\n${rapidSheetText}`,
+  );
 
   // ─────────────────────────────────────────────────────────────
   // 16. COMPREHENSIVE CHAPTER PRACTICE EXAMINATION
   // ─────────────────────────────────────────────────────────────
-  const examMcqs = (quizzes.slice(0, 3).length > 0 ? quizzes.slice(0, 3) : [
-    {
-      question: `What is the primary governing constraint of the Core switching layer in hierarchical system architectures?`,
-      options: [
-        "Enforcing deep packet inspection and cryptographic decryption",
-        "Wire-speed transport without stateful packet inspection or CPU-intensive filtering",
-        "Authenticating end-user endpoints via zero-trust 802.1X protocols",
-        "Terminating customer VLANs and enforcing route summarization boundaries"
-      ],
-      correctIndex: 1,
-      explanation: "The Core layer is strictly designed for deterministic low latency and wire-speed packet switching; packet filtering is delegated to the Distribution layer."
-    },
-    {
-      question: `According to the Shannon-Hartley theorem, what happens to channel capacity when analog bandwidth B is doubled while SNR remains constant?`,
-      options: [
-        "Capacity increases by a factor of log2(2)",
-        "Capacity increases by a factor of 4",
-        "Capacity doubles linearly (2x increase)",
-        "Capacity remains unchanged because SNR governs limits"
-      ],
-      correctIndex: 2,
-      explanation: "Bandwidth B is outside the logarithm in C = B * log2(1 + S/N), so capacity scales linearly with bandwidth."
-    }
-  ]);
+  const examMcqs =
+    quizzes.slice(0, 3).length > 0
+      ? quizzes.slice(0, 3)
+      : [
+          {
+            question: `What is the primary governing constraint of the Core switching layer in hierarchical system architectures?`,
+            options: [
+              "Enforcing deep packet inspection and cryptographic decryption",
+              "Wire-speed transport without stateful packet inspection or CPU-intensive filtering",
+              "Authenticating end-user endpoints via zero-trust 802.1X protocols",
+              "Terminating customer VLANs and enforcing route summarization boundaries",
+            ],
+            correctIndex: 1,
+            explanation:
+              "The Core layer is strictly designed for deterministic low latency and wire-speed packet switching; packet filtering is delegated to the Distribution layer.",
+          },
+          {
+            question: `According to the Shannon-Hartley theorem, what happens to channel capacity when analog bandwidth B is doubled while SNR remains constant?`,
+            options: [
+              "Capacity increases by a factor of log2(2)",
+              "Capacity increases by a factor of 4",
+              "Capacity doubles linearly (2x increase)",
+              "Capacity remains unchanged because SNR governs limits",
+            ],
+            correctIndex: 2,
+            explanation:
+              "Bandwidth B is outside the logarithm in C = B * log2(1 + S/N), so capacity scales linearly with bandwidth.",
+          },
+        ];
 
   let practiceExamText = `### Part A: Curriculum Multiple-Choice Questions (MCQs)\n\n`;
   examMcqs.forEach((q, idx) => {
@@ -860,7 +932,9 @@ ${p.steps.map((s) => `${s.stepNumber}. **${s.title}:** ${s.description}`).join("
   answerKeyText += `   $$\\text{SNR}_{\\text{dB}} = 10 \\log_{10}(63) \\approx 10 \\times 1.799 = 17.99\\text{ dB} \\approx 18\\text{ dB}$$\n`;
   answerKeyText += `> 🔑 **Marking Rubric:** 2 pts for correct formula setup; 2 pts for intermediate logarithmic solving; 1 pt for final arithmetic and dB units.`;
 
-  sections.push(`## 🔑 Detailed Answer Key, Scoring Rubrics & Distractor Analysis\n\n${answerKeyText}`);
+  sections.push(
+    `## 🔑 Detailed Answer Key, Scoring Rubrics & Distractor Analysis\n\n${answerKeyText}`,
+  );
 
   // ─────────────────────────────────────────────────────────────
   // 18. WEAK-TOPIC SELF-AUDIT REVISION CHECKLIST
@@ -930,7 +1004,11 @@ const TOC_SECTIONS: TocSectionItem[] = [
   { label: "Study Bridges", query: "Adaptive Learning Bridges", icon: Trophy },
 ];
 
-export function StudySetNotesTab({ studySet, onStudySetUpdated, onNavigateTab }: StudySetNotesTabProps) {
+export function StudySetNotesTab({
+  studySet,
+  onStudySetUpdated,
+  onNavigateTab,
+}: StudySetNotesTabProps) {
   const { config: integrations } = useIntegrations();
   const [copied, setCopied] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
@@ -947,7 +1025,10 @@ export function StudySetNotesTab({ studySet, onStudySetUpdated, onNavigateTab }:
 
   const scrollToc = (direction: "left" | "right") => {
     if (tocScrollRef.current) {
-      tocScrollRef.current.scrollBy({ left: direction === "left" ? -240 : 240, behavior: "smooth" });
+      tocScrollRef.current.scrollBy({
+        left: direction === "left" ? -240 : 240,
+        behavior: "smooth",
+      });
     }
   };
 
@@ -965,7 +1046,12 @@ export function StudySetNotesTab({ studySet, onStudySetUpdated, onNavigateTab }:
   const moeDomain = useMemo(() => {
     const code = (studySet.courseCode || "").toUpperCase();
     const sub = (studySet.subject || "").toLowerCase();
-    if (code.includes("SWEG") || code.includes("COSC") || sub.includes("program") || sub.includes("computer")) {
+    if (
+      code.includes("SWEG") ||
+      code.includes("COSC") ||
+      sub.includes("program") ||
+      sub.includes("computer")
+    ) {
       return "Software Engineering & Computer Science";
     }
     if (code.includes("PHYS") || sub.includes("physics")) {
@@ -986,8 +1072,12 @@ export function StudySetNotesTab({ studySet, onStudySetUpdated, onNavigateTab }:
   const [isSummarizeOpen, setIsSummarizeOpen] = useState(false);
   const [customNotesText, setCustomNotesText] = useState("");
   const [isSummarizing, setIsSummarizing] = useState(false);
-  const [summaryDepth, setSummaryDepth] = useState<"concise" | "standard" | "detailed" | "deep-learning">("detailed");
-  const [summaryFocus, setSummaryFocus] = useState<"exam-focused" | "conceptual" | "practical" | "quick-revision">("exam-focused");
+  const [summaryDepth, setSummaryDepth] = useState<
+    "concise" | "standard" | "detailed" | "deep-learning"
+  >("detailed");
+  const [summaryFocus, setSummaryFocus] = useState<
+    "exam-focused" | "conceptual" | "practical" | "quick-revision"
+  >("exam-focused");
   const [summaryLanguage, setSummaryLanguage] = useState<"en" | "am">("en");
   const [targetSection, setTargetSection] = useState<string>("all");
 
@@ -1048,7 +1138,10 @@ export function StudySetNotesTab({ studySet, onStudySetUpdated, onNavigateTab }:
           sourceText = customNotesText.trim();
         } else {
           sourceText =
-            studySet.sources?.map((s) => s.fullText || s.contentSnippet).filter(Boolean).join("\n\n") ||
+            studySet.sources
+              ?.map((s) => s.fullText || s.contentSnippet)
+              .filter(Boolean)
+              .join("\n\n") ||
             notesMarkdown.slice(0, 8000) ||
             studySet.title;
         }
@@ -1096,7 +1189,17 @@ export function StudySetNotesTab({ studySet, onStudySetUpdated, onNavigateTab }:
         setIsSummarizing(false);
       }
     },
-    [integrations.aiStudy, customNotesText, studySet, notesMarkdown, onStudySetUpdated, summaryDepth, summaryFocus, summaryLanguage, targetSection],
+    [
+      integrations.aiStudy,
+      customNotesText,
+      studySet,
+      notesMarkdown,
+      onStudySetUpdated,
+      summaryDepth,
+      summaryFocus,
+      summaryLanguage,
+      targetSection,
+    ],
   );
 
   // Stats
@@ -1177,127 +1280,152 @@ export function StudySetNotesTab({ studySet, onStudySetUpdated, onNavigateTab }:
 
   return (
     <div className="w-full space-y-3.5 sm:space-y-4 animate-in fade-in duration-300">
-
       {/* ══════════════════════════════════════════════════════
           1. SLEEK EDITORIAL ACADEMIC HERO HEADER
       ══════════════════════════════════════════════════════ */}
       {!focusMode && (
-      <section aria-label="Study set overview" className="relative overflow-hidden rounded-2xl border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900 shadow-xs transition-colors">
-        {/* Subtle top ambient accent line */}
-        <div className="h-1 w-full bg-gradient-to-r from-indigo-500 via-purple-500 to-sky-400" />
+        <section
+          aria-label="Study set overview"
+          className="relative overflow-hidden rounded-2xl border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900 shadow-xs transition-colors"
+        >
+          {/* Subtle top ambient accent line */}
+          <div className="h-1 w-full bg-gradient-to-r from-indigo-500 via-purple-500 to-sky-400" />
 
-        <div className="px-5 py-4 sm:px-6 sm:py-5 space-y-3">
-          {/* Top metadata pill bar */}
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50/90 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-800/60 px-2.5 py-0.5 text-[11px] font-bold">
-                <GraduationCap className="size-3.5 text-indigo-600 dark:text-indigo-400" />
-                Academic Syllabus Treatise
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 px-2.5 py-0.5 font-semibold text-[11px]">
-                <Sparkles className="size-3 text-emerald-500" />
-                <span>MoE Exit Exam Aligned</span>
-              </span>
-              <span className="inline-flex items-center rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-mono text-[11px] px-2 py-0.5 font-bold border border-slate-200/60 dark:border-slate-700">
-                {studySet.courseCode || studySet.subject}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-2.5 text-slate-500 dark:text-slate-400 font-medium text-[11px] sm:text-xs">
-              <span className="inline-flex items-center gap-1">
-                <Clock className="size-3.5 text-slate-400" />
-                ~{estimatedReadMinutes} min read
-              </span>
-              <span className="text-slate-300 dark:text-slate-700">·</span>
-              <span className="inline-flex items-center gap-1">
-                <FileText className="size-3.5 text-slate-400" />
-                {wordCount.toLocaleString()} words
-              </span>
-              <span className="text-slate-300 dark:text-slate-700">·</span>
-              <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-semibold">
-                <Star className="size-3 text-amber-500 fill-amber-500/20" />
-                {keyPointCount} key points
-              </span>
-            </div>
-          </div>
-
-          {/* Primary Title Focus */}
-          <div>
-            <h1 className="font-sans text-xl sm:text-2xl lg:text-[26px] font-extrabold tracking-tight text-slate-900 dark:text-white leading-snug">
-              {studySet.title}
-            </h1>
-            <p className="mt-0.5 text-xs sm:text-[13px] text-slate-500 dark:text-slate-400 font-normal leading-relaxed max-w-3xl">
-              Comprehensive Academic Study Notes · Ministry of Education (MoE) University Exit Exam Preparation Monograph
-            </p>
-          </div>
-
-          {/* Compact Inline Metadata Strip & Blueprint Drawer Toggle */}
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 text-[11px]">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-500 dark:text-slate-400">
-              <span>
-                Domain: <strong className="text-slate-700 dark:text-slate-200 font-semibold">{moeDomain}</strong>
-              </span>
-              <span className="text-slate-300 dark:text-slate-700">·</span>
-              <span>
-                Standard: <strong className="text-indigo-700 dark:text-indigo-300 font-semibold">MoE Exit Blueprint (Levels 4–6)</strong>
-              </span>
-              <span className="text-slate-300 dark:text-slate-700">·</span>
-              <span className="inline-flex items-center gap-1 font-semibold text-emerald-600 dark:text-emerald-400">
-                <Check className="size-3" /> 100% Comprehensive
-              </span>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setMoeDetailsOpen(!moeDetailsOpen)}
-              className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 transition cursor-pointer shrink-0"
-            >
-              <span>{moeDetailsOpen ? "Hide Exam Blueprint" : "MoE Exit Blueprint"}</span>
-              <ChevronDown className={cn("size-3.5 transition-transform duration-200", moeDetailsOpen && "rotate-180")} />
-            </button>
-          </div>
-
-          {moeDetailsOpen && (
-            <div className="mt-2 rounded-xl border border-indigo-200/70 bg-gradient-to-br from-indigo-50/60 via-white to-purple-50/40 p-3.5 dark:border-indigo-900/60 dark:from-indigo-950/40 dark:via-slate-900 dark:to-purple-950/30 text-xs space-y-2.5 animate-in fade-in duration-200">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <GraduationCap className="size-4 text-indigo-600 dark:text-indigo-400" />
-                  Ethiopian Ministry of Education (MoE) Unified Examination Standards
+          <div className="px-5 py-4 sm:px-6 sm:py-5 space-y-3">
+            {/* Top metadata pill bar */}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50/90 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-800/60 px-2.5 py-0.5 text-[11px] font-bold">
+                  <GraduationCap className="size-3.5 text-indigo-600 dark:text-indigo-400" />
+                  Academic Syllabus Treatise
                 </span>
-                <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 dark:bg-indigo-900/60 dark:text-indigo-300">
-                  2016/2017 E.C.
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 px-2.5 py-0.5 font-semibold text-[11px]">
+                  <Sparkles className="size-3 text-emerald-500" />
+                  <span>MoE Exit Exam Aligned</span>
+                </span>
+                <span className="inline-flex items-center rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-mono text-[11px] px-2 py-0.5 font-bold border border-slate-200/60 dark:border-slate-700">
+                  {studySet.courseCode || studySet.subject}
                 </span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[11px]">
-                <div className="p-2.5 rounded-xl bg-white/80 dark:bg-slate-800/80 border border-slate-200/60 dark:border-slate-700/60 space-y-1">
-                  <span className="font-bold text-slate-800 dark:text-slate-200 block">Tested Competencies</span>
-                  <p className="text-slate-600 dark:text-slate-400 text-[10px] leading-relaxed">
-                    First-principles theory, mathematical equations, trade-off evaluations, and architectural isolation.
-                  </p>
-                </div>
-                <div className="p-2.5 rounded-xl bg-white/80 dark:bg-slate-800/80 border border-slate-200/60 dark:border-slate-700/60 space-y-1">
-                  <span className="font-bold text-slate-800 dark:text-slate-200 block">Participating Universities</span>
-                  <p className="text-slate-600 dark:text-slate-400 text-[10px] leading-relaxed">
-                    AAU, Jimma, Hawassa, Bahir Dar, Haramaya, Gondar, Wollo, ASTU, AASTU, and accredited private institutions.
-                  </p>
-                </div>
-                <div className="p-2.5 rounded-xl bg-white/80 dark:bg-slate-800/80 border border-slate-200/60 dark:border-slate-700/60 space-y-1">
-                  <span className="font-bold text-slate-800 dark:text-slate-200 block">Cognitive Rigor (Bloom's)</span>
-                  <p className="text-slate-600 dark:text-slate-400 text-[10px] leading-relaxed">
-                    Calibrated for 70%+ distinction with Level 4 (Analysis), Level 5 (Synthesis), and Level 6 (Evaluation) problems.
-                  </p>
-                </div>
+
+              <div className="flex items-center gap-2.5 text-slate-500 dark:text-slate-400 font-medium text-[11px] sm:text-xs">
+                <span className="inline-flex items-center gap-1">
+                  <Clock className="size-3.5 text-slate-400" />~{estimatedReadMinutes} min read
+                </span>
+                <span className="text-slate-300 dark:text-slate-700">·</span>
+                <span className="inline-flex items-center gap-1">
+                  <FileText className="size-3.5 text-slate-400" />
+                  {wordCount.toLocaleString()} words
+                </span>
+                <span className="text-slate-300 dark:text-slate-700">·</span>
+                <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-semibold">
+                  <Star className="size-3 text-amber-500 fill-amber-500/20" />
+                  {keyPointCount} key points
+                </span>
               </div>
             </div>
-          )}
-        </div>
-      </section>
+
+            {/* Primary Title Focus */}
+            <div>
+              <h1 className="font-sans text-xl sm:text-2xl lg:text-[26px] font-extrabold tracking-tight text-slate-900 dark:text-white leading-snug">
+                {studySet.title}
+              </h1>
+              <p className="mt-0.5 text-xs sm:text-[13px] text-slate-500 dark:text-slate-400 font-normal leading-relaxed max-w-3xl">
+                Comprehensive Academic Study Notes · Ministry of Education (MoE) University Exit
+                Exam Preparation Monograph
+              </p>
+            </div>
+
+            {/* Compact Inline Metadata Strip & Blueprint Drawer Toggle */}
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 text-[11px]">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-500 dark:text-slate-400">
+                <span>
+                  Domain:{" "}
+                  <strong className="text-slate-700 dark:text-slate-200 font-semibold">
+                    {moeDomain}
+                  </strong>
+                </span>
+                <span className="text-slate-300 dark:text-slate-700">·</span>
+                <span>
+                  Standard:{" "}
+                  <strong className="text-indigo-700 dark:text-indigo-300 font-semibold">
+                    MoE Exit Blueprint (Levels 4–6)
+                  </strong>
+                </span>
+                <span className="text-slate-300 dark:text-slate-700">·</span>
+                <span className="inline-flex items-center gap-1 font-semibold text-emerald-600 dark:text-emerald-400">
+                  <Check className="size-3" /> 100% Comprehensive
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setMoeDetailsOpen(!moeDetailsOpen)}
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 transition cursor-pointer shrink-0"
+              >
+                <span>{moeDetailsOpen ? "Hide Exam Blueprint" : "MoE Exit Blueprint"}</span>
+                <ChevronDown
+                  className={cn(
+                    "size-3.5 transition-transform duration-200",
+                    moeDetailsOpen && "rotate-180",
+                  )}
+                />
+              </button>
+            </div>
+
+            {moeDetailsOpen && (
+              <div className="mt-2 rounded-xl border border-indigo-200/70 bg-gradient-to-br from-indigo-50/60 via-white to-purple-50/40 p-3.5 dark:border-indigo-900/60 dark:from-indigo-950/40 dark:via-slate-900 dark:to-purple-950/30 text-xs space-y-2.5 animate-in fade-in duration-200">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <GraduationCap className="size-4 text-indigo-600 dark:text-indigo-400" />
+                    Ethiopian Ministry of Education (MoE) Unified Examination Standards
+                  </span>
+                  <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 dark:bg-indigo-900/60 dark:text-indigo-300">
+                    2016/2017 E.C.
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[11px]">
+                  <div className="p-2.5 rounded-xl bg-white/80 dark:bg-slate-800/80 border border-slate-200/60 dark:border-slate-700/60 space-y-1">
+                    <span className="font-bold text-slate-800 dark:text-slate-200 block">
+                      Tested Competencies
+                    </span>
+                    <p className="text-slate-600 dark:text-slate-400 text-[10px] leading-relaxed">
+                      First-principles theory, mathematical equations, trade-off evaluations, and
+                      architectural isolation.
+                    </p>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-white/80 dark:bg-slate-800/80 border border-slate-200/60 dark:border-slate-700/60 space-y-1">
+                    <span className="font-bold text-slate-800 dark:text-slate-200 block">
+                      Participating Universities
+                    </span>
+                    <p className="text-slate-600 dark:text-slate-400 text-[10px] leading-relaxed">
+                      AAU, Jimma, Hawassa, Bahir Dar, Haramaya, Gondar, Wollo, ASTU, AASTU, and
+                      accredited private institutions.
+                    </p>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-white/80 dark:bg-slate-800/80 border border-slate-200/60 dark:border-slate-700/60 space-y-1">
+                    <span className="font-bold text-slate-800 dark:text-slate-200 block">
+                      Cognitive Rigor (Bloom's)
+                    </span>
+                    <p className="text-slate-600 dark:text-slate-400 text-[10px] leading-relaxed">
+                      Calibrated for 70%+ distinction with Level 4 (Analysis), Level 5 (Synthesis),
+                      and Level 6 (Evaluation) problems.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
       )}
 
       {/* ══════════════════════════════════════════════════════
           2. STICKY MODERN ACTION TOOLBAR
       ══════════════════════════════════════════════════════ */}
-      <section aria-label="Reading controls and actions" className="relative sm:sticky sm:top-[104px] z-10 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md px-3 sm:px-4 py-2 shadow-xs transition-shadow">
+      <section
+        aria-label="Reading controls and actions"
+        className="relative sm:sticky sm:top-[104px] z-10 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md px-3 sm:px-4 py-2 shadow-xs transition-shadow"
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           {/* Left: Reading Preferences (Font Size + Highlight Toggle + Focus Mode) */}
           <div className="flex items-center gap-1.5 sm:gap-2">
@@ -1340,8 +1468,15 @@ export function StudySetNotesTab({ studySet, onStudySetUpdated, onNavigateTab }:
               )}
               title="Toggle highlighted key concepts and high-yield points"
             >
-              <Highlighter className={cn("size-3.5", highlightKeyPoints ? "text-amber-700 dark:text-amber-300" : "text-slate-400")} />
-              <span className="hidden sm:inline">{highlightKeyPoints ? "Highlights ON" : "Highlight Points"}</span>
+              <Highlighter
+                className={cn(
+                  "size-3.5",
+                  highlightKeyPoints ? "text-amber-700 dark:text-amber-300" : "text-slate-400",
+                )}
+              />
+              <span className="hidden sm:inline">
+                {highlightKeyPoints ? "Highlights ON" : "Highlight Points"}
+              </span>
               <span className="sm:hidden">{highlightKeyPoints ? "ON" : "Highlight"}</span>
             </button>
 
@@ -1355,7 +1490,9 @@ export function StudySetNotesTab({ studySet, onStudySetUpdated, onNavigateTab }:
                   ? "bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800 shadow-2xs font-bold"
                   : "bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200/80 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-750",
               )}
-              title={focusMode ? "Exit focus reading mode" : "Enter distraction-free focus reading mode"}
+              title={
+                focusMode ? "Exit focus reading mode" : "Enter distraction-free focus reading mode"
+              }
               aria-pressed={focusMode}
             >
               {focusMode ? (
@@ -1388,7 +1525,11 @@ export function StudySetNotesTab({ studySet, onStudySetUpdated, onNavigateTab }:
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 sm:px-2.5 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-750 hover:text-slate-900 dark:hover:text-white transition cursor-pointer"
                 title="Copy entire markdown notes to clipboard"
               >
-                {copied ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5 text-slate-400" />}
+                {copied ? (
+                  <Check className="size-3.5 text-emerald-500" />
+                ) : (
+                  <Copy className="size-3.5 text-slate-400" />
+                )}
                 <span className="hidden md:inline">{copied ? "Copied!" : "Copy"}</span>
               </button>
 
@@ -1447,149 +1588,166 @@ export function StudySetNotesTab({ studySet, onStudySetUpdated, onNavigateTab }:
           3. MODERN COMPACT TABLE OF CONTENTS WITH SCROLL SPY & RAIL/GRID TOGGLE
       ══════════════════════════════════════════════════════ */}
       {!focusMode && (
-      <nav aria-label="Table of contents" className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 shadow-xs overflow-hidden transition-all">
-        {/* Header bar */}
-        <div className="flex items-center justify-between px-4 py-2 text-xs font-bold text-slate-700 dark:text-slate-300">
-          <button
-            type="button"
-            onClick={() => setTocExpanded(!tocExpanded)}
-            className="flex items-center gap-2 hover:text-slate-900 dark:hover:text-white transition cursor-pointer"
-          >
-            <Compass className="size-3.5 text-indigo-500" />
-            <span className="uppercase tracking-wider text-[11px] font-bold text-slate-600 dark:text-slate-300">
-              Table of Contents
-            </span>
-            <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-slate-500">
-              {TOC_SECTIONS.length} sections
-            </span>
-          </button>
-
-          <div className="flex items-center gap-2.5 sm:gap-3">
-            {/* Inline reading progress pill */}
-            <div className="hidden sm:flex items-center gap-2">
-              <div className="h-1.5 w-16 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-purple-500 transition-all duration-200"
-                  style={{ width: `${readingProgress}%` }}
-                />
-              </div>
-              <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 font-medium tabular-nums">
-                {readingProgress}%
-              </span>
-            </div>
-
-            {tocExpanded && (
-              <button
-                type="button"
-                onClick={() => setTocViewMode((m) => (m === "rail" ? "grid" : "rail"))}
-                className={cn(
-                  "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold transition cursor-pointer",
-                  tocViewMode === "grid"
-                    ? "bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/70 dark:text-indigo-300 dark:border-indigo-800"
-                    : "bg-slate-50 text-slate-600 border-slate-200/80 hover:bg-slate-100 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700",
-                )}
-                title={tocViewMode === "rail" ? "Show all sections in a grid" : "Switch to compact horizontal rail"}
-              >
-                <Layers className="size-3" />
-                <span>{tocViewMode === "rail" ? "View all" : "Compact"}</span>
-              </button>
-            )}
-
+        <nav
+          aria-label="Table of contents"
+          className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 shadow-xs overflow-hidden transition-all"
+        >
+          {/* Header bar */}
+          <div className="flex items-center justify-between px-4 py-2 text-xs font-bold text-slate-700 dark:text-slate-300">
             <button
               type="button"
               onClick={() => setTocExpanded(!tocExpanded)}
-              aria-label={tocExpanded ? "Collapse table of contents" : "Expand table of contents"}
-              className="p-0.5 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+              className="flex items-center gap-2 hover:text-slate-900 dark:hover:text-white transition cursor-pointer"
             >
-              <ChevronDown
-                className={cn(
-                  "size-4 transition-transform duration-200",
-                  !tocExpanded && "-rotate-90",
-                )}
-              />
+              <Compass className="size-3.5 text-indigo-500" />
+              <span className="uppercase tracking-wider text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                Table of Contents
+              </span>
+              <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-slate-500">
+                {TOC_SECTIONS.length} sections
+              </span>
             </button>
-          </div>
-        </div>
 
-        {/* Scrollable pill rail OR full wrap grid */}
-        {tocExpanded && (
-          <div className="relative px-2.5 sm:px-4 pb-2.5 pt-1.5 border-t border-slate-100 dark:border-slate-800/80">
-            {tocViewMode === "rail" ? (
-              <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-2.5 sm:gap-3">
+              {/* Inline reading progress pill */}
+              <div className="hidden sm:flex items-center gap-2">
+                <div className="h-1.5 w-16 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-purple-500 transition-all duration-200"
+                    style={{ width: `${readingProgress}%` }}
+                  />
+                </div>
+                <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 font-medium tabular-nums">
+                  {readingProgress}%
+                </span>
+              </div>
+
+              {tocExpanded && (
                 <button
                   type="button"
-                  onClick={() => scrollToc("left")}
-                  aria-label="Scroll sections left"
-                  className="hidden sm:flex size-7 shrink-0 items-center justify-center rounded-lg border border-slate-200/80 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-500 hover:text-slate-800 dark:hover:text-white transition shadow-2xs cursor-pointer"
+                  onClick={() => setTocViewMode((m) => (m === "rail" ? "grid" : "rail"))}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold transition cursor-pointer",
+                    tocViewMode === "grid"
+                      ? "bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/70 dark:text-indigo-300 dark:border-indigo-800"
+                      : "bg-slate-50 text-slate-600 border-slate-200/80 hover:bg-slate-100 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700",
+                  )}
+                  title={
+                    tocViewMode === "rail"
+                      ? "Show all sections in a grid"
+                      : "Switch to compact horizontal rail"
+                  }
                 >
-                  <ChevronLeft className="size-3.5" />
+                  <Layers className="size-3" />
+                  <span>{tocViewMode === "rail" ? "View all" : "Compact"}</span>
                 </button>
+              )}
 
-                <div
-                  ref={tocScrollRef}
-                  className="flex flex-1 items-center gap-1.5 overflow-x-auto no-scrollbar scrollbar-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden py-0.5 scroll-smooth"
-                >
+              <button
+                type="button"
+                onClick={() => setTocExpanded(!tocExpanded)}
+                aria-label={tocExpanded ? "Collapse table of contents" : "Expand table of contents"}
+                className="p-0.5 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+              >
+                <ChevronDown
+                  className={cn(
+                    "size-4 transition-transform duration-200",
+                    !tocExpanded && "-rotate-90",
+                  )}
+                />
+              </button>
+            </div>
+          </div>
+
+          {/* Scrollable pill rail OR full wrap grid */}
+          {tocExpanded && (
+            <div className="relative px-2.5 sm:px-4 pb-2.5 pt-1.5 border-t border-slate-100 dark:border-slate-800/80">
+              {tocViewMode === "rail" ? (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => scrollToc("left")}
+                    aria-label="Scroll sections left"
+                    className="hidden sm:flex size-7 shrink-0 items-center justify-center rounded-lg border border-slate-200/80 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-500 hover:text-slate-800 dark:hover:text-white transition shadow-2xs cursor-pointer"
+                  >
+                    <ChevronLeft className="size-3.5" />
+                  </button>
+
+                  <div
+                    ref={tocScrollRef}
+                    className="flex flex-1 items-center gap-1.5 overflow-x-auto no-scrollbar scrollbar-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden py-0.5 scroll-smooth"
+                  >
+                    {TOC_SECTIONS.map((item) => {
+                      const Icon = item.icon;
+                      const isActive = activeSectionQuery === item.query;
+                      return (
+                        <button
+                          key={item.query}
+                          ref={isActive ? activeTocBtnRef : null}
+                          type="button"
+                          onClick={() => handleJumpToSection(item.query)}
+                          className={cn(
+                            "inline-flex shrink-0 items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all duration-150 cursor-pointer select-none",
+                            isActive
+                              ? "bg-indigo-600 text-white shadow-xs font-bold"
+                              : "bg-slate-100/70 hover:bg-slate-200/80 text-slate-600 dark:bg-slate-800/70 dark:hover:bg-slate-800 dark:text-slate-300 border border-slate-200/50 dark:border-slate-700/60",
+                          )}
+                          title={`Jump to ${item.label}`}
+                        >
+                          <Icon
+                            className={cn(
+                              "size-3.5",
+                              isActive ? "text-white" : "text-indigo-500/80 dark:text-indigo-400",
+                            )}
+                          />
+                          <span>{item.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => scrollToc("right")}
+                    aria-label="Scroll sections right"
+                    className="hidden sm:flex size-7 shrink-0 items-center justify-center rounded-lg border border-slate-200/80 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-500 hover:text-slate-800 dark:hover:text-white transition shadow-2xs cursor-pointer"
+                  >
+                    <ChevronRight className="size-3.5" />
+                  </button>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-1.5 py-1 animate-in fade-in duration-150">
                   {TOC_SECTIONS.map((item) => {
                     const Icon = item.icon;
                     const isActive = activeSectionQuery === item.query;
                     return (
                       <button
                         key={item.query}
-                        ref={isActive ? activeTocBtnRef : null}
                         type="button"
                         onClick={() => handleJumpToSection(item.query)}
                         className={cn(
-                          "inline-flex shrink-0 items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all duration-150 cursor-pointer select-none",
+                          "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all duration-150 cursor-pointer select-none",
                           isActive
                             ? "bg-indigo-600 text-white shadow-xs font-bold"
                             : "bg-slate-100/70 hover:bg-slate-200/80 text-slate-600 dark:bg-slate-800/70 dark:hover:bg-slate-800 dark:text-slate-300 border border-slate-200/50 dark:border-slate-700/60",
                         )}
                         title={`Jump to ${item.label}`}
                       >
-                        <Icon className={cn("size-3.5", isActive ? "text-white" : "text-indigo-500/80 dark:text-indigo-400")} />
+                        <Icon
+                          className={cn(
+                            "size-3.5",
+                            isActive ? "text-white" : "text-indigo-500/80 dark:text-indigo-400",
+                          )}
+                        />
                         <span>{item.label}</span>
                       </button>
                     );
                   })}
                 </div>
-
-                <button
-                  type="button"
-                  onClick={() => scrollToc("right")}
-                  aria-label="Scroll sections right"
-                  className="hidden sm:flex size-7 shrink-0 items-center justify-center rounded-lg border border-slate-200/80 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-500 hover:text-slate-800 dark:hover:text-white transition shadow-2xs cursor-pointer"
-                >
-                  <ChevronRight className="size-3.5" />
-                </button>
-              </div>
-            ) : (
-              <div className="flex flex-wrap items-center gap-1.5 py-1 animate-in fade-in duration-150">
-                {TOC_SECTIONS.map((item) => {
-                  const Icon = item.icon;
-                  const isActive = activeSectionQuery === item.query;
-                  return (
-                    <button
-                      key={item.query}
-                      type="button"
-                      onClick={() => handleJumpToSection(item.query)}
-                      className={cn(
-                        "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all duration-150 cursor-pointer select-none",
-                        isActive
-                          ? "bg-indigo-600 text-white shadow-xs font-bold"
-                          : "bg-slate-100/70 hover:bg-slate-200/80 text-slate-600 dark:bg-slate-800/70 dark:hover:bg-slate-800 dark:text-slate-300 border border-slate-200/50 dark:border-slate-700/60",
-                      )}
-                      title={`Jump to ${item.label}`}
-                    >
-                      <Icon className={cn("size-3.5", isActive ? "text-white" : "text-indigo-500/80 dark:text-indigo-400")} />
-                      <span>{item.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
-      </nav>
+              )}
+            </div>
+          )}
+        </nav>
       )}
 
       {/* ══════════════════════════════════════════════════════
@@ -1614,7 +1772,8 @@ export function StudySetNotesTab({ studySet, onStudySetUpdated, onNavigateTab }:
               Synthesizing Academic Monograph with Google Gemini...
             </h4>
             <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto leading-relaxed">
-              Extracting foundational axioms, formulating Bloom's taxonomy objectives, constructing comparative analysis matrices, and drafting university exam problem resolutions.
+              Extracting foundational axioms, formulating Bloom's taxonomy objectives, constructing
+              comparative analysis matrices, and drafting university exam problem resolutions.
             </p>
           </div>
         )}
@@ -1645,7 +1804,8 @@ export function StudySetNotesTab({ studySet, onStudySetUpdated, onNavigateTab }:
 
             <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800">
               <p className="text-xs text-slate-400">
-                Supports GitHub Flavored Markdown, LaTeX equations ($...$, $$...$$), callouts, and tables
+                Supports GitHub Flavored Markdown, LaTeX equations ($...$, $$...$$), callouts, and
+                tables
               </p>
               <div className="flex items-center gap-2">
                 <Button
@@ -1678,7 +1838,9 @@ export function StudySetNotesTab({ studySet, onStudySetUpdated, onNavigateTab }:
                 No Academic Summary Generated Yet
               </h3>
               <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-                Transform this chapter into a comprehensive, publication-grade academic monograph with Bloom's objectives, governing theorems, comparative matrices, and worked exam problems.
+                Transform this chapter into a comprehensive, publication-grade academic monograph
+                with Bloom's objectives, governing theorems, comparative matrices, and worked exam
+                problems.
               </p>
             </div>
             <Button
@@ -1691,8 +1853,18 @@ export function StudySetNotesTab({ studySet, onStudySetUpdated, onNavigateTab }:
             </Button>
           </div>
         ) : (
-          <article className={cn("px-5 py-7 sm:px-10 sm:py-10 lg:px-12 max-w-none text-slate-800 dark:text-slate-200", fontSizes[fontSizeLevel])}>
-            <div className={cn("mx-auto transition-all duration-200", focusMode ? "max-w-3xl" : "max-w-4xl")}>
+          <article
+            className={cn(
+              "px-5 py-7 sm:px-10 sm:py-10 lg:px-12 max-w-none text-slate-800 dark:text-slate-200",
+              fontSizes[fontSizeLevel],
+            )}
+          >
+            <div
+              className={cn(
+                "mx-auto transition-all duration-200",
+                focusMode ? "max-w-3xl" : "max-w-4xl",
+              )}
+            >
               <MarkdownRenderer content={notesMarkdown} highlightKeyPoints={highlightKeyPoints} />
             </div>
           </article>
@@ -1715,7 +1887,8 @@ export function StudySetNotesTab({ studySet, onStudySetUpdated, onNavigateTab }:
                   </h3>
                 </div>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Seamlessly bridge from monograph reading into active recall, exam simulations, descriptive problem evaluation, and Socratic AI tutoring.
+                  Seamlessly bridge from monograph reading into active recall, exam simulations,
+                  descriptive problem evaluation, and Socratic AI tutoring.
                 </p>
               </div>
             </div>
@@ -1883,8 +2056,8 @@ export function StudySetNotesTab({ studySet, onStudySetUpdated, onNavigateTab }:
               </span>
               <span>·</span>
               <span className="flex items-center gap-1.5">
-                <Clock className="size-3.5 text-slate-400" />
-                ~{estimatedReadMinutes} min reading time
+                <Clock className="size-3.5 text-slate-400" />~{estimatedReadMinutes} min reading
+                time
               </span>
             </div>
 
@@ -2038,10 +2211,16 @@ export function StudySetNotesTab({ studySet, onStudySetUpdated, onNavigateTab }:
                     <option value="Executive Overview">Executive Overview & Syllabus</option>
                     <option value="Core Learning Objectives">Learning Objectives (Bloom's)</option>
                     <option value="Core Concepts & Theoretical Units">Core Concepts & Units</option>
-                    <option value="Formulas, Governing Laws & Mathematics">Formulas & Mathematical Laws</option>
+                    <option value="Formulas, Governing Laws & Mathematics">
+                      Formulas & Mathematical Laws
+                    </option>
                     <option value="Comparative Analysis Matrix">Comparative Analysis Matrix</option>
-                    <option value="Step-by-Step Problem-Solving Protocols">Problem-Solving Protocols</option>
-                    <option value="Common Confusions & Examiner Traps">Examiner Traps & Misconceptions</option>
+                    <option value="Step-by-Step Problem-Solving Protocols">
+                      Problem-Solving Protocols
+                    </option>
+                    <option value="Common Confusions & Examiner Traps">
+                      Examiner Traps & Misconceptions
+                    </option>
                   </select>
                 </div>
               </div>

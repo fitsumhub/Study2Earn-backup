@@ -68,8 +68,15 @@ export function useLang() {
     },
     () => "en" as Lang,
   );
-  const t = useCallback((key: I18nKey, vars?: Record<string, string | number>) => translate(lang, key, vars), [lang]);
+  const t = useCallback(
+    (key: I18nKey, vars?: Record<string, string | number>) => translate(lang, key, vars),
+    [lang],
+  );
   /** Amharic text when the reader chose Amharic and it exists, else the English one. */
-  const text = useCallback((english: string | null | undefined, amharic: string | null | undefined) => pick(lang, english, amharic), [lang]);
+  const text = useCallback(
+    (english: string | null | undefined, amharic: string | null | undefined) =>
+      pick(lang, english, amharic),
+    [lang],
+  );
   return { lang, setLang, t, text, isAmharic: lang === "am" };
 }

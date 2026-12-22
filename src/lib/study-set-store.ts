@@ -17,20 +17,20 @@ export interface StudySetSource {
   id: string;
   title: string;
   type:
-  | "pdf"
-  | "doc"
-  | "docx"
-  | "ppt"
-  | "pptx"
-  | "txt"
-  | "image"
-  | "audio"
-  | "video"
-  | "youtube"
-  | "web"
-  | "book"
-  | "notes"
-  | "recorded-lecture";
+    | "pdf"
+    | "doc"
+    | "docx"
+    | "ppt"
+    | "pptx"
+    | "txt"
+    | "image"
+    | "audio"
+    | "video"
+    | "youtube"
+    | "web"
+    | "book"
+    | "notes"
+    | "recorded-lecture";
   filename?: string;
   sizeBytes?: number;
   url?: string;
@@ -131,18 +131,18 @@ export interface StudySetWrittenQuestion {
   marks?: number;
   difficulty?: AcademicDifficulty;
   actionVerb?:
-  | "explain"
-  | "define"
-  | "compare"
-  | "analyze"
-  | "discuss"
-  | "evaluate"
-  | "apply"
-  | "describe"
-  | "detail"
-  | "formulate"
-  | "differentiate"
-  | "synthesize";
+    | "explain"
+    | "define"
+    | "compare"
+    | "analyze"
+    | "discuss"
+    | "evaluate"
+    | "apply"
+    | "describe"
+    | "detail"
+    | "formulate"
+    | "differentiate"
+    | "synthesize";
   expectedAnswerPoints?: string[];
   gradingRubric?: WrittenRubricCriterion[];
   userAnswer?: string;
@@ -212,12 +212,12 @@ export interface StudySetNotes {
     example?: string;
     lecturerExample?: string;
     workedExample?:
-    | {
-      problemStatement: string;
-      stepByStepSolution: string;
-      keyTakeaway?: string;
-    }
-    | string;
+      | {
+          problemStatement: string;
+          stepByStepSolution: string;
+          keyTakeaway?: string;
+        }
+      | string;
     assumptions?: string;
     relatedConcepts?: string[];
     unit?: string;
@@ -286,13 +286,13 @@ export interface StudySetNotes {
     validityConditions?: string;
     examTrick?: string;
     workedCalculationExample?:
-    | {
-      given: string;
-      formulaUsed?: string;
-      substitutions: string;
-      result: string;
-    }
-    | string;
+      | {
+          given: string;
+          formulaUsed?: string;
+          substitutions: string;
+          result: string;
+        }
+      | string;
   }>;
   studyTips: string[];
   rawMarkdown?: string;
@@ -395,16 +395,16 @@ export interface StudySetProgress {
   writtenTestsCompleted: number;
   fillBlanksCompleted: number;
   lastStudiedMode?:
-  | "overview"
-  | "tutor"
-  | "flashcards"
-  | "quiz"
-  | "summary"
-  | "written"
-  | "fillblanks"
-  | "notes"
-  | "podcast"
-  | "sources";
+    | "overview"
+    | "tutor"
+    | "flashcards"
+    | "quiz"
+    | "summary"
+    | "written"
+    | "fillblanks"
+    | "notes"
+    | "podcast"
+    | "sources";
 }
 
 export interface StudySet {
@@ -6171,7 +6171,7 @@ export const SEED_STUDY_SETS: StudySet[] = [
     notes: {
       notesVersion: 4,
       summary:
-      "This executive module synthesizes **Relational Database Theory**, **Schema Normalization ($1\\text{NF} \\to \\text{BCNF}$)**, **Functional Dependencies & Canonical Covers**, **ACID Transaction Recovery (WAL & ARIES)**, **Concurrency Control (2PL & MVCC)**, and **B+ Tree Physical Storage Engines**. Engineered for Computer Science degree mastery and the Ethiopian National University Exit Exam, every section links formal mathematical invariants directly to SQL query execution and examiner traps.",
+        "This executive module synthesizes **Relational Database Theory**, **Schema Normalization ($1\\text{NF} \\to \\text{BCNF}$)**, **Functional Dependencies & Canonical Covers**, **ACID Transaction Recovery (WAL & ARIES)**, **Concurrency Control (2PL & MVCC)**, and **B+ Tree Physical Storage Engines**. Engineered for Computer Science degree mastery and the Ethiopian National University Exit Exam, every section links formal mathematical invariants directly to SQL query execution and examiner traps.",
       learningObjectives: [
         "Decompose unnormalized schemas systematically through 1NF, 2NF, 3NF, and BCNF while auditing insertion, update, and deletion anomalies.",
         "Compute attribute closures ($X^+$), derive all candidate keys, and construct minimal canonical covers ($F_c$) using Armstrong's axioms.",
@@ -6186,7 +6186,7 @@ export const SEED_STUDY_SETS: StudySet[] = [
           definition:
             "A progressive mathematical decomposition framework that eliminates redundant storage and update anomalies by constraining functional dependencies ($X \\to A$) on candidate keys.",
           explanation:
-          "Schema normalization prevents three classic maintenance failures: **insertion anomalies** (cannot store an independent entity without another), **update anomalies** (modifying one attribute requires updating $k$ duplicate rows), and **deletion anomalies** (removing one record inadvertently destroys unrelated facts).\n\n- **1NF (Atomicity):** Every attribute domain is indivisible; no repeating groups or nested tables.\n- **2NF (Full Key Dependence):** In 1NF and no non-prime attribute depends on a proper subset of any composite candidate key (eliminates partial dependencies).\n- **3NF (No Transitive Dependence):** In 2NF and for every non-trivial FD $X \\to A$, either $X$ is a superkey **or** $A$ is a prime attribute.\n- **BCNF (Boyce-Codd):** For every non-trivial FD $X \\to A$, $X$ **must** be a superkey (removes the prime-attribute relaxation).",
+            "Schema normalization prevents three classic maintenance failures: **insertion anomalies** (cannot store an independent entity without another), **update anomalies** (modifying one attribute requires updating $k$ duplicate rows), and **deletion anomalies** (removing one record inadvertently destroys unrelated facts).\n\n- **1NF (Atomicity):** Every attribute domain is indivisible; no repeating groups or nested tables.\n- **2NF (Full Key Dependence):** In 1NF and no non-prime attribute depends on a proper subset of any composite candidate key (eliminates partial dependencies).\n- **3NF (No Transitive Dependence):** In 2NF and for every non-trivial FD $X \\to A$, either $X$ is a superkey **or** $A$ is a prime attribute.\n- **BCNF (Boyce-Codd):** For every non-trivial FD $X \\to A$, $X$ **must** be a superkey (removes the prime-attribute relaxation).",
           whyItMatters:
             "Every national CS Exit Exam tests identifying the highest normal form of an abstract schema $R(A,B,C,D)$ and deciding whether BCNF decomposition is worth sacrificing dependency preservation.",
           example:
@@ -6217,7 +6217,7 @@ export const SEED_STUDY_SETS: StudySet[] = [
           definition:
             "Two structural correctness invariants governing relational decomposition $D = \\{R_1, R_2, \\dots, R_n\\}$: reconstructing exact original tuples (Lossless-Join) and enforcing all FDs locally (Dependency Preservation).",
           explanation:
-          "Decomposing a table blindly creates **spurious tuples** when re-joined via natural join ($R_1 \\bowtie R_2 \\supset R$). A binary decomposition into $R_1$ and $R_2$ is **lossless-join** iff their shared attributes form a superkey for at least one side: $(R_1 \\cap R_2) \\to R_1 \\in F^+$ or $(R_1 \\cap R_2) \\to R_2 \\in F^+$.\n\n**Dependency preservation** requires $(F_1 \\cup F_2 \\cup \\dots \\cup F_n)^+ = F^+$, meaning every original business rule can be validated inside a single decomposed table without expensive cross-table joins.",
+            "Decomposing a table blindly creates **spurious tuples** when re-joined via natural join ($R_1 \\bowtie R_2 \\supset R$). A binary decomposition into $R_1$ and $R_2$ is **lossless-join** iff their shared attributes form a superkey for at least one side: $(R_1 \\cap R_2) \\to R_1 \\in F^+$ or $(R_1 \\cap R_2) \\to R_2 \\in F^+$.\n\n**Dependency preservation** requires $(F_1 \\cup F_2 \\cup \\dots \\cup F_n)^+ = F^+$, meaning every original business rule can be validated inside a single decomposed table without expensive cross-table joins.",
           whyItMatters:
             "This is the exact theoretical reason 3NF synthesis is sometimes chosen over BCNF decomposition in production schemas: **3NF always guarantees BOTH lossless-join and dependency preservation**, whereas **BCNF guarantees lossless-join only**.",
           example:
@@ -6248,7 +6248,7 @@ export const SEED_STUDY_SETS: StudySet[] = [
           definition:
             "The four reliability guarantees of database transactions (**Atomicity, Consistency, Isolation, Durability**) enforced by recovery logs (**Write-Ahead Logging / ARIES**) and concurrency engines.",
           explanation:
-          "Modern storage engines (PostgreSQL, MySQL InnoDB) use a **Steal / No-Force** buffer pool policy for high I/O throughput: dirty uncommitted pages can be evicted to disk (*Steal*, requiring **UNDO**), and committed pages do not have to flush immediately at commit (*No-Force*, requiring **REDO**).\n\nThe **Write-Ahead Logging (WAL)** protocol enforces two iron laws: (1) every log record must reach stable disk *before* its modified data page (*UNDO safety*), and (2) all log records up to `COMMIT` must flush to disk *before* commit succeeds (*REDO durability*).",
+            "Modern storage engines (PostgreSQL, MySQL InnoDB) use a **Steal / No-Force** buffer pool policy for high I/O throughput: dirty uncommitted pages can be evicted to disk (*Steal*, requiring **UNDO**), and committed pages do not have to flush immediately at commit (*No-Force*, requiring **REDO**).\n\nThe **Write-Ahead Logging (WAL)** protocol enforces two iron laws: (1) every log record must reach stable disk *before* its modified data page (*UNDO safety*), and (2) all log records up to `COMMIT` must flush to disk *before* commit succeeds (*REDO durability*).",
           whyItMatters:
             "Understanding why modern engines use Steal/No-Force explains how a database recovers intact after an unexpected power outage without forcing slow random disk writes on every `COMMIT`.",
           example:
@@ -6269,7 +6269,12 @@ export const SEED_STUDY_SETS: StudySet[] = [
             "Why does a Steal / No-Force buffer policy require both UNDO and REDO logging?",
           activeRecallAnswer:
             "Steal may write uncommitted dirty pages to disk (needing UNDO on abort/crash), while No-Force may commit without flushing dirty pages to disk (needing REDO after crash).",
-          relatedConcepts: ["Steal / No-Force", "Write-Ahead Logging", "ARIES", "Compensation Log Record"],
+          relatedConcepts: [
+            "Steal / No-Force",
+            "Write-Ahead Logging",
+            "ARIES",
+            "Compensation Log Record",
+          ],
           takeaway:
             "WAL turns random data-page commits into fast sequential log appends while preserving both Atomicity (Undo) and Durability (Redo).",
         },
@@ -6279,7 +6284,7 @@ export const SEED_STUDY_SETS: StudySet[] = [
           definition:
             "Mechanisms ensuring concurrent transactions execute safely without anomalies (**Dirty Read, Non-Repeatable Read, Phantom Read, Write Skew**) while maximizing multi-core throughput.",
           explanation:
-          "Concurrency conflicts are prevented either pessimistically via **Two-Phase Locking (2PL)** or optimistically/non-blocking via **Multi-Version Concurrency Control (MVCC)**.\n\n- **2PL Rule:** A transaction has a *Growing Phase* (acquire locks only) followed by a *Shrinking Phase* (release locks only), mathematically guaranteeing **Conflict Serializability**. **Strict 2PL** holds all Exclusive (X) write locks until `COMMIT`/`ABORT` to prevent cascading aborts.\n- **MVCC Philosophy:** Readers never block writers and writers never block readers. Each row stores transaction visibility bounds (`xmin`, `xmax`), allowing Snapshot Isolation to read a consistent historical point-in-time.",
+            "Concurrency conflicts are prevented either pessimistically via **Two-Phase Locking (2PL)** or optimistically/non-blocking via **Multi-Version Concurrency Control (MVCC)**.\n\n- **2PL Rule:** A transaction has a *Growing Phase* (acquire locks only) followed by a *Shrinking Phase* (release locks only), mathematically guaranteeing **Conflict Serializability**. **Strict 2PL** holds all Exclusive (X) write locks until `COMMIT`/`ABORT` to prevent cascading aborts.\n- **MVCC Philosophy:** Readers never block writers and writers never block readers. Each row stores transaction visibility bounds (`xmin`, `xmax`), allowing Snapshot Isolation to read a consistent historical point-in-time.",
           whyItMatters:
             "Choosing the right isolation level determines whether financial balances suffer race conditions (lost updates / write skew) or stall under unnecessary lock contention.",
           example:
@@ -6296,8 +6301,7 @@ export const SEED_STUDY_SETS: StudySet[] = [
             "2PL avoids aborting conflicting transactions mid-flight unless deadlocked, whereas MVCC delivers lock-free reads at the cost of old-tuple storage bloat (`VACUUM` overhead) and potential Write Skew under Snapshot Isolation.",
           examTip:
             "Classic Exit Exam trap: **Basic 2PL guarantees Conflict Serializability, NOT freedom from deadlocks or cascading aborts!** You need **Strict 2PL** for no cascading aborts, and Wait-Die / Wound-Wait / Wait-for Graph for deadlocks.",
-          activeRecallPrompt:
-            "Does Basic Two-Phase Locking (2PL) prevent deadlocks?",
+          activeRecallPrompt: "Does Basic Two-Phase Locking (2PL) prevent deadlocks?",
           activeRecallAnswer:
             "No. 2PL guarantees conflict serializability, but two transactions can still deadlock waiting on each other's locks.",
           relatedConcepts: ["Strict 2PL", "MVCC", "Serializable Snapshot Isolation", "Write Skew"],
@@ -6310,7 +6314,7 @@ export const SEED_STUDY_SETS: StudySet[] = [
           definition:
             "Balanced multi-way disk page search trees ($O(\\log_B N)$) powering relational storage engines alongside the logical SQL clause evaluation pipeline.",
           explanation:
-          "Unlike binary trees, a **B+ Tree** maximizes page fanout $B$ (hundreds of keys per 8KB–16KB disk block), keeping tree height to 3–4 levels even for hundreds of millions of rows. Internal nodes hold routing keys only; **all data pointers (or full rows in a Clustered Index) reside exclusively in leaf nodes**, linked as a doubly-linked list for fast sequential range scans (`BETWEEN`, `ORDER BY`).\n\nWhen executing SQL, the optimizer parses into an AST, binds catalog types, pushes predicates down before joins, picks physical join algorithms (**Nested Loop, Hash Join, Sort-Merge**), and evaluates clauses logically in the sequence: `FROM → WHERE → GROUP BY → HAVING → SELECT → DISTINCT → ORDER BY → LIMIT`.",
+            "Unlike binary trees, a **B+ Tree** maximizes page fanout $B$ (hundreds of keys per 8KB–16KB disk block), keeping tree height to 3–4 levels even for hundreds of millions of rows. Internal nodes hold routing keys only; **all data pointers (or full rows in a Clustered Index) reside exclusively in leaf nodes**, linked as a doubly-linked list for fast sequential range scans (`BETWEEN`, `ORDER BY`).\n\nWhen executing SQL, the optimizer parses into an AST, binds catalog types, pushes predicates down before joins, picks physical join algorithms (**Nested Loop, Hash Join, Sort-Merge**), and evaluates clauses logically in the sequence: `FROM → WHERE → GROUP BY → HAVING → SELECT → DISTINCT → ORDER BY → LIMIT`.",
           whyItMatters:
             "Knowing the logical SQL execution order immediately explains why a column alias defined in `SELECT` cannot be referenced in `WHERE`—`WHERE` executes before `SELECT`!",
           example:
@@ -6365,12 +6369,7 @@ export const SEED_STUDY_SETS: StudySet[] = [
           title: "Normal Forms Hierarchy (1NF → BCNF)",
           description:
             "Side-by-side comparison of formal mathematical rules, eliminated anomalies, and decomposition guarantees.",
-          headers: [
-            "Normal Form",
-            "Formal Requirement",
-            "Eliminates",
-            "Guarantees",
-          ],
+          headers: ["Normal Form", "Formal Requirement", "Eliminates", "Guarantees"],
           rows: [
             [
               "1NF",
@@ -6410,13 +6409,7 @@ export const SEED_STUDY_SETS: StudySet[] = [
             "Typical Lock / MVCC Strategy",
           ],
           rows: [
-            [
-              "Read Uncommitted",
-              "Allowed",
-              "Allowed",
-              "Allowed",
-              "No shared read locks acquired",
-            ],
+            ["Read Uncommitted", "Allowed", "Allowed", "Allowed", "No shared read locks acquired"],
             [
               "Read Committed",
               "Prevented",
@@ -6442,8 +6435,7 @@ export const SEED_STUDY_SETS: StudySet[] = [
         },
         {
           title: "Physical Storage: B+ Tree vs. Hash Index",
-          description:
-            "Selecting the right index structure based on query predicate shape.",
+          description: "Selecting the right index structure based on query predicate shape.",
           headers: [
             "Index Type",
             "Point Lookup (=)",
@@ -6619,21 +6611,21 @@ export const SEED_STUDY_SETS: StudySet[] = [
         {
           term: "Functional Dependency ($X \\to Y$)",
           definition:
-          "A constraint between attribute sets $X$ and $Y$ such that for any two valid tuples $t_1, t_2$, if $t_1[X] = t_2[X]$, then $t_1[Y] = t_2[Y]$.",
+            "A constraint between attribute sets $X$ and $Y$ such that for any two valid tuples $t_1, t_2$, if $t_1[X] = t_2[X]$, then $t_1[Y] = t_2[Y]$.",
           academicContext: "Relational Theory",
           highYield: true,
         },
         {
           term: "Partial Dependency",
           definition:
-          "A functional dependency $X \\to A$ where $A$ is a non-prime attribute and $X$ is a proper subset of a composite candidate key ($X \\subset \\text{CK}$).",
+            "A functional dependency $X \\to A$ where $A$ is a non-prime attribute and $X$ is a proper subset of a composite candidate key ($X \\subset \\text{CK}$).",
           academicContext: "Second Normal Form (2NF)",
           highYield: true,
         },
         {
           term: "Transitive Dependency",
           definition:
-          "A functional dependency chain $X \\to Y$ and $Y \\to Z$ where $X$ is a candidate key, $Y$ does not determine $X$, and $Z$ is non-prime.",
+            "A functional dependency chain $X \\to Y$ and $Y \\to Z$ where $X$ is a candidate key, $Y$ does not determine $X$, and $Z$ is non-prime.",
           academicContext: "Third Normal Form (3NF)",
           highYield: true,
         },
@@ -6649,19 +6641,21 @@ export const SEED_STUDY_SETS: StudySet[] = [
         {
           title: "Armstrong's Axioms (Inference Rules)",
           formula:
-          "\\begin{aligned} \\text{1. Reflexivity: } & Y \\subseteq X \\implies X \\to Y \\\\ \\text{2. Augmentation: } & X \\to Y \\implies XZ \\to YZ \\\\ \\text{3. Transitivity: } & X \\to Y \\land Y \\to Z \\implies X \\to Z \\end{aligned}",
+            "\\begin{aligned} \\text{1. Reflexivity: } & Y \\subseteq X \\implies X \\to Y \\\\ \\text{2. Augmentation: } & X \\to Y \\implies XZ \\to YZ \\\\ \\text{3. Transitivity: } & X \\to Y \\land Y \\to Z \\implies X \\to Z \\end{aligned}",
           explanation:
-          "Sound and complete inference rules for deriving the full closure of functional dependencies $F^+$ from $F$.",
+            "Sound and complete inference rules for deriving the full closure of functional dependencies $F^+$ from $F$.",
           variables: [
             { symbol: "X, Y, Z", label: "Subsets of relation attributes in R" },
             { symbol: "F^+", label: "Closure of functional dependency set F" },
           ],
           validityConditions: "Applies universally to all legal relation instances satisfying $F$.",
-          examTrick: "Combine Reflexivity + Augmentation + Transitivity to derive Union, Decomposition, and Pseudotransitivity.",
+          examTrick:
+            "Combine Reflexivity + Augmentation + Transitivity to derive Union, Decomposition, and Pseudotransitivity.",
           workedCalculationExample: {
             given: "$F = \\{A \\to B,\\; B \\to C\\}$ on $R(A, B, C, D)$",
             formulaUsed: "Transitivity + Augmentation",
-            substitutions: "$A \\to B$ and $B \\to C \\implies A \\to C$; Augment with $D \\implies AD \\to CD$",
+            substitutions:
+              "$A \\to B$ and $B \\to C \\implies A \\to C$; Augment with $D \\implies AD \\to CD$",
             result: "$A^+ = \\{A, B, C\\}$ (add $D$ via $AD$ to test candidate keys)",
           },
         },
@@ -6670,17 +6664,20 @@ export const SEED_STUDY_SETS: StudySet[] = [
           formula:
             "(R_1 \\cap R_2) \\to R_1 \\in F^+ \\quad \\lor \\quad (R_1 \\cap R_2) \\to R_2 \\in F^+",
           explanation:
-          "Decomposing $R$ into $R_1$ and $R_2$ produces zero spurious tuples upon natural join iff their intersection is a superkey of $R_1$ or $R_2$.",
+            "Decomposing $R$ into $R_1$ and $R_2$ produces zero spurious tuples upon natural join iff their intersection is a superkey of $R_1$ or $R_2$.",
           variables: [
             { symbol: "R_1 \\cap R_2", label: "Attributes shared by both decomposed tables" },
             { symbol: "F^+", label: "Functional dependency closure" },
           ],
-          validityConditions: "Exact sufficient and necessary condition for binary natural-join equivalence.",
-          examTrick: "If $R_1 \\cap R_2 = \\emptyset$ (disjoint attributes), natural join becomes a Cartesian product (always lossy!).",
+          validityConditions:
+            "Exact sufficient and necessary condition for binary natural-join equivalence.",
+          examTrick:
+            "If $R_1 \\cap R_2 = \\emptyset$ (disjoint attributes), natural join becomes a Cartesian product (always lossy!).",
           workedCalculationExample: {
             given: "$R(A,B,C)$ split into $R_1(A,B)$ and $R_2(B,C)$ with $F = \\{B \\to C\\}$",
             formulaUsed: "Test $(R_1 \\cap R_2)^+ = B^+$",
-            substitutions: "$R_1 \\cap R_2 = \\{B\\}$; $B^+ = \\{B, C\\}$ which contains all attributes of $R_2$",
+            substitutions:
+              "$R_1 \\cap R_2 = \\{B\\}$; $B^+ = \\{B, C\\}$ which contains all attributes of $R_2$",
             result: "Lossless-Join Verified ($B \\to R_2 \\in F^+$)",
           },
         },
@@ -6692,26 +6689,34 @@ export const SEED_STUDY_SETS: StudySet[] = [
             "For every non-trivial FD $X \\to A$ in $F^+$ ($A \\notin X$), BCNF requires determinant $X$ to be a superkey, whereas 3NF also permits $A$ to be prime.",
           variables: [
             { symbol: "X \\to A", label: "Any non-trivial functional dependency in F⁺ (A ∉ X)" },
-            { symbol: "\\text{Prime}(R)", label: "Set of attributes belonging to at least one candidate key" },
+            {
+              symbol: "\\text{Prime}(R)",
+              label: "Set of attributes belonging to at least one candidate key",
+            },
           ],
-          validityConditions: "Applies to every non-trivial FD in $F^+$ after verifying 1NF atomicity.",
-          examTrick: "Check if all attributes on the RHS of violating FDs belong to a candidate key before failing 3NF.",
+          validityConditions:
+            "Applies to every non-trivial FD in $F^+$ after verifying 1NF atomicity.",
+          examTrick:
+            "Check if all attributes on the RHS of violating FDs belong to a candidate key before failing 3NF.",
         },
         {
           title: "B+ Tree Fanout and Height Bound",
           formula:
-          "h \\le \\left\\lceil \\log_{\\lceil B/2 \\rceil} \\left( \\frac{N+1}{2} \\right) \\right\\rceil",
+            "h \\le \\left\\lceil \\log_{\\lceil B/2 \\rceil} \\left( \\frac{N+1}{2} \\right) \\right\\rceil",
           explanation:
-          "Calculates the worst-case root-to-leaf search depth $h$ in a B+ tree of order $B$ indexing $N$ records.",
+            "Calculates the worst-case root-to-leaf search depth $h$ in a B+ tree of order $B$ indexing $N$ records.",
           variables: [
             { symbol: "B", label: "Maximum children/pointers per internal index node (fanout)" },
             { symbol: "N", label: "Total number of indexed data entries" },
             { symbol: "h", label: "Tree height (number of page levels traversed)" },
           ],
-          validityConditions: "Every non-root internal node maintains at least $\\lceil B/2 \\rceil$ child pointers.",
-          examTrick: "Because $B$ is typically 100–500 on 8KB/16KB pages, $h$ rarely exceeds 4 even for 100M+ rows.",
+          validityConditions:
+            "Every non-root internal node maintains at least $\\lceil B/2 \\rceil$ child pointers.",
+          examTrick:
+            "Because $B$ is typically 100–500 on 8KB/16KB pages, $h$ rarely exceeds 4 even for 100M+ rows.",
           workedCalculationExample: {
-            given: "$N = 1{,}000{,}000$ rows, $B = 200$ pointers/node ($\\lceil B/2 \\rceil = 100$)",
+            given:
+              "$N = 1{,}000{,}000$ rows, $B = 200$ pointers/node ($\\lceil B/2 \\rceil = 100$)",
             formulaUsed: "$h \\le \\lceil \\log_{100}((1{,}000{,}000 + 1)/2) \\rceil$",
             substitutions: "$\\log_{100}(500{,}000) \\approx 2.85$",
             result: "$h \\le 3$ levels (max 3 node reads from root to leaf)",
@@ -6823,20 +6828,20 @@ export function synthesizeDefaultOverview(params: {
       notes.learningObjectives && notes.learningObjectives.length > 0
         ? notes.learningObjectives
         : [
-          `Analyze the foundational axioms and governing parameters of ${params.title}.`,
-          `Evaluate boundary conditions, performance trade-offs, and failure domains.`,
-          `Formulate and apply governing formulas to complex exam and engineering problems.`,
-          `Synthesize relationships between core concepts to construct complete mental models.`,
-        ],
+            `Analyze the foundational axioms and governing parameters of ${params.title}.`,
+            `Evaluate boundary conditions, performance trade-offs, and failure domains.`,
+            `Formulate and apply governing formulas to complex exam and engineering problems.`,
+            `Synthesize relationships between core concepts to construct complete mental models.`,
+          ],
     coreConcepts: units.map((c) => c.concept),
     keyPrinciples:
       notes.principlesAndTheories && notes.principlesAndTheories.length > 0
         ? notes.principlesAndTheories.map((p) => `${p.title}: ${p.principle}`)
         : [
-          "Rigorous dimensional and boundary constraint verification",
-          "Hierarchical separation of concerns and modular invariants",
-          "Trade-off equilibrium between performance and architectural complexity",
-        ],
+            "Rigorous dimensional and boundary constraint verification",
+            "Hierarchical separation of concerns and modular invariants",
+            "Trade-off equilibrium between performance and architectural complexity",
+          ],
     importantDefinitions: (notes.definitions || []).map((d) => ({
       term: d.term,
       definition: d.definition,
@@ -6844,32 +6849,32 @@ export function synthesizeDefaultOverview(params: {
     majorTheoriesAndModels:
       notes.principlesAndTheories && notes.principlesAndTheories.length > 0
         ? notes.principlesAndTheories.map((p) => ({
-          name: p.title,
-          description: p.explanation,
-          corePremise: p.principle,
-        }))
+            name: p.title,
+            description: p.explanation,
+            corePremise: p.principle,
+          }))
         : [
-          {
-            name: "Standard Academic Analytical Framework",
-            description: `Canonical theoretical framework governing ${params.title}.`,
-            corePremise:
-              "All sub-components operate under conservation of invariants and boundary limits.",
-          },
-        ],
+            {
+              name: "Standard Academic Analytical Framework",
+              description: `Canonical theoretical framework governing ${params.title}.`,
+              corePremise:
+                "All sub-components operate under conservation of invariants and boundary limits.",
+            },
+          ],
     conceptRelationships:
       units.length > 1
         ? units.slice(0, units.length - 1).map((u, i) => ({
-          sourceConcept: u.concept,
-          targetConcept: units[i + 1]?.concept || u.concept,
-          relationship: `Forms the theoretical and operational dependency for ${units[i + 1]?.concept}.`,
-        }))
+            sourceConcept: u.concept,
+            targetConcept: units[i + 1]?.concept || u.concept,
+            relationship: `Forms the theoretical and operational dependency for ${units[i + 1]?.concept}.`,
+          }))
         : [
-          {
-            sourceConcept: units[0]?.concept || "Core Principle",
-            targetConcept: "Operational System Architecture",
-            relationship: "Establishes baseline constraints and design parameters.",
-          },
-        ],
+            {
+              sourceConcept: units[0]?.concept || "Core Principle",
+              targetConcept: "Operational System Architecture",
+              relationship: "Establishes baseline constraints and design parameters.",
+            },
+          ],
     practicalApplications: [
       `University midterm and exit examination scenario analysis in ${params.courseCode || params.subject}`,
       "Production-scale system engineering and formal architectural verification",
@@ -6879,10 +6884,10 @@ export function synthesizeDefaultOverview(params: {
       notes.finalTakeaways && notes.finalTakeaways.length > 0
         ? notes.finalTakeaways
         : [
-          "Master the definitions and boundary constraints before applying standard formulas.",
-          "Understand the directional relationships between foundational and applied concepts.",
-          "Active recall and derivation build durable mental models superior to passive memorization.",
-        ],
+            "Master the definitions and boundary constraints before applying standard formulas.",
+            "Understand the directional relationships between foundational and applied concepts.",
+            "Active recall and derivation build durable mental models superior to passive memorization.",
+          ],
     examRelevantAreas: [
       "Distinction between foundational definitions and common misconceptions",
       "Multi-step formula derivations and boundary-case evaluations",
@@ -6935,16 +6940,16 @@ export function synthesizeDefaultCheatSheet(params: {
     corePrinciples:
       notes.principlesAndTheories && notes.principlesAndTheories.length > 0
         ? notes.principlesAndTheories.map((p) => ({
-          principle: p.title,
-          conciseRule: p.principle,
-        }))
+            principle: p.title,
+            conciseRule: p.principle,
+          }))
         : [
-          {
-            principle: "Boundary Verification",
-            conciseRule:
-              "Check initial values and boundary conditions before formula substitution.",
-          },
-        ],
+            {
+              principle: "Boundary Verification",
+              conciseRule:
+                "Check initial values and boundary conditions before formula substitution.",
+            },
+          ],
     importantFormulas: (notes.formulasAndRules || []).map((f) => ({
       title: f.title,
       formula: f.formula,
@@ -6954,71 +6959,71 @@ export function synthesizeDefaultCheatSheet(params: {
     })),
     comparisonsTable: notes.classificationsAndCategories?.[0]
       ? notes.classificationsAndCategories[0].rows.map((row) => ({
-        concept: row[0] || "Concept",
-        meaning: row[1] || "",
-        keyDifference: row[2] || "",
-        example: row[3] || row[4] || "",
-      }))
+          concept: row[0] || "Concept",
+          meaning: row[1] || "",
+          keyDifference: row[2] || "",
+          example: row[3] || row[4] || "",
+        }))
       : (notes.commonConfusions || []).map((c) => ({
-        concept: `${c.conceptA} vs ${c.conceptB}`,
-        meaning: c.keyDistinction,
-        keyDifference: c.mnemonicOrRule,
-        example: "See lecture notes for full derivation",
-      })),
+          concept: `${c.conceptA} vs ${c.conceptB}`,
+          meaning: c.keyDistinction,
+          keyDifference: c.mnemonicOrRule,
+          example: "See lecture notes for full derivation",
+        })),
     processesAndWorkflows:
       notes.processesAndWorkflows && notes.processesAndWorkflows.length > 0
         ? notes.processesAndWorkflows.map((w) => ({
-          title: w.processName,
-          summary: w.objective,
-          steps: w.steps.map((s) => `${s.stepNumber}. ${s.title} — ${s.description}`),
-        }))
+            title: w.processName,
+            summary: w.objective,
+            steps: w.steps.map((s) => `${s.stepNumber}. ${s.title} — ${s.description}`),
+          }))
         : [
-          {
-            title: "Systematic Academic Analysis Workflow",
-            summary: "Step-by-step method to solve university exam problems",
-            steps: [
-              "1. Given Identification — Extract known parameters and convert to SI units.",
-              "2. Governing Equation Selection — Choose formulas valid within boundary constraints.",
-              "3. Algebraic Derivation — Solve for unknowns symbolically before numerical substitution.",
-              "4. Dimensional Consistency Verification — Confirm final units match target physical quantity.",
-            ],
-          },
-        ],
+            {
+              title: "Systematic Academic Analysis Workflow",
+              summary: "Step-by-step method to solve university exam problems",
+              steps: [
+                "1. Given Identification — Extract known parameters and convert to SI units.",
+                "2. Governing Equation Selection — Choose formulas valid within boundary constraints.",
+                "3. Algebraic Derivation — Solve for unknowns symbolically before numerical substitution.",
+                "4. Dimensional Consistency Verification — Confirm final units match target physical quantity.",
+              ],
+            },
+          ],
     importantRelationships:
       notes.examFocusedKnowledge?.mustKnowRelationships &&
-        notes.examFocusedKnowledge.mustKnowRelationships.length > 0
+      notes.examFocusedKnowledge.mustKnowRelationships.length > 0
         ? notes.examFocusedKnowledge.mustKnowRelationships.map((r) => ({
-          relation: r,
-          impact: "Critical exam dependency",
-        }))
+            relation: r,
+            impact: "Critical exam dependency",
+          }))
         : [
-          {
-            relation: "Theoretical Invariant vs Practical Constraint",
-            impact:
-              "Physical real-world implementations always trade theoretical speed for reliability.",
-          },
-        ],
+            {
+              relation: "Theoretical Invariant vs Practical Constraint",
+              impact:
+                "Physical real-world implementations always trade theoretical speed for reliability.",
+            },
+          ],
     commonMistakes:
       notes.commonConfusions && notes.commonConfusions.length > 0
         ? notes.commonConfusions.map((c) => ({
-          misconception: `Confusing ${c.conceptA} with ${c.conceptB}`,
-          correctUnderstanding: `${c.keyDistinction}. Key mnemonic: ${c.mnemonicOrRule}`,
-        }))
+            misconception: `Confusing ${c.conceptA} with ${c.conceptB}`,
+            correctUnderstanding: `${c.keyDistinction}. Key mnemonic: ${c.mnemonicOrRule}`,
+          }))
         : [
-          {
-            misconception: "Assuming formulas apply without checking boundary constraints",
-            correctUnderstanding:
-              "All models have defined validity domains that must be verified first.",
-          },
-        ],
+            {
+              misconception: "Assuming formulas apply without checking boundary constraints",
+              correctUnderstanding:
+                "All models have defined validity domains that must be verified first.",
+            },
+          ],
     examReminders:
       notes.finalTakeaways && notes.finalTakeaways.length > 0
         ? notes.finalTakeaways
         : [
-          "Verify dimensional units and boundary constraints first.",
-          "Check whether assumptions of ideal conditions hold before applying short-cut formulas.",
-          "State explicit premises clearly in all free-response written questions.",
-        ],
+            "Verify dimensional units and boundary constraints first.",
+            "Check whether assumptions of ideal conditions hold before applying short-cut formulas.",
+            "State explicit premises clearly in all free-response written questions.",
+          ],
     estimatedReviewMinutes: 7,
   };
 }
@@ -7144,7 +7149,7 @@ function writeStudySets(sets: StudySet[]) {
 }
 
 export function subscribeStudySets(cb: () => void) {
-  if (typeof window === "undefined") return () => { };
+  if (typeof window === "undefined") return () => {};
   window.addEventListener("study-sets-change", cb);
   return () => window.removeEventListener("study-sets-change", cb);
 }
@@ -7360,9 +7365,9 @@ export function updateFlashcardMastery(
       flashcardsMastered: masteredCount,
       overallPct: Math.round(
         cardPct * 0.4 +
-        set.progress.quizAccuracyPct * 0.4 +
-        (set.progress.writtenTestsCompleted > 0 ? 10 : 0) +
-        (set.progress.fillBlanksCompleted > 0 ? 10 : 0),
+          set.progress.quizAccuracyPct * 0.4 +
+          (set.progress.writtenTestsCompleted > 0 ? 10 : 0) +
+          (set.progress.fillBlanksCompleted > 0 ? 10 : 0),
       ),
       lastStudiedMode: "flashcards",
     },
@@ -7470,7 +7475,7 @@ export function recordQuizAttempt(
   const cardPct =
     set.flashcards.length > 0
       ? (set.flashcards.filter((c) => c.mastery === "mastered").length / set.flashcards.length) *
-      100
+        100
       : 0;
 
   updateStudySet(setId, {
@@ -7481,9 +7486,9 @@ export function recordQuizAttempt(
       quizAccuracyPct: params.scorePct,
       overallPct: Math.round(
         cardPct * 0.4 +
-        params.scorePct * 0.4 +
-        (set.progress.writtenTestsCompleted > 0 ? 10 : 0) +
-        (set.progress.fillBlanksCompleted > 0 ? 10 : 0),
+          params.scorePct * 0.4 +
+          (set.progress.writtenTestsCompleted > 0 ? 10 : 0) +
+          (set.progress.fillBlanksCompleted > 0 ? 10 : 0),
       ),
       lastStudiedMode: "quiz",
     },
@@ -7523,7 +7528,7 @@ export function recordWrittenTestEvaluation(
   const cardPct =
     set.flashcards.length > 0
       ? (set.flashcards.filter((c) => c.mastery === "mastered").length / set.flashcards.length) *
-      100
+        100
       : 0;
 
   updateStudySet(setId, {
@@ -7534,9 +7539,9 @@ export function recordWrittenTestEvaluation(
       writtenTestsCompleted: completedCount,
       overallPct: Math.round(
         cardPct * 0.4 +
-        set.progress.quizAccuracyPct * 0.4 +
-        (completedCount > 0 ? 10 : 0) +
-        (set.progress.fillBlanksCompleted > 0 ? 10 : 0),
+          set.progress.quizAccuracyPct * 0.4 +
+          (completedCount > 0 ? 10 : 0) +
+          (set.progress.fillBlanksCompleted > 0 ? 10 : 0),
       ),
       lastStudiedMode: "written",
     },
@@ -7567,7 +7572,7 @@ export function recordFillBlankAttempt(
   const cardPct =
     set.flashcards.length > 0
       ? (set.flashcards.filter((c) => c.mastery === "mastered").length / set.flashcards.length) *
-      100
+        100
       : 0;
 
   updateStudySet(setId, {
@@ -7578,9 +7583,9 @@ export function recordFillBlankAttempt(
       fillBlanksCompleted: completedCount,
       overallPct: Math.round(
         cardPct * 0.4 +
-        set.progress.quizAccuracyPct * 0.4 +
-        (set.progress.writtenTestsCompleted > 0 ? 10 : 0) +
-        (completedCount > 0 ? 10 : 0),
+          set.progress.quizAccuracyPct * 0.4 +
+          (set.progress.writtenTestsCompleted > 0 ? 10 : 0) +
+          (completedCount > 0 ? 10 : 0),
       ),
       lastStudiedMode: "fillblanks",
     },
@@ -7702,7 +7707,10 @@ export function hydrateStudySetsFromServer(payload: {
   }
 
   if (payload.flashcardProgress?.length) {
-    const progressBySet = new Map<string, Map<string, (typeof payload.flashcardProgress)[number]>>();
+    const progressBySet = new Map<
+      string,
+      Map<string, (typeof payload.flashcardProgress)[number]>
+    >();
     for (const p of payload.flashcardProgress) {
       if (!progressBySet.has(p.studySetId)) progressBySet.set(p.studySetId, new Map());
       progressBySet.get(p.studySetId)!.set(p.cardId, p);

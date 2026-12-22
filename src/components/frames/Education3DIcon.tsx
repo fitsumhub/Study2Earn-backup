@@ -51,25 +51,52 @@ export function Education3DIcon({ theme, className, size = 32, ...props }: Educa
             </linearGradient>
           </defs>
           {/* Outer Beveled Medallion */}
-          <circle cx="32" cy="32" r="28" fill={`url(#${uid}-bg)`} stroke={`url(#${uid}-rim)`} strokeWidth="1.5" />
-          <circle cx="32" cy="32" r="25.5" fill="none" stroke="#22c55e" strokeWidth="0.75" strokeDasharray="2 3" opacity="0.6" />
+          <circle
+            cx="32"
+            cy="32"
+            r="28"
+            fill={`url(#${uid}-bg)`}
+            stroke={`url(#${uid}-rim)`}
+            strokeWidth="1.5"
+          />
+          <circle
+            cx="32"
+            cy="32"
+            r="25.5"
+            fill="none"
+            stroke="#22c55e"
+            strokeWidth="0.75"
+            strokeDasharray="2 3"
+            opacity="0.6"
+          />
           {/* Golden Quill Pen (Angled across) */}
           <path
             d="M44 14 C42 22 36 32 26 42 L24 46 L27 44 C34 36 42 28 46 16 C47 13 46 12 44 14 Z"
             fill={`url(#${uid}-quill)`}
           />
-          <line x1="44" y1="14" x2="25" y2="44" stroke="#854d0e" strokeWidth="0.75" strokeLinecap="round" />
-          {/* Sprouting Leaves of Growth */}
-          <path
-            d="M20 44 C20 34 26 28 34 26 C33 34 27 42 20 44 Z"
-            fill={`url(#${uid}-leaf)`}
+          <line
+            x1="44"
+            y1="14"
+            x2="25"
+            y2="44"
+            stroke="#854d0e"
+            strokeWidth="0.75"
+            strokeLinecap="round"
           />
+          {/* Sprouting Leaves of Growth */}
+          <path d="M20 44 C20 34 26 28 34 26 C33 34 27 42 20 44 Z" fill={`url(#${uid}-leaf)`} />
           <path
             d="M20 44 C15 38 15 30 22 26 C23 33 21 39 20 44 Z"
             fill={`url(#${uid}-leaf)`}
             opacity="0.85"
           />
-          <path d="M20 44 C24 38 28 32 32 27" fill="none" stroke="#bbf7d0" strokeWidth="1" strokeLinecap="round" />
+          <path
+            d="M20 44 C24 38 28 32 32 27"
+            fill="none"
+            stroke="#bbf7d0"
+            strokeWidth="1"
+            strokeLinecap="round"
+          />
           {/* Dewdrop Diamond Sparkle */}
           <circle cx="34" cy="26" r="1.5" fill="#ffffff" />
           <circle cx="44" cy="14" r="1.5" fill="#ffffff" />
@@ -99,14 +126,69 @@ export function Education3DIcon({ theme, className, size = 32, ...props }: Educa
             </linearGradient>
           </defs>
           {/* Outer Astrolabe Ring with Suspension Loop */}
-          <circle cx="32" cy="7" r="4.5" fill="none" stroke={`url(#${uid}-brass)`} strokeWidth="1.5" />
-          <circle cx="32" cy="35" r="24" fill="#090d16" stroke={`url(#${uid}-brass)`} strokeWidth="1.75" />
-          <circle cx="32" cy="35" r="21" fill="none" stroke="#38bdf8" strokeWidth="0.75" strokeDasharray="1.5 2.5" opacity="0.7" />
+          <circle
+            cx="32"
+            cy="7"
+            r="4.5"
+            fill="none"
+            stroke={`url(#${uid}-brass)`}
+            strokeWidth="1.5"
+          />
+          <circle
+            cx="32"
+            cy="35"
+            r="24"
+            fill="#090d16"
+            stroke={`url(#${uid}-brass)`}
+            strokeWidth="1.75"
+          />
+          <circle
+            cx="32"
+            cy="35"
+            r="21"
+            fill="none"
+            stroke="#38bdf8"
+            strokeWidth="0.75"
+            strokeDasharray="1.5 2.5"
+            opacity="0.7"
+          />
           {/* Cardinal Ticks */}
-          <line x1="32" y1="15" x2="32" y2="18" stroke={`url(#${uid}-brass)`} strokeWidth="1.5" strokeLinecap="round" />
-          <line x1="32" y1="52" x2="32" y2="55" stroke={`url(#${uid}-brass)`} strokeWidth="1.5" strokeLinecap="round" />
-          <line x1="12" y1="35" x2="15" y2="35" stroke={`url(#${uid}-brass)`} strokeWidth="1.5" strokeLinecap="round" />
-          <line x1="49" y1="35" x2="52" y2="35" stroke={`url(#${uid}-brass)`} strokeWidth="1.5" strokeLinecap="round" />
+          <line
+            x1="32"
+            y1="15"
+            x2="32"
+            y2="18"
+            stroke={`url(#${uid}-brass)`}
+            strokeWidth="1.5"
+            strokeLinecap="round"
+          />
+          <line
+            x1="32"
+            y1="52"
+            x2="32"
+            y2="55"
+            stroke={`url(#${uid}-brass)`}
+            strokeWidth="1.5"
+            strokeLinecap="round"
+          />
+          <line
+            x1="12"
+            y1="35"
+            x2="15"
+            y2="35"
+            stroke={`url(#${uid}-brass)`}
+            strokeWidth="1.5"
+            strokeLinecap="round"
+          />
+          <line
+            x1="49"
+            y1="35"
+            x2="52"
+            y2="35"
+            stroke={`url(#${uid}-brass)`}
+            strokeWidth="1.5"
+            strokeLinecap="round"
+          />
           {/* 8-Point Compass Star */}
           {/* Diagonal minor points */}
           <polygon points="32,35 30,28 32,23 34,28" fill="#ca8a04" opacity="0.6" />
@@ -120,7 +202,14 @@ export function Education3DIcon({ theme, className, size = 32, ...props }: Educa
           <polygon points="32,53 36,35 32,37" fill="#fde047" />
           <polygon points="32,53 28,35 32,37" fill="#ca8a04" />
           {/* Central Jeweled Pivot */}
-          <circle cx="32" cy="35" r="4.5" fill="#0f172a" stroke={`url(#${uid}-brass)`} strokeWidth="1.5" />
+          <circle
+            cx="32"
+            cy="35"
+            r="4.5"
+            fill="#0f172a"
+            stroke={`url(#${uid}-brass)`}
+            strokeWidth="1.5"
+          />
           <circle cx="32" cy="35" r="2" fill="#ffffff" />
         </svg>
       );
@@ -164,20 +253,25 @@ export function Education3DIcon({ theme, className, size = 32, ...props }: Educa
             opacity="0.5"
           />
           {/* Speed Chevrons */}
-          <path d="M18 24 L24 28 L18 32" fill="none" stroke="#c084fc" strokeWidth="1.2" strokeLinecap="round" />
-          <path d="M46 32 L40 36 L46 40" fill="none" stroke="#c084fc" strokeWidth="1.2" strokeLinecap="round" />
+          <path
+            d="M18 24 L24 28 L18 32"
+            fill="none"
+            stroke="#c084fc"
+            strokeWidth="1.2"
+            strokeLinecap="round"
+          />
+          <path
+            d="M46 32 L40 36 L46 40"
+            fill="none"
+            stroke="#c084fc"
+            strokeWidth="1.2"
+            strokeLinecap="round"
+          />
           {/* Precision 3D Chiseled Lightning Bolt */}
           {/* Light-facing facet */}
-          <polygon
-            points="34,13 22,33 32,33 26,51 44,27 34,27"
-            fill={`url(#${uid}-bolt)`}
-          />
+          <polygon points="34,13 22,33 32,33 26,51 44,27 34,27" fill={`url(#${uid}-bolt)`} />
           {/* Shadow facet for high-end dimensional cut */}
-          <polygon
-            points="34,13 32,33 26,51 33,33"
-            fill="#a16207"
-            opacity="0.45"
-          />
+          <polygon points="34,13 32,33 26,51 33,33" fill="#a16207" opacity="0.45" />
           {/* Specular high glints */}
           <circle cx="34" cy="14" r="1.5" fill="#ffffff" />
           <circle cx="44" cy="27" r="1.5" fill="#ffffff" />
@@ -255,7 +349,15 @@ export function Education3DIcon({ theme, className, size = 32, ...props }: Educa
             strokeLinecap="round"
           />
           <circle cx="44" cy="38" r="2" fill={`url(#${uid}-gold)`} />
-          <line x1="44" y1="39" x2="44" y2="43" stroke={`url(#${uid}-gold)`} strokeWidth="1.5" strokeLinecap="round" />
+          <line
+            x1="44"
+            y1="39"
+            x2="44"
+            y2="43"
+            stroke={`url(#${uid}-gold)`}
+            strokeWidth="1.5"
+            strokeLinecap="round"
+          />
         </svg>
       );
 
@@ -296,20 +398,78 @@ export function Education3DIcon({ theme, className, size = 32, ...props }: Educa
               strokeWidth="1.5"
             />
             {/* Curled roll ends */}
-            <ellipse cx="12" cy="32" rx="2.5" ry="9" fill="#fde68a" stroke="#b45309" strokeWidth="1.2" />
-            <ellipse cx="52" cy="32" rx="2.5" ry="9" fill="#fef3c7" stroke="#b45309" strokeWidth="1.2" />
+            <ellipse
+              cx="12"
+              cy="32"
+              rx="2.5"
+              ry="9"
+              fill="#fde68a"
+              stroke="#b45309"
+              strokeWidth="1.2"
+            />
+            <ellipse
+              cx="52"
+              cy="32"
+              rx="2.5"
+              ry="9"
+              fill="#fef3c7"
+              stroke="#b45309"
+              strokeWidth="1.2"
+            />
             {/* Text calligraphy lines */}
-            <line x1="18" y1="28" x2="28" y2="28" stroke="#ca8a04" strokeWidth="1" strokeLinecap="round" opacity="0.6" />
-            <line x1="18" y1="32" x2="26" y2="32" stroke="#ca8a04" strokeWidth="1" strokeLinecap="round" opacity="0.6" />
-            <line x1="18" y1="36" x2="30" y2="36" stroke="#ca8a04" strokeWidth="1" strokeLinecap="round" opacity="0.6" />
+            <line
+              x1="18"
+              y1="28"
+              x2="28"
+              y2="28"
+              stroke="#ca8a04"
+              strokeWidth="1"
+              strokeLinecap="round"
+              opacity="0.6"
+            />
+            <line
+              x1="18"
+              y1="32"
+              x2="26"
+              y2="32"
+              stroke="#ca8a04"
+              strokeWidth="1"
+              strokeLinecap="round"
+              opacity="0.6"
+            />
+            <line
+              x1="18"
+              y1="36"
+              x2="30"
+              y2="36"
+              stroke="#ca8a04"
+              strokeWidth="1"
+              strokeLinecap="round"
+              opacity="0.6"
+            />
             {/* Ribbon wrapping */}
             <rect x="33" y="22" width="6" height="20" fill="#dc2626" />
           </g>
           {/* Hanging Ribbon Tails */}
           <path d="M34 38 L30 52 L36 48 L40 54 L38 38 Z" fill="#b91c1c" />
           {/* Scalloped Imperial Wax Seal */}
-          <circle cx="36" cy="36" r="9" fill={`url(#${uid}-wax)`} stroke="#fecaca" strokeWidth="0.75" />
-          <circle cx="36" cy="36" r="7.5" fill="none" stroke="#7f1d1d" strokeWidth="0.75" strokeDasharray="1.5 1.5" />
+          <circle
+            cx="36"
+            cy="36"
+            r="9"
+            fill={`url(#${uid}-wax)`}
+            stroke="#fecaca"
+            strokeWidth="0.75"
+          />
+          <circle
+            cx="36"
+            cy="36"
+            r="7.5"
+            fill="none"
+            stroke="#7f1d1d"
+            strokeWidth="0.75"
+            strokeDasharray="1.5 1.5"
+          />
           {/* Embossed Gold Star in Seal */}
           <polygon
             points="36,31 37.5,34.5 41,34.5 38,36.5 39.2,40 36,38 32.8,40 34,36.5 31,34.5 34.5,34.5"
@@ -343,8 +503,18 @@ export function Education3DIcon({ theme, className, size = 32, ...props }: Educa
           </defs>
           {/* Book Chassis (Three-Quarter Isometric Tilt) */}
           {/* Page Edge Ingot */}
-          <path d="M22 51 L50 51 L52 48 L24 48 Z" fill="#fef3c7" stroke="#b45309" strokeWidth="0.75" />
-          <path d="M50 16 L50 49 L52 47 L52 14 Z" fill="#fef08a" stroke="#b45309" strokeWidth="0.75" />
+          <path
+            d="M22 51 L50 51 L52 48 L24 48 Z"
+            fill="#fef3c7"
+            stroke="#b45309"
+            strokeWidth="0.75"
+          />
+          <path
+            d="M50 16 L50 49 L52 47 L52 14 Z"
+            fill="#fef08a"
+            stroke="#b45309"
+            strokeWidth="0.75"
+          />
           {/* Leather Front Cover */}
           <rect
             x="14"
@@ -357,7 +527,16 @@ export function Education3DIcon({ theme, className, size = 32, ...props }: Educa
             strokeWidth="1.5"
           />
           {/* Raised Spine Band */}
-          <rect x="14" y="12" width="6" height="40" rx="1" fill="#2e1065" stroke={`url(#${uid}-brass)`} strokeWidth="1" />
+          <rect
+            x="14"
+            y="12"
+            width="6"
+            height="40"
+            rx="1"
+            fill="#2e1065"
+            stroke={`url(#${uid}-brass)`}
+            strokeWidth="1"
+          />
           <line x1="14" y1="20" x2="20" y2="20" stroke="#fde047" strokeWidth="1" />
           <line x1="14" y1="32" x2="20" y2="32" stroke="#fde047" strokeWidth="1" />
           <line x1="14" y1="44" x2="20" y2="44" stroke="#fde047" strokeWidth="1" />
@@ -365,7 +544,14 @@ export function Education3DIcon({ theme, className, size = 32, ...props }: Educa
           <polygon points="44,12 50,12 50,18" fill={`url(#${uid}-brass)`} />
           <polygon points="44,52 50,52 50,46" fill={`url(#${uid}-brass)`} />
           {/* Embossed Celestial Solar Rune */}
-          <circle cx="34" cy="32" r="8" fill="#090d16" stroke={`url(#${uid}-brass)`} strokeWidth="1.25" />
+          <circle
+            cx="34"
+            cy="32"
+            r="8"
+            fill="#090d16"
+            stroke={`url(#${uid}-brass)`}
+            strokeWidth="1.25"
+          />
           <polygon
             points="34,26 35.5,30 39.5,30 36.5,32.5 37.5,36.5 34,34 30.5,36.5 31.5,32.5 28.5,30 32.5,30"
             fill="#facc15"
@@ -462,14 +648,78 @@ export function Education3DIcon({ theme, className, size = 32, ...props }: Educa
           </defs>
           {/* Radiant Geometric Sunburst Aura */}
           <g opacity="0.6">
-            <line x1="32" y1="6" x2="32" y2="12" stroke="#38bdf8" strokeWidth="1.5" strokeLinecap="round" />
-            <line x1="32" y1="52" x2="32" y2="58" stroke="#38bdf8" strokeWidth="1.5" strokeLinecap="round" />
-            <line x1="6" y1="32" x2="12" y2="32" stroke="#38bdf8" strokeWidth="1.5" strokeLinecap="round" />
-            <line x1="52" y1="32" x2="58" y2="32" stroke="#38bdf8" strokeWidth="1.5" strokeLinecap="round" />
-            <line x1="14" y1="14" x2="19" y2="19" stroke="#38bdf8" strokeWidth="1" strokeLinecap="round" />
-            <line x1="45" y1="45" x2="50" y2="50" stroke="#38bdf8" strokeWidth="1" strokeLinecap="round" />
-            <line x1="50" y1="14" x2="45" y2="19" stroke="#38bdf8" strokeWidth="1" strokeLinecap="round" />
-            <line x1="14" y1="50" x2="19" y2="45" stroke="#38bdf8" strokeWidth="1" strokeLinecap="round" />
+            <line
+              x1="32"
+              y1="6"
+              x2="32"
+              y2="12"
+              stroke="#38bdf8"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            />
+            <line
+              x1="32"
+              y1="52"
+              x2="32"
+              y2="58"
+              stroke="#38bdf8"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            />
+            <line
+              x1="6"
+              y1="32"
+              x2="12"
+              y2="32"
+              stroke="#38bdf8"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            />
+            <line
+              x1="52"
+              y1="32"
+              x2="58"
+              y2="32"
+              stroke="#38bdf8"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            />
+            <line
+              x1="14"
+              y1="14"
+              x2="19"
+              y2="19"
+              stroke="#38bdf8"
+              strokeWidth="1"
+              strokeLinecap="round"
+            />
+            <line
+              x1="45"
+              y1="45"
+              x2="50"
+              y2="50"
+              stroke="#38bdf8"
+              strokeWidth="1"
+              strokeLinecap="round"
+            />
+            <line
+              x1="50"
+              y1="14"
+              x2="45"
+              y2="19"
+              stroke="#38bdf8"
+              strokeWidth="1"
+              strokeLinecap="round"
+            />
+            <line
+              x1="14"
+              y1="50"
+              x2="19"
+              y2="45"
+              stroke="#38bdf8"
+              strokeWidth="1"
+              strokeLinecap="round"
+            />
           </g>
           {/* Cap Skull Under-ring */}
           <path
@@ -488,7 +738,14 @@ export function Education3DIcon({ theme, className, size = 32, ...props }: Educa
           {/* Beveled Facet Split */}
           <polygon points="32,15 56,26 32,26" fill="#ffffff" opacity="0.4" />
           {/* Radiant Cyan Core Jewel */}
-          <circle cx="32" cy="26" r="3.5" fill={`url(#${uid}-cyan)`} stroke="#ffffff" strokeWidth="0.8" />
+          <circle
+            cx="32"
+            cy="26"
+            r="3.5"
+            fill={`url(#${uid}-cyan)`}
+            stroke="#ffffff"
+            strokeWidth="0.8"
+          />
           {/* Golden Bullion Tassel */}
           <path
             d="M32 26 C40 27 48 32 48 42"
@@ -549,19 +806,20 @@ export function Education3DIcon({ theme, className, size = 32, ...props }: Educa
           />
           {/* Swept Phoenix Wings */}
           {/* Left wing feathers */}
-          <path
-            d="M32 36 C22 30 12 20 6 12 C14 16 24 24 32 32 Z"
-            fill={`url(#${uid}-sun)`}
-          />
+          <path d="M32 36 C22 30 12 20 6 12 C14 16 24 24 32 32 Z" fill={`url(#${uid}-sun)`} />
           {/* Right wing feathers */}
-          <path
-            d="M32 36 C42 30 52 20 58 12 C50 16 40 24 32 32 Z"
-            fill={`url(#${uid}-sun)`}
-          />
+          <path d="M32 36 C42 30 52 20 58 12 C50 16 40 24 32 32 Z" fill={`url(#${uid}-sun)`} />
           {/* Tri-Plume Solar Tail */}
           <path d="M32 38 L30 56 L32 52 L34 56 Z" fill={`url(#${uid}-sun)`} />
           {/* Central Solar Core & Crown Crest */}
-          <circle cx="32" cy="32" r="9" fill="#0f172a" stroke={`url(#${uid}-sun)`} strokeWidth="1.5" />
+          <circle
+            cx="32"
+            cy="32"
+            r="9"
+            fill="#0f172a"
+            stroke={`url(#${uid}-sun)`}
+            strokeWidth="1.5"
+          />
           {/* 8-Point Cosmic Star at Core */}
           <polygon
             points="32,25 33.5,30 39,32 33.5,34 32,39 30.5,34 25,32 30.5,30"
@@ -655,10 +913,34 @@ export function Education3DIcon({ theme, className, size = 32, ...props }: Educa
             </linearGradient>
           </defs>
           {/* Crossed Dueling Rapier (Diagonal 1) */}
-          <line x1="14" y1="50" x2="50" y2="14" stroke={`url(#${uid}-steel)`} strokeWidth="3" strokeLinecap="round" />
-          <line x1="14" y1="50" x2="50" y2="14" stroke="#ffffff" strokeWidth="1" strokeLinecap="round" />
+          <line
+            x1="14"
+            y1="50"
+            x2="50"
+            y2="14"
+            stroke={`url(#${uid}-steel)`}
+            strokeWidth="3"
+            strokeLinecap="round"
+          />
+          <line
+            x1="14"
+            y1="50"
+            x2="50"
+            y2="14"
+            stroke="#ffffff"
+            strokeWidth="1"
+            strokeLinecap="round"
+          />
           {/* Rapier Crossguard & Pommel */}
-          <line x1="11" y1="45" x2="19" y2="53" stroke={`url(#${uid}-gold)`} strokeWidth="2.5" strokeLinecap="round" />
+          <line
+            x1="11"
+            y1="45"
+            x2="19"
+            y2="53"
+            stroke={`url(#${uid}-gold)`}
+            strokeWidth="2.5"
+            strokeLinecap="round"
+          />
           <circle cx="12" cy="52" r="2.5" fill={`url(#${uid}-gold)`} />
           {/* Crossed Golden Quill Pen (Diagonal 2) */}
           <path
@@ -667,7 +949,14 @@ export function Education3DIcon({ theme, className, size = 32, ...props }: Educa
           />
           <line x1="14" y1="14" x2="48" y2="48" stroke="#78350f" strokeWidth="0.75" />
           {/* Central Emerald Honor Seal */}
-          <circle cx="32" cy="32" r="8" fill="#047857" stroke={`url(#${uid}-gold)`} strokeWidth="1.5" />
+          <circle
+            cx="32"
+            cy="32"
+            r="8"
+            fill="#047857"
+            stroke={`url(#${uid}-gold)`}
+            strokeWidth="1.5"
+          />
           <circle cx="32" cy="32" r="6" fill="#065f46" />
           <polygon
             points="32,27 33.5,30.5 37,30.5 34,32.5 35.2,36 32,34 28.8,36 30,32.5 27,30.5 30.5,30.5"
@@ -719,10 +1008,42 @@ export function Education3DIcon({ theme, className, size = 32, ...props }: Educa
           <polygon points="32,32 39,26 42,44 32,52" fill="#1d4ed8" opacity="0.5" />
           <polygon points="32,32 25,26 22,44 32,52" fill="#1e40af" opacity="0.5" />
           {/* Primary Gleam Rays */}
-          <line x1="32" y1="2" x2="32" y2="7" stroke="#ffffff" strokeWidth="1.5" strokeLinecap="round" />
-          <line x1="32" y1="57" x2="32" y2="62" stroke="#ffffff" strokeWidth="1.5" strokeLinecap="round" />
-          <line x1="2" y1="32" x2="7" y2="32" stroke="#ffffff" strokeWidth="1.5" strokeLinecap="round" />
-          <line x1="57" y1="32" x2="62" y2="32" stroke="#ffffff" strokeWidth="1.5" strokeLinecap="round" />
+          <line
+            x1="32"
+            y1="2"
+            x2="32"
+            y2="7"
+            stroke="#ffffff"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+          />
+          <line
+            x1="32"
+            y1="57"
+            x2="32"
+            y2="62"
+            stroke="#ffffff"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+          />
+          <line
+            x1="2"
+            y1="32"
+            x2="7"
+            y2="32"
+            stroke="#ffffff"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+          />
+          <line
+            x1="57"
+            y1="32"
+            x2="62"
+            y2="32"
+            stroke="#ffffff"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+          />
           <circle cx="32" cy="18" r="1.5" fill="#ffffff" />
         </svg>
       );
@@ -788,7 +1109,14 @@ export function Education3DIcon({ theme, className, size = 32, ...props }: Educa
           <circle cx="51" cy="43" r="2" fill="#f0abfc" />
           <circle cx="32" cy="7" r="2" fill="#ffffff" />
           {/* Stylized Cerebral Cortex Core */}
-          <circle cx="32" cy="32" r="13" fill="#0f172a" stroke={`url(#${uid}-neon)`} strokeWidth="1.5" />
+          <circle
+            cx="32"
+            cy="32"
+            r="13"
+            fill="#0f172a"
+            stroke={`url(#${uid}-neon)`}
+            strokeWidth="1.5"
+          />
           {/* Synaptic Pathway Lines */}
           <path
             d="M26 30 Q28 26 32 26 Q36 26 38 30 M26 34 Q28 38 32 38 Q36 38 38 34"
@@ -797,7 +1125,15 @@ export function Education3DIcon({ theme, className, size = 32, ...props }: Educa
             strokeWidth="1.25"
             strokeLinecap="round"
           />
-          <line x1="32" y1="26" x2="32" y2="38" stroke="#ffffff" strokeWidth="1" strokeLinecap="round" />
+          <line
+            x1="32"
+            y1="26"
+            x2="32"
+            y2="38"
+            stroke="#ffffff"
+            strokeWidth="1"
+            strokeLinecap="round"
+          />
           <circle cx="28" cy="30" r="1.5" fill="#ffffff" />
           <circle cx="36" cy="30" r="1.5" fill="#ffffff" />
           <circle cx="32" cy="32" r="2" fill="#38bdf8" />
@@ -844,7 +1180,15 @@ export function Education3DIcon({ theme, className, size = 32, ...props }: Educa
             stroke="#451a03"
             strokeWidth="1.25"
           />
-          <ellipse cx="32" cy="36" rx="10" ry="2.5" fill="#451a03" stroke="#fde047" strokeWidth="0.75" />
+          <ellipse
+            cx="32"
+            cy="36"
+            rx="10"
+            ry="2.5"
+            fill="#451a03"
+            stroke="#fde047"
+            strokeWidth="0.75"
+          />
           {/* Stylized Eternal Flame (Dual-Tier) */}
           {/* Outer Solar Plume */}
           <path
@@ -907,10 +1251,36 @@ export function Education3DIcon({ theme, className, size = 32, ...props }: Educa
           {/* Specular Left Gleam on Chalice */}
           <path d="M23 16 L25 33 C26 35 28 36 29 37 L27 16 Z" fill="#ffffff" opacity="0.3" />
           {/* Stem & Node */}
-          <rect x="29" y="38" width="6" height="10" fill={`url(#${uid}-gold)`} stroke="#78350f" strokeWidth="1" />
+          <rect
+            x="29"
+            y="38"
+            width="6"
+            height="10"
+            fill={`url(#${uid}-gold)`}
+            stroke="#78350f"
+            strokeWidth="1"
+          />
           {/* Two-Tier Plinth Pedestal */}
-          <rect x="24" y="48" width="16" height="4" rx="1" fill={`url(#${uid}-gold)`} stroke="#78350f" strokeWidth="1" />
-          <rect x="18" y="52" width="28" height="6" rx="2" fill="#0f172a" stroke={`url(#${uid}-gold)`} strokeWidth="1.25" />
+          <rect
+            x="24"
+            y="48"
+            width="16"
+            height="4"
+            rx="1"
+            fill={`url(#${uid}-gold)`}
+            stroke="#78350f"
+            strokeWidth="1"
+          />
+          <rect
+            x="18"
+            y="52"
+            width="28"
+            height="6"
+            rx="2"
+            fill="#0f172a"
+            stroke={`url(#${uid}-gold)`}
+            strokeWidth="1.25"
+          />
           {/* Embossed Star on Cup Belly */}
           <polygon
             points="32,20 33.5,24 37.5,24 34.5,26.5 35.5,30.5 32,28 28.5,30.5 29.5,26.5 26.5,24 30.5,24"
@@ -966,13 +1336,25 @@ export function Education3DIcon({ theme, className, size = 32, ...props }: Educa
           <path d="M46 22 C50 20 49 14 43 15 C42 19 42 21 46 22 Z" fill={`url(#${uid}-gold)`} />
           <path d="M41 15 C43 11 39 8 36 11 C36 14 38 16 41 15 Z" fill={`url(#${uid}-gold)`} />
           {/* Central Imperial Star Jewel */}
-          <circle cx="32" cy="32" r="8" fill="#0f172a" stroke={`url(#${uid}-gold)`} strokeWidth="1.5" />
+          <circle
+            cx="32"
+            cy="32"
+            r="8"
+            fill="#0f172a"
+            stroke={`url(#${uid}-gold)`}
+            strokeWidth="1.5"
+          />
           <polygon
             points="32,26 33.5,29.5 37.5,29.5 34.5,32 35.8,36 32,33.5 28.2,36 29.5,32 26.5,29.5 30.5,29.5"
             fill="#facc15"
           />
           {/* Tied Ceremonial Base Ribbon */}
-          <path d="M25 48 Q32 54 39 48 L42 56 L32 51 L22 56 Z" fill={`url(#${uid}-gold)`} stroke="#78350f" strokeWidth="0.75" />
+          <path
+            d="M25 48 Q32 54 39 48 L42 56 L32 51 L22 56 Z"
+            fill={`url(#${uid}-gold)`}
+            stroke="#78350f"
+            strokeWidth="0.75"
+          />
         </svg>
       );
   }

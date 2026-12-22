@@ -18,7 +18,14 @@ import {
   Video,
   Zap,
 } from "lucide-react";
-import React, { useState, useRef, useEffect, type ChangeEvent, type DragEvent, type RefObject } from "react";
+import React, {
+  useState,
+  useRef,
+  useEffect,
+  type ChangeEvent,
+  type DragEvent,
+  type RefObject,
+} from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import type { LibraryBook } from "@/lib/mock-data";
@@ -66,7 +73,9 @@ export function UploadMaterial({
   const [pastedText, setPastedText] = useState("");
   const [youtubeUrl, setYoutubeUrl] = useState("");
   const [bookSearch, setBookSearch] = useState("");
-  const [selectedDifficulty, setSelectedDifficulty] = useState<"standard" | "conceptual" | "exit-exam">("standard");
+  const [selectedDifficulty, setSelectedDifficulty] = useState<
+    "standard" | "conceptual" | "exit-exam"
+  >("standard");
 
   // Voice recording state
   const [isRecording, setIsRecording] = useState(false);
@@ -96,7 +105,9 @@ export function UploadMaterial({
         setRecordingDuration((prev) => prev + 1);
       }, 1000);
     } catch {
-      toast.error("Microphone access denied or unavailable. You can also upload an audio file instead.");
+      toast.error(
+        "Microphone access denied or unavailable. You can also upload an audio file instead.",
+      );
     }
   };
 
@@ -107,7 +118,9 @@ export function UploadMaterial({
       mediaRecorderRef.current.stream.getTracks().forEach((t) => t.stop());
     }
     setIsRecording(false);
-    toast.success(`Lecture audio recorded (${recordingDuration}s). Processing voice lecture notes...`);
+    toast.success(
+      `Lecture audio recorded (${recordingDuration}s). Processing voice lecture notes...`,
+    );
     onTextSubmit(
       `Audio Lecture Recording (${recordingDuration} seconds)\n\nKey discussion points covered:\n- Primary lecture topic definitions and core laws of motion\n- Experimental kinematics formulas and vector decomposition\n- Conservation principles and Ethiopian University exit exam preparation advice.`,
     );
@@ -252,7 +265,11 @@ export function UploadMaterial({
                 {dragOver ? "Drop your file here" : "Drag & drop your study material"}
               </h3>
               <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-                or <span className="font-semibold text-brand-navy dark:text-brand-gold underline decoration-brand-gold underline-offset-4">browse files</span> from your computer
+                or{" "}
+                <span className="font-semibold text-brand-navy dark:text-brand-gold underline decoration-brand-gold underline-offset-4">
+                  browse files
+                </span>{" "}
+                from your computer
               </p>
 
               {/* File types */}
@@ -348,7 +365,8 @@ export function UploadMaterial({
                   Generate from YouTube Video Lecture
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Paste any YouTube tutorial or lecture link to extract concepts & generate study tools
+                  Paste any YouTube tutorial or lecture link to extract concepts & generate study
+                  tools
                 </p>
               </div>
 
@@ -366,7 +384,8 @@ export function UploadMaterial({
                 </div>
 
                 <div className="rounded-xl border border-slate-100 bg-slate-50 p-3 text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-950">
-                  💡 <strong>Tip:</strong> Works with full Ethiopian university YouTube lecture recordings, crash courses, and lab demos.
+                  💡 <strong>Tip:</strong> Works with full Ethiopian university YouTube lecture
+                  recordings, crash courses, and lab demos.
                 </div>
 
                 <div className="flex justify-end">
@@ -394,7 +413,8 @@ export function UploadMaterial({
                   Record Live Lecture Audio
                 </h3>
                 <p className="mt-1 text-xs text-slate-500 max-w-md mx-auto dark:text-slate-400">
-                  Record your professor's lecture or study group review to automatically generate study materials.
+                  Record your professor's lecture or study group review to automatically generate
+                  study materials.
                 </p>
               </div>
 
@@ -475,7 +495,9 @@ export function UploadMaterial({
                       <p className="font-serif font-bold text-xs text-brand-navy dark:text-white truncate">
                         {book.name}
                       </p>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400">{book.category}</p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {book.category}
+                      </p>
                       <div className="mt-2 flex items-center gap-1.5">
                         <button
                           type="button"
@@ -531,7 +553,8 @@ export function UploadMaterial({
               </span>
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-              Upload any lecture PDF, PowerPoint, or text above to synthesize 3D flashcards, practice quizzes, and executive notes.
+              Upload any lecture PDF, PowerPoint, or text above to synthesize 3D flashcards,
+              practice quizzes, and executive notes.
             </p>
           </div>
         </div>
@@ -564,7 +587,9 @@ export function UploadMaterial({
         </div>
 
         <div>
-          <p className="font-serif font-bold text-brand-navy dark:text-white">Target Exam Difficulty</p>
+          <p className="font-serif font-bold text-brand-navy dark:text-white">
+            Target Exam Difficulty
+          </p>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Calibrate questions for your exam level
           </p>
@@ -596,4 +621,3 @@ export function UploadMaterial({
     </div>
   );
 }
-

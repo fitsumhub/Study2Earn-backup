@@ -1,7 +1,12 @@
 import { useEffect, useRef } from "react";
 
 import { usePlatformSession } from "@/hooks/use-platform-session";
-import { SERVER_SESSION_EVENT, endMirroredSession, mirrorToLegacy, wasMirrored } from "@/lib/platform/legacy-bridge";
+import {
+  SERVER_SESSION_EVENT,
+  endMirroredSession,
+  mirrorToLegacy,
+  wasMirrored,
+} from "@/lib/platform/legacy-bridge";
 
 /**
  * Renders nothing. Keeps the header's browser-side session in step with the real (server) one:

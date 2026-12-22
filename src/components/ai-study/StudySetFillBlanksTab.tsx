@@ -82,7 +82,9 @@ export function StudySetFillBlanksTab({
           fillBlanks: [...studySet.fillBlanks, ...newBlanks],
         });
         onStudySetUpdated?.();
-        toast.success(`Generated ${newBlanks.length} fill-in-the-blank exercises with Google Gemini!`);
+        toast.success(
+          `Generated ${newBlanks.length} fill-in-the-blank exercises with Google Gemini!`,
+        );
       }
     } catch (err) {
       console.error(err);
@@ -138,16 +140,18 @@ export function StudySetFillBlanksTab({
     if (!userInput.trim()) return;
 
     const normalize = (s: string) =>
-      s.trim().toLowerCase().replace(/^[.,;:!?"'"`]+|[.,;:!?"'"`]+$/g, "").replace(/\s+/g, " ");
+      s
+        .trim()
+        .toLowerCase()
+        .replace(/^[.,;:!?"'"`]+|[.,;:!?"'"`]+$/g, "")
+        .replace(/\s+/g, " ");
 
     const cleanInput = normalize(userInput);
     const cleanTarget = normalize(currentB.blankAnswer);
 
     let matched = cleanInput === cleanTarget;
     if (!matched && currentB.acceptedAlternatives) {
-      matched = currentB.acceptedAlternatives.some(
-        (alt) => normalize(alt) === cleanInput,
-      );
+      matched = currentB.acceptedAlternatives.some((alt) => normalize(alt) === cleanInput);
     }
 
     setIsCorrect(matched);

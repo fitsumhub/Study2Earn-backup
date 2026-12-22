@@ -7,7 +7,8 @@ import { createHash } from "node:crypto";
 import type { Ctx } from "../auth/ctx.server";
 import { q1, run } from "../db/client.server";
 
-const BOT_RE = /bot|crawl|spider|slurp|preview|facebookexternalhit|embedly|headless|lighthouse|pagespeed|monitor|uptime|curl|wget|python-requests/i;
+const BOT_RE =
+  /bot|crawl|spider|slurp|preview|facebookexternalhit|embedly|headless|lighthouse|pagespeed|monitor|uptime|curl|wget|python-requests/i;
 
 export function isBot(ua: string | null | undefined): boolean {
   return !!ua && BOT_RE.test(ua);
@@ -21,7 +22,10 @@ export function deviceFromUa(ua: string | null): "mobile" | "tablet" | "desktop"
 }
 
 export function visitorKey(ctx: Ctx, hint?: string | null): string {
-  return createHash("sha256").update(`${ctx.user?.id ?? hint ?? ctx.ipHash}|${ctx.ipHash}`).digest("hex").slice(0, 24);
+  return createHash("sha256")
+    .update(`${ctx.user?.id ?? hint ?? ctx.ipHash}|${ctx.ipHash}`)
+    .digest("hex")
+    .slice(0, 24);
 }
 
 export function referrerHost(referrer: string | null | undefined): string | null {
@@ -39,7 +43,14 @@ export function referrerHost(referrer: string | null | undefined): string | null
  */
 export async function recordPageView(
   ctx: Ctx,
-  view: { entityType: "article" | "exam"; entityId: string; path: string; visitor?: string | null; referrer?: string | null; lang?: string | null },
+  view: {
+    entityType: "article" | "exam";
+    entityId: string;
+    path: string;
+    visitor?: string | null;
+    referrer?: string | null;
+    lang?: string | null;
+  },
 ): Promise<boolean> {
   if (isBot(ctx.userAgent)) return false;
   const visitor = visitorKey(ctx, view.visitor);
@@ -50,7 +61,16 @@ export async function recordPageView(
   if (dupe) return false;
   await run(
     `insert into page_views (path, entity_type, entity_id, session_id, user_id, referrer_host, device, lang) values ($1, $2, $3, $4, $5, $6, $7, $8)`,
-    [view.path, view.entityType, view.entityId, visitor, ctx.user?.id ?? null, referrerHost(view.referrer), deviceFromUa(ctx.userAgent), view.lang === "am" ? "am" : "en"],
+    [
+      view.path,
+      view.entityType,
+      view.entityId,
+      visitor,
+      ctx.user?.id ?? null,
+      referrerHost(view.referrer),
+      deviceFromUa(ctx.userAgent),
+      view.lang === "am" ? "am" : "en",
+    ],
   );
   return true;
 }

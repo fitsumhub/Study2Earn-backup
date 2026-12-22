@@ -4,9 +4,12 @@ import { z } from "zod";
 import { getServerConfig } from "../config.server";
 // Admin-persisted API config — keys saved via admin UI are read from here
 // so they work server-side without requiring .env edits.
-import { resolveApiKey as resolveAdminKey, resolveModel as resolveAdminModel, resolveBaseUrl as resolveAdminBaseUrl } from "../admin-api-config.server";
+import {
+  resolveApiKey as resolveAdminKey,
+  resolveModel as resolveAdminModel,
+  resolveBaseUrl as resolveAdminBaseUrl,
+} from "../admin-api-config.server";
 import { callerBaseUrl, resolveAiCallParams } from "../ai-call-params.server";
-
 
 // Callers get a discriminated { ok } result and are expected to fall back to
 // the local simulated question pools whenever ok is false, for any reason
@@ -29,14 +32,7 @@ async function requireAiSession(costTokens = 0) {
   return user;
 }
 
-const AI_STUDY_PROVIDERS = [
-  "openai",
-  "anthropic",
-  "deepseek",
-  "groq",
-  "gemini",
-  "custom",
-] as const;
+const AI_STUDY_PROVIDERS = ["openai", "anthropic", "deepseek", "groq", "gemini", "custom"] as const;
 
 export const getAiStudyStatus = createServerFn({ method: "POST" }).handler(async () => {
   const { getRequest } = await import("@tanstack/react-start/server");
@@ -50,7 +46,8 @@ export const getAiStudyStatus = createServerFn({ method: "POST" }).handler(async
     authenticated: Boolean(ctx.user),
     aiEnabled: enabled,
     openai: enabled && (Boolean(config.openaiApiKey) || Boolean(resolveAdminKey("openai"))),
-    anthropic: enabled && (Boolean(config.anthropicApiKey) || Boolean(resolveAdminKey("anthropic"))),
+    anthropic:
+      enabled && (Boolean(config.anthropicApiKey) || Boolean(resolveAdminKey("anthropic"))),
     deepseek: enabled && (Boolean(config.deepseekApiKey) || Boolean(resolveAdminKey("deepseek"))),
     groq: enabled && (Boolean(config.groqApiKey) || Boolean(resolveAdminKey("groq"))),
     gemini: enabled && (Boolean(config.geminiApiKey) || Boolean(resolveAdminKey("gemini"))),
@@ -126,7 +123,6 @@ export const testAiConnection = createServerFn({ method: "POST" })
     });
   });
 
-
 export const generateStudyPack = createServerFn({ method: "POST" })
   .validator(
     z.object({
@@ -149,7 +145,11 @@ export const generateStudyPack = createServerFn({ method: "POST" })
     const { getAiStudyPolicy } = await import("../../server/services/ai-study.server");
     const policy = await getAiStudyPolicy().catch(() => null);
     if (policy && !policy.aiEnabled && !data.apiKey?.trim()) {
-      return { ok: false as const, reason: "generation_failed" as const, message: "AI generation is paused by administrator." };
+      return {
+        ok: false as const,
+        reason: "generation_failed" as const,
+        message: "AI generation is paused by administrator.",
+      };
     }
     const { runAnthropicGeneration, runOpenAiCompatibleGeneration } =
       await import("../ai-study-generation.server");
@@ -218,9 +218,8 @@ export const chatWithAiStudy = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     await requireAiSession();
-    const { buildPolicySystemInstruction, getAiStudyPolicy } = await import(
-      "../../server/services/ai-study.server"
-    );
+    const { buildPolicySystemInstruction, getAiStudyPolicy } =
+      await import("../../server/services/ai-study.server");
     const policy = await getAiStudyPolicy().catch(() => null);
     // The raw request, not one resolved provider: the router tries the server's providers best-first,
     // skips ones known to be down, and cuts off one that does not answer (see ai-chat-stream.server.ts).
@@ -341,7 +340,8 @@ export const generateMoreQuizQuestionsFn = createServerFn({ method: "POST" })
     await requireAiSession();
     const { getAiStudyPolicy } = await import("../../server/services/ai-study.server");
     const policy = await getAiStudyPolicy().catch(() => null);
-    const capped = policy && data.count ? Math.min(data.count, policy.maxQuestionLimit) : data.count;
+    const capped =
+      policy && data.count ? Math.min(data.count, policy.maxQuestionLimit) : data.count;
     const { runMoreQuizGeneration } = await import("../ai-study-generation.server");
     const { provider, apiKey, baseUrl, model } = resolveAiCallParams(data);
     return runMoreQuizGeneration({
@@ -551,4 +551,3 @@ export const deepLearningToolFn = createServerFn({ method: "POST" })
       model,
     });
   });
-

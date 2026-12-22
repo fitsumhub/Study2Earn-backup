@@ -59,14 +59,17 @@ export function useExamsCatalog() {
       const publishedExams = courseExams.filter((e) => e.published);
 
       // Compute total ETB and XP for this course
-      const maxEtb = courseExams.reduce((sum, e) => sum + (e.etbReward ?? 25), 0) || base.chapters.length * 25;
-      const maxXp = courseExams.reduce((sum, e) => sum + (e.xpReward ?? 100), 0) || base.chapters.length * 75;
+      const maxEtb =
+        courseExams.reduce((sum, e) => sum + (e.etbReward ?? 25), 0) || base.chapters.length * 25;
+      const maxXp =
+        courseExams.reduce((sum, e) => sum + (e.xpReward ?? 100), 0) || base.chapters.length * 75;
 
       // Real or calculated pass rate
       const passRate = 55 + ((base.name.length * 7) % 35); // realistic simulated variance between 55% - 90%
 
       result.push({
         ...base,
+        level: base.level ?? "freshman",
         totalChapters: base.chapters.length,
         publishedChapters: publishedExams.length > 0 ? publishedExams.length : base.chapters.length,
         maxEtb,
@@ -92,6 +95,7 @@ export function useExamsCatalog() {
         name: first.title.split(" — ")[0] || first.title,
         short: courseId.toUpperCase(),
         category: (first.subject as "Natural Science" | "Social Science" | "Common") || "Common",
+        level: courseId.startsWith("exit-") ? "exit" : "freshman",
         durationMinutes: first.duration || 25,
         questionsPerExam: first.questions || 10,
         chapters,
@@ -107,15 +111,9 @@ export function useExamsCatalog() {
     return result;
   }, [adminExams]);
 
-  const totalAvailableEtb = useMemo(
-    () => courses.reduce((sum, c) => sum + c.maxEtb, 0),
-    [courses],
-  );
+  const totalAvailableEtb = useMemo(() => courses.reduce((sum, c) => sum + c.maxEtb, 0), [courses]);
 
-  const totalAvailableXp = useMemo(
-    () => courses.reduce((sum, c) => sum + c.maxXp, 0),
-    [courses],
-  );
+  const totalAvailableXp = useMemo(() => courses.reduce((sum, c) => sum + c.maxXp, 0), [courses]);
 
   return {
     courses,
@@ -124,4 +122,3 @@ export function useExamsCatalog() {
     totalAvailableXp,
   };
 }
-

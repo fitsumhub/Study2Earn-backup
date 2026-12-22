@@ -37,12 +37,11 @@ import type {
   Paged,
 } from "../../lib/platform/types";
 import type { Ctx } from "../auth/ctx.server";
-import { q, q1, run } from "../db/client.server";
+import { q, q1, run, type Row } from "../db/client.server";
 import { cached } from "./cache.server";
 import { getSetting } from "./settings.server";
 import { isBot, recordPageView } from "./traffic.server";
 
-type Row = Record<string, any>;
 const iso = (d: unknown) => (d ? new Date(d as string).toISOString() : null);
 
 export const PUBLIC_EXAM = `e.verification_status = 'verified' and e.deleted_at is null`;

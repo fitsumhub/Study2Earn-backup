@@ -29,28 +29,42 @@ export const listNotificationsFn = createServerFn({ method: "POST" })
   .validator(input<{ page?: number; pageSize?: number; unreadOnly?: boolean }>())
   .handler(async ({ data }) => {
     const { apiRun, parse, ctxMod, notif, schemas } = await mods();
-    return apiRun(async (ctx) => notif.listNotifications(ctxMod.requireUser(ctx), parse(schemas.notificationListSchema, data ?? {})));
+    return apiRun(async (ctx) =>
+      notif.listNotifications(
+        ctxMod.requireUser(ctx),
+        parse(schemas.notificationListSchema, data ?? {}),
+      ),
+    );
   });
 
 export const markNotificationsReadFn = createServerFn({ method: "POST" })
   .validator(input<{ ids: string[] | "all" }>())
   .handler(async ({ data }) => {
     const { apiRun, parse, ctxMod, notif, schemas } = await mods();
-    return apiRun(async (ctx) => ({ unread: await notif.markRead(ctxMod.requireUser(ctx), parse(schemas.notificationReadSchema, data).ids) }));
+    return apiRun(async (ctx) => ({
+      unread: await notif.markRead(
+        ctxMod.requireUser(ctx),
+        parse(schemas.notificationReadSchema, data).ids,
+      ),
+    }));
   });
 
 export const listBookmarksFn = createServerFn({ method: "POST" })
   .validator(input<{ type?: "article" | "exam" | "all"; page?: number; pageSize?: number }>())
   .handler(async ({ data }) => {
     const { apiRun, parse, ctxMod, hub, schemas } = await mods();
-    return apiRun(async (ctx) => hub.listBookmarks(ctxMod.requireUser(ctx), parse(schemas.bookmarkListSchema, data ?? {})));
+    return apiRun(async (ctx) =>
+      hub.listBookmarks(ctxMod.requireUser(ctx), parse(schemas.bookmarkListSchema, data ?? {})),
+    );
   });
 
 export const listReadingHistoryFn = createServerFn({ method: "POST" })
   .validator(input<{ limit?: number }>())
   .handler(async ({ data }) => {
     const { apiRun, ctxMod, hub } = await mods();
-    return apiRun(async (ctx) => hub.listReadingHistory(ctxMod.requireUser(ctx), { limit: data?.limit }));
+    return apiRun(async (ctx) =>
+      hub.listReadingHistory(ctxMod.requireUser(ctx), { limit: data?.limit }),
+    );
   });
 
 export const clearReadingHistoryFn = createServerFn({ method: "POST" })
@@ -58,7 +72,10 @@ export const clearReadingHistoryFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { apiRun, parse, ctxMod, hub, schemas } = await mods();
     return apiRun(async (ctx) => {
-      await hub.clearReadingHistory(ctxMod.requireUser(ctx), parse(schemas.historyClearSchema, data ?? {}).type ?? null);
+      await hub.clearReadingHistory(
+        ctxMod.requireUser(ctx),
+        parse(schemas.historyClearSchema, data ?? {}).type ?? null,
+      );
       return { ok: true as const };
     });
   });
@@ -67,7 +84,9 @@ export const listDownloadsFn = createServerFn({ method: "POST" })
   .validator(input<{ page?: number; pageSize?: number }>())
   .handler(async ({ data }) => {
     const { apiRun, parse, ctxMod, exams, schemas } = await mods();
-    return apiRun(async (ctx) => exams.listDownloadHistory(ctxMod.requireUser(ctx), parse(schemas.pagedSchema, data ?? {})));
+    return apiRun(async (ctx) =>
+      exams.listDownloadHistory(ctxMod.requireUser(ctx), parse(schemas.pagedSchema, data ?? {})),
+    );
   });
 
 /** Everything this member has written or submitted, with review status. */

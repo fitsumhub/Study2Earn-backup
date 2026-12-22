@@ -40,7 +40,15 @@ export function getBookPdfUrl(book: Pick<LibraryBook, "id" | "pdfUrl">): string 
 export function hasDedicatedPdf(book: Pick<LibraryBook, "id" | "pdfUrl">): boolean {
   const raw = book.pdfUrl?.trim();
   if (!raw || raw === DEFAULT_BOOK_PDF) return false;
-  return Boolean(getPdfAssetByUrl(raw) || getPdfAssetByBookId(book.id) || raw.startsWith("local:") || raw.startsWith("/pdfs/") || raw.startsWith("/library-samples/") || raw.startsWith("http"));
+  return Boolean(
+    getPdfAssetByUrl(raw) ||
+    getPdfAssetByBookId(book.id) ||
+    raw.startsWith("local:") ||
+    raw.startsWith("/api/shared/") ||
+    raw.startsWith("/pdfs/") ||
+    raw.startsWith("/library-samples/") ||
+    raw.startsWith("http"),
+  );
 }
 
 export function openBookPdfInBrowser(book: Pick<LibraryBook, "id" | "name" | "pdfUrl">) {

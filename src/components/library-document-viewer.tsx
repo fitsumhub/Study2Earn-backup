@@ -14,13 +14,13 @@ import { useEffect, useState } from "react";
 
 import { extractDocx, extractPptx } from "@/lib/aplus/extract";
 import { mimeOfExt, sniffExtension, type LibraryFormat } from "@/lib/library-upload";
+import { detectDelimiter, parseDelimited, parseXlsx, type SheetTable } from "@/lib/library-sheet";
 import {
-  detectDelimiter,
-  parseDelimited,
-  parseXlsx,
-  type SheetTable,
-} from "@/lib/library-sheet";
-import { downloadMediaFile, getDocumentFormat, mediaReady, resolveMediaUrl } from "@/lib/media-store";
+  downloadMediaFile,
+  getDocumentFormat,
+  mediaReady,
+  resolveMediaUrl,
+} from "@/lib/media-store";
 import type { LibraryBook } from "@/lib/mock-data";
 
 /**
@@ -52,7 +52,10 @@ function slidesOf(text: string): Section[] {
   for (let i = 1; i < parts.length; i += 2) {
     const body = (parts[i + 1] ?? "").trim();
     const [first, ...rest] = body.split("\n");
-    out.push({ title: `Slide ${parts[i]}${first ? ` — ${first}` : ""}`, text: rest.join("\n").trim() });
+    out.push({
+      title: `Slide ${parts[i]}${first ? ` — ${first}` : ""}`,
+      text: rest.join("\n").trim(),
+    });
   }
   return out;
 }
@@ -84,7 +87,11 @@ async function openDocument(
 
   if (format === "image" || format === "audio" || format === "video") {
     const mime = mimeOfExt(ext);
-    if (!mime) return downloadOnly(ext, "This format can’t be shown in the browser. Download it to open it in a suitable app.");
+    if (!mime)
+      return downloadOnly(
+        ext,
+        "This format can’t be shown in the browser. Download it to open it in a suitable app.",
+      );
     // Re-type the blob from its real bytes so the player does not depend on a stored MIME type.
     return { status: "media", ext, kind: format, src: makeUrl(new Blob([blob], { type: mime })) };
   }
@@ -208,7 +215,15 @@ export function BookUnavailable({ book, onClose }: { book: LibraryBook; onClose:
   );
 }
 
-function SheetView({ sheets, sheetCount, ext }: { sheets: SheetTable[]; sheetCount: number; ext: string }) {
+function SheetView({
+  sheets,
+  sheetCount,
+  ext,
+}: {
+  sheets: SheetTable[];
+  sheetCount: number;
+  ext: string;
+}) {
   const [active, setActive] = useState(0);
   const sheet = sheets[Math.min(active, sheets.length - 1)];
   const header = sheet.rows[0] ?? [];
@@ -218,8 +233,11 @@ function SheetView({ sheets, sheetCount, ext }: { sheets: SheetTable[]; sheetCou
   return (
     <div className="mx-auto max-w-6xl space-y-3 px-4 py-6">
       <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-        Table preview of the .{ext} file{ext === "xlsx" ? " — values are the results saved in the file; formulas are not recalculated" : ""}.{" "}
-        {NOT_COUNTED}
+        Table preview of the .{ext} file
+        {ext === "xlsx"
+          ? " — values are the results saved in the file; formulas are not recalculated"
+          : ""}
+        . {NOT_COUNTED}
       </p>
 
       {sheets.length > 1 && (
@@ -253,7 +271,10 @@ function SheetView({ sheets, sheetCount, ext }: { sheets: SheetTable[]; sheetCou
             <caption className="sr-only">{sheet.name}</caption>
             <thead className="sticky top-0 z-10 bg-slate-100">
               <tr>
-                <th scope="col" className="w-10 border-b border-r border-slate-200 px-2 py-2 text-right font-mono text-[10px] font-medium text-slate-400">
+                <th
+                  scope="col"
+                  className="w-10 border-b border-r border-slate-200 px-2 py-2 text-right font-mono text-[10px] font-medium text-slate-400"
+                >
                   1
                 </th>
                 {header.map((h, c) => (
@@ -277,7 +298,10 @@ function SheetView({ sheets, sheetCount, ext }: { sheets: SheetTable[]; sheetCou
                     {r + 2}
                   </th>
                   {row.map((cell, c) => (
-                    <td key={c} className="max-w-xs break-words px-3 py-1.5 align-top text-slate-700">
+                    <td
+                      key={c}
+                      className="max-w-xs break-words px-3 py-1.5 align-top text-slate-700"
+                    >
                       {cell}
                     </td>
                   ))}
@@ -291,8 +315,13 @@ function SheetView({ sheets, sheetCount, ext }: { sheets: SheetTable[]; sheetCou
       <p className="text-xs text-slate-500">
         {sheet.totalRows.toLocaleString("en-US")} row{sheet.totalRows === 1 ? "" : "s"} ×{" "}
         {sheet.totalCols.toLocaleString("en-US")} column{sheet.totalCols === 1 ? "" : "s"}
-        {sheet.truncated ? ` — showing the first ${sheet.rows.length} rows and up to 26 columns; download the file to see everything` : ""}
-        {hiddenSheets > 0 ? `. ${hiddenSheets} more sheet${hiddenSheets === 1 ? "" : "s"} not shown` : ""}.
+        {sheet.truncated
+          ? ` — showing the first ${sheet.rows.length} rows and up to 26 columns; download the file to see everything`
+          : ""}
+        {hiddenSheets > 0
+          ? `. ${hiddenSheets} more sheet${hiddenSheets === 1 ? "" : "s"} not shown`
+          : ""}
+        .
       </p>
     </div>
   );
@@ -316,7 +345,11 @@ export function BookDocumentViewer({ book, onClose }: { book: LibraryBook; onClo
       const url = resolveMediaUrl(book.pdfUrl);
       if (!url) return !cancelled && setState({ status: "missing" });
       try {
-        const next = await openDocument(url, format === "other" || format === "pdf" ? "doc" : format, makeUrl);
+        const next = await openDocument(
+          url,
+          format === "other" || format === "pdf" ? "doc" : format,
+          makeUrl,
+        );
         if (cancelled) return;
         setState(next);
       } catch {
@@ -342,7 +375,12 @@ export function BookDocumentViewer({ book, onClose }: { book: LibraryBook; onClo
             : format === "video"
               ? Film
               : FileText;
-  const filename = `${book.short.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "document"}.${ext ?? "bin"}`;
+  const filename = `${
+    book.short
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "") || "document"
+  }.${ext ?? "bin"}`;
   const cannotPlay = () =>
     setState({
       status: "download-only",
@@ -387,7 +425,9 @@ export function BookDocumentViewer({ book, onClose }: { book: LibraryBook; onClo
       {state.status === "download-only" && (
         <div className="mx-auto flex max-w-md flex-col items-center px-6 py-24 text-center">
           <Icon className="size-12 text-slate-300" />
-          <h2 className="mt-4 font-serif text-xl font-bold text-brand-navy">Preview not available</h2>
+          <h2 className="mt-4 font-serif text-xl font-bold text-brand-navy">
+            Preview not available
+          </h2>
           <p className="mt-2 text-sm text-slate-600">{state.reason}</p>
           <button
             type="button"
@@ -399,7 +439,12 @@ export function BookDocumentViewer({ book, onClose }: { book: LibraryBook; onClo
         </div>
       )}
       {state.status === "table" && (
-        <SheetView key={book.pdfUrl} sheets={state.sheets} sheetCount={state.sheetCount} ext={state.ext} />
+        <SheetView
+          key={book.pdfUrl}
+          sheets={state.sheets}
+          sheetCount={state.sheetCount}
+          ext={state.ext}
+        />
       )}
       {state.status === "media" && state.kind === "image" && (
         <div className="flex items-center justify-center p-4">
@@ -448,11 +493,10 @@ export function BookDocumentViewer({ book, onClose }: { book: LibraryBook; onClo
             {state.banner}
           </p>
           {state.sections.map((s, i) => (
-            <article
-              key={i}
-              className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
-            >
-              {s.title && <h3 className="font-serif text-base font-bold text-brand-navy">{s.title}</h3>}
+            <article key={i} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              {s.title && (
+                <h3 className="font-serif text-base font-bold text-brand-navy">{s.title}</h3>
+              )}
               {s.text && (
                 <pre
                   className={`${s.title ? "mt-3 " : ""}whitespace-pre-wrap break-words font-sans text-sm leading-relaxed text-slate-700`}

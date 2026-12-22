@@ -51,7 +51,16 @@ export function BookCoverArt({
           {/* Ambient sunburst */}
           <circle cx="50" cy="50" r="46" fill="url(#sunburstGold)" />
           {/* Double outer ring */}
-          <circle cx="50" cy="50" r="44" fill="none" stroke="url(#goldGrad)" strokeWidth="1" strokeDasharray="2 3" opacity="0.6" />
+          <circle
+            cx="50"
+            cy="50"
+            r="44"
+            fill="none"
+            stroke="url(#goldGrad)"
+            strokeWidth="1"
+            strokeDasharray="2 3"
+            opacity="0.6"
+          />
           <circle cx="50" cy="50" r="40" fill="none" stroke="url(#goldGrad)" strokeWidth="1.5" />
           {/* Symmetrical Laurel branches */}
           <path
@@ -66,10 +75,20 @@ export function BookCoverArt({
           />
           {/* Central Graduation Cap */}
           <polygon points="50,32 72,42 50,52 28,42" fill="url(#goldGrad)" />
-          <polygon points="36,46 50,53 64,46 64,52 50,59 36,52" fill="url(#goldGrad)" opacity="0.9" />
+          <polygon
+            points="36,46 50,53 64,46 64,52 50,59 36,52"
+            fill="url(#goldGrad)"
+            opacity="0.9"
+          />
           {/* Cap button & golden tassel */}
           <circle cx="50" cy="42" r="2" fill="#ffffff" />
-          <path d="M50 42 C56 44 66 48 68 56" fill="none" stroke="url(#goldGrad)" strokeWidth="1.5" strokeLinecap="round" />
+          <path
+            d="M50 42 C56 44 66 48 68 56"
+            fill="none"
+            stroke="url(#goldGrad)"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+          />
           <circle cx="68" cy="56" r="2.5" fill="url(#goldGrad)" />
           {/* Open Book of Knowledge below */}
           <path
@@ -110,14 +129,55 @@ export function BookCoverArt({
             </linearGradient>
           </defs>
           {/* Coordinate axes */}
-          <line x1="14" y1="50" x2="86" y2="50" stroke="rgba(255,255,255,0.25)" strokeWidth="0.8" strokeDasharray="3 3" />
-          <line x1="50" y1="14" x2="50" y2="86" stroke="rgba(255,255,255,0.25)" strokeWidth="0.8" strokeDasharray="3 3" />
+          <line
+            x1="14"
+            y1="50"
+            x2="86"
+            y2="50"
+            stroke="rgba(255,255,255,0.25)"
+            strokeWidth="0.8"
+            strokeDasharray="3 3"
+          />
+          <line
+            x1="50"
+            y1="14"
+            x2="50"
+            y2="86"
+            stroke="rgba(255,255,255,0.25)"
+            strokeWidth="0.8"
+            strokeDasharray="3 3"
+          />
           {/* Concentric coordinate circles */}
-          <circle cx="50" cy="50" r="42" fill="none" stroke="rgba(192,132,252,0.3)" strokeWidth="0.8" />
-          <circle cx="50" cy="50" r="30" fill="none" stroke="rgba(192,132,252,0.4)" strokeWidth="0.8" />
+          <circle
+            cx="50"
+            cy="50"
+            r="42"
+            fill="none"
+            stroke="rgba(192,132,252,0.3)"
+            strokeWidth="0.8"
+          />
+          <circle
+            cx="50"
+            cy="50"
+            r="30"
+            fill="none"
+            stroke="rgba(192,132,252,0.4)"
+            strokeWidth="0.8"
+          />
           {/* 3D Wireframe Icosahedron Geometry */}
-          <polygon points="50,18 78,34 78,66 50,82 22,66 22,34" fill="none" stroke="url(#mathPurple)" strokeWidth="1.8" />
-          <polygon points="50,30 68,40 68,60 50,70 32,60 32,40" fill="none" stroke="url(#mathGold)" strokeWidth="1.2" opacity="0.9" />
+          <polygon
+            points="50,18 78,34 78,66 50,82 22,66 22,34"
+            fill="none"
+            stroke="url(#mathPurple)"
+            strokeWidth="1.8"
+          />
+          <polygon
+            points="50,30 68,40 68,60 50,70 32,60 32,40"
+            fill="none"
+            stroke="url(#mathGold)"
+            strokeWidth="1.2"
+            opacity="0.9"
+          />
           {/* Internal diagonal projection vertices */}
           <line x1="50" y1="18" x2="50" y2="30" stroke="url(#mathPurple)" strokeWidth="1.2" />
           <line x1="78" y1="34" x2="68" y2="40" stroke="url(#mathPurple)" strokeWidth="1.2" />
@@ -135,10 +195,50 @@ export function BookCoverArt({
             opacity="0.9"
           />
           {/* Mathematical Integral & Summation Symbols */}
-          <text x="24" y="28" fill="#fde047" fontSize="13" fontFamily="serif" fontStyle="italic" opacity="0.85">∫</text>
-          <text x="68" y="28" fill="#fde047" fontSize="12" fontFamily="serif" fontWeight="bold" opacity="0.85">∑</text>
-          <text x="22" y="80" fill="#fde047" fontSize="10" fontFamily="serif" fontStyle="italic" opacity="0.8">π</text>
-          <text x="68" y="80" fill="#fde047" fontSize="10" fontFamily="serif" fontStyle="italic" opacity="0.8">∞</text>
+          <text
+            x="24"
+            y="28"
+            fill="#fde047"
+            fontSize="13"
+            fontFamily="serif"
+            fontStyle="italic"
+            opacity="0.85"
+          >
+            ∫
+          </text>
+          <text
+            x="68"
+            y="28"
+            fill="#fde047"
+            fontSize="12"
+            fontFamily="serif"
+            fontWeight="bold"
+            opacity="0.85"
+          >
+            ∑
+          </text>
+          <text
+            x="22"
+            y="80"
+            fill="#fde047"
+            fontSize="10"
+            fontFamily="serif"
+            fontStyle="italic"
+            opacity="0.8"
+          >
+            π
+          </text>
+          <text
+            x="68"
+            y="80"
+            fill="#fde047"
+            fontSize="10"
+            fontFamily="serif"
+            fontStyle="italic"
+            opacity="0.8"
+          >
+            ∞
+          </text>
         </svg>
       );
 
@@ -166,15 +266,42 @@ export function BookCoverArt({
             </radialGradient>
           </defs>
           {/* Orbital Plane 1 (horizontal ellipse) */}
-          <ellipse cx="50" cy="50" rx="42" ry="16" fill="none" stroke="url(#physBlue)" strokeWidth="1.6" opacity="0.85" />
+          <ellipse
+            cx="50"
+            cy="50"
+            rx="42"
+            ry="16"
+            fill="none"
+            stroke="url(#physBlue)"
+            strokeWidth="1.6"
+            opacity="0.85"
+          />
           {/* Orbital Plane 2 (tilted 60 deg) */}
           <g transform="rotate(60 50 50)">
-            <ellipse cx="50" cy="50" rx="42" ry="16" fill="none" stroke="url(#physBlue)" strokeWidth="1.6" opacity="0.85" />
+            <ellipse
+              cx="50"
+              cy="50"
+              rx="42"
+              ry="16"
+              fill="none"
+              stroke="url(#physBlue)"
+              strokeWidth="1.6"
+              opacity="0.85"
+            />
             <circle cx="92" cy="50" r="3.5" fill="#fde047" />
           </g>
           {/* Orbital Plane 3 (tilted -60 deg) */}
           <g transform="rotate(-60 50 50)">
-            <ellipse cx="50" cy="50" rx="42" ry="16" fill="none" stroke="url(#physBlue)" strokeWidth="1.6" opacity="0.85" />
+            <ellipse
+              cx="50"
+              cy="50"
+              rx="42"
+              ry="16"
+              fill="none"
+              stroke="url(#physBlue)"
+              strokeWidth="1.6"
+              opacity="0.85"
+            />
             <circle cx="8" cy="50" r="3.5" fill="#38bdf8" />
           </g>
           {/* Electron 1 on horizontal track */}
@@ -191,7 +318,17 @@ export function BookCoverArt({
             stroke="rgba(255,255,255,0.4)"
             strokeWidth="1.2"
           />
-          <text x="18" y="24" fill="#bae6fd" fontSize="9" fontFamily="serif" fontStyle="italic" opacity="0.8">E = mc²</text>
+          <text
+            x="18"
+            y="24"
+            fill="#bae6fd"
+            fontSize="9"
+            fontFamily="serif"
+            fontStyle="italic"
+            opacity="0.8"
+          >
+            E = mc²
+          </text>
         </svg>
       );
 
@@ -213,8 +350,28 @@ export function BookCoverArt({
             </linearGradient>
           </defs>
           {/* Traditional Ethiopian Ge'ez Illuminated Manuscript Frame */}
-          <rect x="14" y="14" width="72" height="72" rx="4" fill="none" stroke="url(#fikirGold)" strokeWidth="1.5" />
-          <rect x="18" y="18" width="64" height="64" rx="2" fill="none" stroke="url(#fikirGold)" strokeWidth="0.8" strokeDasharray="3 2" opacity="0.7" />
+          <rect
+            x="14"
+            y="14"
+            width="72"
+            height="72"
+            rx="4"
+            fill="none"
+            stroke="url(#fikirGold)"
+            strokeWidth="1.5"
+          />
+          <rect
+            x="18"
+            y="18"
+            width="64"
+            height="64"
+            rx="2"
+            fill="none"
+            stroke="url(#fikirGold)"
+            strokeWidth="0.8"
+            strokeDasharray="3 2"
+            opacity="0.7"
+          />
           {/* Corner Ethiopian Cross Knots */}
           {[
             { x: 14, y: 14 },
@@ -223,7 +380,12 @@ export function BookCoverArt({
             { x: 86, y: 86 },
           ].map((c, i) => (
             <g key={i} transform={`translate(${c.x - 5}, ${c.y - 5})`}>
-              <path d="M5 1 L5 9 M1 5 L9 5" stroke="url(#fikirGold)" strokeWidth="1.8" strokeLinecap="round" />
+              <path
+                d="M5 1 L5 9 M1 5 L9 5"
+                stroke="url(#fikirGold)"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              />
               <circle cx="5" cy="5" r="1.5" fill="url(#fikirGold)" />
             </g>
           ))}
@@ -270,8 +432,26 @@ export function BookCoverArt({
             </linearGradient>
           </defs>
           {/* Classical Literary Oval Medallion */}
-          <ellipse cx="50" cy="50" rx="38" ry="42" fill="none" stroke="url(#oromayTeal)" strokeWidth="1.8" />
-          <ellipse cx="50" cy="50" rx="34" ry="38" fill="none" stroke="#fde047" strokeWidth="0.8" strokeDasharray="3 3" opacity="0.8" />
+          <ellipse
+            cx="50"
+            cy="50"
+            rx="38"
+            ry="42"
+            fill="none"
+            stroke="url(#oromayTeal)"
+            strokeWidth="1.8"
+          />
+          <ellipse
+            cx="50"
+            cy="50"
+            rx="34"
+            ry="38"
+            fill="none"
+            stroke="#fde047"
+            strokeWidth="0.8"
+            strokeDasharray="3 3"
+            opacity="0.8"
+          />
           {/* Dramatic Silhouette: Journalist Typewriter Key & Red Star Motif */}
           <polygon
             points="50,22 54,34 66,34 56,42 60,54 50,46 40,54 44,42 34,34 46,34"
@@ -363,13 +543,26 @@ export function BookCoverArt({
             </linearGradient>
           </defs>
           {/* Pediment & Neoclassical arch */}
-          <polygon points="50,18 20,32 80,32" fill="none" stroke="url(#logicGold)" strokeWidth="1.8" />
+          <polygon
+            points="50,18 20,32 80,32"
+            fill="none"
+            stroke="url(#logicGold)"
+            strokeWidth="1.8"
+          />
           <line x1="16" y1="34" x2="84" y2="34" stroke="url(#logicGold)" strokeWidth="2" />
           {/* Central Scales of Justice Pillar */}
           <line x1="50" y1="34" x2="50" y2="76" stroke="url(#logicGold)" strokeWidth="2.5" />
           <polygon points="36,78 64,78 58,74 42,74" fill="url(#logicGold)" />
           {/* Balance beam */}
-          <line x1="28" y1="44" x2="72" y2="44" stroke="url(#logicGold)" strokeWidth="2" strokeLinecap="round" />
+          <line
+            x1="28"
+            y1="44"
+            x2="72"
+            y2="44"
+            stroke="url(#logicGold)"
+            strokeWidth="2"
+            strokeLinecap="round"
+          />
           <circle cx="50" cy="44" r="3" fill="#ffffff" />
           {/* Left Pan */}
           <line x1="28" y1="44" x2="22" y2="58" stroke="url(#logicGold)" strokeWidth="1" />
@@ -380,8 +573,22 @@ export function BookCoverArt({
           <line x1="72" y1="44" x2="78" y2="58" stroke="url(#logicGold)" strokeWidth="1" />
           <path d="M62 58 Q72 66 82 58 Z" fill="url(#logicGold)" opacity="0.85" />
           {/* Venn Diagram interlocking circles at base */}
-          <circle cx="44" cy="74" r="10" fill="none" stroke="rgba(255,255,255,0.4)" strokeWidth="0.8" />
-          <circle cx="56" cy="74" r="10" fill="none" stroke="rgba(255,255,255,0.4)" strokeWidth="0.8" />
+          <circle
+            cx="44"
+            cy="74"
+            r="10"
+            fill="none"
+            stroke="rgba(255,255,255,0.4)"
+            strokeWidth="0.8"
+          />
+          <circle
+            cx="56"
+            cy="74"
+            r="10"
+            fill="none"
+            stroke="rgba(255,255,255,0.4)"
+            strokeWidth="0.8"
+          />
         </svg>
       );
 
@@ -412,16 +619,33 @@ export function BookCoverArt({
           />
           <line x1="50" y1="36" x2="50" y2="74" stroke="url(#engGold)" strokeWidth="1.8" />
           {/* Flourish calligraphy pen nib */}
-          <path
-            d="M50 20 L44 32 L56 32 Z"
-            fill="url(#engGold)"
-          />
+          <path d="M50 20 L44 32 L56 32 Z" fill="url(#engGold)" />
           <line x1="50" y1="20" x2="50" y2="28" stroke="#ffffff" strokeWidth="1" />
           {/* Rhetoric speech wave arcs */}
-          <path d="M26 44 Q38 40 46 44" fill="none" stroke="rgba(255,255,255,0.5)" strokeWidth="1" />
-          <path d="M26 52 Q38 48 46 52" fill="none" stroke="rgba(255,255,255,0.5)" strokeWidth="1" />
-          <path d="M54 44 Q62 40 74 44" fill="none" stroke="rgba(255,255,255,0.5)" strokeWidth="1" />
-          <path d="M54 52 Q62 48 74 52" fill="none" stroke="rgba(255,255,255,0.5)" strokeWidth="1" />
+          <path
+            d="M26 44 Q38 40 46 44"
+            fill="none"
+            stroke="rgba(255,255,255,0.5)"
+            strokeWidth="1"
+          />
+          <path
+            d="M26 52 Q38 48 46 52"
+            fill="none"
+            stroke="rgba(255,255,255,0.5)"
+            strokeWidth="1"
+          />
+          <path
+            d="M54 44 Q62 40 74 44"
+            fill="none"
+            stroke="rgba(255,255,255,0.5)"
+            strokeWidth="1"
+          />
+          <path
+            d="M54 52 Q62 48 74 52"
+            fill="none"
+            stroke="rgba(255,255,255,0.5)"
+            strokeWidth="1"
+          />
         </svg>
       );
 
@@ -450,7 +674,15 @@ export function BookCoverArt({
             stroke="url(#psychRose)"
             strokeWidth="1.8"
           />
-          <line x1="50" y1="20" x2="50" y2="82" stroke="url(#psychRose)" strokeWidth="1.2" strokeDasharray="3 2" />
+          <line
+            x1="50"
+            y1="20"
+            x2="50"
+            y2="82"
+            stroke="url(#psychRose)"
+            strokeWidth="1.2"
+            strokeDasharray="3 2"
+          />
           {/* Synapse nodes & connecting neural constellations */}
           {[
             { x: 38, y: 34 },
@@ -466,7 +698,15 @@ export function BookCoverArt({
           <line x1="34" y1="46" x2="42" y2="56" stroke="rgba(255,255,255,0.6)" strokeWidth="1" />
           <line x1="62" y1="34" x2="66" y2="46" stroke="rgba(255,255,255,0.6)" strokeWidth="1" />
           <line x1="66" y1="46" x2="58" y2="56" stroke="rgba(255,255,255,0.6)" strokeWidth="1" />
-          <line x1="42" y1="56" x2="58" y2="56" stroke="#fde047" strokeWidth="1.2" strokeDasharray="2 2" />
+          <line
+            x1="42"
+            y1="56"
+            x2="58"
+            y2="56"
+            stroke="#fde047"
+            strokeWidth="1.2"
+            strokeDasharray="2 2"
+          />
         </svg>
       );
 
@@ -488,9 +728,33 @@ export function BookCoverArt({
             </linearGradient>
           </defs>
           {/* Topographic Contour Rings */}
-          <ellipse cx="50" cy="50" rx="40" ry="34" fill="none" stroke="rgba(255,255,255,0.2)" strokeWidth="0.8" />
-          <ellipse cx="50" cy="50" rx="30" ry="24" fill="none" stroke="rgba(255,255,255,0.3)" strokeWidth="0.8" />
-          <ellipse cx="50" cy="50" rx="20" ry="16" fill="none" stroke="rgba(255,255,255,0.4)" strokeWidth="0.8" />
+          <ellipse
+            cx="50"
+            cy="50"
+            rx="40"
+            ry="34"
+            fill="none"
+            stroke="rgba(255,255,255,0.2)"
+            strokeWidth="0.8"
+          />
+          <ellipse
+            cx="50"
+            cy="50"
+            rx="30"
+            ry="24"
+            fill="none"
+            stroke="rgba(255,255,255,0.3)"
+            strokeWidth="0.8"
+          />
+          <ellipse
+            cx="50"
+            cy="50"
+            rx="20"
+            ry="16"
+            fill="none"
+            stroke="rgba(255,255,255,0.4)"
+            strokeWidth="0.8"
+          />
           {/* 8-Point Nautical Compass Rose */}
           <polygon points="50,14 53,44 50,50 47,44" fill="url(#geoGold)" />
           <polygon points="50,86 53,56 50,50 47,56" fill="url(#geoGold)" />
@@ -498,7 +762,9 @@ export function BookCoverArt({
           <polygon points="14,50 44,53 50,50 44,47" fill="url(#geoGold)" />
           {/* North Star pointer */}
           <circle cx="50" cy="50" r="3.5" fill="#ffffff" />
-          <text x="47" y="10" fill="#fde047" fontSize="9" fontWeight="bold">N</text>
+          <text x="47" y="10" fill="#fde047" fontSize="9" fontWeight="bold">
+            N
+          </text>
         </svg>
       );
 
@@ -520,9 +786,33 @@ export function BookCoverArt({
             </linearGradient>
           </defs>
           {/* Ascending Market Bar Graph */}
-          <rect x="22" y="62" width="10" height="20" rx="2" fill="url(#entrepIndigo)" opacity="0.7" />
-          <rect x="36" y="50" width="10" height="32" rx="2" fill="url(#entrepIndigo)" opacity="0.8" />
-          <rect x="50" y="38" width="10" height="44" rx="2" fill="url(#entrepIndigo)" opacity="0.9" />
+          <rect
+            x="22"
+            y="62"
+            width="10"
+            height="20"
+            rx="2"
+            fill="url(#entrepIndigo)"
+            opacity="0.7"
+          />
+          <rect
+            x="36"
+            y="50"
+            width="10"
+            height="32"
+            rx="2"
+            fill="url(#entrepIndigo)"
+            opacity="0.8"
+          />
+          <rect
+            x="50"
+            y="38"
+            width="10"
+            height="44"
+            rx="2"
+            fill="url(#entrepIndigo)"
+            opacity="0.9"
+          />
           <rect x="64" y="24" width="10" height="58" rx="2" fill="#f59e0b" />
           {/* Exponential Growth Trend Vector Arrow */}
           <path
@@ -547,7 +837,15 @@ export function BookCoverArt({
           {...props}
         >
           {/* Blueprint Technical Grid */}
-          <circle cx="50" cy="50" r="40" fill="none" stroke="rgba(255,255,255,0.3)" strokeWidth="1" strokeDasharray="4 2" />
+          <circle
+            cx="50"
+            cy="50"
+            r="40"
+            fill="none"
+            stroke="rgba(255,255,255,0.3)"
+            strokeWidth="1"
+            strokeDasharray="4 2"
+          />
           {/* Suspension Bridge Truss Structure */}
           <line x1="16" y1="68" x2="84" y2="68" stroke="#ffffff" strokeWidth="2.5" />
           <line x1="30" y1="68" x2="30" y2="28" stroke="#fde047" strokeWidth="2.5" />
@@ -556,7 +854,15 @@ export function BookCoverArt({
           <path d="M16 46 Q30 28 50 56 Q70 28 84 46" fill="none" stroke="#fde047" strokeWidth="2" />
           {/* Vertical stay cables */}
           {[22, 38, 44, 56, 62, 78].map((x, i) => (
-            <line key={i} x1={x} y1="46" x2={x} y2="68" stroke="rgba(255,255,255,0.6)" strokeWidth="1" />
+            <line
+              key={i}
+              x1={x}
+              y1="46"
+              x2={x}
+              y2="68"
+              stroke="rgba(255,255,255,0.6)"
+              strokeWidth="1"
+            />
           ))}
         </svg>
       );
@@ -572,7 +878,15 @@ export function BookCoverArt({
           {...props}
         >
           {/* Rod of Asclepius with coiled healing serpent */}
-          <line x1="50" y1="16" x2="50" y2="84" stroke="#fde047" strokeWidth="2.5" strokeLinecap="round" />
+          <line
+            x1="50"
+            y1="16"
+            x2="50"
+            y2="84"
+            stroke="#fde047"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+          />
           <path
             d="M44 26 Q56 34 50 44 Q44 54 56 64 Q44 74 50 82"
             fill="none"
@@ -613,12 +927,44 @@ export function BookCoverArt({
             </linearGradient>
           </defs>
           {/* Circular market scope */}
-          <circle cx="50" cy="50" r="42" fill="none" stroke="rgba(103,232,249,0.3)" strokeWidth="1" strokeDasharray="3 3" />
+          <circle
+            cx="50"
+            cy="50"
+            r="42"
+            fill="none"
+            stroke="rgba(103,232,249,0.3)"
+            strokeWidth="1"
+            strokeDasharray="3 3"
+          />
           <circle cx="50" cy="50" r="36" fill="rgba(6,182,212,0.06)" />
           {/* Grid lines */}
-          <line x1="20" y1="35" x2="80" y2="35" stroke="rgba(255,255,255,0.15)" strokeWidth="0.8" strokeDasharray="2 2" />
-          <line x1="20" y1="50" x2="80" y2="50" stroke="rgba(255,255,255,0.15)" strokeWidth="0.8" strokeDasharray="2 2" />
-          <line x1="20" y1="65" x2="80" y2="65" stroke="rgba(255,255,255,0.15)" strokeWidth="0.8" strokeDasharray="2 2" />
+          <line
+            x1="20"
+            y1="35"
+            x2="80"
+            y2="35"
+            stroke="rgba(255,255,255,0.15)"
+            strokeWidth="0.8"
+            strokeDasharray="2 2"
+          />
+          <line
+            x1="20"
+            y1="50"
+            x2="80"
+            y2="50"
+            stroke="rgba(255,255,255,0.15)"
+            strokeWidth="0.8"
+            strokeDasharray="2 2"
+          />
+          <line
+            x1="20"
+            y1="65"
+            x2="80"
+            y2="65"
+            stroke="rgba(255,255,255,0.15)"
+            strokeWidth="0.8"
+            strokeDasharray="2 2"
+          />
           {/* Candlestick 1: Bullish */}
           <line x1="30" y1="38" x2="30" y2="68" stroke="#34d399" strokeWidth="1.2" />
           <rect x="27" y="44" width="6" height="18" rx="1" fill="url(#forexGreenGrad)" />
@@ -663,7 +1009,16 @@ export function BookCoverArt({
             </linearGradient>
           </defs>
           {/* IDE Window Frame */}
-          <rect x="16" y="20" width="68" height="60" rx="8" fill="rgba(15,23,42,0.7)" stroke="url(#codeGrad)" strokeWidth="1.6" />
+          <rect
+            x="16"
+            y="20"
+            width="68"
+            height="60"
+            rx="8"
+            fill="rgba(15,23,42,0.7)"
+            stroke="url(#codeGrad)"
+            strokeWidth="1.6"
+          />
           {/* Title bar buttons */}
           <circle cx="26" cy="28" r="2.5" fill="#ef4444" opacity="0.9" />
           <circle cx="34" cy="28" r="2.5" fill="#f59e0b" opacity="0.9" />
@@ -686,7 +1041,15 @@ export function BookCoverArt({
             strokeLinecap="round"
             strokeLinejoin="round"
           />
-          <line x1="53" y1="42" x2="47" y2="64" stroke="#fbbf24" strokeWidth="2.5" strokeLinecap="round" />
+          <line
+            x1="53"
+            y1="42"
+            x2="47"
+            y2="64"
+            stroke="#fbbf24"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+          />
           {/* Terminal cursor glow */}
           <rect x="36" y="70" width="12" height="2" fill="#38bdf8" rx="1" />
         </svg>
@@ -714,7 +1077,15 @@ export function BookCoverArt({
             </linearGradient>
           </defs>
           {/* Outer Crest */}
-          <circle cx="50" cy="50" r="42" fill="none" stroke="rgba(251,191,36,0.3)" strokeWidth="1.2" strokeDasharray="3 3" />
+          <circle
+            cx="50"
+            cy="50"
+            r="42"
+            fill="none"
+            stroke="rgba(251,191,36,0.3)"
+            strokeWidth="1.2"
+            strokeDasharray="3 3"
+          />
           {/* Shield */}
           <path
             d="M50 18 L76 28 C76 54 50 78 50 78 C50 78 24 54 24 28 Z"
@@ -757,8 +1128,27 @@ export function BookCoverArt({
             </linearGradient>
           </defs>
           {/* Manuscript Parchment outline */}
-          <rect x="22" y="18" width="56" height="64" rx="5" fill="rgba(244,114,182,0.12)" stroke="url(#litRoseGrad)" strokeWidth="1.8" />
-          <rect x="27" y="23" width="46" height="54" rx="3" fill="none" stroke="rgba(255,255,255,0.2)" strokeWidth="0.8" strokeDasharray="2 2" />
+          <rect
+            x="22"
+            y="18"
+            width="56"
+            height="64"
+            rx="5"
+            fill="rgba(244,114,182,0.12)"
+            stroke="url(#litRoseGrad)"
+            strokeWidth="1.8"
+          />
+          <rect
+            x="27"
+            y="23"
+            width="46"
+            height="54"
+            rx="3"
+            fill="none"
+            stroke="rgba(255,255,255,0.2)"
+            strokeWidth="0.8"
+            strokeDasharray="2 2"
+          />
           {/* Ge'ez Corner cross flourishes */}
           <path d="M24 20 L27 20 M24 20 L24 23" stroke="#fbcfe8" strokeWidth="1.5" />
           <path d="M76 20 L73 20 M76 20 L76 23" stroke="#fbcfe8" strokeWidth="1.5" />
@@ -828,7 +1218,14 @@ export function BookCoverArt({
           className={cn("drop-shadow-[0_4px_14px_rgba(244,63,94,0.5)]", className)}
           {...props}
         >
-          <circle cx="50" cy="50" r="38" fill="none" stroke="rgba(253,164,175,0.35)" strokeWidth="1.4" />
+          <circle
+            cx="50"
+            cy="50"
+            r="38"
+            fill="none"
+            stroke="rgba(253,164,175,0.35)"
+            strokeWidth="1.4"
+          />
           <path
             d="M16 52 H32 L40 34 L48 68 L58 28 L66 56 L72 52 H84"
             fill="none"
@@ -852,8 +1249,23 @@ export function BookCoverArt({
           className={cn("drop-shadow-[0_4px_12px_rgba(245,158,11,0.4)]", className)}
           {...props}
         >
-          <circle cx="50" cy="50" r="40" fill="none" stroke="rgba(255,255,255,0.4)" strokeWidth="1.5" />
-          <circle cx="50" cy="50" r="34" fill="none" stroke="#fbbf24" strokeWidth="1" strokeDasharray="3 3" />
+          <circle
+            cx="50"
+            cy="50"
+            r="40"
+            fill="none"
+            stroke="rgba(255,255,255,0.4)"
+            strokeWidth="1.5"
+          />
+          <circle
+            cx="50"
+            cy="50"
+            r="34"
+            fill="none"
+            stroke="#fbbf24"
+            strokeWidth="1"
+            strokeDasharray="3 3"
+          />
           {/* Open Academic Folio */}
           <path
             d="M26 40 C36 34 48 36 50 42 C52 36 64 34 74 40 L74 68 C64 62 52 64 50 70 C48 64 36 62 26 68 Z"

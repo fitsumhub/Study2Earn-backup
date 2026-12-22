@@ -38,14 +38,8 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useAdminAiStudy } from "@/lib/admin-ai-study-store";
-import {
-  evaluateWrittenAnswerFn,
-  generateMoreWrittenTestsFn,
-} from "@/lib/api/ai-study.functions";
-import type {
-  StudySetWrittenQuestion,
-  WrittenEvaluation,
-} from "@/lib/study-set-store";
+import { evaluateWrittenAnswerFn, generateMoreWrittenTestsFn } from "@/lib/api/ai-study.functions";
+import type { StudySetWrittenQuestion, WrittenEvaluation } from "@/lib/study-set-store";
 import { cn } from "@/lib/utils";
 
 export function WrittenTestsAdmin() {
@@ -55,7 +49,10 @@ export function WrittenTestsAdmin() {
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
-    if (studySets.length > 0 && (!selectedSetId || !studySets.some((s) => s.id === selectedSetId))) {
+    if (
+      studySets.length > 0 &&
+      (!selectedSetId || !studySets.some((s) => s.id === selectedSetId))
+    ) {
       setSelectedSetId(studySets[0].id);
     }
   }, [studySets, selectedSetId]);
@@ -191,7 +188,10 @@ export function WrittenTestsAdmin() {
       id: `wt-admin-${Date.now()}`,
       prompt: newPrompt.trim(),
       modelAnswer: newModelAnswer.trim(),
-      keyRubricPoints: newRubricPoints.length > 0 ? newRubricPoints : ["Accurate definition", "Concrete application"],
+      keyRubricPoints:
+        newRubricPoints.length > 0
+          ? newRubricPoints
+          : ["Accurate definition", "Concrete application"],
       marks: newMarks,
       topic: newTopic.trim() || "University Exit Assessment",
     };
@@ -210,7 +210,10 @@ export function WrittenTestsAdmin() {
     setIsAiGenerating(true);
     try {
       const topicQuery = aiTopicPrompt.trim() || `${currentSet.courseCode}: ${currentSet.title}`;
-      const sourceSnippet = currentSet.sources?.[0]?.contentSnippet || currentSet.notes?.summary || currentSet.description;
+      const sourceSnippet =
+        currentSet.sources?.[0]?.contentSnippet ||
+        currentSet.notes?.summary ||
+        currentSet.description;
 
       const res = await generateMoreWrittenTestsFn({
         data: {
@@ -220,7 +223,10 @@ export function WrittenTestsAdmin() {
       });
 
       if (res && "ok" in res && res.ok === false) {
-        const errMsg = "error" in res && typeof res.error === "string" ? res.error : "Failed to generate written tests.";
+        const errMsg =
+          "error" in res && typeof res.error === "string"
+            ? res.error
+            : "Failed to generate written tests.";
         toast.error(errMsg);
         return;
       }
@@ -237,7 +243,9 @@ export function WrittenTestsAdmin() {
 
         const combined = [...writtenQuestions, ...newQuestions];
         if (await persistWrittenTests(combined)) {
-          toast.success(`Generated and saved ${newQuestions.length} written problems to ${currentSet.courseCode}!`);
+          toast.success(
+            `Generated and saved ${newQuestions.length} written problems to ${currentSet.courseCode}!`,
+          );
           setIsAiBatchOpen(false);
           setAiTopicPrompt("");
         }
@@ -277,7 +285,8 @@ export function WrittenTestsAdmin() {
       });
 
       if (res && "ok" in res && res.ok === false) {
-        const errText = "error" in res && typeof res.error === "string" ? res.error : "Grading failed.";
+        const errText =
+          "error" in res && typeof res.error === "string" ? res.error : "Grading failed.";
         toast.error(errText);
         return;
       }
@@ -327,7 +336,8 @@ export function WrittenTestsAdmin() {
               </Badge>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Govern descriptive essay prompts, model answers, multi-criteria rubric evaluation, and test auto-grader scoring for{" "}
+              Govern descriptive essay prompts, model answers, multi-criteria rubric evaluation, and
+              test auto-grader scoring for{" "}
               <code className="text-emerald-600 font-mono">/ai-study</code>.
             </p>
           </div>
@@ -341,7 +351,9 @@ export function WrittenTestsAdmin() {
             <SelectContent className="max-h-72">
               {studySets.map((s) => (
                 <SelectItem key={s.id} value={s.id} className="text-xs">
-                  <span className="font-bold text-emerald-600 dark:text-emerald-400 mr-1.5">{s.courseCode}</span>
+                  <span className="font-bold text-emerald-600 dark:text-emerald-400 mr-1.5">
+                    {s.courseCode}
+                  </span>
                   {s.title} ({s.writtenTests?.length || 0})
                 </SelectItem>
               ))}
@@ -410,7 +422,9 @@ export function WrittenTestsAdmin() {
                   <div className="flex items-start justify-between gap-3">
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs font-bold text-emerald-600">Problem #{idx + 1}</span>
+                        <span className="font-mono text-xs font-bold text-emerald-600">
+                          Problem #{idx + 1}
+                        </span>
                         <Badge variant="outline" className="text-[10px]">
                           {wt.topic || "Core Synthesis"}
                         </Badge>
@@ -488,7 +502,8 @@ export function WrittenTestsAdmin() {
                 Live AI Rubric Grading Simulator
               </h4>
               <p className="text-xs text-slate-500">
-                Test how Google Gemini / active AI evaluates real student essays against the academic rubric criteria.
+                Test how Google Gemini / active AI evaluates real student essays against the
+                academic rubric criteria.
               </p>
             </div>
 
@@ -551,7 +566,11 @@ export function WrittenTestsAdmin() {
                     </span>
                   </div>
                   <Badge className="bg-emerald-600 text-white font-bold">
-                    {simEvaluation.scorePct >= 75 ? "First-Class" : simEvaluation.scorePct >= 50 ? "Satisfactory" : "Needs Remediation"}
+                    {simEvaluation.scorePct >= 75
+                      ? "First-Class"
+                      : simEvaluation.scorePct >= 50
+                        ? "Satisfactory"
+                        : "Needs Remediation"}
                   </Badge>
                 </div>
 
@@ -566,7 +585,9 @@ export function WrittenTestsAdmin() {
 
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="rounded-xl bg-white dark:bg-slate-900 p-3 border border-emerald-100 dark:border-emerald-900 space-y-1">
-                    <span className="text-[10px] font-bold uppercase text-emerald-700">✓ What Was Correct:</span>
+                    <span className="text-[10px] font-bold uppercase text-emerald-700">
+                      ✓ What Was Correct:
+                    </span>
                     <ul className="list-disc list-inside text-xs text-slate-700 dark:text-slate-300 space-y-0.5">
                       {simEvaluation.whatWasCorrect?.map((c, i) => (
                         <li key={i}>{c}</li>
@@ -575,7 +596,9 @@ export function WrittenTestsAdmin() {
                   </div>
 
                   <div className="rounded-xl bg-white dark:bg-slate-900 p-3 border border-rose-100 dark:border-rose-900 space-y-1">
-                    <span className="text-[10px] font-bold uppercase text-rose-700">⚠️ Missing / Needs Work:</span>
+                    <span className="text-[10px] font-bold uppercase text-rose-700">
+                      ⚠️ Missing / Needs Work:
+                    </span>
                     <ul className="list-disc list-inside text-xs text-slate-700 dark:text-slate-300 space-y-0.5">
                       {simEvaluation.whatWasMissing?.map((m, i) => (
                         <li key={i}>{m}</li>
@@ -633,7 +656,9 @@ export function WrittenTestsAdmin() {
                     <span>{rb}</span>
                     <button
                       type="button"
-                      onClick={() => setNewRubricPoints(newRubricPoints.filter((_, i) => i !== idx))}
+                      onClick={() =>
+                        setNewRubricPoints(newRubricPoints.filter((_, i) => i !== idx))
+                      }
                       className="text-emerald-600 hover:text-red-600"
                     >
                       <X className="size-3" />
@@ -690,7 +715,11 @@ export function WrittenTestsAdmin() {
               <Button type="button" variant="outline" size="sm" onClick={() => setIsAddOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold">
+              <Button
+                type="submit"
+                size="sm"
+                className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+              >
                 Save Assessment
               </Button>
             </div>
@@ -700,10 +729,15 @@ export function WrittenTestsAdmin() {
 
       {/* ── MODAL 2: EDIT WRITTEN QUESTION ── */}
       {editingQuestion && (
-        <Dialog open={Boolean(editingQuestion)} onOpenChange={(open) => !open && setEditingQuestion(null)}>
+        <Dialog
+          open={Boolean(editingQuestion)}
+          onOpenChange={(open) => !open && setEditingQuestion(null)}
+        >
           <DialogContent className="max-w-lg">
             <DialogHeader>
-              <DialogTitle className="font-serif text-lg font-bold">Edit Written Assessment</DialogTitle>
+              <DialogTitle className="font-serif text-lg font-bold">
+                Edit Written Assessment
+              </DialogTitle>
             </DialogHeader>
             <form onSubmit={handleSaveEdit} className="space-y-4 pt-2">
               <div>
@@ -739,7 +773,9 @@ export function WrittenTestsAdmin() {
                       <span>{rb}</span>
                       <button
                         type="button"
-                        onClick={() => setEditRubricPoints(editRubricPoints.filter((_, i) => i !== idx))}
+                        onClick={() =>
+                          setEditRubricPoints(editRubricPoints.filter((_, i) => i !== idx))
+                        }
                         className="text-emerald-600 hover:text-red-600"
                       >
                         <X className="size-3" />
@@ -792,10 +828,19 @@ export function WrittenTestsAdmin() {
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
-                <Button type="button" variant="outline" size="sm" onClick={() => setEditingQuestion(null)}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setEditingQuestion(null)}
+                >
                   Cancel
                 </Button>
-                <Button type="submit" size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold">
+                <Button
+                  type="submit"
+                  size="sm"
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+                >
                   Save Changes
                 </Button>
               </div>
@@ -828,11 +873,17 @@ export function WrittenTestsAdmin() {
             </div>
 
             <div className="rounded-xl bg-emerald-50 p-3 text-xs text-emerald-900 border border-emerald-200">
-              ⚡ Synthesizes university exam descriptive problems, multi-point model solutions, and 4-tier rubric evaluation criteria.
+              ⚡ Synthesizes university exam descriptive problems, multi-point model solutions, and
+              4-tier rubric evaluation criteria.
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
-              <Button type="button" variant="outline" size="sm" onClick={() => setIsAiBatchOpen(false)}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setIsAiBatchOpen(false)}
+              >
                 Cancel
               </Button>
               <Button

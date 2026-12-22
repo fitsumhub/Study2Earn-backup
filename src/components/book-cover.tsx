@@ -273,7 +273,11 @@ export function BookCover({
             <p
               className={cn(
                 "truncate font-bold tracking-wide drop-shadow-[0_1px_3px_rgba(0,0,0,0.85)]",
-                size === "sm" ? "text-[8px]" : size === "lg" ? "text-sm sm:text-base" : "text-[10px] sm:text-xs",
+                size === "sm"
+                  ? "text-[8px]"
+                  : size === "lg"
+                    ? "text-sm sm:text-base"
+                    : "text-[10px] sm:text-xs",
               )}
               style={{ color: style.foilColor }}
             >
@@ -285,7 +289,11 @@ export function BookCover({
           <h3
             className={cn(
               "font-serif font-black leading-tight tracking-tight text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)]",
-              size === "sm" ? "text-[8.5px]" : size === "lg" ? "text-base sm:text-lg" : "text-[11px] sm:text-[13px]",
+              size === "sm"
+                ? "text-[8.5px]"
+                : size === "lg"
+                  ? "text-base sm:text-lg"
+                  : "text-[11px] sm:text-[13px]",
             )}
           >
             {displayTitle}

@@ -177,7 +177,6 @@ export function FlashcardDeck({
     if (progress.currentIndex !== 0 || progress.isFlipped) {
       onProgressChange({ ...progress, currentIndex: 0, isFlipped: false });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [srsVersion, setSrsVersion] = useState(0);
   useEffect(() => subscribeCoach(() => setSrsVersion((n) => n + 1)), []);
@@ -263,7 +262,6 @@ export function FlashcardDeck({
   const showRecap = roundComplete && !deck.recapDismissed;
 
   const waits = useMemo(
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     () => (activeCard ? previewWaits(activeCard.id, Date.now(), srs) : null),
     [activeCard?.id, srs],
   );
@@ -463,7 +461,9 @@ export function FlashcardDeck({
                         .join(","),
                     ),
                   ].join("\n");
-                  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+                  const url = URL.createObjectURL(
+                    new Blob([csv], { type: "text/csv;charset=utf-8" }),
+                  );
                   const a = document.createElement("a");
                   a.href = url;
                   a.download = `${topicTitle || "flashcards"}-deck.csv`;

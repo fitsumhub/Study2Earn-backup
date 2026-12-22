@@ -757,8 +757,7 @@ export function isFocusRoute(pathname: string) {
     pathname.startsWith("/library/read") ||
     pathname.startsWith("/ai-study") ||
     pathname.startsWith("/certificates") ||
-    pathname.startsWith("/admin") ||
-    pathname.startsWith("/cms")
+    pathname.startsWith("/admin")
   );
 }
 

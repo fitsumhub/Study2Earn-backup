@@ -26,6 +26,7 @@ import {
   type Lang,
 } from "@/lib/platform/constants";
 import type { ArticleCardDto, ExamCardDto } from "@/lib/platform/types";
+import { getUniversityLogo } from "@/lib/platform/university-logo";
 import { cn } from "@/lib/utils";
 import { AppLink, Chip, Cover, catStyle, formatCount, formatDate } from "./ui";
 
@@ -600,14 +601,33 @@ export function ExamCard({
 
 const PAGE_LINES = ["w-full", "w-11/12", "w-10/12", "w-full", "w-8/12", "w-11/12"];
 
-/** The top of a grid card: the paper's first photo, or a drawn page when there is no picture. */
+const TYPE_COVER_BG: Record<ExamType, string> = {
+  midterm:
+    "from-sky-100/90 via-cyan-50/80 to-emerald-50/90 dark:from-sky-950/60 dark:via-slate-900 dark:to-emerald-950/40",
+  final:
+    "from-indigo-100/85 via-slate-50 to-sky-100/75 dark:from-indigo-950/60 dark:via-slate-900 dark:to-sky-950/40",
+  quiz: "from-teal-100/85 via-cyan-50/80 to-slate-50 dark:from-teal-950/60 dark:via-slate-900 dark:to-cyan-950/40",
+  exit: "from-amber-100/90 via-orange-50/80 to-yellow-50/80 dark:from-amber-950/55 dark:via-slate-900 dark:to-orange-950/35",
+  model:
+    "from-violet-100/85 via-fuchsia-50/60 to-slate-50 dark:from-violet-950/55 dark:via-slate-900 dark:to-indigo-950/40",
+  assignment:
+    "from-slate-200/80 via-slate-100/70 to-slate-50 dark:from-slate-800/80 dark:via-slate-900 dark:to-slate-950",
+  answer_sheet:
+    "from-emerald-100/90 via-teal-50/80 to-sky-50/80 dark:from-emerald-950/60 dark:via-slate-900 dark:to-teal-950/40",
+  solution:
+    "from-emerald-100/90 via-teal-50/80 to-sky-50/80 dark:from-emerald-950/60 dark:via-slate-900 dark:to-teal-950/40",
+};
+
+/** The top of a grid card: the paper's first photo, or a rich university-badged exam sheet. */
 function ExamCover({ exam: e }: { exam: ExamCardDto }) {
   const { lang, t, text } = useLang();
   const [failed, setFailed] = useState(false);
+  const [logoFailed, setLogoFailed] = useState(false);
   const isPhotos = e.mediaKind === "photos";
   const isText = e.mediaKind === "text";
   const photo = e.coverPhotoUrl && !failed ? e.coverPhotoUrl : null;
   const university = e.university ? text(e.university.name, e.university.nameAm) : "Study2Earn";
+  const uniLogo = !logoFailed ? getUniversityLogo(e.university) : null;
   const size = isPhotos
     ? e.pageCount && e.pageCount > 1
       ? t("exams.photoPages", { n: e.pageCount })
@@ -619,10 +639,25 @@ function ExamCover({ exam: e }: { exam: ExamCardDto }) {
         : "PDF";
 
   return (
-    <div className="relative aspect-[16/10] overflow-hidden border-b border-slate-100 bg-slate-100 dark:border-slate-800 dark:bg-slate-950">
+    <div
+      className={cn(
+        "relative aspect-[16/10] overflow-hidden border-b border-slate-200/80 bg-gradient-to-br dark:border-slate-800",
+        TYPE_COVER_BG[e.examType],
+      )}
+    >
+      {/* Subtle academic dot lattice */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 opacity-35 dark:opacity-15"
+        style={{
+          backgroundImage: "radial-gradient(rgba(15, 23, 42, 0.22) 1px, transparent 1px)",
+          backgroundSize: "14px 14px",
+        }}
+      />
+
       {/* Photos, text sheets and PDFs sit below the badges, so nothing covers the paper. */}
-      <div aria-hidden="true" className="absolute inset-x-[9%] bottom-0 top-11">
-        <div className="h-full overflow-hidden rounded-t-lg border border-b-0 border-slate-200 bg-white shadow-md transition duration-300 group-hover:-translate-y-1 dark:border-slate-700 dark:bg-slate-900">
+      <div aria-hidden="true" className="absolute inset-x-[8%] bottom-0 top-10">
+        <div className="h-full overflow-hidden rounded-t-xl border border-b-0 border-slate-200/90 bg-white shadow-md shadow-slate-900/10 transition duration-300 group-hover:-translate-y-1 dark:border-slate-700 dark:bg-slate-900">
           {photo ? (
             <img
               src={photo}
@@ -633,11 +668,26 @@ function ExamCover({ exam: e }: { exam: ExamCardDto }) {
             />
           ) : isText && e.textPreview ? (
             <>
-              <div className="h-1.5 bg-violet-600/85" />
-              <div className="space-y-1 px-3 pt-2">
-                <p className="truncate text-[10px] font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200">
-                  {university}
-                </p>
+              <div className="h-1.5 bg-gradient-to-r from-violet-600 to-indigo-500" />
+              <div className="space-y-1.5 px-3 pt-2.5">
+                <div className="flex items-center gap-1.5">
+                  {uniLogo && (
+                    <span
+                      className="grid size-5 shrink-0 place-items-center overflow-hidden rounded-md border border-slate-200/80 p-0.5"
+                      style={{ backgroundColor: "#FFFFFF" }}
+                    >
+                      <img
+                        src={uniLogo}
+                        alt=""
+                        onError={() => setLogoFailed(true)}
+                        className="size-full object-contain"
+                      />
+                    </span>
+                  )}
+                  <p className="truncate text-[9.5px] font-bold uppercase tracking-wide text-slate-800 dark:text-slate-100">
+                    {university}
+                  </p>
+                </div>
                 <p className="line-clamp-4 whitespace-pre-line font-sans text-[9.5px] leading-snug text-slate-500 dark:text-slate-400">
                   {e.textPreview}
                 </p>
@@ -645,19 +695,44 @@ function ExamCover({ exam: e }: { exam: ExamCardDto }) {
             </>
           ) : (
             <>
-              <div className="h-1.5 bg-sky-700/85" />
-              <div className="space-y-1 px-3 pt-2">
-                <p className="truncate text-[10px] font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200">
-                  {university}
-                </p>
-                <p className="truncate text-[10px] text-slate-500 dark:text-slate-400">
-                  {examTypeLabel(e.examType, lang)} · {e.yearStart - 7} {t("exams.ec")}
-                </p>
-                <div className="space-y-1.5 pt-2">
-                  {PAGE_LINES.map((width, i) => (
+              <div className={cn("h-1.5", TYPE_ACCENT[e.examType])} />
+              <div className="space-y-2 px-3.5 pt-2.5">
+                <div className="flex items-center gap-2">
+                  {uniLogo && (
+                    <span
+                      className="grid size-7 shrink-0 place-items-center overflow-hidden rounded-lg border border-slate-200/90 p-0.5 shadow-2xs"
+                      style={{ backgroundColor: "#FFFFFF" }}
+                    >
+                      <img
+                        src={uniLogo}
+                        alt=""
+                        onError={() => setLogoFailed(true)}
+                        className="size-full object-contain"
+                      />
+                    </span>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[10px] font-extrabold uppercase tracking-wide text-slate-800 dark:text-slate-100">
+                      {university}
+                    </p>
+                    <p className="truncate text-[9.5px] font-medium text-slate-500 dark:text-slate-400">
+                      {examTypeLabel(e.examType, lang)} · {e.yearStart - 7} {t("exams.ec")}
+                    </p>
+                  </div>
+                </div>
+                <div className="space-y-1.5 border-t border-slate-100 pt-2 dark:border-slate-800">
+                  {e.courseCode && (
+                    <p className="font-mono text-[9.5px] font-bold text-slate-700 dark:text-slate-200">
+                      {e.courseCode} — {e.courseName}
+                    </p>
+                  )}
+                  {PAGE_LINES.slice(0, 4).map((width, i) => (
                     <span
                       key={i}
-                      className={cn("block h-1 rounded-full bg-slate-200 dark:bg-slate-700", width)}
+                      className={cn(
+                        "block h-1 rounded-full bg-slate-200/90 dark:bg-slate-700",
+                        width,
+                      )}
                     />
                   ))}
                 </div>
@@ -666,13 +741,13 @@ function ExamCover({ exam: e }: { exam: ExamCardDto }) {
           )}
         </div>
       </div>
-      <span className="absolute left-3 top-3 rounded-full shadow-sm">
+      <span className="absolute left-3 top-2.5 rounded-full shadow-xs">
         <ExamTypeBadge type={e.examType} />
       </span>
-      <span className="absolute right-3 top-3 rounded-full bg-white/95 px-2.5 py-0.5 text-[11px] font-bold text-slate-700 shadow-sm dark:bg-slate-900/90 dark:text-slate-200">
+      <span className="absolute right-3 top-2.5 rounded-full border border-slate-200/80 bg-white/95 px-2.5 py-0.5 text-[11px] font-bold text-slate-800 shadow-xs backdrop-blur-xs dark:border-slate-700 dark:bg-slate-900/90 dark:text-slate-100">
         {e.yearStart - 7} {t("exams.ec")}
       </span>
-      <span className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1 rounded-md bg-slate-900/80 px-2 py-0.5 text-[11px] font-semibold text-white">
+      <span className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1 rounded-lg bg-slate-900/85 px-2 py-0.5 text-[10.5px] font-semibold text-white shadow-xs backdrop-blur-xs">
         {isPhotos ? (
           <Camera className="size-3" />
         ) : isText ? (

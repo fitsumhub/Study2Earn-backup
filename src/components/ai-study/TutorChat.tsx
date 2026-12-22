@@ -149,7 +149,8 @@ export function TutorChat({
     if (streaming) {
       // Follow the words as they arrive, but never yank the page if the student scrolled up to read.
       const scroller = anchor.closest<HTMLElement>("[data-scroll-restoration-id]");
-      if (scroller && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > 240) return;
+      if (scroller && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > 240)
+        return;
     }
     // Smooth-scrolling on every streamed update makes the page fight itself; jump while streaming.
     anchor.scrollIntoView({ behavior: streaming ? "auto" : "smooth", block: "end" });
@@ -183,7 +184,10 @@ export function TutorChat({
       return;
     }
     window.speechSynthesis.cancel();
-    const plain = msg.content.replace(/[#*`$>]/g, " ").replace(/\s+/g, " ").trim();
+    const plain = msg.content
+      .replace(/[#*`$>]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
     const utterance = new SpeechSynthesisUtterance(plain.slice(0, 1800));
     utterance.rate = 1.02;
     utterance.onend = () => setSpeakingId(null);
@@ -202,10 +206,7 @@ export function TutorChat({
 
   return (
     <div ref={readingContainerRef} className="relative space-y-5 pb-6">
-      <HighlightToAskPopover
-        containerRef={readingContainerRef}
-        onAction={onHighlightAction}
-      />
+      <HighlightToAskPopover containerRef={readingContainerRef} onAction={onHighlightAction} />
 
       {/* Smart Empty State (No active source or messages yet) */}
       {isPureEmptyState && (
@@ -219,7 +220,8 @@ export function TutorChat({
               What are we mastering today?
             </h2>
             <p className="mx-auto mt-2 max-w-lg text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-              Load a course chapter or paste lecture notes once — your AI Tutor, Smart Notes, Active Recall Flashcards, and Exam Quiz stay synchronized as you switch tabs.
+              Load a course chapter or paste lecture notes once — your AI Tutor, Smart Notes, Active
+              Recall Flashcards, and Exam Quiz stay synchronized as you switch tabs.
             </p>
           </div>
 
@@ -234,16 +236,17 @@ export function TutorChat({
                 <div className="mb-3 flex size-9 items-center justify-center rounded-xl bg-sky-500/10 text-sky-700 dark:text-sky-300">
                   <BookOpen className="size-4" aria-hidden />
                 </div>
-                <h3 className="text-sm font-semibold text-foreground">
-                  Summarize a Chapter
-                </h3>
+                <h3 className="text-sm font-semibold text-foreground">Summarize a Chapter</h3>
                 <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
                   Extract Core Concepts, Key Definitions, Formulas & Exam Traps cleanly.
                 </p>
               </div>
               <span className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-sky-700 dark:text-sky-300">
                 <span>Choose chapter</span>
-                <ArrowRight className="size-3.5 transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden />
+                <ArrowRight
+                  className="size-3.5 transition-transform duration-150 group-hover:translate-x-0.5"
+                  aria-hidden
+                />
               </span>
             </button>
 
@@ -256,16 +259,17 @@ export function TutorChat({
                 <div className="mb-3 flex size-9 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-700 dark:text-emerald-400">
                   <GraduationCap className="size-4" aria-hidden />
                 </div>
-                <h3 className="text-sm font-semibold text-foreground">
-                  Practice Exam Questions
-                </h3>
+                <h3 className="text-sm font-semibold text-foreground">Practice Exam Questions</h3>
                 <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
                   Instant green/red feedback with step-by-step rationales for every option.
                 </p>
               </div>
               <span className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                 <span>Open Exam Quiz</span>
-                <ArrowRight className="size-3.5 transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden />
+                <ArrowRight
+                  className="size-3.5 transition-transform duration-150 group-hover:translate-x-0.5"
+                  aria-hidden
+                />
               </span>
             </button>
 
@@ -278,16 +282,17 @@ export function TutorChat({
                 <div className="mb-3 flex size-9 items-center justify-center rounded-xl bg-amber-500/10 text-amber-700 dark:text-amber-400">
                   <FileText className="size-4" aria-hidden />
                 </div>
-                <h3 className="text-sm font-semibold text-foreground">
-                  Paste Lecture Notes
-                </h3>
+                <h3 className="text-sm font-semibold text-foreground">Paste Lecture Notes</h3>
                 <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
                   Drop slides or textbook excerpts to generate notes, flashcards & MCQs.
                 </p>
               </div>
               <span className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-amber-700 dark:text-amber-400">
                 <span>Paste notes now</span>
-                <ArrowRight className="size-3.5 transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden />
+                <ArrowRight
+                  className="size-3.5 transition-transform duration-150 group-hover:translate-x-0.5"
+                  aria-hidden
+                />
               </span>
             </button>
           </div>
@@ -319,75 +324,75 @@ export function TutorChat({
       )}
 
       {/* Loaded Source Brief Card when course/notes loaded but chat hasn't started yet */}
-      {hasContext &&
-        messages.length === 0 &&
-        !isAwaitingResponse &&
-        streamingText === null && (
-          <div className="rounded-2xl border border-border bg-card p-5 sm:p-6 shadow-xs">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/25 bg-sky-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-sky-700 dark:text-sky-300">
-                  <Sparkles className="size-3" aria-hidden />
-                  <span>Active Study Material Loaded</span>
-                </span>
-                <h2 className="mt-2 font-serif text-xl font-bold text-foreground">
-                  {activeStudySet?.title || pastedNote?.title}
-                </h2>
-                <p className="mt-1 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-                  {activeStudySet?.description ||
-                    pastedNote?.content.slice(0, 220) +
-                      (pastedNote && pastedNote.content.length > 220 ? "..." : "")}
-                </p>
-              </div>
-            </div>
-
-            {activeStudySet && onOpenMode && (
-              <StudyNextPanel studySet={activeStudySet} onOpenMode={onOpenMode} />
-            )}
-
-            <p className="mt-5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Or ask the tutor
-            </p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  onSendPrompt(
-                    `Walk me through the core concepts of ${activeStudySet?.title || pastedNote?.title} step by step with key definitions and formulas.`,
-                  )
-                }
-                className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-muted/40 px-3 py-1.5 text-xs font-medium text-foreground transition-colors duration-150 hover:border-sky-500/40 hover:bg-sky-500/10 focus-visible:rounded-xl"
-              >
-                <BookOpen className="size-3.5 text-sky-600 dark:text-sky-400" aria-hidden />
-                <span>Explain core concepts step-by-step</span>
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  onSendPrompt(
-                    `What formulas, rules, and exam traps in ${activeStudySet?.title || pastedNote?.title} do students miss most often?`,
-                  )
-                }
-                className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-muted/40 px-3 py-1.5 text-xs font-medium text-foreground transition-colors duration-150 hover:border-rose-500/40 hover:bg-rose-500/10 focus-visible:rounded-xl"
-              >
-                <AlertCircle className="size-3.5 text-rose-600 dark:text-rose-400" aria-hidden />
-                <span>Highlight top exam traps</span>
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  onSendPrompt(
-                    `Create a worked exam-style practice problem from ${activeStudySet?.title || pastedNote?.title} and solve it clearly.`,
-                  )
-                }
-                className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-muted/40 px-3 py-1.5 text-xs font-medium text-foreground transition-colors duration-150 hover:border-emerald-500/40 hover:bg-emerald-500/10 focus-visible:rounded-xl"
-              >
-                <GraduationCap className="size-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden />
-                <span>Walk through a worked example</span>
-              </button>
+      {hasContext && messages.length === 0 && !isAwaitingResponse && streamingText === null && (
+        <div className="rounded-2xl border border-border bg-card p-5 sm:p-6 shadow-xs">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/25 bg-sky-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-sky-700 dark:text-sky-300">
+                <Sparkles className="size-3" aria-hidden />
+                <span>Active Study Material Loaded</span>
+              </span>
+              <h2 className="mt-2 font-serif text-xl font-bold text-foreground">
+                {activeStudySet?.title || pastedNote?.title}
+              </h2>
+              <p className="mt-1 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                {activeStudySet?.description ||
+                  pastedNote?.content.slice(0, 220) +
+                    (pastedNote && pastedNote.content.length > 220 ? "..." : "")}
+              </p>
             </div>
           </div>
-        )}
+
+          {activeStudySet && onOpenMode && (
+            <StudyNextPanel studySet={activeStudySet} onOpenMode={onOpenMode} />
+          )}
+
+          <p className="mt-5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            Or ask the tutor
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                onSendPrompt(
+                  `Walk me through the core concepts of ${activeStudySet?.title || pastedNote?.title} step by step with key definitions and formulas.`,
+                )
+              }
+              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-muted/40 px-3 py-1.5 text-xs font-medium text-foreground transition-colors duration-150 hover:border-sky-500/40 hover:bg-sky-500/10 focus-visible:rounded-xl"
+            >
+              <BookOpen className="size-3.5 text-sky-600 dark:text-sky-400" aria-hidden />
+              <span>Explain core concepts step-by-step</span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                onSendPrompt(
+                  `What formulas, rules, and exam traps in ${activeStudySet?.title || pastedNote?.title} do students miss most often?`,
+                )
+              }
+              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-muted/40 px-3 py-1.5 text-xs font-medium text-foreground transition-colors duration-150 hover:border-rose-500/40 hover:bg-rose-500/10 focus-visible:rounded-xl"
+            >
+              <AlertCircle className="size-3.5 text-rose-600 dark:text-rose-400" aria-hidden />
+              <span>Highlight top exam traps</span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                onSendPrompt(
+                  `Create a worked exam-style practice problem from ${activeStudySet?.title || pastedNote?.title} and solve it clearly.`,
+                )
+              }
+              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-muted/40 px-3 py-1.5 text-xs font-medium text-foreground transition-colors duration-150 hover:border-emerald-500/40 hover:bg-emerald-500/10 focus-visible:rounded-xl"
+            >
+              <GraduationCap
+                className="size-3.5 text-emerald-600 dark:text-emerald-400"
+                aria-hidden
+              />
+              <span>Walk through a worked example</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Conversation Turn List */}
       <div className="space-y-4">
@@ -418,9 +423,7 @@ export function TutorChat({
                   <span className="flex size-6 items-center justify-center rounded-lg bg-sky-500/10 text-sky-700 dark:text-sky-300">
                     <Sparkles className="size-3.5" aria-hidden />
                   </span>
-                  <span className="text-xs font-semibold text-foreground">
-                    AI Tutor
-                  </span>
+                  <span className="text-xs font-semibold text-foreground">AI Tutor</span>
                   {msg.modeTag && (
                     <span className="rounded-full border border-sky-500/25 bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300">
                       {msg.modeTag}
@@ -447,7 +450,10 @@ export function TutorChat({
                   className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-muted/40 px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors duration-150 hover:bg-muted focus-visible:rounded-xl dark:text-slate-200"
                 >
                   {isCopied ? (
-                    <Check className="size-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden />
+                    <Check
+                      className="size-3.5 text-emerald-600 dark:text-emerald-400"
+                      aria-hidden
+                    />
                   ) : (
                     <Copy className="size-3.5" aria-hidden />
                   )}

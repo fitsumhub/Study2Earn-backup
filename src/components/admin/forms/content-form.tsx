@@ -97,7 +97,16 @@ export function ContentForm({
         onSubmit={(e: FormEvent) => {
           e.preventDefault();
           if (!form.name.trim()) {
+            setActiveTab("details");
             toast.error("Book title is required");
+            requestAnimationFrame(() => document.getElementById("content-name")?.focus());
+            return;
+          }
+          const pagesNum = Number(form.pages);
+          if (!Number.isFinite(pagesNum) || !Number.isInteger(pagesNum) || pagesNum < 1) {
+            setActiveTab("details");
+            toast.error("Enter a positive whole number for length");
+            requestAnimationFrame(() => document.getElementById("content-pages")?.focus());
             return;
           }
           onSubmit(form);
@@ -169,7 +178,12 @@ export function ContentForm({
               <div className="grid gap-1.5">
                 <Label htmlFor="content-category">Curriculum category</Label>
                 <div className="flex gap-1.5">
-                  <Select value={form.category} onValueChange={(v) => set("category", v)}>
+                  <Select
+                    value={form.category}
+                    onValueChange={(v) => {
+                      if (v) set("category", v);
+                    }}
+                  >
                     <SelectTrigger id="content-category" className="min-w-0 flex-1">
                       <SelectValue />
                     </SelectTrigger>
@@ -268,6 +282,12 @@ export function ContentForm({
                       ))}
                     </SelectContent>
                   </Select>
+                  {form.pdfUrl === "/pdfs/sample-textbook.pdf" && (
+                    <p className="rounded-md border border-amber-300/70 bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+                      Placeholder file — students will see “Coming soon” until you choose a bundled
+                      PDF or upload a real file below.
+                    </p>
+                  )}
                 </div>
 
                 <DocumentUploadField
@@ -342,7 +362,9 @@ export function ContentForm({
 
               {/* Live Preview */}
               <div className="rounded-xl border border-slate-100 bg-slate-50/70 p-3 text-center">
-                <p className="text-[11px] font-semibold text-slate-600 mb-2">Student Library Preview</p>
+                <p className="text-[11px] font-semibold text-slate-600 mb-2">
+                  Student Library Preview
+                </p>
                 <div className="mx-auto w-24">
                   <BookCover
                     short={form.short || "Book"}
@@ -439,12 +461,14 @@ export function formToContent(
   data: ContentFormData,
   id?: string,
 ): Omit<AdminContent, "id"> & { id?: string } {
-  const pagesCount = parseInt(data.pages, 10) || 180;
+  const name = data.name.trim();
+  const short = data.short.trim() || name.split(" ")[0];
+  const pagesCount = Math.max(1, parseInt(data.pages, 10) || 1);
 
   return {
     id,
-    name: data.name,
-    short: data.short || data.name.split(" ")[0],
+    name,
+    short,
     students: data.students,
     pages: pagesCount,
     category: data.category,

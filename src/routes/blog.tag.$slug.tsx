@@ -40,7 +40,11 @@ function TagPage() {
   const name = text(tag.name, tag.nameAm);
   return (
     <BlogListing
-      eyebrow={<><Tag className="size-3.5" /> Tag</>}
+      eyebrow={
+        <>
+          <Tag className="size-3.5" /> Tag
+        </>
+      }
       title={`#${name}`}
       subtitle={`${list.total} ${list.total === 1 ? "article" : "articles"} tagged “${name}”.`}
       path={`/blog/tag/${tag.slug}`}

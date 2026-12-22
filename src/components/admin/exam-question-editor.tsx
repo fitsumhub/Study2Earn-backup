@@ -49,7 +49,8 @@ function newQuestion(index: number): AdminExamQuestion {
 const AI_GENERATED_POOLS: Record<string, Omit<AdminExamQuestion, "id">[]> = {
   default: [
     {
-      question: "Which of the following is considered a primary characteristic of systematic critical inquiry?",
+      question:
+        "Which of the following is considered a primary characteristic of systematic critical inquiry?",
       options: [
         "Relying solely on anecdotal intuition",
         "Formulating testable hypotheses and evaluating evidence",
@@ -57,7 +58,8 @@ const AI_GENERATED_POOLS: Record<string, Omit<AdminExamQuestion, "id">[]> = {
         "Selecting only data that confirms personal beliefs",
       ],
       correctIndex: 1,
-      explanation: "Systematic inquiry relies on hypothesis formulation, empirical testing, and objective evaluation of evidence.",
+      explanation:
+        "Systematic inquiry relies on hypothesis formulation, empirical testing, and objective evaluation of evidence.",
     },
     {
       question: "What is the primary objective of deductive reasoning in formal logic?",
@@ -68,25 +70,42 @@ const AI_GENERATED_POOLS: Record<string, Omit<AdminExamQuestion, "id">[]> = {
         "To create hypothetical scenarios for creative exploration",
       ],
       correctIndex: 1,
-      explanation: "In valid deductive arguments, true premises strictly guarantee the truth of the conclusion.",
+      explanation:
+        "In valid deductive arguments, true premises strictly guarantee the truth of the conclusion.",
     },
     {
-      question: "In scientific research methodology, which variable is deliberately manipulated by the experimenter?",
-      options: ["Dependent variable", "Independent variable", "Confounding variable", "Extraneous control"],
+      question:
+        "In scientific research methodology, which variable is deliberately manipulated by the experimenter?",
+      options: [
+        "Dependent variable",
+        "Independent variable",
+        "Confounding variable",
+        "Extraneous control",
+      ],
       correctIndex: 1,
-      explanation: "The independent variable is the factor systematically changed to observe its effect on the dependent variable.",
+      explanation:
+        "The independent variable is the factor systematically changed to observe its effect on the dependent variable.",
     },
     {
-      question: "Which fallacy occurs when an arguer attacks a person's character rather than addressing their actual argument?",
+      question:
+        "Which fallacy occurs when an arguer attacks a person's character rather than addressing their actual argument?",
       options: ["Ad Hominem", "Straw Man", "Post Hoc Ergo Propter Hoc", "Appeal to Ignorance"],
       correctIndex: 0,
-      explanation: "Ad Hominem involves attacking the opponent's person, motives, or background instead of addressing the substantive argument.",
+      explanation:
+        "Ad Hominem involves attacking the opponent's person, motives, or background instead of addressing the substantive argument.",
     },
     {
-      question: "Which principle states that among competing hypotheses, the one with the fewest assumptions should be selected?",
-      options: ["Occam's Razor", "Heisenberg's Uncertainty Principle", "Pareto Principle", "Moore's Law"],
+      question:
+        "Which principle states that among competing hypotheses, the one with the fewest assumptions should be selected?",
+      options: [
+        "Occam's Razor",
+        "Heisenberg's Uncertainty Principle",
+        "Pareto Principle",
+        "Moore's Law",
+      ],
       correctIndex: 0,
-      explanation: "Occam's Razor (law of parsimony) posits that simpler explanations requiring fewer assumptions are preferred.",
+      explanation:
+        "Occam's Razor (law of parsimony) posits that simpler explanations requiring fewer assumptions are preferred.",
     },
   ],
 };
@@ -242,7 +261,9 @@ export function ExamQuestionEditor({
             </span>
           </div>
           <p className="text-xs text-muted-foreground mt-0.5">
-            {maxQuestions ? `${maxQuestions} questions drawn per attempt` : "Chapter examination questions"}
+            {maxQuestions
+              ? `${maxQuestions} questions drawn per attempt`
+              : "Chapter examination questions"}
             {brokenCount > 0 && (
               <span className="ml-1.5 font-bold text-red-600">· {brokenCount} incomplete</span>
             )}
@@ -346,7 +367,12 @@ export function ExamQuestionEditor({
             <Button size="sm" onClick={add} className="gap-1.5 bg-brand-navy font-bold">
               <Plus className="size-3.5" /> Add First Question
             </Button>
-            <Button size="sm" variant="outline" onClick={generateWithAi} className="gap-1.5 text-purple-700">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={generateWithAi}
+              className="gap-1.5 text-purple-700"
+            >
               <Sparkles className="size-3.5" /> Generate with AI
             </Button>
           </div>
@@ -381,9 +407,7 @@ export function ExamQuestionEditor({
                     <span className="flex size-6 items-center justify-center rounded-md bg-brand-navy text-[11px] font-bold text-white">
                       {number}
                     </span>
-                    <span className="text-xs font-bold text-brand-navy">
-                      Question #{number}
-                    </span>
+                    <span className="text-xs font-bold text-brand-navy">Question #{number}</span>
                     {issues.length > 0 && (
                       <span
                         title={issues.join("\n")}
@@ -560,8 +584,8 @@ export function ExamQuestionEditor({
             <DialogTitle>Import Questions from JSON</DialogTitle>
             <DialogDescription>
               Paste a JSON array of multiple choice questions. Each question should have a{" "}
-              <code>question</code>, <code>options</code> array, <code>correctIndex</code> (0-3), and{" "}
-              <code>explanation</code>.
+              <code>question</code>, <code>options</code> array, <code>correctIndex</code> (0-3),
+              and <code>explanation</code>.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">

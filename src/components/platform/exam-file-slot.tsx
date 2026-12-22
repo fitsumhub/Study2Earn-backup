@@ -102,6 +102,7 @@ export function ExamFileSlot({
   suggestedName,
   allowRemove = true,
   compact = false,
+  enableClipboardPaste = false,
 }: {
   label: string;
   required?: boolean;
@@ -111,6 +112,7 @@ export function ExamFileSlot({
   suggestedName?: string;
   allowRemove?: boolean;
   compact?: boolean;
+  enableClipboardPaste?: boolean;
 }) {
   const { t } = useLang();
   const id = useId();
@@ -369,6 +371,33 @@ export function ExamFileSlot({
     setDrag(false);
     handleFiles(e.dataTransfer.files);
   };
+
+  const handleFilesRef = useRef<(files: FileList | File[] | null | undefined) => void>(() => {});
+  handleFilesRef.current = handleFiles;
+
+  useEffect(() => {
+    if (!enableClipboardPaste) return;
+    const onPaste = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      const files = Array.from(e.clipboardData?.files ?? []).filter(
+        (f) => isPhotoFile(f) || isPdfFile(f),
+      );
+      if (!files.length) return;
+      e.preventDefault();
+      handleFilesRef.current(files);
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [enableClipboardPaste]);
 
   const busy = progress !== null;
   const uploadedIsPhoto = value?.kind === "image" || (value?.extraFiles?.length ?? 0) > 0;
@@ -650,6 +679,11 @@ export function ExamFileSlot({
             {t("submit.dropHere")} · 1 PDF or up to 30 photos (JPG, PNG, WebP) · ≤{" "}
             {formatBytes(LIMITS.pdfMaxBytes)}
           </p>
+          {enableClipboardPaste && (
+            <p className="inline-flex items-center gap-1.5 rounded-full bg-white/80 px-2.5 py-0.5 text-[11px] font-medium text-slate-500 ring-1 ring-slate-200/80 dark:bg-slate-800/80 dark:text-slate-400 dark:ring-slate-700">
+              {t("submit.pasteShortcut")}
+            </p>
+          )}
         </div>
       )}
     </SlotLabel>

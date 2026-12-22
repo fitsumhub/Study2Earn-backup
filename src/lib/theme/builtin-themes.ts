@@ -2,8 +2,8 @@
  * The themes that ship with the platform. The database only stores what an administrator changed
  * (and their own duplicates), so improving a built-in theme here reaches every deployment.
  *
- * "classic" is the site's original look: with no changes it adds no CSS at all, and it is where
- * the platform lands when nothing else is chosen.
+ * "classic" is the site's original look: with no changes it adds no CSS at all. The platform lands
+ * on DEFAULT_THEME_SLUG when nothing else is chosen.
  */
 import type {
   DecorationId,
@@ -15,6 +15,8 @@ import type {
 } from "./types";
 
 export const CLASSIC_SLUG = "classic";
+/** The one default: shown until an administrator activates or schedules something else. */
+export const DEFAULT_THEME_SLUG = "addis-sunrise";
 
 const NO_BANNER: ThemeBanner = {
   enabled: false,
@@ -96,8 +98,7 @@ export const BUILTIN_THEMES: ThemeDefinition[] = [
     name: "Study2Earn Classic",
     nameAm: "ስተዲ2ኧርን መደበኛ",
     category: "everyday",
-    description:
-      "The original Study2Earn look: bright azure blue with warm gold. The default when nothing else is active.",
+    description: "The original Study2Earn look: bright azure blue with warm gold.",
     config: config({
       colors: colors({
         primary: "#0284c7",
@@ -1744,135 +1745,9 @@ export const BUILTIN_THEMES: ThemeDefinition[] = [
   },
 ];
 
-// ── Student Study Mode (distraction-free presets) ────────────────────────────
-export const STUDY_MODE_THEMES: ThemeDefinition[] = [
-  {
-    slug: "study-paper",
-    name: "Warm Paper",
-    nameAm: "ሞቅ ያለ ወረቀት",
-    category: "study",
-    description:
-      "Low-glare daylight parchment with crisp serif headings and zero distracting animations.",
-    config: config({
-      gradient: "flat",
-      colors: colors({
-        primary: "#8a4b14",
-        secondary: "#5b4838",
-        accent: "#b57410",
-        button: "#753f0f",
-        neutral: "#73695c",
-        background: "#faf5ea",
-        surface: "#fffdf8",
-        text: "#1d1812",
-        mutedText: "#5a5043",
-        border: "#e5dcc9",
-        darkBackground: "#14110e",
-        darkSurface: "#1c1814",
-        darkText: "#f2ece1",
-        navBackground: "#fffdf8",
-        navText: "#2b2116",
-        darkNavBackground: "#110e0b",
-        darkNavText: "#e6ddcf",
-      }),
-      headingFont: "lora",
-      bodyFont: "inter",
-      radius: 10,
-      shadow: "soft",
-      pattern: "none",
-      patternOpacity: 0,
-      motif: "none",
-      particle: "none",
-      decorations: decor({}),
-      animation: { enabled: false, speed: "slow" },
-    }),
-  },
-  {
-    slug: "study-sage",
-    name: "Calm Sage",
-    nameAm: "ሰላማዊ አረንጓዴ",
-    category: "study",
-    description:
-      "Soft botanical sage surface with gentle contrast tuned for long flashcard and reading sessions.",
-    config: config({
-      gradient: "flat",
-      colors: colors({
-        primary: "#0d684a",
-        secondary: "#1f5a63",
-        accent: "#9a7a22",
-        button: "#0a573e",
-        neutral: "#5f7067",
-        background: "#f2f7f3",
-        surface: "#fcfefd",
-        text: "#112018",
-        mutedText: "#4b6255",
-        border: "#d7e6dc",
-        darkBackground: "#09130e",
-        darkSurface: "#101e17",
-        darkText: "#e7f3eb",
-        navBackground: "#fcfefd",
-        navText: "#163325",
-        darkNavBackground: "#07100c",
-        darkNavText: "#cde2d5",
-      }),
-      headingFont: "jakarta",
-      bodyFont: "inter",
-      radius: 12,
-      shadow: "soft",
-      pattern: "none",
-      patternOpacity: 0,
-      motif: "none",
-      particle: "none",
-      decorations: decor({}),
-      animation: { enabled: false, speed: "slow" },
-    }),
-  },
-  {
-    slug: "study-midnight",
-    name: "Midnight Slate",
-    nameAm: "የሌሊት ጥናት",
-    category: "study",
-    description:
-      "Low-glare deep charcoal slate with warm amber focus accents for focused late-night exam prep.",
-    config: config({
-      defaultMode: "dark",
-      gradient: "flat",
-      colors: colors({
-        primary: "#2a5ca8",
-        secondary: "#43538c",
-        accent: "#d69e2e",
-        button: "#214b8d",
-        neutral: "#667185",
-        background: "#f4f6fa",
-        surface: "#ffffff",
-        text: "#131823",
-        mutedText: "#515b6e",
-        border: "#dce2eb",
-        darkBackground: "#0b0e14",
-        darkSurface: "#141923",
-        darkText: "#eceff5",
-        navBackground: "#ffffff",
-        navText: "#1d273b",
-        darkNavBackground: "#0e121a",
-        darkNavText: "#d5dce8",
-      }),
-      headingFont: "jakarta",
-      bodyFont: "inter",
-      radius: 10,
-      shadow: "none",
-      pattern: "none",
-      patternOpacity: 0,
-      motif: "none",
-      particle: "none",
-      decorations: decor({}),
-      animation: { enabled: false, speed: "slow" },
-    }),
-  },
-];
-
-BUILTIN_THEMES.push(...STUDY_MODE_THEMES);
-
 export const BUILTIN_BY_SLUG: ReadonlyMap<string, ThemeDefinition> = new Map(
   BUILTIN_THEMES.map((t) => [t.slug, t]),
 );
 
 export const CLASSIC = BUILTIN_BY_SLUG.get(CLASSIC_SLUG)!;
+export const DEFAULT_THEME = BUILTIN_BY_SLUG.get(DEFAULT_THEME_SLUG)!;

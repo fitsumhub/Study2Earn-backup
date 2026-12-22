@@ -80,8 +80,7 @@ export function nextSrs(
   } else {
     // Easy always waits longer than Good would (otherwise the two buttons could show the same time).
     const good = reps === 0 ? 1 : reps === 1 ? 3 : Math.round(interval * ease);
-    interval =
-      reps === 0 ? 3 : Math.max(Math.round(Math.max(interval, 1) * ease * 1.3), good + 1);
+    interval = reps === 0 ? 3 : Math.max(Math.round(Math.max(interval, 1) * ease * 1.3), good + 1);
     ease = Math.min(3, ease + 0.1);
     reps += 1;
   }
@@ -136,7 +135,13 @@ export function reviewCard(cardId: string, mastery: FlashcardMastery, now = Date
 
 /** Merge spaced-repetition schedule rows loaded from Postgres into the active user's cache. */
 export function hydrateCoachSrsFromServer(
-  entries: Array<{ cardId: string; srsDue: number; srsInterval: number; srsEase: number; srsReps: number }>,
+  entries: Array<{
+    cardId: string;
+    srsDue: number;
+    srsInterval: number;
+    srsEase: number;
+    srsReps: number;
+  }>,
 ) {
   if (typeof window === "undefined" || entries.length === 0) return;
   const all = read<Record<string, SrsEntry>>(SRS_KEY(), {});

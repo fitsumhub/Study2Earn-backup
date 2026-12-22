@@ -13,11 +13,7 @@ import { useRedemptions } from "@/hooks/use-redemptions";
 import { useWallet } from "@/hooks/use-wallet";
 import { useFramesCatalog } from "@/hooks/use-frames-catalog";
 import { resolveMediaUrl } from "@/lib/media-store";
-import {
-  RARITY_ORDER,
-  type ProfileFrame,
-  type Rarity,
-} from "@/lib/frame-data";
+import { RARITY_ORDER, type ProfileFrame, type Rarity } from "@/lib/frame-data";
 import { cn } from "@/lib/utils";
 
 // ─── Filter types ─────────────────────────────────────────────────────────────
@@ -86,7 +82,7 @@ export function RewardFramesSection({ onEarnXp }: RewardFramesSectionProps) {
   );
 
   const equippedFrame = frames.equipped
-    ? activeFrames.find((f) => f.id === frames.equipped) ?? null
+    ? (activeFrames.find((f) => f.id === frames.equipped) ?? null)
     : null;
 
   const [dressingRoomFrame, setDressingRoomFrame] = useState<ProfileFrame | null>(
@@ -164,10 +160,7 @@ export function RewardFramesSection({ onEarnXp }: RewardFramesSectionProps) {
 
   const handleUnlock = (frame: ProfileFrame): boolean => {
     if (!frame.price) return false;
-    const result = redeem(
-      { title: frame.name, xp: frame.price, tag: "frame" },
-      wallet.balance,
-    );
+    const result = redeem({ title: frame.name, xp: frame.price, tag: "frame" }, wallet.balance);
     if (!result.ok) {
       toast.error(result.error || "Unlock failed");
       return false;
@@ -207,7 +200,8 @@ export function RewardFramesSection({ onEarnXp }: RewardFramesSectionProps) {
               The Elite 10: 3D Profile Frames
             </h2>
             <p className="mt-0.5 text-sm text-slate-500 max-w-xl">
-              Curated academic insignias with multi-layer metallic bevels, rotating energy auras, and floating 3D crests.
+              Curated academic insignias with multi-layer metallic bevels, rotating energy auras,
+              and floating 3D crests.
             </p>
           </div>
         </div>
@@ -381,7 +375,10 @@ export function RewardFramesSection({ onEarnXp }: RewardFramesSectionProps) {
           </button>
         </div>
       ) : (
-        <div id="profile-frames-grid" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4.5 sm:gap-5 scroll-mt-24">
+        <div
+          id="profile-frames-grid"
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4.5 sm:gap-5 scroll-mt-24"
+        >
           {filteredFrames.map((frame) => (
             <RewardFrameCard
               key={frame.id}

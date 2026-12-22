@@ -11,10 +11,18 @@ import { getStorage, type ByteRange } from "../storage/adapter.server";
 
 const IMAGE_WIDTHS = [160, 320, 480, 640, 800, 1024, 1280, 1600] as const;
 
-const json = (status: number, body: Record<string, unknown>, headers: Record<string, string> = {}) =>
+const json = (
+  status: number,
+  body: Record<string, unknown>,
+  headers: Record<string, string> = {},
+) =>
   new Response(JSON.stringify(body), {
     status,
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers },
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      ...headers,
+    },
   });
 
 export function parseRange(header: string | null, total: number): ByteRange | "invalid" | null {
@@ -46,13 +54,22 @@ const variants = new Map<string, Uint8Array>();
 let variantBytes = 0;
 const VARIANT_CAP = 24 * 1024 * 1024;
 
-async function resized(key: string, source: () => Promise<Uint8Array | null>, width: number): Promise<Uint8Array | null> {
+async function resized(
+  key: string,
+  source: () => Promise<Uint8Array | null>,
+  width: number,
+): Promise<Uint8Array | null> {
   const hit = variants.get(key);
   if (hit) return hit;
   const src = await source();
   if (!src) return null;
   const sharp = (await import("sharp")).default;
-  const out = new Uint8Array(await sharp(Buffer.from(src)).resize({ width, withoutEnlargement: true }).webp({ quality: 80 }).toBuffer());
+  const out = new Uint8Array(
+    await sharp(Buffer.from(src))
+      .resize({ width, withoutEnlargement: true })
+      .webp({ quality: 80 })
+      .toBuffer(),
+  );
   variants.set(key, out);
   variantBytes += out.byteLength;
   for (const k of variants.keys()) {
@@ -72,9 +89,14 @@ export type ServeOptions = {
   noStore?: boolean;
 };
 
-export async function serveFile(request: Request, id: string, opts: ServeOptions = {}): Promise<Response> {
+export async function serveFile(
+  request: Request,
+  id: string,
+  opts: ServeOptions = {},
+): Promise<Response> {
   const method = request.method.toUpperCase();
-  if (method !== "GET" && method !== "HEAD") return json(405, { error: "Method not allowed" }, { allow: "GET, HEAD" });
+  if (method !== "GET" && method !== "HEAD")
+    return json(405, { error: "Method not allowed" }, { allow: "GET, HEAD" });
 
   const ctx = await ctxFromRequest(request);
   const file = await getFile(id);
@@ -87,7 +109,7 @@ export async function serveFile(request: Request, id: string, opts: ServeOptions
   const wanted = Number(url.searchParams.get("w"));
   const width =
     file.kind === "image" && wanted > 0 && !download
-      ? IMAGE_WIDTHS.find((w) => w >= wanted) ?? IMAGE_WIDTHS[IMAGE_WIDTHS.length - 1]
+      ? (IMAGE_WIDTHS.find((w) => w >= wanted) ?? IMAGE_WIDTHS[IMAGE_WIDTHS.length - 1])
       : null;
   const useVariant = width !== null && (file.width ?? Infinity) > width;
 
@@ -103,7 +125,10 @@ export async function serveFile(request: Request, id: string, opts: ServeOptions
     "cache-control": cache,
     "x-content-type-options": "nosniff",
     "accept-ranges": file.kind === "pdf" ? "bytes" : "none",
-    "content-disposition": contentDisposition(download ? "attachment" : "inline", opts.downloadName ?? file.original_name),
+    "content-disposition": contentDisposition(
+      download ? "attachment" : "inline",
+      opts.downloadName ?? file.original_name,
+    ),
   };
   if (!shareable) base.vary = "Cookie";
 
@@ -114,17 +139,29 @@ export async function serveFile(request: Request, id: string, opts: ServeOptions
   const storage = getStorage();
 
   if (useVariant) {
-    const bytes = await resized(`${file.id}:${width}`, () => storage.getBytes(file.storage_key, 8 * 1024 * 1024), width!);
+    const bytes = await resized(
+      `${file.id}:${width}`,
+      () => storage.getBytes(file.storage_key, 8 * 1024 * 1024),
+      width!,
+    );
     if (!bytes) return json(404, { error: "File not found." });
     return new Response(method === "HEAD" ? null : (bytes as BodyInit), {
       status: 200,
-      headers: { ...base, "content-type": "image/webp", "content-length": String(bytes.byteLength) },
+      headers: {
+        ...base,
+        "content-type": "image/webp",
+        "content-length": String(bytes.byteLength),
+      },
     });
   }
 
-  const range = file.kind === "pdf" ? parseRange(request.headers.get("range"), file.size_bytes) : null;
+  const range =
+    file.kind === "pdf" ? parseRange(request.headers.get("range"), file.size_bytes) : null;
   if (range === "invalid") {
-    return new Response(null, { status: 416, headers: { ...base, "content-range": `bytes */${file.size_bytes}` } });
+    return new Response(null, {
+      status: 416,
+      headers: { ...base, "content-range": `bytes */${file.size_bytes}` },
+    });
   }
   let obj;
   try {
@@ -135,7 +172,11 @@ export async function serveFile(request: Request, id: string, opts: ServeOptions
   }
   if (!obj) return json(404, { error: "File not found." });
 
-  const headers: Record<string, string> = { ...base, "content-type": file.mime, "content-length": String(obj.length) };
+  const headers: Record<string, string> = {
+    ...base,
+    "content-type": file.mime,
+    "content-length": String(obj.length),
+  };
   if (obj.partial) headers["content-range"] = `bytes ${obj.start}-${obj.end}/${obj.total}`;
   if (method === "HEAD") {
     await obj.body.cancel().catch(() => {});

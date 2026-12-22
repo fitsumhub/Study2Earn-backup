@@ -23,9 +23,7 @@ async function resolveBaseUrl() {
       }
     } catch {}
   }
-  throw new Error(
-    "No Study2Earn server found. Start it with `bun run dev` or set E2E_BASE_URL.",
-  );
+  throw new Error("No Study2Earn server found. Start it with `bun run dev` or set E2E_BASE_URL.");
 }
 
 const BASE = await resolveBaseUrl();

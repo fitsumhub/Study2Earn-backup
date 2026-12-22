@@ -6,7 +6,12 @@ export type CertificateCategory =
   | "streak-discipline"
   | "applied-finance";
 
-export type CertificateTier = "Gold Honor" | "Emerald Master" | "Imperial Amethyst" | "National Distinction" | "Obsidian Legendary";
+export type CertificateTier =
+  | "Gold Honor"
+  | "Emerald Master"
+  | "Imperial Amethyst"
+  | "National Distinction"
+  | "Obsidian Legendary";
 
 export type CertificateCriterionKind =
   | "study-seconds"
@@ -46,9 +51,9 @@ export type CertificateTemplate = {
   rewardXp: number; // Bonus XP awarded upon earning & claiming this certificate
   themeColor: {
     primary: string; // e.g. "#1e3a8a"
-    accent: string;  // e.g. "#f59e0b"
-    border: string;  // e.g. "#d97706"
-    gradient: string;// Tailwind class
+    accent: string; // e.g. "#f59e0b"
+    border: string; // e.g. "#d97706"
+    gradient: string; // Tailwind class
     lightBg: string; // Tailwind class
   };
   citation: string;
@@ -494,4 +499,3 @@ export function generateCertificateCode(certId: string, userId: string): string 
     .padStart(8, "0");
   return `S2E-ETH-${hash.slice(0, 4)}-${hash.slice(4, 8)}`;
 }
-

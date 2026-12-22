@@ -22,6 +22,7 @@ import {
   UserPlus,
   Wallet,
 } from "lucide-react";
+import { useLiveRates } from "@/hooks/use-live-rates";
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -125,13 +126,11 @@ const RewardsSection = lazy(() =>
 const FramesSection = lazy(() =>
   import("@/components/admin/sections/frames-section").then((m) => ({ default: m.FramesSection })),
 );
-const PastExamsSection = lazy(() =>
-  import("@/components/admin/sections/past-exams-section").then((m) => ({
-    default: m.PastExamsSection,
-  })),
+const PastExamsAdminSection = lazy(() =>
+  import("@/components/studio/studio-sections").then((m) => ({ default: m.PastExamsAdminSection })),
 );
-const BlogSection = lazy(() =>
-  import("@/components/admin/sections/blog-section").then((m) => ({ default: m.BlogSection })),
+const BlogAdminSection = lazy(() =>
+  import("@/components/studio/studio-sections").then((m) => ({ default: m.BlogAdminSection })),
 );
 const CertificatesAdminSection = lazy(() =>
   import("@/components/admin/sections/certificates-section").then((m) => ({
@@ -192,9 +191,9 @@ export function AdminPanel({ admin }: { admin: AdminDashboardState }) {
       case "frames":
         return <FramesSection />;
       case "pastExams":
-        return <PastExamsSection />;
+        return <PastExamsAdminSection />;
       case "blog":
-        return <BlogSection />;
+        return <BlogAdminSection />;
       case "certificates":
         return <CertificatesAdminSection />;
       case "ads":
@@ -2503,6 +2502,7 @@ function ModerationSection({ admin }: { admin: AdminDashboardState }) {
 }
 
 function SettingsSection({ admin }: { admin: AdminDashboardState }) {
+  const rates = useLiveRates();
   const {
     settings,
     setSettings,
@@ -2665,7 +2665,8 @@ function SettingsSection({ admin }: { admin: AdminDashboardState }) {
                     variant="outline"
                     className="font-mono text-[10px] border-brand-gold/40 bg-brand-gold/10 text-amber-800 dark:text-amber-200"
                   >
-                    {(parseInt(settings.defaultXpReward || "100", 10) / 8).toFixed(1)} ETB eq.
+                    {(parseInt(settings.defaultXpReward || "100", 10) / rates.rate).toFixed(1)} ETB
+                    eq.
                   </Badge>
                 </div>
                 <Input

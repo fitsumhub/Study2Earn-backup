@@ -143,7 +143,7 @@ export function DashboardStatCard({ stat, index = 0 }: { stat: StatCardSpec; ind
 
   return (
     <div
-      className="s2e-fluid-stage s2e-fluid-enter h-full"
+      className="s2e-fluid-stage s2e-fluid-enter h-full min-w-0"
       style={{ "--s2e-stagger": index } as CSSProperties}
     >
       <Link
@@ -151,7 +151,7 @@ export function DashboardStatCard({ stat, index = 0 }: { stat: StatCardSpec; ind
         to={stat.to}
         {...surfaceHandlers}
         style={{ "--s2e-card-glow": stat.glowHex } as CSSProperties}
-        className="s2e-fluid-card group relative flex h-full flex-col justify-between overflow-hidden rounded-2xl border border-slate-200/80 bg-white/92 p-4 sm:p-5 backdrop-blur-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-gold dark:border-slate-800/90 dark:bg-slate-900/88"
+        className="s2e-fluid-card group relative flex h-full min-w-0 flex-col justify-between overflow-hidden rounded-2xl border border-slate-200/80 bg-white/92 p-3.5 sm:p-5 backdrop-blur-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-gold dark:border-slate-800/90 dark:bg-slate-900/88"
       >
         {/* Top razor-thin luminous liquid rim */}
         <span
@@ -181,10 +181,10 @@ export function DashboardStatCard({ stat, index = 0 }: { stat: StatCardSpec; ind
         <span aria-hidden="true" className="s2e-fluid-ripple pointer-events-none absolute" />
 
         {/* Top header + Hero KPI */}
-        <div className="relative z-10">
-          <div className="mb-3 flex items-start justify-between gap-2">
-            <div className="min-w-0 pt-0.5">
-              <p className="text-[10.5px] sm:text-[11px] font-bold uppercase tracking-[0.11em] text-slate-500/90 dark:text-slate-400">
+        <div className="relative z-10 min-w-0">
+          <div className="mb-3 flex items-start justify-between gap-1.5 sm:gap-2">
+            <div className="min-w-0 flex-1 pt-0.5">
+              <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.04em] sm:tracking-[0.11em] text-slate-500/90 dark:text-slate-400 break-words">
                 {stat.label}
               </p>
             </div>
@@ -341,7 +341,7 @@ export function DashboardActionTile({
 
   return (
     <div
-      className="s2e-fluid-stage s2e-fluid-enter h-full"
+      className="s2e-fluid-stage s2e-fluid-enter h-full min-w-0"
       style={{ "--s2e-stagger": index + 4 } as CSSProperties}
     >
       <Link
@@ -350,7 +350,7 @@ export function DashboardActionTile({
         {...surfaceHandlers}
         style={{ "--s2e-card-glow": action.glowHex } as CSSProperties}
         className={cn(
-          "s2e-fluid-tile group relative flex h-full flex-col justify-between gap-3.5 overflow-hidden rounded-2xl border bg-gradient-to-br p-4 backdrop-blur-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-gold",
+          "s2e-fluid-tile group relative flex h-full min-w-0 flex-col justify-between gap-3.5 overflow-hidden rounded-2xl border bg-gradient-to-br p-3.5 sm:p-4 backdrop-blur-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-gold",
           action.surfaceClass,
           action.borderClass,
         )}
@@ -414,7 +414,7 @@ export function DashboardActionTile({
             )}
             <ArrowRight
               className={cn(
-                "size-3.5 shrink-0 -translate-x-1 opacity-0 transition-all duration-300 ease-out group-hover:translate-x-0 group-hover:opacity-90",
+                "hidden sm:block size-3.5 shrink-0 -translate-x-1 opacity-0 transition-all duration-300 ease-out group-hover:translate-x-0 group-hover:opacity-90",
                 action.iconColorClass,
               )}
               aria-hidden="true"

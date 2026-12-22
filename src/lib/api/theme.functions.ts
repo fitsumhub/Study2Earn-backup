@@ -3,8 +3,9 @@
  * `theme.manage` permission, enforced in the service.
  */
 import { createServerFn } from "@tanstack/react-start";
+import { getCookie } from "@tanstack/react-start/server";
 
-import type { ScheduleRule } from "../theme/types";
+import { USER_THEME_COOKIE, type ScheduleRule } from "../theme/types";
 import { input } from "./client";
 
 const mods = async () => ({
@@ -15,7 +16,7 @@ const mods = async () => ({
 
 export const getPublicThemeFn = createServerFn({ method: "GET" }).handler(async () => {
   const { apiRun, themes } = await mods();
-  return apiRun(async () => themes.getPublicTheme());
+  return apiRun(async () => themes.getPublicTheme(Date.now(), getCookie(USER_THEME_COOKIE)));
 });
 
 export const getThemeStudioFn = createServerFn({ method: "POST" }).handler(async () => {
@@ -93,6 +94,28 @@ export const setThemeEnabledFn = createServerFn({ method: "POST" })
     return apiRun(async (ctx) => {
       const v = parse(schemas.enableThemeSchema, data);
       await themes.setThemeEnabled(ctx, v.slug, v.enabled);
+      return { ok: true as const };
+    });
+  });
+
+export const setThemeOfferedFn = createServerFn({ method: "POST" })
+  .validator(input<{ slug: string; offered: boolean }>())
+  .handler(async ({ data }) => {
+    const { apiRun, parse, themes, schemas } = await mods();
+    return apiRun(async (ctx) => {
+      const v = parse(schemas.offerThemeSchema, data);
+      await themes.setThemeOffered(ctx, v.slug, v.offered);
+      return { ok: true as const };
+    });
+  });
+
+export const setScheduleOverridesFn = createServerFn({ method: "POST" })
+  .validator(input<{ scheduleOverrides: boolean }>())
+  .handler(async ({ data }) => {
+    const { apiRun, parse, themes, schemas } = await mods();
+    return apiRun(async (ctx) => {
+      const v = parse(schemas.scheduleOverrideSchema, data);
+      await themes.setScheduleOverrides(ctx, v.scheduleOverrides);
       return { ok: true as const };
     });
   });

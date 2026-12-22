@@ -249,7 +249,11 @@ function isFatalAuthOrQuota(err: unknown): { fatal: boolean; code?: string; mess
   }
   const msg = String((err as Error)?.message ?? err ?? "");
   if (/unauthenticated|please sign in/i.test(msg)) {
-    return { fatal: true, code: "unauthenticated", message: "Please sign in to use AI study generation." };
+    return {
+      fatal: true,
+      code: "unauthenticated",
+      message: "Please sign in to use AI study generation.",
+    };
   }
   if (/ai_quota_exceeded|daily ai study limit/i.test(msg)) {
     return { fatal: true, code: "quota", message: msg };
@@ -293,7 +297,9 @@ async function syncSetToServer(setId: string) {
   try {
     const { aplus } = set;
     const { aplus: _drop, ...rest } = set;
-    const notesBlob = aplus?.notesRef ? getBlob<{ chapters: APlusNoteChapter[] }>(aplus.notesRef) : null;
+    const notesBlob = aplus?.notesRef
+      ? getBlob<{ chapters: APlusNoteChapter[] }>(aplus.notesRef)
+      : null;
     const examBlob = aplus?.examRef ? getBlob<{ questions: APlusQuestion[] }>(aplus.examRef) : null;
     await saveAiStudySetFn({
       data: {
@@ -428,8 +434,7 @@ export async function runAplus(
     return {
       ok: false,
       code: "empty",
-      error:
-        "We could not read enough usable text from your upload (at least 30 words required).",
+      error: "We could not read enough usable text from your upload (at least 30 words required).",
     };
   }
 

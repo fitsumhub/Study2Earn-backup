@@ -77,7 +77,8 @@ export function AiStudyAnalytics({ onRunBenchmark }: { onRunBenchmark?: () => vo
               </Badge>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Platform-wide Postgres metrics across student documents, SRS cards, exam quiz attempts, and AI quotas.
+              Platform-wide Postgres metrics across student documents, SRS cards, exam quiz
+              attempts, and AI quotas.
             </p>
           </div>
         </div>
@@ -91,7 +92,11 @@ export function AiStudyAnalytics({ onRunBenchmark }: { onRunBenchmark?: () => vo
             onClick={() => void refresh()}
             className="rounded-xl gap-1.5 text-xs font-semibold"
           >
-            {loading ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
+            {loading ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : (
+              <RefreshCw className="size-3.5" />
+            )}
             Refresh DB Metrics
           </Button>
           {onRunBenchmark && (
@@ -110,7 +115,10 @@ export function AiStudyAnalytics({ onRunBenchmark }: { onRunBenchmark?: () => vo
       </div>
 
       {error && (
-        <div role="alert" className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-700 dark:text-rose-300">
+        <div
+          role="alert"
+          className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-700 dark:text-rose-300"
+        >
           Could not load Postgres analytics: {error}
         </div>
       )}
@@ -122,8 +130,12 @@ export function AiStudyAnalytics({ onRunBenchmark }: { onRunBenchmark?: () => vo
             <span className="text-[10px] font-bold uppercase tracking-wider">Curricula</span>
             <BookOpen className="size-4 text-blue-500" />
           </div>
-          <p className="font-mono text-2xl font-extrabold text-slate-900 dark:text-white">{summary.totalSets}</p>
-          <span className="text-[10px] text-slate-400">{summary.totalDocuments} uploaded files</span>
+          <p className="font-mono text-2xl font-extrabold text-slate-900 dark:text-white">
+            {summary.totalSets}
+          </p>
+          <span className="text-[10px] text-slate-400">
+            {summary.totalDocuments} uploaded files
+          </span>
         </Card>
 
         <Card className="rounded-2xl border-slate-200 dark:border-slate-800 p-4 space-y-1 bg-white dark:bg-slate-900 shadow-2xs">
@@ -131,7 +143,9 @@ export function AiStudyAnalytics({ onRunBenchmark }: { onRunBenchmark?: () => vo
             <span className="text-[10px] font-bold uppercase tracking-wider">Flashcards</span>
             <Brain className="size-4 text-amber-500" />
           </div>
-          <p className="font-mono text-2xl font-extrabold text-amber-600 dark:text-amber-400">{summary.totalFlashcards}</p>
+          <p className="font-mono text-2xl font-extrabold text-amber-600 dark:text-amber-400">
+            {summary.totalFlashcards}
+          </p>
           <span className="text-[10px] text-slate-400">Active Recall Cards</span>
         </Card>
 
@@ -140,13 +154,19 @@ export function AiStudyAnalytics({ onRunBenchmark }: { onRunBenchmark?: () => vo
             <span className="text-[10px] font-bold uppercase tracking-wider">Exam MCQs</span>
             <HelpCircle className="size-4 text-purple-500" />
           </div>
-          <p className="font-mono text-2xl font-extrabold text-purple-600 dark:text-purple-400">{summary.totalQuizzes}</p>
-          <span className="text-[10px] text-slate-400">{summary.totalAttempts} quiz attempts ({summary.avgQuizScorePct}% avg)</span>
+          <p className="font-mono text-2xl font-extrabold text-purple-600 dark:text-purple-400">
+            {summary.totalQuizzes}
+          </p>
+          <span className="text-[10px] text-slate-400">
+            {summary.totalAttempts} quiz attempts ({summary.avgQuizScorePct}% avg)
+          </span>
         </Card>
 
         <Card className="rounded-2xl border-slate-200 dark:border-slate-800 p-4 space-y-1 bg-white dark:bg-slate-900 shadow-2xs">
           <div className="flex items-center justify-between text-slate-400">
-            <span className="text-[10px] font-bold uppercase tracking-wider">Written &amp; Cloze</span>
+            <span className="text-[10px] font-bold uppercase tracking-wider">
+              Written &amp; Cloze
+            </span>
             <Pencil className="size-4 text-emerald-500" />
           </div>
           <p className="font-mono text-2xl font-extrabold text-emerald-600 dark:text-emerald-400">
@@ -159,10 +179,14 @@ export function AiStudyAnalytics({ onRunBenchmark }: { onRunBenchmark?: () => vo
 
         <Card className="rounded-2xl border-slate-200 dark:border-slate-800 p-4 space-y-1 bg-white dark:bg-slate-900 shadow-2xs col-span-2 sm:col-span-1">
           <div className="flex items-center justify-between text-slate-400">
-            <span className="text-[10px] font-bold uppercase tracking-wider">Today&apos;s Usage</span>
+            <span className="text-[10px] font-bold uppercase tracking-wider">
+              Today&apos;s Usage
+            </span>
             <SpellCheck className="size-4 text-teal-500" />
           </div>
-          <p className="font-mono text-2xl font-extrabold text-teal-600 dark:text-teal-400">{summary.callsToday}</p>
+          <p className="font-mono text-2xl font-extrabold text-teal-600 dark:text-teal-400">
+            {summary.callsToday}
+          </p>
           <span className="text-[10px] text-slate-400">
             {summary.uploadsToday} uploads · {summary.totalWords.toLocaleString()} words extracted
           </span>
@@ -178,7 +202,8 @@ export function AiStudyAnalytics({ onRunBenchmark }: { onRunBenchmark?: () => vo
                 Spaced Repetition Mastery Distribution
               </h4>
               <p className="text-[11px] text-slate-400">
-                Real Postgres flashcard review state across students ({mastery.totalReviewed} records)
+                Real Postgres flashcard review state across students ({mastery.totalReviewed}{" "}
+                records)
               </p>
             </div>
             <Flame className="size-5 text-amber-500" />
@@ -188,7 +213,9 @@ export function AiStudyAnalytics({ onRunBenchmark }: { onRunBenchmark?: () => vo
             <div className="space-y-1">
               <div className="flex justify-between text-xs font-semibold">
                 <span className="text-emerald-700 dark:text-emerald-300">Mastered</span>
-                <span className="font-mono">{masteredPct}% ({mastery.mastered})</span>
+                <span className="font-mono">
+                  {masteredPct}% ({mastery.mastered})
+                </span>
               </div>
               <Progress value={masteredPct} className="h-2 bg-emerald-100" />
             </div>
@@ -196,7 +223,9 @@ export function AiStudyAnalytics({ onRunBenchmark }: { onRunBenchmark?: () => vo
             <div className="space-y-1">
               <div className="flex justify-between text-xs font-semibold">
                 <span className="text-blue-700 dark:text-blue-300">Familiar</span>
-                <span className="font-mono">{familiarPct}% ({mastery.familiar})</span>
+                <span className="font-mono">
+                  {familiarPct}% ({mastery.familiar})
+                </span>
               </div>
               <Progress value={familiarPct} className="h-2 bg-blue-100" />
             </div>
@@ -204,7 +233,9 @@ export function AiStudyAnalytics({ onRunBenchmark }: { onRunBenchmark?: () => vo
             <div className="space-y-1">
               <div className="flex justify-between text-xs font-semibold">
                 <span className="text-amber-700 dark:text-amber-300">Learning</span>
-                <span className="font-mono">{learningPct}% ({mastery.learning})</span>
+                <span className="font-mono">
+                  {learningPct}% ({mastery.learning})
+                </span>
               </div>
               <Progress value={learningPct} className="h-2 bg-amber-100" />
             </div>
@@ -212,7 +243,9 @@ export function AiStudyAnalytics({ onRunBenchmark }: { onRunBenchmark?: () => vo
             <div className="space-y-1">
               <div className="flex justify-between text-xs font-semibold">
                 <span className="text-slate-500 dark:text-slate-400">Unfamiliar / Unreviewed</span>
-                <span className="font-mono">{unfamiliarPct}% ({mastery.unfamiliar})</span>
+                <span className="font-mono">
+                  {unfamiliarPct}% ({mastery.unfamiliar})
+                </span>
               </div>
               <Progress value={unfamiliarPct} className="h-2 bg-slate-100" />
             </div>
@@ -225,7 +258,9 @@ export function AiStudyAnalytics({ onRunBenchmark }: { onRunBenchmark?: () => vo
               <h4 className="font-serif text-sm font-bold text-slate-900 dark:text-white">
                 Curriculum Subject Allocation
               </h4>
-              <p className="text-[11px] text-slate-400">Platform study sets across academic faculties</p>
+              <p className="text-[11px] text-slate-400">
+                Platform study sets across academic faculties
+              </p>
             </div>
             <GraduationCap className="size-5 text-indigo-500" />
           </div>
@@ -237,7 +272,10 @@ export function AiStudyAnalytics({ onRunBenchmark }: { onRunBenchmark?: () => vo
               Object.entries(subjectCounts).map(([subj, count]) => {
                 const pct = Math.round((count / Math.max(1, summary.totalSets)) * 100);
                 return (
-                  <div key={subj} className="flex items-center justify-between text-xs rounded-xl bg-slate-50 dark:bg-slate-800/50 p-2.5">
+                  <div
+                    key={subj}
+                    className="flex items-center justify-between text-xs rounded-xl bg-slate-50 dark:bg-slate-800/50 p-2.5"
+                  >
                     <span className="font-semibold text-slate-700 dark:text-slate-300">{subj}</span>
                     <div className="flex items-center gap-2">
                       <span className="font-mono text-slate-400 text-[11px]">{count} sets</span>
@@ -295,7 +333,9 @@ export function AiStudyAnalytics({ onRunBenchmark }: { onRunBenchmark?: () => vo
           </h4>
         </div>
         {recentAttempts.length === 0 ? (
-          <p className="text-xs text-muted-foreground">No completed quiz attempts recorded in Postgres yet.</p>
+          <p className="text-xs text-muted-foreground">
+            No completed quiz attempts recorded in Postgres yet.
+          </p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -330,4 +370,3 @@ export function AiStudyAnalytics({ onRunBenchmark }: { onRunBenchmark?: () => vo
     </div>
   );
 }
-

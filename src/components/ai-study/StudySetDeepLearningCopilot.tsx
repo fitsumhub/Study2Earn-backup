@@ -31,12 +31,24 @@ import { MarkdownRenderer } from "./MarkdownRenderer";
 
 interface StudySetDeepLearningCopilotProps {
   studySet: StudySet;
-  initialTool?: "explain" | "step_by_step" | "example" | "compare" | "test_understanding" | "tutor_qa";
+  initialTool?:
+    | "explain"
+    | "step_by_step"
+    | "example"
+    | "compare"
+    | "test_understanding"
+    | "tutor_qa";
   initialConcept?: string;
   onNavigateTab?: (tab: string) => void;
 }
 
-type ToolType = "explain" | "step_by_step" | "example" | "compare" | "test_understanding" | "tutor_qa";
+type ToolType =
+  | "explain"
+  | "step_by_step"
+  | "example"
+  | "compare"
+  | "test_understanding"
+  | "tutor_qa";
 
 interface ChatMessage {
   id: string;
@@ -61,7 +73,9 @@ export function StudySetDeepLearningCopilot({
 }: StudySetDeepLearningCopilotProps) {
   const { config: integrations } = useIntegrations();
   const [activeTool, setActiveTool] = useState<ToolType>(initialTool);
-  const [explainLevel, setExplainLevel] = useState<"simple" | "intermediate" | "advanced">("intermediate");
+  const [explainLevel, setExplainLevel] = useState<"simple" | "intermediate" | "advanced">(
+    "intermediate",
+  );
   const [conceptQuery, setConceptQuery] = useState(
     initialConcept || studySet.notes?.keyConcepts?.[0]?.concept || studySet.title,
   );
@@ -172,13 +186,18 @@ export function StudySetDeepLearningCopilot({
   };
 
   const contextText =
-    studySet.sources?.map((s) => s.fullText || s.contentSnippet).filter(Boolean).join("\n\n") ||
+    studySet.sources
+      ?.map((s) => s.fullText || s.contentSnippet)
+      .filter(Boolean)
+      .join("\n\n") ||
     studySet.notes?.summary ||
     studySet.title;
 
   const handleExecuteTool = (customTool?: ToolType, customQuery?: string) => {
     const toolToRun = customTool || activeTool;
-    const queryToRun = (customQuery || (toolToRun === "tutor_qa" ? chatInput : conceptQuery)).trim();
+    const queryToRun = (
+      customQuery || (toolToRun === "tutor_qa" ? chatInput : conceptQuery)
+    ).trim();
 
     if (!queryToRun) {
       toast.error("Please enter a concept or question to explore.");
@@ -266,12 +285,22 @@ export function StudySetDeepLearningCopilot({
     );
   };
 
-  const toolButtons: Array<{ id: ToolType; label: string; icon: React.ElementType; color: string }> = [
+  const toolButtons: Array<{
+    id: ToolType;
+    label: string;
+    icon: React.ElementType;
+    color: string;
+  }> = [
     { id: "explain", label: "Explain Concept", icon: Lightbulb, color: "text-amber-500" },
     { id: "step_by_step", label: "Teach Step-by-Step", icon: Layers, color: "text-indigo-500" },
     { id: "example", label: "Worked Example", icon: Zap, color: "text-emerald-500" },
     { id: "compare", label: "Compare Concepts", icon: Scale, color: "text-purple-500" },
-    { id: "test_understanding", label: "Test My Retention", icon: HelpCircle, color: "text-rose-500" },
+    {
+      id: "test_understanding",
+      label: "Test My Retention",
+      icon: HelpCircle,
+      color: "text-rose-500",
+    },
     { id: "tutor_qa", label: "Ask AI Tutor", icon: MessageSquare, color: "text-blue-500" },
   ];
 
@@ -295,7 +324,8 @@ export function StudySetDeepLearningCopilot({
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Break down complex derivations, verify retention, and master exam problem-solving from first principles.
+                Break down complex derivations, verify retention, and master exam problem-solving
+                from first principles.
               </p>
             </div>
           </div>
@@ -377,7 +407,9 @@ export function StudySetDeepLearningCopilot({
                 <Input
                   value={activeTool === "tutor_qa" ? chatInput : conceptQuery}
                   onChange={(e) =>
-                    activeTool === "tutor_qa" ? setChatInput(e.target.value) : setConceptQuery(e.target.value)
+                    activeTool === "tutor_qa"
+                      ? setChatInput(e.target.value)
+                      : setConceptQuery(e.target.value)
                   }
                   placeholder={
                     activeTool === "tutor_qa"
@@ -401,7 +433,9 @@ export function StudySetDeepLearningCopilot({
                       ? "bg-rose-500 text-white animate-pulse"
                       : "text-slate-400 hover:text-slate-700 dark:hover:text-white",
                   )}
-                  title={isListening ? "Listening... click to stop" : "Speak question (voice dictation)"}
+                  title={
+                    isListening ? "Listening... click to stop" : "Speak question (voice dictation)"
+                  }
                 >
                   {isListening ? <MicOff className="size-3.5" /> : <Mic className="size-3.5" />}
                 </button>
@@ -427,7 +461,11 @@ export function StudySetDeepLearningCopilot({
                           : "text-slate-600 hover:text-slate-900 dark:text-slate-400",
                       )}
                     >
-                      {lvl === "simple" ? "Freshman (ELI5)" : lvl === "intermediate" ? "Undergrad" : "Exit Exam"}
+                      {lvl === "simple"
+                        ? "Freshman (ELI5)"
+                        : lvl === "intermediate"
+                          ? "Undergrad"
+                          : "Exit Exam"}
                     </button>
                   ))}
                 </div>
@@ -506,14 +544,47 @@ export function StudySetDeepLearningCopilot({
               Suggested:
             </span>
             {[
-              { label: "💡 Explain simply", tool: "explain" as const, query: conceptQuery || studySet.title, level: "simple" as const },
-              { label: "🇪🇹 MoE Exit Exam focus", tool: "tutor_qa" as const, query: `Explain how ${studySet.title} is framed in Ethiopian University exit exams and what exact traps to watch out for.` },
-              { label: "🧠 Mnemonics for memorization", tool: "tutor_qa" as const, query: `Create memorable mnemonics, rhymes, or acronyms to memorize the key terms and formulas in ${studySet.title}.` },
-              { label: "📝 Practical example", tool: "example" as const, query: conceptQuery || studySet.title },
-              { label: "🎯 Exam traps & tips", tool: "tutor_qa" as const, query: `What are the most commonly tested exam traps and high-yield questions for ${studySet.title}?` },
-              { label: "🔍 Explain step by step", tool: "step_by_step" as const, query: conceptQuery || studySet.title },
-              { label: "🧠 Test my understanding", tool: "test_understanding" as const, query: conceptQuery || studySet.title },
-              { label: "⚖️ Compare key concepts", tool: "compare" as const, query: conceptQuery || studySet.title },
+              {
+                label: "💡 Explain simply",
+                tool: "explain" as const,
+                query: conceptQuery || studySet.title,
+                level: "simple" as const,
+              },
+              {
+                label: "🇪🇹 MoE Exit Exam focus",
+                tool: "tutor_qa" as const,
+                query: `Explain how ${studySet.title} is framed in Ethiopian University exit exams and what exact traps to watch out for.`,
+              },
+              {
+                label: "🧠 Mnemonics for memorization",
+                tool: "tutor_qa" as const,
+                query: `Create memorable mnemonics, rhymes, or acronyms to memorize the key terms and formulas in ${studySet.title}.`,
+              },
+              {
+                label: "📝 Practical example",
+                tool: "example" as const,
+                query: conceptQuery || studySet.title,
+              },
+              {
+                label: "🎯 Exam traps & tips",
+                tool: "tutor_qa" as const,
+                query: `What are the most commonly tested exam traps and high-yield questions for ${studySet.title}?`,
+              },
+              {
+                label: "🔍 Explain step by step",
+                tool: "step_by_step" as const,
+                query: conceptQuery || studySet.title,
+              },
+              {
+                label: "🧠 Test my understanding",
+                tool: "test_understanding" as const,
+                query: conceptQuery || studySet.title,
+              },
+              {
+                label: "⚖️ Compare key concepts",
+                tool: "compare" as const,
+                query: conceptQuery || studySet.title,
+              },
             ].map((chip, idx) => (
               <button
                 key={idx}
@@ -623,9 +694,17 @@ export function StudySetDeepLearningCopilot({
                               "flex items-start gap-2.5 rounded-xl border p-3 text-left text-xs font-medium transition-all cursor-pointer",
                               !isAnswered &&
                                 "border-slate-200 bg-white hover:border-brand-navy/40 dark:border-slate-700 dark:bg-slate-900",
-                              isAnswered && isCorrect && "border-emerald-500 bg-emerald-50 text-emerald-950 dark:bg-emerald-950/60 dark:text-emerald-200 font-bold",
-                              isAnswered && isChosen && !isCorrect && "border-rose-500 bg-rose-50 text-rose-950 dark:bg-rose-950/60 dark:text-rose-200",
-                              isAnswered && !isChosen && !isCorrect && "opacity-50 border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900",
+                              isAnswered &&
+                                isCorrect &&
+                                "border-emerald-500 bg-emerald-50 text-emerald-950 dark:bg-emerald-950/60 dark:text-emerald-200 font-bold",
+                              isAnswered &&
+                                isChosen &&
+                                !isCorrect &&
+                                "border-rose-500 bg-rose-50 text-rose-950 dark:bg-rose-950/60 dark:text-rose-200",
+                              isAnswered &&
+                                !isChosen &&
+                                !isCorrect &&
+                                "opacity-50 border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900",
                             )}
                           >
                             <span
@@ -658,7 +737,9 @@ export function StudySetDeepLearningCopilot({
                 {/* Source Citations */}
                 {msg.citations && msg.citations.length > 0 && (
                   <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center gap-2 text-xs text-slate-400">
-                    <span className="font-semibold uppercase tracking-wider text-[10px]">Grounded In:</span>
+                    <span className="font-semibold uppercase tracking-wider text-[10px]">
+                      Grounded In:
+                    </span>
                     {msg.citations.map((c, i) => (
                       <span
                         key={i}

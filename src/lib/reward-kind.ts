@@ -1,4 +1,11 @@
-import { Banknote, CircleDollarSign, Layers, Palette, ShieldCheck, type LucideIcon } from "lucide-react";
+import {
+  Banknote,
+  CircleDollarSign,
+  Layers,
+  Palette,
+  ShieldCheck,
+  type LucideIcon,
+} from "lucide-react";
 
 // Every reward is one of these kinds:
 // - ETB / USDT: Real cash / crypto withdrawal to bank or Binance UID

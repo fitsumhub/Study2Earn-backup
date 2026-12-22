@@ -314,16 +314,16 @@ export function FrameDressingRoom({
           {context === "certificate" && (
             <div className="w-full max-w-md">
               <p className="mb-3 text-center text-xs font-semibold text-slate-400 uppercase tracking-wider">
-                Ministry of Education Credential Seal
+                Certificate preview
               </p>
               <div className="relative overflow-hidden rounded-2xl border-2 border-amber-400/60 bg-gradient-to-b from-amber-50/10 to-slate-900 p-5 shadow-2xl">
                 <div className="flex items-center justify-between border-b border-white/10 pb-3">
                   <div>
                     <span className="text-[10px] font-bold uppercase tracking-wider text-amber-400">
-                      Federal Democratic Republic of Ethiopia
+                      Study2Earn practice achievement
                     </span>
                     <h4 className="font-serif font-bold text-white text-sm">
-                      Verified Exit Exam Credential
+                      Exit Exam Practice Certificate
                     </h4>
                   </div>
                   <Award className="size-6 text-amber-400" />

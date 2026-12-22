@@ -78,7 +78,9 @@ export function AIChat({ initialPrompt, initialCourse, initialTool, className }:
   const { user } = useAuth();
   const { config: integrations } = useIntegrations();
 
-  const [conversations, setConversations] = useState<Conversation[]>(() => getStoredConversations());
+  const [conversations, setConversations] = useState<Conversation[]>(() =>
+    getStoredConversations(),
+  );
   const [activeConvId, setActiveConvId] = useState<string>(() => {
     const list = getStoredConversations();
     return list[0]?.id || "conv-welcome";
@@ -181,8 +183,7 @@ export function AIChat({ initialPrompt, initialCourse, initialTool, className }:
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  const activeConversation =
-    conversations.find((c) => c.id === activeConvId) || conversations[0];
+  const activeConversation = conversations.find((c) => c.id === activeConvId) || conversations[0];
 
   // Subscribe to store updates
   useEffect(() => {
@@ -219,7 +220,9 @@ export function AIChat({ initialPrompt, initialCourse, initialTool, className }:
     try {
       const text = await extractFileText(file);
       if (!text || text.trim().length < 20) {
-        toast.error(`Could not extract readable text from ${file.name}. Ensure it contains selectable text.`);
+        toast.error(
+          `Could not extract readable text from ${file.name}. Ensure it contains selectable text.`,
+        );
         return;
       }
 
@@ -236,7 +239,9 @@ export function AIChat({ initialPrompt, initialCourse, initialTool, className }:
         if (match) setSelectedCourse(match);
       }
 
-      toast.success(`Attached "${file.name}" (${(text.length / 1000).toFixed(1)}k characters extracted)`);
+      toast.success(
+        `Attached "${file.name}" (${(text.length / 1000).toFixed(1)}k characters extracted)`,
+      );
     } catch {
       toast.error(`Failed to process "${file.name}".`);
     } finally {
@@ -417,9 +422,7 @@ export function AIChat({ initialPrompt, initialCourse, initialTool, className }:
 
   const handleRegenerate = () => {
     if (!activeConversation || activeConversation.messages.length < 2) return;
-    const lastUserMsg = [...activeConversation.messages]
-      .reverse()
-      .find((m) => m.sender === "user");
+    const lastUserMsg = [...activeConversation.messages].reverse().find((m) => m.sender === "user");
     if (lastUserMsg) {
       handleSend(lastUserMsg.text, lastUserMsg.tool);
     }
@@ -686,14 +689,20 @@ export function AIChat({ initialPrompt, initialCourse, initialTool, className }:
                 <div className="flex items-center gap-1.5 ml-auto">
                   <button
                     type="button"
-                    onClick={() => handleSend("Summarize the key concepts and formulas from this uploaded file.")}
+                    onClick={() =>
+                      handleSend("Summarize the key concepts and formulas from this uploaded file.")
+                    }
                     className="rounded-lg bg-white px-2 py-0.5 text-[11px] font-semibold text-brand-navy hover:bg-brand-navy hover:text-white transition shadow-2xs dark:bg-slate-900 dark:text-brand-gold"
                   >
                     Summarize File
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleSend("Generate 10 Exit Exam multiple-choice questions from this uploaded material.")}
+                    onClick={() =>
+                      handleSend(
+                        "Generate 10 Exit Exam multiple-choice questions from this uploaded material.",
+                      )
+                    }
                     className="rounded-lg bg-white px-2 py-0.5 text-[11px] font-semibold text-brand-navy hover:bg-brand-navy hover:text-white transition shadow-2xs dark:bg-slate-900 dark:text-brand-gold"
                   >
                     Generate 10 MCQs
@@ -738,9 +747,11 @@ export function AIChat({ initialPrompt, initialCourse, initialTool, className }:
                 "p-1.5 transition rounded-xl cursor-pointer",
                 isListening
                   ? "bg-rose-500 text-white animate-pulse"
-                  : "text-slate-400 hover:text-brand-navy dark:hover:text-brand-gold hover:bg-slate-200/50"
+                  : "text-slate-400 hover:text-brand-navy dark:hover:text-brand-gold hover:bg-slate-200/50",
               )}
-              title={isListening ? "Listening... click to stop" : "Voice dictation (speech-to-text)"}
+              title={
+                isListening ? "Listening... click to stop" : "Voice dictation (speech-to-text)"
+              }
             >
               {isListening ? <MicOff className="size-4" /> : <Mic className="size-4" />}
             </button>
@@ -795,10 +806,7 @@ export function AIChat({ initialPrompt, initialCourse, initialTool, className }:
       </div>
 
       {/* Real AI Provider Settings Modal */}
-      <AiProviderSettingsModal
-        isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
-      />
+      <AiProviderSettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
     </div>
   );
 }

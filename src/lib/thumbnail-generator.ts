@@ -59,11 +59,36 @@ type CoverPalette = {
 
 /** Cover colours for the newer formats (used when the category has no theme of its own). */
 const FORMAT_PALETTES: Partial<Record<DocumentFormat, CoverPalette>> = {
-  sheet: { bgGrad: ["#052e16", "#047857", "#022c22"], accent: "#6ee7b7", badgeBg: "#059669", badgeText: "#ffffff" },
-  text: { bgGrad: ["#1e293b", "#475569", "#0f172a"], accent: "#cbd5e1", badgeBg: "#475569", badgeText: "#ffffff" },
-  image: { bgGrad: ["#500724", "#be185d", "#1f1033"], accent: "#f9a8d4", badgeBg: "#db2777", badgeText: "#ffffff" },
-  audio: { bgGrad: ["#1e1b4b", "#4338ca", "#0f172a"], accent: "#a5b4fc", badgeBg: "#4f46e5", badgeText: "#ffffff" },
-  video: { bgGrad: ["#083344", "#0e7490", "#0f172a"], accent: "#67e8f9", badgeBg: "#0891b2", badgeText: "#ffffff" },
+  sheet: {
+    bgGrad: ["#052e16", "#047857", "#022c22"],
+    accent: "#6ee7b7",
+    badgeBg: "#059669",
+    badgeText: "#ffffff",
+  },
+  text: {
+    bgGrad: ["#1e293b", "#475569", "#0f172a"],
+    accent: "#cbd5e1",
+    badgeBg: "#475569",
+    badgeText: "#ffffff",
+  },
+  image: {
+    bgGrad: ["#500724", "#be185d", "#1f1033"],
+    accent: "#f9a8d4",
+    badgeBg: "#db2777",
+    badgeText: "#ffffff",
+  },
+  audio: {
+    bgGrad: ["#1e1b4b", "#4338ca", "#0f172a"],
+    accent: "#a5b4fc",
+    badgeBg: "#4f46e5",
+    badgeText: "#ffffff",
+  },
+  video: {
+    bgGrad: ["#083344", "#0e7490", "#0f172a"],
+    accent: "#67e8f9",
+    badgeBg: "#0891b2",
+    badgeText: "#ffffff",
+  },
 };
 
 const FORMAT_BADGE_TEXT: Partial<Record<DocumentFormat, string>> = {
@@ -106,13 +131,13 @@ export function renderAcademicCoverCanvas(
           badgeText: "#ffffff",
         }
       : format === "doc"
-      ? {
-          bgGrad: ["#0c1e3f", "#1d4ed8", "#0f172a"] as [string, string, string],
-          accent: "#60a5fa",
-          badgeBg: "#2563eb",
-          badgeText: "#ffffff",
-        }
-      : (FORMAT_PALETTES[format] ?? THEME_PALETTES["Common"]));
+        ? {
+            bgGrad: ["#0c1e3f", "#1d4ed8", "#0f172a"] as [string, string, string],
+            accent: "#60a5fa",
+            badgeBg: "#2563eb",
+            badgeText: "#ffffff",
+          }
+        : (FORMAT_PALETTES[format] ?? THEME_PALETTES["Common"]));
 
   // 1. Background Gradient
   const grad = ctx.createLinearGradient(0, 0, width, height);
@@ -297,7 +322,10 @@ async function extractPdfFirstPage(file: File): Promise<string | null> {
 
     return canvas.toDataURL("image/jpeg", 0.88);
   } catch (err) {
-    console.warn("Could not extract PDF page 1 via pdfjs worker, falling back to canvas synthesis:", err);
+    console.warn(
+      "Could not extract PDF page 1 via pdfjs worker, falling back to canvas synthesis:",
+      err,
+    );
     return null;
   }
 }

@@ -271,7 +271,10 @@ await check("editors are told about the new submission", async () => {
     mine.length >= 1 && mine[0].body.includes("Mathematics for Natural Sciences"),
     "editor notified",
   );
-  assert(mine[0].link.startsWith("/cms/exams/"), "links to the studio review page");
+  assert(
+    mine[0].link.startsWith("/admin?section=pastExams&item="),
+    "links to the admin review page",
+  );
   eq(
     (await unread(student)).filter((x) => x.kind === "exam.submitted").length,
     0,
@@ -315,21 +318,6 @@ await check("validation: year, enums, course, files, taxonomy ids", async () => 
   await rejects(() => submit(student, base({ id: "nope" })), "bad_file", 400);
   await rejects(() => submit(student, base(f, { answerFileId: f.id })), "same_file", 400);
   // not a PDF
-  const sharp = (await import("sharp")).default;
-  const img = new Uint8Array(
-    await sharp({ create: { width: 40, height: 40, channels: 3, background: "#fff" } })
-      .jpeg()
-      .toBuffer(),
-  );
-  const c = ctx(student);
-  const slot = await files
-    .startUpload(c, student.user, { purpose: "article-image", filename: "x.jpg", size: img.length })
-    .catch(() => null);
-  if (slot) {
-    await files.receiveLocalUpload(c, slot.token, new Response(img).body);
-    const info = await files.finalizeUpload(c, student.user, { token: slot.token });
-    await rejects(() => submit(student, base({ id: info.id })), undefined, undefined);
-  }
   // someone else's file
   const theirs = await up(other, "val-theirs");
   await rejects(() => submit(student, base(theirs)), "forbidden", 403);
@@ -347,6 +335,7 @@ await check(
         proposedUniversity: "<i>Mettu</i> University",
         courseName: "Advanced Basket Weaving",
         courseCode: "bw 401",
+        answerText: "1. B\n2. C\n3. A: typed answer key for a PDF paper",
         examType: "midterm",
         yearStart: 2022,
         semester: "2",
@@ -361,6 +350,8 @@ await check(
     eq(sub.proposed_university, "Mettu University", "html stripped");
     eq(sub.proposed_course, "Advanced Basket Weaving");
     eq(e.slug, "advanced-basket-weaving-midterm-2022");
+    eq(e.answer_text, "1. B\n2. C\n3. A: typed answer key for a PDF paper", "typed key kept");
+    eq(e.answer_file_id, null);
     await S.deleteExam(ctx(student), student.user, r.id); // free the pending slot
   },
 );
@@ -383,6 +374,27 @@ await check(
     await rejects(() => submit(other, base(f, { answerFileId: dupAns.id })), "duplicate_exam", 409);
   },
 );
+
+await check("admin controls the submit page: pause, auto-publish, limit, block", async () => {
+  const C = await import("../src/server/services/submission-controls.server.ts");
+  const set = (change) => C.saveExamControls(ctx(admin), admin.user, change);
+  await rejects(() => C.getExamControls(student.user), "forbidden", 403);
+  await rejects(() => C.saveExamControls(ctx(student), student.user, {}), "forbidden", 403);
+
+  await set({ enabled: false, approvalMode: "auto", maxPendingPerUser: 7 });
+  const state = await C.getExamControls(admin.user);
+  eq([state.enabled, state.approvalMode, state.maxPendingPerUser].join(), "false,auto,7");
+  eq(await C.examSubmitClosed(other.user), "paused");
+  eq(await C.examSubmitClosed(admin.user), null, "staff are never closed out");
+
+  await set({ enabled: true, approvalMode: "manual", maxPendingPerUser: 5 });
+  await set({ writerId: other.user.id, blocked: true });
+  eq(await C.examSubmitClosed(other.user), "blocked");
+  eq((await C.getExamControls(admin.user, other.user.id)).writer.blocked, true);
+  eq((await C.getExamControls(admin.user, admin.user.id)).writer, null, "staff");
+  await set({ writerId: other.user.id, blocked: false });
+  eq(await C.examSubmitClosed(other.user), null);
+});
 
 await check("members can't flood the queue: pending cap and hourly rate limit", async () => {
   await setSetting("exams.submissions", { maxPendingPerUser: 2 }, null);

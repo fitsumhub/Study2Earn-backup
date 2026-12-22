@@ -41,6 +41,9 @@ export function draftTheme(slug: string, name: string, config: ThemeConfig): Pub
     source: "default",
     until: null,
     nextChangeAt: null,
+    platformName: name,
+    choices: [],
+    locked: false,
     version: fingerprint([slug, config]),
   };
 }

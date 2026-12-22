@@ -17,7 +17,7 @@ export const DEFAULT_SEO_TITLE =
   "Study2Earn — Ethiopian Freshman Exit Exam Prep, MoE Courses & Cash Rewards";
 
 export const DEFAULT_SEO_DESCRIPTION =
-  "Gamified Exit Exam preparation platform for Ethiopian university freshman students. Master verified MoE curriculum textbooks, practice real timed mock exams, generate AI study sets, and withdraw earnings to Telebirr and Ethiopian banks.";
+  "Gamified Exit Exam preparation platform for Ethiopian university freshman students. Read freshman course textbooks, take timed practice exams, generate AI study sets, and withdraw earnings to Telebirr and Ethiopian banks.";
 
 export const PRIMARY_KEYWORDS = [
   "Ethiopian exit exam",
@@ -52,7 +52,13 @@ export interface SeoOptions {
   /** Absolute URL or path to use as the canonical address instead of `path`. */
   canonical?: string;
   /** Extra Open Graph article fields (published/modified time, section, tags). */
-  article?: { publishedTime?: string | null; modifiedTime?: string | null; author?: string | null; section?: string | null; tags?: string[] };
+  article?: {
+    publishedTime?: string | null;
+    modifiedTime?: string | null;
+    author?: string | null;
+    section?: string | null;
+    tags?: string[];
+  };
   /** Skip the site-wide keyword list (user-generated pages shouldn't inherit it). */
   plainKeywords?: boolean;
 }
@@ -104,10 +110,18 @@ export function buildSeoHead(options: SeoOptions = {}) {
     { property: "og:image:alt", content: options.ogImageAlt || title },
     ...(options.article
       ? [
-          ...(options.article.publishedTime ? [{ property: "article:published_time", content: options.article.publishedTime }] : []),
-          ...(options.article.modifiedTime ? [{ property: "article:modified_time", content: options.article.modifiedTime }] : []),
-          ...(options.article.author ? [{ property: "article:author", content: options.article.author }] : []),
-          ...(options.article.section ? [{ property: "article:section", content: options.article.section }] : []),
+          ...(options.article.publishedTime
+            ? [{ property: "article:published_time", content: options.article.publishedTime }]
+            : []),
+          ...(options.article.modifiedTime
+            ? [{ property: "article:modified_time", content: options.article.modifiedTime }]
+            : []),
+          ...(options.article.author
+            ? [{ property: "article:author", content: options.article.author }]
+            : []),
+          ...(options.article.section
+            ? [{ property: "article:section", content: options.article.section }]
+            : []),
           ...(options.article.tags ?? []).map((tag) => ({ property: "article:tag", content: tag })),
         ]
       : []),
@@ -347,7 +361,11 @@ export function buildBreadcrumbSchema(items: Array<{ name: string; path: string 
 /**
  * React Component to safely inject JSON-LD into documents
  */
-export function JsonLd({ data }: { data: Record<string, unknown> | Array<Record<string, unknown>> }) {
+export function JsonLd({
+  data,
+}: {
+  data: Record<string, unknown> | Array<Record<string, unknown>>;
+}) {
   // Titles and excerpts can come from users: escape everything that could close the <script> tag.
   const json = JSON.stringify(data)
     .replace(/</g, "\\u003c")

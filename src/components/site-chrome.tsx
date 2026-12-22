@@ -1,4 +1,5 @@
 import { Link, useRouterState } from "@tanstack/react-router";
+import { useLiveRates } from "@/hooks/use-live-rates";
 import {
   ArrowRight,
   ArrowUp,
@@ -55,7 +56,6 @@ import { useWallet } from "@/hooks/use-wallet";
 import { isAdminUser } from "@/lib/auth-data";
 import { DEFAULT_AVATAR_RING, GLOW_STYLES } from "@/lib/cosmetics-store";
 import { resolveMediaUrl } from "@/lib/media-store";
-import { xpToEtb } from "@/lib/withdrawal-data";
 import { cn, formatCompact, safeHref } from "@/lib/utils";
 import { useAnimatedNumber } from "@/components/dashboard/use-fluid-surface";
 import { UserNotificationBell } from "@/components/user-notification-bell";
@@ -98,7 +98,7 @@ function AnnouncementBanner() {
 
   return (
     <div className="relative bg-sky-50/95 border-b border-sky-200/80 text-slate-800 dark:bg-[color:var(--s2e-night-bar,#070c18)] dark:border-slate-800 dark:text-slate-200">
-      <div className="mx-auto flex max-w-7xl items-center justify-center gap-2 px-10 py-2 text-center text-xs font-medium sm:text-sm">
+      <div className="mx-auto flex max-w-7xl 2xl:max-w-[1440px] items-center justify-center gap-2 px-10 py-2 text-center text-xs font-medium sm:text-sm">
         <Megaphone className="size-3.5 shrink-0 text-sky-600 dark:text-sky-400" />
         <span className="truncate">{announcement.message}</span>
         {announcement.linkUrl && announcement.linkLabel && safeHref(announcement.linkUrl) && (
@@ -188,6 +188,7 @@ function NavLink({
 }
 
 export function SiteHeader() {
+  const rates = useLiveRates();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const { loggedIn, user } = useAuth();
   const wallet = useWallet();
@@ -202,7 +203,7 @@ export function SiteHeader() {
   const showUser = mounted ? user : null;
   const displayXp = showLoggedIn ? wallet.balance : 0;
   const animatedXp = useAnimatedNumber(displayXp, 580);
-  const displayEtb = xpToEtb(animatedXp);
+  const displayEtb = rates.toEtb(animatedXp);
   const showAdmin = showLoggedIn && isAdminUser(showUser);
   const { isDark, toggleTheme } = useTheme();
   const showDark = mounted && isDark;
@@ -315,11 +316,11 @@ export function SiteHeader() {
             : "border-slate-200/80 bg-white/85 shadow-2xs dark:border-slate-800/75 dark:bg-slate-950/85",
         )}
       >
-        <div className="s2e-nav-inner mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 sm:gap-3 px-3 sm:px-6">
+        <div className="s2e-nav-inner mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-2 sm:gap-3 px-3 sm:px-6 lg:px-8">
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">
             <button
               type="button"
-              className="inline-flex size-9 sm:size-10 items-center justify-center rounded-xl border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-900 md:hidden transition-all duration-200 active:scale-95"
+              className="inline-flex size-9 sm:size-10 items-center justify-center rounded-xl border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-900 xl:hidden transition-all duration-200 active:scale-95"
               aria-label="Open menu"
               onClick={() => setMobileOpen(true)}
             >
@@ -334,18 +335,18 @@ export function SiteHeader() {
                 <span className="relative z-10">S</span>
                 <ThemeLogoMark />
               </div>
-              <span className="font-serif text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white transition-all duration-200 group-hover:text-sky-600 dark:group-hover:text-sky-300 group-hover:translate-x-0.5">
+              <span className="font-serif text-base min-[380px]:text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white transition-all duration-200 group-hover:text-sky-600 dark:group-hover:text-sky-300 group-hover:translate-x-0.5">
                 Study2Earn
               </span>
             </Link>
           </div>
 
           {/* Desktop nav with sliding liquid active pill + floating hover highlight */}
-          <div className="hidden min-w-0 flex-1 items-center justify-start overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:flex 2xl:justify-center-safe">
+          <div className="hidden min-w-0 flex-1 items-center justify-center-safe overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden xl:flex">
             <div
               ref={desktopTrackRef}
               onPointerLeave={clearLinkHover}
-              className="relative inline-flex items-center gap-0.5 rounded-2xl border border-slate-200/75 bg-slate-100/70 p-1 shadow-[inset_0_1px_2px_rgba(15,23,42,0.03)] dark:border-slate-800/80 dark:bg-slate-900/65 lg:gap-1"
+              className="relative inline-flex items-center gap-0.5 rounded-2xl border border-slate-200/75 bg-slate-100/70 p-1 shadow-[inset_0_1px_2px_rgba(15,23,42,0.03)] dark:border-slate-800/80 dark:bg-slate-900/65 min-[1400px]:gap-1"
             >
               {/* Floating luminous liquid-glass hover pill */}
               <span
@@ -385,7 +386,7 @@ export function SiteHeader() {
                 const locked = item.protected && !showLoggedIn;
                 const Icon = item.icon;
                 const cls = cn(
-                  "group/navlink relative z-10 inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl px-2 py-1.5 text-xs font-medium transition-all duration-200 hover:-translate-y-0.5 hover:scale-[1.03] active:scale-[0.95] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 xl:px-2.5",
+                  "group/navlink relative z-10 inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl px-1.5 py-1.5 text-[11.5px] font-medium transition-all duration-200 hover:-translate-y-0.5 hover:scale-[1.03] active:scale-[0.95] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 min-[1400px]:px-2.5 min-[1400px]:text-xs",
                   active
                     ? cn(
                         "text-white font-semibold",
@@ -406,7 +407,7 @@ export function SiteHeader() {
                     >
                       <Icon
                         className={cn(
-                          "hidden size-3.5 shrink-0 transition-transform duration-200 2xl:inline-block",
+                          "hidden size-3.5 shrink-0 transition-transform duration-200",
                           active
                             ? "scale-110"
                             : "group-hover/navlink:scale-110 group-hover/navlink:-translate-y-px",
@@ -427,7 +428,7 @@ export function SiteHeader() {
                   >
                     <Icon
                       className={cn(
-                        "hidden size-3.5 shrink-0 transition-transform duration-200 2xl:inline-block",
+                        "hidden size-3.5 shrink-0 transition-transform duration-200",
                         active
                           ? "scale-110"
                           : "group-hover/navlink:scale-110 group-hover/navlink:-translate-y-px",
@@ -445,7 +446,7 @@ export function SiteHeader() {
                     handleLinkHover(e.currentTarget, pathname.startsWith("/admin"))
                   }
                   className={cn(
-                    "group/navlink relative z-10 inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl px-2 py-1.5 text-xs font-medium transition-all duration-200 hover:-translate-y-0.5 hover:scale-[1.03] active:scale-[0.95] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 xl:px-2.5",
+                    "group/navlink relative z-10 inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl px-1.5 py-1.5 text-[11.5px] font-medium transition-all duration-200 hover:-translate-y-0.5 hover:scale-[1.03] active:scale-[0.95] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 min-[1400px]:px-2.5 min-[1400px]:text-xs",
                     pathname.startsWith("/admin")
                       ? cn(
                           "text-white font-semibold",
@@ -457,7 +458,7 @@ export function SiteHeader() {
                 >
                   <Shield
                     className={cn(
-                      "hidden size-3.5 shrink-0 transition-transform duration-200 2xl:inline-block",
+                      "hidden size-3.5 shrink-0 transition-transform duration-200",
                       pathname.startsWith("/admin")
                         ? "scale-110"
                         : "group-hover/navlink:scale-110 group-hover/navlink:-translate-y-px",
@@ -469,7 +470,7 @@ export function SiteHeader() {
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <div className="flex shrink-0 items-center gap-1 min-[380px]:gap-1.5 sm:gap-2">
             {/* Notifications */}
             {showLoggedIn && <UserNotificationBell />}
 
@@ -875,19 +876,18 @@ export function BackToTop() {
   );
 }
 
+// Statements that are true of the app itself: no live figures, rankings or named students.
 const FOOTER_TELEMETRY_ITEMS = [
-  { icon: "🇪🇹", text: "MoE 2026 Exit Exam Blueprint Active" },
-  { icon: "⚡", text: "8 XP = 1 ETB • Instant CBE & Telebirr Cashout (0% Fee)" },
-  { icon: "🎓", text: "Addis Ababa University (AAU) — 340+ Exams Completed Today" },
-  { icon: "📚", text: "10,000+ Verified Exit Questions & MoE Textbooks Banked" },
-  { icon: "🏆", text: "Jimma University ranked #1 in Health Science Mock Accuracy" },
-  { icon: "💎", text: "Natural Science Scholars Earned +18,400 XP This Week" },
-  { icon: "🤖", text: "AI Study Active Recall: 94.2% Verified Success Rate" },
-  { icon: "💳", text: "Direct Payouts to 15+ Ethiopian Banks & Binance USDT" },
-  { icon: "🔥", text: "Kenenisa T. achieved 28-day Study Streak (+500 XP)" },
+  { icon: "📘", text: "16 freshman courses, each with chapter practice exams" },
+  { icon: "🎓", text: "Exit exam practice sets for 6 degree programmes" },
+  { icon: "📝", text: "Practice questions only, not official Ministry of Education exam papers" },
+  { icon: "⚡", text: "8 XP = 1 ETB • Cash out from 50 ETB to a bank, Telebirr or Binance USDT" },
+  { icon: "📚", text: "Earn XP for active reading time in the Library" },
+  { icon: "🤖", text: "AI Study turns your own files into notes, flashcards and quizzes" },
 ];
 
 export function SiteFooter() {
+  const rates = useLiveRates();
   const [eatTime, setEatTime] = useState("");
   const [xpClaimed, setXpClaimed] = useState(false);
 
@@ -926,7 +926,7 @@ export function SiteFooter() {
 
       {/* ── Live Ethiopian Academic Telemetry Marquee ── */}
       <div className="w-full bg-sky-50/90 dark:bg-[color:var(--s2e-night-bar,#070b15)] border-b border-sky-200/70 dark:border-slate-800/80 overflow-hidden py-2 select-none">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center">
+        <div className="max-w-7xl 2xl:max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 flex items-center">
           <div className="shrink-0 pr-3 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-sky-700 dark:text-sky-300 border-r border-sky-200 dark:border-white/10 z-10 bg-sky-50/95 dark:bg-[color:var(--s2e-night-bar,#070b15)]">
             <span className="relative flex size-2">
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
@@ -935,7 +935,7 @@ export function SiteFooter() {
             <span className="hidden sm:inline">Live Pulse</span>
           </div>
 
-          <div className="overflow-hidden flex-1 relative ml-3">
+          <div className="overflow-hidden min-w-0 flex-1 relative ml-3">
             <div className="animate-footer-marquee flex items-center gap-8 text-[11px] text-slate-600 dark:text-slate-400 whitespace-nowrap">
               {FOOTER_TELEMETRY_ITEMS.concat(FOOTER_TELEMETRY_ITEMS).map((item, idx) => (
                 <span
@@ -943,7 +943,7 @@ export function SiteFooter() {
                   className="inline-flex items-center gap-2 hover:text-sky-800 dark:hover:text-white transition-colors cursor-default"
                 >
                   <span className="text-xs">{item.icon}</span>
-                  <span className="font-medium">{item.text}</span>
+                  <span className="font-medium">{rates.text(item.text)}</span>
                   <span className="text-sky-300 dark:text-slate-700 text-xs">✦</span>
                 </span>
               ))}
@@ -953,10 +953,10 @@ export function SiteFooter() {
       </div>
 
       {/* ── Main Structured Multi-Column Footer Body ── */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
-        <div className="grid gap-8 lg:grid-cols-12 pb-8 border-b border-sky-200/70 dark:border-slate-800/80">
+      <div className="max-w-7xl 2xl:max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
+        <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 pb-8 border-b border-sky-200/70 dark:border-slate-800/80">
           {/* Brand & Mission Column (4 cols) */}
-          <div className="lg:col-span-4 space-y-4">
+          <div className="min-w-0 lg:col-span-4 space-y-4">
             <div className="flex flex-wrap items-center gap-2.5">
               <Link to="/" className="inline-flex items-center gap-2 group">
                 <div className="size-8 rounded-lg bg-gradient-to-br from-sky-500 to-blue-600 border border-white/20 grid place-items-center text-white font-serif font-black text-base shadow-sm shadow-sky-500/20 transition-transform group-hover:scale-105">
@@ -998,7 +998,7 @@ export function SiteFooter() {
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/25 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
                 <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                Payouts Active · 8 XP = 1 ETB
+                Payouts Active · {rates.rate} XP = 1 ETB
               </span>
               <a
                 href="https://t.me/Study2EarnEthiopia"
@@ -1015,7 +1015,7 @@ export function SiteFooter() {
           </div>
 
           {/* 3 Organized Navigation Columns (5 cols) */}
-          <div className="lg:col-span-5 grid grid-cols-2 sm:grid-cols-3 gap-6">
+          <div className="min-w-0 lg:col-span-5 grid grid-cols-2 sm:grid-cols-3 gap-6">
             <div>
               <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-900 dark:text-white mb-3">
                 Study &amp; Prep
@@ -1142,7 +1142,7 @@ export function SiteFooter() {
           </div>
 
           {/* Right Highlight Card: Live Clock & Payout Rails (3 cols) */}
-          <div className="lg:col-span-3">
+          <div className="min-w-0 lg:col-span-3">
             <div className="rounded-2xl border border-sky-200/90 dark:border-slate-800 bg-white/95 dark:bg-slate-900/90 p-4 shadow-xs space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-sky-700 dark:text-sky-300">

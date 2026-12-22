@@ -43,7 +43,10 @@ export function FillBlanksAdmin() {
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
-    if (studySets.length > 0 && (!selectedSetId || !studySets.some((s) => s.id === selectedSetId))) {
+    if (
+      studySets.length > 0 &&
+      (!selectedSetId || !studySets.some((s) => s.id === selectedSetId))
+    ) {
       setSelectedSetId(studySets[0].id);
     }
   }, [studySets, selectedSetId]);
@@ -213,7 +216,10 @@ export function FillBlanksAdmin() {
     setIsAiGenerating(true);
     try {
       const topicQuery = aiTopicPrompt.trim() || `${currentSet.courseCode}: ${currentSet.title}`;
-      const sourceSnippet = currentSet.sources?.[0]?.contentSnippet || currentSet.notes?.summary || currentSet.description;
+      const sourceSnippet =
+        currentSet.sources?.[0]?.contentSnippet ||
+        currentSet.notes?.summary ||
+        currentSet.description;
 
       const res = await generateMoreFillBlanksFn({
         data: {
@@ -224,7 +230,10 @@ export function FillBlanksAdmin() {
       });
 
       if (res && "ok" in res && res.ok === false) {
-        const errMsg = "error" in res && typeof res.error === "string" ? res.error : "Failed to generate cloze tests.";
+        const errMsg =
+          "error" in res && typeof res.error === "string"
+            ? res.error
+            : "Failed to generate cloze tests.";
         toast.error(errMsg);
         return;
       }
@@ -242,7 +251,9 @@ export function FillBlanksAdmin() {
 
         const combined = [...blanks, ...newItems];
         if (await persistBlanks(combined)) {
-          toast.success(`Generated and saved ${newItems.length} cloze questions to ${currentSet.courseCode}!`);
+          toast.success(
+            `Generated and saved ${newItems.length} cloze questions to ${currentSet.courseCode}!`,
+          );
           setIsAiBatchOpen(false);
           setAiTopicPrompt("");
         }
@@ -299,7 +310,9 @@ export function FillBlanksAdmin() {
             <SelectContent className="max-h-72">
               {studySets.map((s) => (
                 <SelectItem key={s.id} value={s.id} className="text-xs">
-                  <span className="font-bold text-teal-600 dark:text-teal-400 mr-1.5">{s.courseCode}</span>
+                  <span className="font-bold text-teal-600 dark:text-teal-400 mr-1.5">
+                    {s.courseCode}
+                  </span>
                   {s.title} ({s.fillBlanks?.length || 0})
                 </SelectItem>
               ))}
@@ -376,7 +389,8 @@ export function FillBlanksAdmin() {
 
                       <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
                         <span className="inline-flex items-center gap-1 font-bold text-teal-800 dark:text-teal-300 bg-teal-50 dark:bg-teal-950 px-2.5 py-0.5 rounded-lg border border-teal-200">
-                          Target: <strong className="underline underline-offset-2">{b.blankAnswer}</strong>
+                          Target:{" "}
+                          <strong className="underline underline-offset-2">{b.blankAnswer}</strong>
                         </span>
 
                         {b.acceptedAlternatives && b.acceptedAlternatives.length > 0 && (
@@ -510,7 +524,11 @@ export function FillBlanksAdmin() {
               <Button type="button" variant="outline" size="sm" onClick={() => setIsAddOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" size="sm" className="bg-teal-600 hover:bg-teal-700 text-white font-bold">
+              <Button
+                type="submit"
+                size="sm"
+                className="bg-teal-600 hover:bg-teal-700 text-white font-bold"
+              >
                 Save Item
               </Button>
             </div>
@@ -520,10 +538,15 @@ export function FillBlanksAdmin() {
 
       {/* ── MODAL 2: EDIT CLOZE ── */}
       {editingBlank && (
-        <Dialog open={Boolean(editingBlank)} onOpenChange={(open) => !open && setEditingBlank(null)}>
+        <Dialog
+          open={Boolean(editingBlank)}
+          onOpenChange={(open) => !open && setEditingBlank(null)}
+        >
           <DialogContent className="max-w-lg">
             <DialogHeader>
-              <DialogTitle className="font-serif text-lg font-bold">Edit Cloze Recall Item</DialogTitle>
+              <DialogTitle className="font-serif text-lg font-bold">
+                Edit Cloze Recall Item
+              </DialogTitle>
             </DialogHeader>
             <form onSubmit={handleSaveEdit} className="space-y-4 pt-2">
               <div>
@@ -587,10 +610,19 @@ export function FillBlanksAdmin() {
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
-                <Button type="button" variant="outline" size="sm" onClick={() => setEditingBlank(null)}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setEditingBlank(null)}
+                >
                   Cancel
                 </Button>
-                <Button type="submit" size="sm" className="bg-teal-600 hover:bg-teal-700 text-white font-bold">
+                <Button
+                  type="submit"
+                  size="sm"
+                  className="bg-teal-600 hover:bg-teal-700 text-white font-bold"
+                >
                   Save Changes
                 </Button>
               </div>
@@ -623,11 +655,17 @@ export function FillBlanksAdmin() {
             </div>
 
             <div className="rounded-xl bg-teal-50 p-3 text-xs text-teal-900 border border-teal-200">
-              ⚡ Synthesizes active recall cloze sentences with primary answers, accepted alternative synonyms, and hints.
+              ⚡ Synthesizes active recall cloze sentences with primary answers, accepted
+              alternative synonyms, and hints.
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
-              <Button type="button" variant="outline" size="sm" onClick={() => setIsAiBatchOpen(false)}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setIsAiBatchOpen(false)}
+              >
                 Cancel
               </Button>
               <Button
@@ -655,4 +693,3 @@ export function FillBlanksAdmin() {
     </div>
   );
 }
-

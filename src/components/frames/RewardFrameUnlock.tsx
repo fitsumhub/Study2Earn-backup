@@ -27,7 +27,13 @@ const STAGE_DELAYS: Record<Stage, number> = {
   done: 2400,
 };
 
-export function RewardFrameUnlock({ frame, initials, avatarUrl, onEquip, onSkip }: RewardFrameUnlockProps) {
+export function RewardFrameUnlock({
+  frame,
+  initials,
+  avatarUrl,
+  onEquip,
+  onSkip,
+}: RewardFrameUnlockProps) {
   const [stage, setStage] = useState<Stage>("appear");
   const meta = RARITY_META[frame.rarity];
 

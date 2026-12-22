@@ -494,7 +494,7 @@ export function submitUserPost(
     excerpt:
       input.excerpt.trim() ||
       input.content
-        .replace(/[#>*`\[\]()!-]/g, "")
+        .replace(/[#>*`[\]()!-]/g, "")
         .slice(0, 160)
         .trim(),
     content: input.content,

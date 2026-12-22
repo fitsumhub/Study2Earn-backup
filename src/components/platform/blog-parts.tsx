@@ -105,32 +105,32 @@ export function BlogHubHeader({
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 bg-gradient-to-br from-sky-50 to-transparent to-60% dark:from-sky-950/30"
       />
-      <Container className="relative pt-8 sm:pt-10">
-        <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between lg:gap-10">
+      <Container className="relative pt-6 sm:pt-8">
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between lg:gap-10">
           <div className="min-w-0 flex-1">
             <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.14em] text-sky-700 dark:text-sky-300">
               {eyebrow}
             </p>
-            <h1 className="mt-2 font-serif text-3xl font-bold leading-tight tracking-tight text-slate-900 dark:text-white sm:text-4xl">
+            <h1 className="mt-1.5 font-serif text-2xl font-bold leading-tight tracking-tight text-slate-900 dark:text-white sm:text-3xl lg:text-4xl">
               {title}
             </h1>
-            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-600 dark:text-slate-300 sm:text-base">
+            <p className="mt-1.5 max-w-2xl text-xs leading-relaxed text-slate-600 dark:text-slate-300 sm:text-sm">
               {subtitle}
             </p>
-            <div className="mt-5">{search}</div>
+            <div className="mt-4">{search}</div>
           </div>
           {stats.length > 0 && (
             <dl className="grid shrink-0 auto-cols-fr grid-flow-col divide-x divide-slate-200 rounded-2xl border border-slate-200 bg-white shadow-xs dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
               {stats.map(({ icon: Icon, value, label }) => (
                 <div
                   key={label}
-                  className="flex flex-col-reverse items-center justify-end gap-1.5 px-3 py-3 text-center sm:min-w-32 sm:px-5 sm:py-4"
+                  className="flex flex-col-reverse items-center justify-end gap-1 px-3 py-2.5 text-center sm:min-w-28 sm:px-4 sm:py-3"
                 >
                   <dt className="flex items-center gap-1.5 text-[11px] font-medium leading-tight text-slate-500 dark:text-slate-400">
                     <Icon className="hidden size-3.5 shrink-0 sm:block" />
                     {label}
                   </dt>
-                  <dd className="font-serif text-2xl font-bold leading-none text-slate-900 dark:text-white sm:text-3xl">
+                  <dd className="font-serif text-xl font-bold leading-none text-slate-900 dark:text-white sm:text-2xl">
                     {value}
                   </dd>
                 </div>
@@ -138,7 +138,7 @@ export function BlogHubHeader({
             </dl>
           )}
         </div>
-        <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="mt-5 flex flex-col-reverse gap-3 sm:flex-row sm:items-end sm:justify-between">
           <nav
             aria-label={t("nav.blog")}
             className="-mb-px flex min-w-0 overflow-x-auto [scrollbar-width:none]"
@@ -149,7 +149,7 @@ export function BlogHubHeader({
                 href={href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-1.5 pb-3 pt-2 text-[12.5px] font-semibold transition sm:gap-2 sm:px-4 sm:text-sm",
+                  "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-2 pb-3 pt-2 text-[12.5px] font-semibold transition sm:gap-2 sm:px-4 sm:text-sm",
                   active
                     ? "border-sky-600 text-sky-700 dark:border-sky-400 dark:text-sky-300"
                     : "border-transparent text-slate-600 hover:border-slate-300 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100",
@@ -172,7 +172,11 @@ export function BlogHubHeader({
               </AppLink>
             ))}
           </nav>
-          {actions && <div className="flex flex-wrap items-center gap-2 sm:pb-2">{actions}</div>}
+          {actions && (
+            <div className="flex items-center gap-2 overflow-x-auto pb-0.5 [scrollbar-width:none] sm:flex-wrap sm:overflow-visible sm:pb-2">
+              {actions}
+            </div>
+          )}
         </div>
       </Container>
     </section>

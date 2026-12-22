@@ -12,11 +12,12 @@ import {
   type ReportEntity,
   type ReportReason,
   type ReportStatus,
+  type Role,
   type SessionUser,
 } from "../../lib/platform/constants";
 import type { CommentDto, Paged, ReportDto } from "../../lib/platform/types";
 import type { Ctx } from "../auth/ctx.server";
-import { q, q1, run, tx } from "../db/client.server";
+import { q, q1, run, tx, type Row } from "../db/client.server";
 import { plainMultiline, plainText } from "../html/sanitize.server";
 import { enforceRate } from "../security/ratelimit.server";
 import { audit } from "./audit.server";
@@ -41,7 +42,7 @@ type CommentRow = {
   edited_at: string | null;
   name: string;
   avatar_url: string | null;
-  role: any;
+  role: Role;
   liked: boolean | null;
 };
 
@@ -52,7 +53,10 @@ async function recountComments(articleId: string) {
   );
 }
 
-export async function listComments(ctx: Ctx, articleId: string): Promise<{ items: CommentDto[]; total: number }> {
+export async function listComments(
+  ctx: Ctx,
+  articleId: string,
+): Promise<{ items: CommentDto[]; total: number }> {
   const uid = ctx.user?.id ?? null;
   const moderator = !!ctx.user && can(ctx.user, "comment.moderate");
   const rows = await q<CommentRow>(
@@ -91,11 +95,13 @@ export async function addComment(
   input: { articleId: string; body: string; parentId?: string | null },
 ): Promise<CommentDto> {
   const policy = await getSetting("comments.policy");
-  if (!policy.enabled) throw new ApiError(403, "comments_closed", "Comments are turned off right now.");
+  if (!policy.enabled)
+    throw new ApiError(403, "comments_closed", "Comments are turned off right now.");
   enforceRate(`comment:${user.id}`, 20, 3_600_000, "comments");
 
   const body = plainMultiline(input.body, LIMITS.commentMax).trim();
-  if (body.length < LIMITS.commentMin) throw new ApiError(400, "too_short", "Write a little more before posting.");
+  if (body.length < LIMITS.commentMin)
+    throw new ApiError(400, "too_short", "Write a little more before posting.");
   const article = await q1<{ id: string; title: string; slug: string; created_by: string | null }>(
     `select id, title, slug, created_by from articles where id = $1 and status = 'published' and deleted_at is null`,
     [input.articleId],
@@ -107,19 +113,32 @@ export async function addComment(
     [user.id, article.id, body],
   );
   if (dupe) throw new ApiError(409, "duplicate", "You already posted that comment.");
-  const last = await q1<{ created_at: string }>(`select created_at from comments where user_id = $1 order by created_at desc limit 1`, [user.id]);
+  const last = await q1<{ created_at: string }>(
+    `select created_at from comments where user_id = $1 order by created_at desc limit 1`,
+    [user.id],
+  );
   if (last && Date.now() - new Date(last.created_at).getTime() < policy.minSecondsBetween * 1000) {
-    throw new ApiError(429, "too_fast", `Please wait ${policy.minSecondsBetween} seconds between comments.`);
+    throw new ApiError(
+      429,
+      "too_fast",
+      `Please wait ${policy.minSecondsBetween} seconds between comments.`,
+    );
   }
 
   let parentId: string | null = null;
   let parentAuthor: string | null = null;
   if (input.parentId) {
-    const p = await q1<{ id: string; parent_id: string | null; user_id: string; article_id: string; status: string }>(
-      `select id, parent_id, user_id, article_id, status from comments where id = $1`,
-      [input.parentId],
-    );
-    if (!p || p.article_id !== article.id || p.status !== "visible") throw new ApiError(400, "bad_parent", "You can't reply to that comment.");
+    const p = await q1<{
+      id: string;
+      parent_id: string | null;
+      user_id: string;
+      article_id: string;
+      status: string;
+    }>(`select id, parent_id, user_id, article_id, status from comments where id = $1`, [
+      input.parentId,
+    ]);
+    if (!p || p.article_id !== article.id || p.status !== "visible")
+      throw new ApiError(400, "bad_parent", "You can't reply to that comment.");
     parentId = p.parent_id ?? p.id; // one level of nesting keeps threads readable on phones
     parentAuthor = p.user_id;
   }
@@ -135,12 +154,31 @@ export async function addComment(
     await recountComments(article.id);
     invalidateCache("blog:");
     if (parentAuthor && parentAuthor !== user.id) {
-      await notifyUser(parentAuthor, { kind: "comment.reply", title: `${user.name} replied to your comment`, body: body.slice(0, 120), link: `/blog/${article.slug}#comment-${row!.id}` });
+      await notifyUser(parentAuthor, {
+        kind: "comment.reply",
+        title: `${user.name} replied to your comment`,
+        body: body.slice(0, 120),
+        link: `/blog/${article.slug}#comment-${row!.id}`,
+      });
     } else if (!parentId && article.created_by && article.created_by !== user.id) {
-      await notifyUser(article.created_by, { kind: "comment.new", title: `New comment on “${article.title}”`, body: body.slice(0, 120), link: `/blog/${article.slug}#comment-${row!.id}` });
+      await notifyUser(article.created_by, {
+        kind: "comment.new",
+        title: `New comment on “${article.title}”`,
+        body: body.slice(0, 120),
+        link: `/blog/${article.slug}#comment-${row!.id}`,
+      });
     }
   } else {
-    await notifyStaff("comment.moderate", { kind: "comment.held", title: "A comment is waiting for review", body: body.slice(0, 120), link: "/cms/moderation" }, user.id);
+    await notifyStaff(
+      "comment.moderate",
+      {
+        kind: "comment.held",
+        title: "A comment is waiting for review",
+        body: body.slice(0, 120),
+        link: `/blog/${article.slug}#comment-${row!.id}`,
+      },
+      user.id,
+    );
   }
   return {
     id: row!.id,
@@ -156,34 +194,63 @@ export async function addComment(
   };
 }
 
-export async function editComment(user: SessionUser, id: string, bodyRaw: string): Promise<{ body: string }> {
-  const c = await q1<{ user_id: string; created_at: string; article_id: string }>(`select user_id, created_at, article_id from comments where id = $1`, [id]);
+export async function editComment(
+  user: SessionUser,
+  id: string,
+  bodyRaw: string,
+): Promise<{ body: string }> {
+  const c = await q1<{ user_id: string; created_at: string; article_id: string }>(
+    `select user_id, created_at, article_id from comments where id = $1`,
+    [id],
+  );
   if (!c) throw new ApiError(404, "not_found", "Comment not found.");
-  if (c.user_id !== user.id) throw new ApiError(403, "forbidden", "You can only edit your own comments.");
-  if (Date.now() - new Date(c.created_at).getTime() > 15 * 60_000) throw new ApiError(403, "too_late", "Comments can only be edited for 15 minutes.");
+  if (c.user_id !== user.id)
+    throw new ApiError(403, "forbidden", "You can only edit your own comments.");
+  if (Date.now() - new Date(c.created_at).getTime() > 15 * 60_000)
+    throw new ApiError(403, "too_late", "Comments can only be edited for 15 minutes.");
   const body = plainMultiline(bodyRaw, LIMITS.commentMax).trim();
-  if (body.length < LIMITS.commentMin) throw new ApiError(400, "too_short", "Write a little more before saving.");
+  if (body.length < LIMITS.commentMin)
+    throw new ApiError(400, "too_short", "Write a little more before saving.");
   await run(`update comments set body = $2, edited_at = now() where id = $1`, [id, body]);
   return { body };
 }
 
 export async function deleteComment(ctx: Ctx, user: SessionUser, id: string) {
-  const c = await q1<{ user_id: string; article_id: string; body: string }>(`select user_id, article_id, body from comments where id = $1`, [id]);
+  const c = await q1<{ user_id: string; article_id: string; body: string }>(
+    `select user_id, article_id, body from comments where id = $1`,
+    [id],
+  );
   if (!c) throw new ApiError(404, "not_found", "Comment not found.");
   const moderator = can(user, "comment.moderate");
-  if (c.user_id !== user.id && !moderator) throw new ApiError(403, "forbidden", "You can only delete your own comments.");
+  if (c.user_id !== user.id && !moderator)
+    throw new ApiError(403, "forbidden", "You can only delete your own comments.");
   await run(`delete from comments where id = $1`, [id]); // replies go with it (ON DELETE CASCADE)
   await recountComments(c.article_id);
   invalidateCache("blog:");
-  if (moderator && c.user_id !== user.id) await audit(ctx, "comment.delete", { type: "comment", id }, c.body.slice(0, 120));
+  if (moderator && c.user_id !== user.id)
+    await audit(ctx, "comment.delete", { type: "comment", id }, c.body.slice(0, 120));
 }
 
-export async function toggleCommentLike(user: SessionUser, id: string): Promise<{ liked: boolean; likeCount: number }> {
+export async function toggleCommentLike(
+  user: SessionUser,
+  id: string,
+): Promise<{ liked: boolean; likeCount: number }> {
   const c = await q1(`select 1 as x from comments where id = $1 and status = 'visible'`, [id]);
   if (!c) throw new ApiError(404, "not_found", "Comment not found.");
-  const had = await q1(`select 1 as x from reactions where user_id = $1 and entity_type = 'comment' and entity_id = $2`, [user.id, id]);
-  if (had) await run(`delete from reactions where user_id = $1 and entity_type = 'comment' and entity_id = $2`, [user.id, id]);
-  else await run(`insert into reactions (user_id, entity_type, entity_id, kind) values ($1, 'comment', $2, 'like')`, [user.id, id]);
+  const had = await q1(
+    `select 1 as x from reactions where user_id = $1 and entity_type = 'comment' and entity_id = $2`,
+    [user.id, id],
+  );
+  if (had)
+    await run(
+      `delete from reactions where user_id = $1 and entity_type = 'comment' and entity_id = $2`,
+      [user.id, id],
+    );
+  else
+    await run(
+      `insert into reactions (user_id, entity_type, entity_id, kind) values ($1, 'comment', $2, 'like')`,
+      [user.id, id],
+    );
   const n = await q1<{ n: number }>(
     `update comments set like_count = (select count(*)::int from reactions where entity_type = 'comment' and entity_id = $1) where id = $1 returning like_count as n`,
     [id],
@@ -209,7 +276,8 @@ export async function listCommentsAdmin(
   user: SessionUser,
   opts: { status?: string; q?: string; page?: number; pageSize?: number },
 ): Promise<Paged<AdminCommentRow>> {
-  if (!can(user, "comment.moderate")) throw new ApiError(403, "forbidden", "You can't moderate comments.");
+  if (!can(user, "comment.moderate"))
+    throw new ApiError(403, "forbidden", "You can't moderate comments.");
   const page = Math.max(1, opts.page ?? 1);
   const pageSize = Math.min(100, Math.max(5, opts.pageSize ?? 20));
   const where: string[] = [];
@@ -223,8 +291,11 @@ export async function listCommentsAdmin(
     where.push(`(lower(c.body) like $${params.length} or lower(u.name) like $${params.length})`);
   }
   const w = where.length ? `where ${where.join(" and ")}` : "";
-  const total = (await q1<{ n: number }>(`select count(*)::int as n from comments c join users u on u.id = c.user_id ${w}`, params))!.n;
-  const rows = await q<Record<string, any>>(
+  const total = (await q1<{ n: number }>(
+    `select count(*)::int as n from comments c join users u on u.id = c.user_id ${w}`,
+    params,
+  ))!.n;
+  const rows = await q<Row>(
     `select c.id, c.body, c.status, c.created_at, u.name, u.email, a.title, a.slug,
             (select count(*)::int from reports r where r.entity_type = 'comment' and r.entity_id = c.id and r.status in ('open','reviewing')) as reports
        from comments c join users u on u.id = c.user_id join articles a on a.id = c.article_id ${w}
@@ -233,8 +304,15 @@ export async function listCommentsAdmin(
   );
   return {
     items: rows.map((r) => ({
-      id: r.id, body: r.body, status: r.status, createdAt: iso(r.created_at)!, author: r.name, authorEmail: r.email,
-      articleTitle: r.title, articleSlug: r.slug, reports: r.reports,
+      id: r.id,
+      body: r.body,
+      status: r.status,
+      createdAt: iso(r.created_at)!,
+      author: r.name,
+      authorEmail: r.email,
+      articleTitle: r.title,
+      articleSlug: r.slug,
+      reports: r.reports,
     })),
     total,
     page,
@@ -243,27 +321,56 @@ export async function listCommentsAdmin(
   };
 }
 
-export async function moderateComment(ctx: Ctx, actor: SessionUser, id: string, action: "approve" | "hide" | "spam") {
-  if (!can(actor, "comment.moderate")) throw new ApiError(403, "forbidden", "You can't moderate comments.");
-  const status: CommentStatus = action === "approve" ? "visible" : action === "hide" ? "hidden" : "spam";
-  const c = await q1<{ article_id: string; user_id: string; body: string }>(`update comments set status = $2 where id = $1 returning article_id, user_id, body`, [id, status]);
+export async function moderateComment(
+  ctx: Ctx,
+  actor: SessionUser,
+  id: string,
+  action: "approve" | "hide" | "spam",
+) {
+  if (!can(actor, "comment.moderate"))
+    throw new ApiError(403, "forbidden", "You can't moderate comments.");
+  const status: CommentStatus =
+    action === "approve" ? "visible" : action === "hide" ? "hidden" : "spam";
+  const c = await q1<{ article_id: string; user_id: string; body: string }>(
+    `update comments set status = $2 where id = $1 returning article_id, user_id, body`,
+    [id, status],
+  );
   if (!c) throw new ApiError(404, "not_found", "Comment not found.");
   await recountComments(c.article_id);
   invalidateCache("blog:");
-  await run(`update reports set status = 'resolved', resolved_by = $2, resolved_at = now(), resolution_note = $3 where entity_type = 'comment' and entity_id = $1 and status in ('open','reviewing')`, [id, actor.id, `Comment ${status}`]);
+  await run(
+    `update reports set status = 'resolved', resolved_by = $2, resolved_at = now(), resolution_note = $3 where entity_type = 'comment' and entity_id = $1 and status in ('open','reviewing')`,
+    [id, actor.id, `Comment ${status}`],
+  );
   await audit(ctx, `comment.${action}`, { type: "comment", id }, c.body.slice(0, 120));
-  if (status === "visible") await notifyUser(c.user_id, { kind: "comment.approved", title: "Your comment is now visible", body: c.body.slice(0, 120) });
+  if (status === "visible")
+    await notifyUser(c.user_id, {
+      kind: "comment.approved",
+      title: "Your comment is now visible",
+      body: c.body.slice(0, 120),
+    });
 }
 
 // ── Reactions ───────────────────────────────────────────────────────────────
 
-export async function setArticleReaction(user: SessionUser, articleId: string, kind: ReactionKind | null): Promise<{ reaction: ReactionKind | null; count: number }> {
-  if (kind !== null && !REACTION_KINDS.includes(kind)) throw new ApiError(400, "bad_reaction", "Unknown reaction.");
-  const a = await q1(`select 1 as x from articles where id = $1 and status = 'published' and deleted_at is null`, [articleId]);
+export async function setArticleReaction(
+  user: SessionUser,
+  articleId: string,
+  kind: ReactionKind | null,
+): Promise<{ reaction: ReactionKind | null; count: number }> {
+  if (kind !== null && !REACTION_KINDS.includes(kind))
+    throw new ApiError(400, "bad_reaction", "Unknown reaction.");
+  const a = await q1(
+    `select 1 as x from articles where id = $1 and status = 'published' and deleted_at is null`,
+    [articleId],
+  );
   if (!a) throw new ApiError(404, "not_found", "Article not found.");
   enforceRate(`react:${user.id}`, 120, 3_600_000, "reactions");
   if (kind === null) {
-    await run(`delete from reactions where user_id = $1 and entity_type = 'article' and entity_id = $2`, [user.id, articleId]);
+    await run(
+      `delete from reactions where user_id = $1 and entity_type = 'article' and entity_id = $2`,
+      [user.id, articleId],
+    );
   } else {
     await run(
       `insert into reactions (user_id, entity_type, entity_id, kind) values ($1, 'article', $2, $3)
@@ -281,16 +388,31 @@ export async function setArticleReaction(user: SessionUser, articleId: string, k
 
 // ── Bookmarks & progress ────────────────────────────────────────────────────
 
-export async function setBookmark(user: SessionUser, type: "article" | "exam", id: string, on: boolean): Promise<{ bookmarked: boolean; count: number }> {
+export async function setBookmark(
+  user: SessionUser,
+  type: "article" | "exam",
+  id: string,
+  on: boolean,
+): Promise<{ bookmarked: boolean; count: number }> {
   const table = type === "article" ? "articles" : "exams";
   const live = type === "article" ? `status = 'published'` : `verification_status = 'verified'`;
-  const target = await q1(`select 1 as x from ${table} where id = $1 and ${live} and deleted_at is null`, [id]);
+  const target = await q1(
+    `select 1 as x from ${table} where id = $1 and ${live} and deleted_at is null`,
+    [id],
+  );
   if (!target) throw new ApiError(404, "not_found", "That item isn't available to save.");
   enforceRate(`bookmark:${user.id}`, 200, 3_600_000, "saves");
   if (on) {
-    await run(`insert into bookmarks (user_id, entity_type, entity_id) values ($1,$2,$3) on conflict do nothing`, [user.id, type, id]);
+    await run(
+      `insert into bookmarks (user_id, entity_type, entity_id) values ($1,$2,$3) on conflict do nothing`,
+      [user.id, type, id],
+    );
   } else {
-    await run(`delete from bookmarks where user_id = $1 and entity_type = $2 and entity_id = $3`, [user.id, type, id]);
+    await run(`delete from bookmarks where user_id = $1 and entity_type = $2 and entity_id = $3`, [
+      user.id,
+      type,
+      id,
+    ]);
   }
   const n = await q1<{ n: number }>(
     `update ${table} set bookmark_count = (select count(*)::int from bookmarks where entity_type = $2 and entity_id = $1) where id = $1 returning bookmark_count as n`,
@@ -311,34 +433,77 @@ export async function saveReadingProgress(user: SessionUser, articleId: string, 
 
 // ── Reports ─────────────────────────────────────────────────────────────────
 
-const REPORT_TABLE: Record<ReportEntity, string> = { article: "articles", comment: "comments", exam: "exams" };
+const REPORT_TABLE: Record<ReportEntity, string> = {
+  article: "articles",
+  comment: "comments",
+  exam: "exams",
+};
 
 export async function createReport(
   ctx: Ctx,
   user: SessionUser,
-  input: { entityType: ReportEntity; entityId: string; reason: ReportReason; details?: string | null },
+  input: {
+    entityType: ReportEntity;
+    entityId: string;
+    reason: ReportReason;
+    details?: string | null;
+  },
 ): Promise<{ ok: true }> {
   enforceRate(`report:${user.id}`, 20, 3_600_000, "reports");
   const table = REPORT_TABLE[input.entityType];
   if (!table) throw new ApiError(400, "bad_entity", "You can't report that.");
-  const target = await q1<{ title?: string; body?: string }>(
-    input.entityType === "comment" ? `select body from comments where id = $1` : `select title from ${table} where id = $1`,
+  const target = await q1<{ title?: string; body?: string; slug?: string }>(
+    input.entityType === "comment"
+      ? `select c.body, a.slug from comments c join articles a on a.id = c.article_id where c.id = $1`
+      : `select title from ${table} where id = $1`,
     [input.entityId],
   );
   if (!target) throw new ApiError(404, "not_found", "That item no longer exists.");
   const details = input.details ? plainMultiline(input.details, LIMITS.reportDetailsMax) : null;
-  const exists = await q1(`select 1 as x from reports where reporter_id = $1 and entity_type = $2 and entity_id = $3`, [user.id, input.entityType, input.entityId]);
-  if (exists) throw new ApiError(409, "already_reported", "You've already reported this — thank you, the team will look at it.");
+  const exists = await q1(
+    `select 1 as x from reports where reporter_id = $1 and entity_type = $2 and entity_id = $3`,
+    [user.id, input.entityType, input.entityId],
+  );
+  if (exists)
+    throw new ApiError(
+      409,
+      "already_reported",
+      "You've already reported this — thank you, the team will look at it.",
+    );
   await tx(async (t) => {
-    await t.query(`insert into reports (entity_type, entity_id, reporter_id, reason, details) values ($1,$2,$3,$4,$5)`, [input.entityType, input.entityId, user.id, input.reason, details]);
-    if (input.entityType === "exam") await t.query(`update exams set report_count = report_count + 1 where id = $1`, [input.entityId]);
+    await t.query(
+      `insert into reports (entity_type, entity_id, reporter_id, reason, details) values ($1,$2,$3,$4,$5)`,
+      [input.entityType, input.entityId, user.id, input.reason, details],
+    );
+    if (input.entityType === "exam")
+      await t.query(`update exams set report_count = report_count + 1 where id = $1`, [
+        input.entityId,
+      ]);
   });
-  await notifyStaff("report.manage", { kind: "report.new", title: `New report: ${input.entityType} (${input.reason})`, body: (target.title ?? target.body ?? "").slice(0, 120), link: "/cms/moderation?tab=reports" }, user.id);
+  await notifyStaff(
+    "report.manage",
+    {
+      kind: "report.new",
+      title: `New report: ${input.entityType} (${input.reason})`,
+      body: (target.title ?? target.body ?? "").slice(0, 120),
+      link:
+        input.entityType === "exam"
+          ? "/admin?section=pastExams&reported=true"
+          : input.entityType === "comment"
+            ? `/blog/${target.slug}#comment-${input.entityId}`
+            : `/admin?section=blog&item=${input.entityId}`,
+    },
+    user.id,
+  );
   return { ok: true };
 }
 
-export async function listReports(user: SessionUser, opts: { status?: string; entityType?: string; page?: number; pageSize?: number }): Promise<Paged<ReportDto>> {
-  if (!can(user, "report.manage")) throw new ApiError(403, "forbidden", "You can't manage reports.");
+export async function listReports(
+  user: SessionUser,
+  opts: { status?: string; entityType?: string; page?: number; pageSize?: number },
+): Promise<Paged<ReportDto>> {
+  if (!can(user, "report.manage"))
+    throw new ApiError(403, "forbidden", "You can't manage reports.");
   const page = Math.max(1, opts.page ?? 1);
   const pageSize = Math.min(100, Math.max(5, opts.pageSize ?? 20));
   const where: string[] = [];
@@ -352,8 +517,9 @@ export async function listReports(user: SessionUser, opts: { status?: string; en
     where.push(`r.entity_type = $${params.length}`);
   }
   const w = where.length ? `where ${where.join(" and ")}` : "";
-  const total = (await q1<{ n: number }>(`select count(*)::int as n from reports r ${w}`, params))!.n;
-  const rows = await q<Record<string, any>>(
+  const total = (await q1<{ n: number }>(`select count(*)::int as n from reports r ${w}`, params))!
+    .n;
+  const rows = await q<Row>(
     `select r.id, r.entity_type, r.entity_id, r.reason, r.details, r.status, r.created_at, r.resolution_note, u.name as reporter,
             case r.entity_type
               when 'article' then (select title from articles where id = r.entity_id)
@@ -369,8 +535,17 @@ export async function listReports(user: SessionUser, opts: { status?: string; en
   );
   return {
     items: rows.map((r) => ({
-      id: r.id, entityType: r.entity_type, entityId: r.entity_id, entityTitle: r.entity_title, entityLink: r.entity_link,
-      reason: r.reason, details: r.details, status: r.status, reporter: r.reporter, createdAt: iso(r.created_at)!, resolutionNote: r.resolution_note,
+      id: r.id,
+      entityType: r.entity_type,
+      entityId: r.entity_id,
+      entityTitle: r.entity_title,
+      entityLink: r.entity_link,
+      reason: r.reason,
+      details: r.details,
+      status: r.status,
+      reporter: r.reporter,
+      createdAt: iso(r.created_at)!,
+      resolutionNote: r.resolution_note,
     })),
     total,
     page,
@@ -379,8 +554,15 @@ export async function listReports(user: SessionUser, opts: { status?: string; en
   };
 }
 
-export async function resolveReport(ctx: Ctx, actor: SessionUser, id: string, status: ReportStatus, note?: string | null) {
-  if (!can(actor, "report.manage")) throw new ApiError(403, "forbidden", "You can't manage reports.");
+export async function resolveReport(
+  ctx: Ctx,
+  actor: SessionUser,
+  id: string,
+  status: ReportStatus,
+  note?: string | null,
+) {
+  if (!can(actor, "report.manage"))
+    throw new ApiError(403, "forbidden", "You can't manage reports.");
   const r = await q1<{ entity_type: string; entity_id: string; reporter_id: string | null }>(
     `update reports set status = $2, resolved_by = $3, resolution_note = $4, resolved_at = case when $2 in ('resolved','dismissed') then now() else null end
       where id = $1 returning entity_type, entity_id, reporter_id`,
@@ -389,6 +571,14 @@ export async function resolveReport(ctx: Ctx, actor: SessionUser, id: string, st
   if (!r) throw new ApiError(404, "not_found", "Report not found.");
   await audit(ctx, `report.${status}`, { type: "report", id }, `${r.entity_type} ${r.entity_id}`);
   if ((status === "resolved" || status === "dismissed") && r.reporter_id) {
-    await notifyUser(r.reporter_id, { kind: "report.closed", title: "Thanks — your report was reviewed", body: note ? plainText(note, 200) : status === "resolved" ? "We took action." : "We reviewed it and made no changes." });
+    await notifyUser(r.reporter_id, {
+      kind: "report.closed",
+      title: "Thanks — your report was reviewed",
+      body: note
+        ? plainText(note, 200)
+        : status === "resolved"
+          ? "We took action."
+          : "We reviewed it and made no changes.",
+    });
   }
 }

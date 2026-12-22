@@ -1,6 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { ExamLandingMissing, ExamLandingPage, landingHead, loadExamLanding, parseLandingSearch } from "@/components/platform/exam-landing";
+import {
+  ExamLandingMissing,
+  ExamLandingPage,
+  landingHead,
+  loadExamLanding,
+  parseLandingSearch,
+} from "@/components/platform/exam-landing";
 import type { ExamSearch } from "@/lib/platform/exam-query";
 
 export const Route = createFileRoute("/past-exams/department/$slug")({
@@ -15,4 +21,3 @@ export const Route = createFileRoute("/past-exams/department/$slug")({
 function Page() {
   return <ExamLandingPage kind="department" data={Route.useLoaderData()} />;
 }
-

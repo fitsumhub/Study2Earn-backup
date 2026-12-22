@@ -251,7 +251,8 @@ export function CreateStudySetModal({
           }
         }
       } catch (err) {
-        const msg = err instanceof Error ? err.message : `Failed to extract text from "${file.name}".`;
+        const msg =
+          err instanceof Error ? err.message : `Failed to extract text from "${file.name}".`;
         setGenerationError(msg);
         toast.error(msg);
       }

@@ -224,7 +224,13 @@ export function RewardFrameModal({
                       </span>
                     </div>
 
-                    {!owned && <FrameProgress current={userXp} required={frame.price} rarity={frame.rarity} />}
+                    {!owned && (
+                      <FrameProgress
+                        current={userXp}
+                        required={frame.price}
+                        rarity={frame.rarity}
+                      />
+                    )}
                   </div>
                 ) : (
                   <div className="flex items-start gap-3">
@@ -285,7 +291,7 @@ export function RewardFrameModal({
                       className={cn(
                         "flex items-center justify-center gap-2 w-full rounded-xl py-3.5 text-sm font-bold transition active:scale-[0.98]",
                         canAfford
-                          ? "bg-brand-gold text-white hover:brightness-110 shadow-lg shadow-brand-gold/30"
+                          ? "bg-brand-gold text-[color:var(--accent-foreground,#0f172a)] hover:brightness-110 shadow-lg shadow-brand-gold/30"
                           : "cursor-not-allowed bg-slate-100 text-slate-400",
                       )}
                     >

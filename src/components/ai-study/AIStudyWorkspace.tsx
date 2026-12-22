@@ -109,7 +109,6 @@ import {
   type WorkspaceMode,
 } from "./workspace-types";
 import { isThemePreview } from "@/lib/theme/preview";
-import { StudyModeThemePopover } from "@/components/theme/StudyModeThemeCards";
 
 const SESSIONS_STORAGE_KEY_BASE = "study2earn-ai-workspace-sessions-v1";
 const sessionsStorageKey = () => scopedKey(SESSIONS_STORAGE_KEY_BASE);
@@ -983,7 +982,9 @@ export function AIStudyWorkspace({
           ? "en"
           : (options?.language ?? "en");
       if (aiPolicy && !aiPolicy.enableAmharicSupport && options?.language === "am") {
-        toast.info("Amharic bilingual mode is disabled by administrator policy; generating in English.");
+        toast.info(
+          "Amharic bilingual mode is disabled by administrator policy; generating in English.",
+        );
       }
 
       setIsGeneratingNotes(true);
@@ -1740,7 +1741,6 @@ export function AIStudyWorkspace({
                   <LayoutGrid className="size-3.5" aria-hidden />
                   <span className="hidden md:inline">Tools</span>
                 </button>
-                <StudyModeThemePopover />
                 <button
                   type="button"
                   onClick={() => setIsSettingsOpen(true)}
@@ -1825,7 +1825,8 @@ export function AIStudyWorkspace({
               role="status"
               className="mx-3 mt-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs font-medium text-amber-800 dark:text-amber-300 sm:mx-6"
             >
-              AI Study assistant and generators are temporarily paused by administrator policy. Your saved study sets, notes, and decks remain available.
+              AI Study assistant and generators are temporarily paused by administrator policy. Your
+              saved study sets, notes, and decks remain available.
             </div>
           )}
           {/* A+ engine: any PDF/PPT/Word upload auto-generates notes + flashcards + exam. Its

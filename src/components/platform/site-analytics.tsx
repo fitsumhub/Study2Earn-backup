@@ -19,9 +19,19 @@ export function SiteAnalytics({ measurementId }: { measurementId: string | null 
     const send = () => {
       const gtag = (window as unknown as { gtag?: Gtag }).gtag;
       const path = window.location.pathname + window.location.search;
-      if (typeof gtag !== "function" || path === last || UNTRACKED_PATHS.some((re) => re.test(window.location.pathname))) return;
+      if (
+        typeof gtag !== "function" ||
+        path === last ||
+        UNTRACKED_PATHS.some((re) => re.test(window.location.pathname))
+      )
+        return;
       last = path;
-      gtag("event", "page_view", { send_to: id, page_location: window.location.href, page_path: path, page_title: document.title });
+      gtag("event", "page_view", {
+        send_to: id,
+        page_location: window.location.href,
+        page_path: path,
+        page_title: document.title,
+      });
     };
     // Let the new route's <title> land before reporting it.
     const first = window.setTimeout(send, 300);

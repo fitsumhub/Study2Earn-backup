@@ -17,7 +17,12 @@ import {
   subjectForBook,
 } from "@/components/ai-study/subject";
 import { getBookPdfUrl, hasDedicatedPdf } from "@/lib/book-pdfs";
-import { cleanExcerpt, extractFileText, extractPdfFromUrl, validateFile } from "@/components/ai-study/text-extraction";
+import {
+  cleanExcerpt,
+  extractFileText,
+  extractPdfFromUrl,
+  validateFile,
+} from "@/components/ai-study/text-extraction";
 import type { AIQuestion, AINote, AIResult, Phase } from "@/components/ai-study/types";
 
 /** What a real AI call needs to regenerate — cached so "Retake" can ask for a
@@ -163,9 +168,9 @@ export function useAiStudyFlow() {
           if (!isCurrent()) return;
 
           if (!aiResult) {
-            toast.info("Curriculum Standard Engine Active", {
+            toast.info("Using built-in practice content", {
               description:
-                "Synthesizing questions and notes based on Ethiopian MoE curriculum exit exam blueprints.",
+                "The AI service did not respond, so these notes and questions come from the app's built-in practice content.",
             });
           }
 
@@ -465,7 +470,14 @@ Focus on key exam objectives, derivations, and Exit Exam multiple-choice questio
         });
       })();
     },
-    [addEntry, adminApiKey, hasServerEnv, integrations.aiStudy.enabled, questionCount, requestAiGeneration],
+    [
+      addEntry,
+      adminApiKey,
+      hasServerEnv,
+      integrations.aiStudy.enabled,
+      questionCount,
+      requestAiGeneration,
+    ],
   );
 
   const handlePackComplete = useCallback(

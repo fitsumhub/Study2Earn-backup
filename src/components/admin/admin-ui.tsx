@@ -132,16 +132,21 @@ function useAnimatedMetricValue(raw: string, refreshNonce = 0) {
   const prevNonceRef = useRef<number>(refreshNonce);
   const hasMountedRef = useRef(false);
 
-  const parsed = useMemo(() => parseNumericDisplay(raw), [raw]);
+  // Skip count-up animation for compound ratios like "9/10" or "0 / 1" so suffixes never go stale.
+  const parsed = useMemo(() => (raw.includes("/") ? null : parseNumericDisplay(raw)), [raw]);
 
   useEffect(() => {
-    if (!parsed) return;
+    if (!parsed) {
+      setDisplay(raw);
+      return;
+    }
 
     if (
       typeof window !== "undefined" &&
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
     ) {
       lastNumericRef.current = parsed.target;
+      setDisplay(raw);
       return;
     }
 
@@ -152,7 +157,10 @@ function useAnimatedMetricValue(raw: string, refreshNonce = 0) {
     const fromVal = explicitRefresh ? 0 : (lastNumericRef.current ?? 0);
     const toVal = parsed.target;
 
-    if (fromVal === toVal && !explicitRefresh) return;
+    if (fromVal === toVal && !explicitRefresh) {
+      setDisplay(raw);
+      return;
+    }
 
     const durationMs = explicitRefresh ? 620 : 450;
     let rafId = 0;

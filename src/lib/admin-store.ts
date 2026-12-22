@@ -73,19 +73,21 @@ export function buildDefaultAdminData(): AdminStoreData {
     rewards: mockRewards.map((r, i) => ({ ...r, id: `RW-${100 + i}`, active: true })),
     referrals: defaultAdminReferrals,
     // Built-in books an admin deleted must not be re-seeded.
-    content: libraryBooks.filter((b) => !readDeletedBookIds().has(b.id)).map((b, i) => ({
-      id: b.id,
-      name: b.name,
-      short: b.short,
-      students: b.students,
-      synced: i % 3 !== 0,
-      published: true,
-      category: b.category,
-      description: b.description,
-      pdfUrl: b.pdfUrl ?? "/pdfs/sample-textbook.pdf",
-      pages: b.pages,
-      coverUrl: b.coverUrl,
-    })),
+    content: libraryBooks
+      .filter((b) => !readDeletedBookIds().has(b.id))
+      .map((b, i) => ({
+        id: b.id,
+        name: b.name,
+        short: b.short,
+        students: b.students,
+        synced: i % 3 !== 0,
+        published: true,
+        category: b.category,
+        description: b.description,
+        pdfUrl: b.pdfUrl ?? "/pdfs/sample-textbook.pdf",
+        pages: b.pages,
+        coverUrl: b.coverUrl,
+      })),
     flags: defaultFlags,
     settings: defaultSettings,
     activity: initialActivity.map((a, i) => ({ ...a, id: `act-${i}` })),
@@ -151,6 +153,9 @@ function sanitizeAdminData(partial: unknown): AdminStoreData {
       : defaults.activity,
   };
 }
+
+/** What a browser nobody has edited holds. */
+export const untouchedAdminData = () => sanitizeAdminData(buildDefaultAdminData());
 
 export function readAdminData(): AdminStoreData {
   if (typeof window === "undefined") return buildDefaultAdminData();

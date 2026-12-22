@@ -58,12 +58,12 @@ import {
   getExamQuestions,
   PASSING_SCORE,
   ETHIOPIAN_EXAM_UNIVERSITIES,
-  TOTAL_QUESTIONS_PER_COURSE,
-  TOTAL_QUESTIONS_PER_UNIVERSITY,
   buildExtendedQuestionBank,
   generateCurriculumQuestion,
   getUniversityById,
+  prototypeCount,
 } from "@/lib/exam-data";
+import { getCachedChapterQuestions, loadCourseExamBank } from "@/lib/exam-banks/loader";
 
 // 3. Mistakes Bank
 import {
@@ -422,6 +422,9 @@ async function runAllTests() {
     assert.equal(calculateExamXp(0, false), 0, "0% retake = 0 XP");
   });
 
+  // The exams draw on each chapter's hand-written bank (src/lib/exam-banks), loaded on demand.
+  await Promise.all(examCourses.map((course) => loadCourseExamBank(course.id)));
+
   test("Question Bank Integrity: validate all courses, chapters, and MCQs", () => {
     assert.ok(examCourses.length > 0, "Exam courses must not be empty");
     assert.equal(PASSING_SCORE, 60, "Passing score threshold is 60%");
@@ -445,12 +448,16 @@ async function runAllTests() {
         const lookedUp = getChapter(course.id, chapter.id);
         assert.equal(lookedUp?.id, chapter.id);
 
-        // Build question bank for this chapter
-        const bank = buildQuestionBank(course, chapter);
+        // The chapter's hand-written bank, which the exam draws on, fills a standard paper.
+        const curated = getCachedChapterQuestions(course.id, chapter.id) ?? [];
         assert.ok(
-          bank.length >= course.questionsPerExam,
-          `Bank has at least ${course.questionsPerExam} questions (got ${bank.length})`,
+          curated.length >= course.questionsPerExam,
+          `${course.id}/${chapter.id}: hand-written bank has at least ${course.questionsPerExam} questions (got ${curated.length})`,
         );
+
+        // The 12 fallback templates (used by the admin preview, not by the exams).
+        const bank = buildQuestionBank(course, chapter);
+        assert.equal(bank.length, 12, "12 fallback templates");
 
         for (const q of bank) {
           totalQuestionsCount++;
@@ -478,12 +485,12 @@ async function runAllTests() {
           );
         }
 
-        // Test random exam subset generator
+        // Test random exam subset generator (over the 12 templates)
         const examSubset = getExamQuestions(course, chapter, 42);
         assert.equal(
           examSubset.length,
-          course.questionsPerExam,
-          `Exam subset generates exactly ${course.questionsPerExam} questions`,
+          Math.min(course.questionsPerExam, bank.length),
+          `Exam subset generates ${Math.min(course.questionsPerExam, bank.length)} questions`,
         );
       }
     }
@@ -493,13 +500,7 @@ async function runAllTests() {
     );
   });
 
-  test("10,000 Questions Pool Engine & University Blueprint Integrity", () => {
-    assert.equal(TOTAL_QUESTIONS_PER_COURSE, 10_000, "10,000 questions capacity per course");
-    assert.equal(
-      TOTAL_QUESTIONS_PER_UNIVERSITY,
-      10_000,
-      "10,000 questions capacity per university",
-    );
+  test("Prototype question engine: no invented exam labels, no repeats, same for every university", () => {
     assert.ok(
       ETHIOPIAN_EXAM_UNIVERSITIES.length >= 10,
       `At least 10 major Ethiopian universities/profiles supported (found ${ETHIOPIAN_EXAM_UNIVERSITIES.length})`,
@@ -520,12 +521,7 @@ async function runAllTests() {
     for (const uniId of requiredUniKeys) {
       const uni = getUniversityById(uniId);
       assert.ok(uni, `University ${uniId} profile must resolve`);
-      assert.equal(uni.questionPoolSize, 10_000, `${uni.short} must have 10,000 question capacity`);
-      assert.ok(
-        Array.isArray(uni.years) && uni.years.length > 0,
-        `${uni.short} must have exam years`,
-      );
-      assert.ok(uni.focus.length > 10, `${uni.short} must have focus description`);
+      assert.ok(uni.name && uni.short, `${uniId} must have a name and short name`);
     }
 
     // Verify lookup by name and abbreviation
@@ -533,58 +529,60 @@ async function runAllTests() {
     assert.equal(getUniversityById("AASTU")?.id, "aastu");
     assert.equal(getUniversityById("Jimma University")?.id, "ju");
 
-    // Test generator across diverse indices up to 9,999 for every course
+    // Labels that would present practice questions as real exam papers.
+    const INVENTED_LABEL =
+      /Exit Exam Blueprint|Freshman Final|Midterm Assessment|MoE Curriculum Standard|Competency Benchmark|Case Variant|Parameter Scale/;
+
     for (const course of examCourses) {
       const chapter = course.chapters[0];
-      const testIndices = [0, 42, 99, 500, 2500, 9999];
+      const n = prototypeCount(course.id);
+      assert.ok(n >= 3, `${course.id} has at least 3 prototype questions (found ${n})`);
 
-      for (const idx of testIndices) {
+      const stems = new Set();
+      for (let idx = 0; idx < n; idx++) {
         const q = generateCurriculumQuestion(course, chapter, idx, "aau");
         assert.ok(q.id.startsWith(`${course.id}-${chapter.id}-`), `Valid ID prefix: ${q.id}`);
         assert.ok(
           q.question.includes(course.name) && q.question.includes(chapter.title),
           `Stem references course and chapter: ${q.question}`,
         );
+        assert.ok(!INVENTED_LABEL.test(q.question), `No invented exam label: ${q.question}`);
         assert.ok(
-          q.question.includes("AAU") ||
-            q.question.includes("Addis Ababa University") ||
-            q.question.includes("Competency") ||
-            q.question.includes("Benchmark") ||
-            q.question.includes("MoE"),
-          `Stem references university or curriculum context: ${q.question}`,
+          !/Verified under/i.test(q.explanation),
+          `No unsupported verification claim: ${q.explanation}`,
         );
         assert.equal(q.options.length, 4, "Must have 4 multiple-choice options");
+        assert.equal(new Set(q.options).size, 4, `Options must differ: ${q.options.join(" | ")}`);
         assert.ok(
           q.correctIndex >= 0 && q.correctIndex < 4,
           `Correct index in bounds: ${q.correctIndex}`,
         );
         assert.ok(q.explanation.length > 15, `Detailed explanation present: ${q.explanation}`);
+        // The university does not change the question.
+        assert.equal(q.question, generateCurriculumQuestion(course, chapter, idx, "ju").question);
+        stems.add(q.question);
       }
+      assert.equal(stems.size, n, `${course.id}: every prototype question is different`);
 
-      // Test buildExtendedQuestionBank
-      const extendedSlice = buildExtendedQuestionBank(course, chapter, 25, "moe-national", 100);
-      assert.equal(extendedSlice.length, 25, "Extended bank generates requested slice size");
+      // The extended bank never repeats a question: it stops at the prototypes.
+      const extended = buildExtendedQuestionBank(course, chapter, 25, "moe-national", 0);
+      assert.equal(extended.length, Math.min(25, n), "Extended bank holds no repeats");
+      assert.equal(new Set(extended.map((q) => q.question)).size, extended.length);
+      assert.equal(buildExtendedQuestionBank(course, chapter, 25, "moe-national", n).length, 0);
       assert.equal(
-        extendedSlice[0].id,
-        `${course.id}-${chapter.id}-q101`,
+        buildExtendedQuestionBank(course, chapter, 1, "moe-national", 1)[0].id,
+        `${course.id}-${chapter.id}-q2`,
         "Offset properly applied to IDs",
       );
 
-      // Test getExamQuestions with university parameter
+      // Every university gets the same exam questions.
       const uniExamQuestions = getExamQuestions(course, chapter, 777, "ju");
       assert.equal(
         uniExamQuestions.length,
-        course.questionsPerExam,
+        Math.min(course.questionsPerExam, 12),
         "Generates exact exam questions count",
       );
-      assert.ok(
-        uniExamQuestions[0].question.includes("Jimma") ||
-          uniExamQuestions[0].question.includes("JU") ||
-          uniExamQuestions[0].explanation.includes("Jimma") ||
-          uniExamQuestions[0].question.includes("MoE") ||
-          uniExamQuestions[0].question.includes("Benchmark"),
-        "Question or explanation reflects university profile",
-      );
+      assert.deepEqual(uniExamQuestions, getExamQuestions(course, chapter, 777));
     }
   });
 
@@ -1187,7 +1185,8 @@ async function runAllTests() {
     // 5. Wrong password rejected
     const failedAuth = authenticateUser("selamawit@aau.edu.et", "wrongpassword123");
     assert.equal(failedAuth.success, false);
-    assert.ok(failedAuth.error?.includes("Incorrect password"));
+    // One message for a wrong email or password, so the form does not reveal which accounts exist.
+    assert.equal(failedAuth.error, "Email or password is incorrect.");
 
     // 6. Validation bounds: short password or empty email
     assert.equal(authenticateUser("", "pass123").success, false);
@@ -1720,24 +1719,53 @@ async function runAllTests() {
 
   test("16.1 Sitemap index and page sitemap are well-formed XML with all core public routes", () => {
     for (const f of ["sitemap.xml", "robots.txt"]) {
-      assert.ok(!fs.existsSync(path.resolve(process.cwd(), "public", f)), `public/${f} would shadow the generated one`);
+      assert.ok(
+        !fs.existsSync(path.resolve(process.cwd(), "public", f)),
+        `public/${f} would shadow the generated one`,
+      );
     }
-    assert.ok(sitemapIndex.startsWith('<?xml version="1.0" encoding="UTF-8"?>'), "Index must start with XML declaration");
-    assert.ok(sitemapIndex.includes('<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'), "Must be a sitemap index");
+    assert.ok(
+      sitemapIndex.startsWith('<?xml version="1.0" encoding="UTF-8"?>'),
+      "Index must start with XML declaration",
+    );
+    assert.ok(
+      sitemapIndex.includes('<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'),
+      "Must be a sitemap index",
+    );
     for (const part of ["pages", "articles", "exams", "topics"]) {
       assert.ok(sitemapIndex.includes(`${ORIGIN}/sitemaps/${part}.xml`), `Index must list ${part}`);
     }
-    assert.ok(sitemapContent.startsWith('<?xml version="1.0" encoding="UTF-8"?>'), "Must start with XML declaration");
-    assert.ok(sitemapContent.includes('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'), "Must have sitemap namespace");
-    for (const p of ["/", "/blog", "/exams", "/library", "/ai-study", "/exams/general-physics", "/library/read/bk-physics"]) {
+    assert.ok(
+      sitemapContent.startsWith('<?xml version="1.0" encoding="UTF-8"?>'),
+      "Must start with XML declaration",
+    );
+    assert.ok(
+      sitemapContent.includes('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'),
+      "Must have sitemap namespace",
+    );
+    for (const p of [
+      "/",
+      "/blog",
+      "/exams",
+      "/library",
+      "/ai-study",
+      "/exams/general-physics",
+      "/library/read/bk-physics",
+    ]) {
       assert.ok(sitemapContent.includes(`<loc>${ORIGIN}${p}</loc>`), `Must include ${p}`);
     }
     // Sign-in-only pages redirect visitors to /login, so they stay out of the sitemap.
     for (const p of ["/rewards", "/certificates", "/leaderboard", "/dashboard"]) {
-      assert.ok(!sitemapContent.includes(`<loc>${ORIGIN}${p}</loc>`), `Must not include sign-in-only ${p}`);
+      assert.ok(
+        !sitemapContent.includes(`<loc>${ORIGIN}${p}</loc>`),
+        `Must not include sign-in-only ${p}`,
+      );
     }
     const urlMatches = sitemapContent.match(/<loc>/g) || [];
-    assert.ok(urlMatches.length >= 40, `Sitemap must have at least 40 indexed URLs, got ${urlMatches.length}`);
+    assert.ok(
+      urlMatches.length >= 40,
+      `Sitemap must have at least 40 indexed URLs, got ${urlMatches.length}`,
+    );
   });
 
   test("16.2 Robots.txt permits crawling of educational routes and references sitemap", () => {
@@ -1747,7 +1775,10 @@ async function runAllTests() {
     assert.ok(content.includes("Disallow: /admin"));
     assert.ok(content.includes("Disallow: /cms"));
     assert.ok(content.includes("Disallow: /dashboard"));
-    assert.ok(!/Disallow: \/(exams|library|blog|past-exams)\s*$/m.test(content), "Educational routes stay crawlable");
+    assert.ok(
+      !/Disallow: \/(exams|library|blog|past-exams)\s*$/m.test(content),
+      "Educational routes stay crawlable",
+    );
     assert.ok(content.includes("Sitemap: https://study2earn.et/sitemap.xml"));
   });
 

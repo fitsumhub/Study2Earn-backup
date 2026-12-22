@@ -179,7 +179,9 @@ export function getSavedResponses(): SavedAiResponse[] {
   return readJson<SavedAiResponse[]>(SAVED_RESPONSES_KEY, []);
 }
 
-export function addSavedResponse(response: Omit<SavedAiResponse, "id" | "createdAt">): SavedAiResponse {
+export function addSavedResponse(
+  response: Omit<SavedAiResponse, "id" | "createdAt">,
+): SavedAiResponse {
   const list = getSavedResponses();
   const newEntry: SavedAiResponse = {
     ...response,
@@ -206,7 +208,7 @@ export function getStudyProgressStats(): StudyProgressStats {
     const currDate = new Date(today);
     const diffTime = Math.abs(currDate.getTime() - lastDate.getTime());
     const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-    
+
     if (diffDays === 1) {
       progress.studyStreakDays += 1;
     } else if (diffDays > 1) {
@@ -224,7 +226,7 @@ export function incrementStudyStat(
 ): void {
   const current = getStudyProgressStats();
   current[stat] += amount;
-  current.activeHours += Math.round((amount * 0.05) * 10) / 10;
+  current.activeHours += Math.round(amount * 0.05 * 10) / 10;
   writeJson(PROGRESS_KEY, current);
 }
 

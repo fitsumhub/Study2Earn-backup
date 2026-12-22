@@ -136,7 +136,7 @@ export function BankPartnerShowcase({ banks }: { banks: EthiopianBank[] }) {
         </div>
       </div>
 
-      <div className="s2e-bank-grid grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="s2e-bank-grid grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3 lg:grid-cols-2 min-[1140px]:grid-cols-4">
         {banks.map((bank, idx) => (
           <BankPartnerTile
             key={bank.id}

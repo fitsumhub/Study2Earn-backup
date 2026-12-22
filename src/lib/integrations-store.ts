@@ -11,13 +11,7 @@ export type CustomApiKey = {
   value: string;
 };
 
-export type AiStudyProvider =
-  | "openai"
-  | "anthropic"
-  | "deepseek"
-  | "groq"
-  | "gemini"
-  | "custom";
+export type AiStudyProvider = "openai" | "anthropic" | "deepseek" | "groq" | "gemini" | "custom";
 
 export type ProviderConnectionSettings = {
   apiKey: string;
@@ -183,7 +177,8 @@ function normalize(raw: unknown): IntegrationsConfig {
       ...(rawProviders.gemini || {}),
       apiKey:
         rawProviders.gemini?.apiKey?.trim() &&
-        (rawProviders.gemini.apiKey.startsWith("AQ.") || rawProviders.gemini.apiKey.startsWith("AIza"))
+        (rawProviders.gemini.apiKey.startsWith("AQ.") ||
+          rawProviders.gemini.apiKey.startsWith("AIza"))
           ? rawProviders.gemini.apiKey.trim()
           : DEFAULT_PROVIDER_SETTINGS.gemini.apiKey,
       model:
@@ -234,11 +229,11 @@ function normalize(raw: unknown): IntegrationsConfig {
       },
       apiKey:
         typeof aiStudy?.apiKey === "string" && aiStudy.apiKey.trim().length > 0
-          ? (currentProvider === "gemini" &&
-             !aiStudy.apiKey.startsWith("AQ.") &&
-             !aiStudy.apiKey.startsWith("AIza")
-              ? DEFAULT_PROVIDER_SETTINGS.gemini.apiKey
-              : aiStudy.apiKey.trim())
+          ? currentProvider === "gemini" &&
+            !aiStudy.apiKey.startsWith("AQ.") &&
+            !aiStudy.apiKey.startsWith("AIza")
+            ? DEFAULT_PROVIDER_SETTINGS.gemini.apiKey
+            : aiStudy.apiKey.trim()
           : mergedProviders[currentProvider]?.apiKey || DEFAULT_PROVIDER_SETTINGS.gemini.apiKey,
       systemPrompt:
         typeof aiStudy?.systemPrompt === "string" && aiStudy.systemPrompt.trim()
@@ -249,7 +244,8 @@ function normalize(raw: unknown): IntegrationsConfig {
           ? Math.max(0, Math.min(1, aiStudy.temperature))
           : 0.3,
       defaultQuestionCount:
-        typeof aiStudy?.defaultQuestionCount === "number" && !Number.isNaN(aiStudy.defaultQuestionCount)
+        typeof aiStudy?.defaultQuestionCount === "number" &&
+        !Number.isNaN(aiStudy.defaultQuestionCount)
           ? Math.max(1, Math.min(25, aiStudy.defaultQuestionCount))
           : 5,
       maxQuestionLimit:
@@ -257,7 +253,8 @@ function normalize(raw: unknown): IntegrationsConfig {
           ? Math.max(3, Math.min(50, aiStudy.maxQuestionLimit))
           : 25,
       tutorPersona:
-        aiStudy?.tutorPersona && ["socratic", "strict_exam", "friendly_tutor"].includes(aiStudy.tutorPersona)
+        aiStudy?.tutorPersona &&
+        ["socratic", "strict_exam", "friendly_tutor"].includes(aiStudy.tutorPersona)
           ? aiStudy.tutorPersona
           : "socratic",
       tutorTone:
@@ -326,7 +323,10 @@ export type DetectedProviderInfo = {
 
 /** Smart detector that analyzes raw pasted text to recognize the target AI provider */
 export function detectProviderFromKey(raw: string): DetectedProviderInfo | null {
-  const clean = raw.trim().replace(/^["']|["']$/g, "").trim();
+  const clean = raw
+    .trim()
+    .replace(/^["']|["']$/g, "")
+    .trim();
   if (!clean) return null;
 
   if (clean.startsWith("AIzaSy") || clean.startsWith("AQ.Ab")) {

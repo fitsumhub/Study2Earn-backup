@@ -99,7 +99,8 @@ export function AIStudyHome({
         {!loggedIn && (
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-left text-xs text-amber-900 dark:text-amber-200">
             <span>
-              Browsing curriculum preview. Sign in to upload documents, save AI notes &amp; track your progress across devices.
+              Browsing curriculum preview. Sign in to upload documents, save AI notes &amp; track
+              your progress across devices.
             </span>
             <a
               href="/login?redirect=/ai-study"

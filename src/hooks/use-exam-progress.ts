@@ -34,8 +34,33 @@ type AttemptsStore = ExamAttemptRecord[];
 
 const STORAGE_KEY = "study2earn-exam-progress";
 const ATTEMPTS_KEY = "study2earn-exam-attempts";
+/** Totals of attempts trimmed from the history, so their XP still counts in the wallet. */
+const ARCHIVE_KEY = "study2earn-exam-attempts-archive";
 const RECORDED_SEEDS_KEY = "study2earn-exam-recorded-seeds";
 const MAX_RECORDED_SEEDS = 200;
+/** Attempts kept in full in the history list. */
+const MAX_STORED_ATTEMPTS = 50;
+
+type AttemptsArchive = { attempts: number; xp: number };
+const EMPTY_ARCHIVE: AttemptsArchive = { attempts: 0, xp: 0 };
+
+/** Sanitized like the attempts: XP can never exceed what that many attempts could award. */
+function readArchive(): AttemptsArchive {
+  if (typeof window === "undefined") return EMPTY_ARCHIVE;
+  try {
+    const raw = localStorage.getItem(ARCHIVE_KEY);
+    if (!raw) return EMPTY_ARCHIVE;
+    const parsed = JSON.parse(raw) as Partial<AttemptsArchive> | null;
+    const attempts = Math.max(0, Math.floor(Number(parsed?.attempts) || 0));
+    const xp = Math.min(
+      attempts * MAX_XP_PER_ATTEMPT,
+      Math.max(0, Math.floor(Number(parsed?.xp) || 0)),
+    );
+    return attempts === 0 && xp === 0 ? EMPTY_ARCHIVE : { attempts, xp };
+  } catch {
+    return EMPTY_ARCHIVE;
+  }
+}
 
 /**
  * Marks an exam session as "already graded" so the same resumed session
@@ -139,17 +164,32 @@ function writeStore(store: ProgressStore) {
 }
 
 function writeAttempts(attempts: AttemptsStore) {
-  localStorage.setItem(ATTEMPTS_KEY, JSON.stringify(attempts.slice(0, 50)));
+  // Attempts beyond the history limit move into the archive totals instead of vanishing, so the
+  // XP they earned stays in the wallet (it used to drop out after the 50th attempt).
+  const dropped = attempts.slice(MAX_STORED_ATTEMPTS);
+  if (dropped.length > 0) {
+    const archive = readArchive();
+    localStorage.setItem(
+      ARCHIVE_KEY,
+      JSON.stringify({
+        attempts: archive.attempts + dropped.length,
+        xp: archive.xp + dropped.reduce((sum, a) => sum + a.xp, 0),
+      }),
+    );
+  }
+  localStorage.setItem(ATTEMPTS_KEY, JSON.stringify(attempts.slice(0, MAX_STORED_ATTEMPTS)));
   window.dispatchEvent(new Event("exam-progress-change"));
 }
 
 let cachedSnapshot = readStore();
 let cachedAttempts = readAttempts();
+let cachedArchive = readArchive();
 
 function subscribe(callback: () => void) {
   const handler = () => {
     cachedSnapshot = readStore();
     cachedAttempts = readAttempts();
+    cachedArchive = readArchive();
     callback();
   };
   window.addEventListener("exam-progress-change", handler);
@@ -166,6 +206,14 @@ function getSnapshot() {
 
 function getAttemptsSnapshot() {
   return cachedAttempts;
+}
+
+function getArchiveSnapshot() {
+  return cachedArchive;
+}
+
+function getServerArchiveSnapshot(): AttemptsArchive {
+  return EMPTY_ARCHIVE;
 }
 
 // Stable module-level defaults — a fresh `{}`/`[]` literal on every call
@@ -188,9 +236,71 @@ export function calculateExamXp(score: number, firstCompletion: boolean) {
   return base + (firstCompletion && score >= 60 ? 25 : 0);
 }
 
+/**
+ * Records one graded attempt: updates the chapter's progress and adds the attempt (with its XP) to
+ * the history. A session seed is graded once only, so the same resumed session submitted again,
+ * or in a second tab, earns no XP and records nothing. Plain function (the hook calls it), so the
+ * rules can be tested without React.
+ */
+export function recordExamAttempt(
+  courseId: string,
+  chapterId: string,
+  score: number,
+  passed: boolean,
+  sessionSeed: string,
+  options?: { withholdXp?: boolean },
+) {
+  if (!claimSessionSeed(`${courseId}:${chapterId}:${sessionSeed}`)) {
+    // Same resumed session already graded in another tab — don't double-award.
+    return { xp: 0, firstCompletion: false, duplicate: true as const };
+  }
+
+  const key = progressKey(courseId, chapterId);
+  const current = readStore()[key];
+  const firstCompletion = passed && !(current?.completed ?? false);
+  const xp = options?.withholdXp ? 0 : calculateExamXp(score, firstCompletion);
+
+  const next: ChapterProgress = {
+    completed: passed || (current?.completed ?? false),
+    bestScore: Math.max(score, current?.bestScore ?? 0),
+    attempts: (current?.attempts ?? 0) + 1,
+    lastAttempt: new Date().toISOString(),
+    lastScore: score,
+  };
+  writeStore({ ...readStore(), [key]: next });
+
+  const course = getCourseById(courseId);
+  const chapter = getChapter(courseId, chapterId);
+  const record: ExamAttemptRecord = {
+    id: `${Date.now()}-${courseId}-${chapterId}`,
+    courseId,
+    chapterId,
+    courseName: course?.name ?? courseId,
+    chapterTitle: chapter?.title ?? chapterId,
+    score,
+    xp,
+    passed,
+    date: new Date().toISOString(),
+  };
+  writeAttempts([record, ...readAttempts()]);
+
+  return { xp, firstCompletion, duplicate: false as const };
+}
+
+/** Exam XP and attempt totals: the history plus the archived (trimmed) attempts. Non-hook. */
+export function readExamTotals(): { xp: number; attempts: number } {
+  const attempts = readAttempts();
+  const archive = readArchive();
+  return {
+    xp: archive.xp + attempts.reduce((sum, a) => sum + a.xp, 0),
+    attempts: archive.attempts + attempts.length,
+  };
+}
+
 export function useExamProgress() {
   const store = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
   const attempts = useSyncExternalStore(subscribe, getAttemptsSnapshot, getServerAttemptsSnapshot);
+  const archive = useSyncExternalStore(subscribe, getArchiveSnapshot, getServerArchiveSnapshot);
 
   const getChapterProgress = useCallback(
     (courseId: string, chapterId: string): ChapterProgress | undefined => {
@@ -229,15 +339,16 @@ export function useExamProgress() {
         if (store[progressKey(course.id, ch.id)]?.completed) completed++;
       }
     }
-    const totalXp = attempts.reduce((sum, a) => sum + a.xp, 0);
+    // Archived attempts (trimmed from the history list) still count.
+    const totalXp = archive.xp + attempts.reduce((sum, a) => sum + a.xp, 0);
     return {
       completed,
       total,
       percent: total ? Math.round((completed / total) * 100) : 0,
-      totalAttempts: attempts.length,
+      totalAttempts: archive.attempts + attempts.length,
       totalXp,
     };
-  }, [store, attempts]);
+  }, [store, attempts, archive]);
 
   const getRecentAttempts = useCallback((limit = 5) => attempts.slice(0, limit), [attempts]);
 
@@ -261,43 +372,7 @@ export function useExamProgress() {
       passed: boolean,
       sessionSeed: string,
       options?: { withholdXp?: boolean },
-    ) => {
-      if (!claimSessionSeed(`${courseId}:${chapterId}:${sessionSeed}`)) {
-        // Same resumed session already graded in another tab — don't double-award.
-        return { xp: 0, firstCompletion: false, duplicate: true as const };
-      }
-
-      const key = progressKey(courseId, chapterId);
-      const current = readStore()[key];
-      const firstCompletion = passed && !(current?.completed ?? false);
-      const xp = options?.withholdXp ? 0 : calculateExamXp(score, firstCompletion);
-
-      const next: ChapterProgress = {
-        completed: passed || (current?.completed ?? false),
-        bestScore: Math.max(score, current?.bestScore ?? 0),
-        attempts: (current?.attempts ?? 0) + 1,
-        lastAttempt: new Date().toISOString(),
-        lastScore: score,
-      };
-      writeStore({ ...readStore(), [key]: next });
-
-      const course = getCourseById(courseId);
-      const chapter = getChapter(courseId, chapterId);
-      const record: ExamAttemptRecord = {
-        id: `${Date.now()}-${courseId}-${chapterId}`,
-        courseId,
-        chapterId,
-        courseName: course?.name ?? courseId,
-        chapterTitle: chapter?.title ?? chapterId,
-        score,
-        xp,
-        passed,
-        date: new Date().toISOString(),
-      };
-      writeAttempts([record, ...readAttempts()]);
-
-      return { xp, firstCompletion, duplicate: false as const };
-    },
+    ) => recordExamAttempt(courseId, chapterId, score, passed, sessionSeed, options),
     [],
   );
 

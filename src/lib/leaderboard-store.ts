@@ -72,8 +72,7 @@ export function getEffectiveLeaderboard(
   if (user) {
     const effectiveXp = Math.max(currentXp ?? 0, user.xp ?? 0);
     const userDept =
-      user.department ||
-      (user.studyTrack ? STUDY_TRACK_LABELS[user.studyTrack] : undefined);
+      user.department || (user.studyTrack ? STUDY_TRACK_LABELS[user.studyTrack] : undefined);
 
     // The student's own seeded row, if they have one (matched by account id only:
     // a student must never take over someone else's row).
@@ -147,7 +146,10 @@ export function getEffectiveUniversityStudents(
 
     // Find if user already exists (by name, demo placeholder, or id)
     const idx = baseList.findIndex(
-      (s) => s.id === user.id || s.name === user.name || (user.id === "STU-8842" && s.name === "Abebe Balcha"),
+      (s) =>
+        s.id === user.id ||
+        s.name === user.name ||
+        (user.id === "STU-8842" && s.name === "Abebe Balcha"),
     );
 
     if (idx >= 0) {
@@ -206,8 +208,7 @@ export function getEffectiveUniversityRankings(
   const effectiveXp = Math.max(currentXp ?? 0, user?.xp ?? 0);
 
   return leaderboardByUniversity.map((u) => {
-    const isMyUni =
-      !!user && u.name.trim().toLowerCase() === user.university.trim().toLowerCase();
+    const isMyUni = !!user && u.name.trim().toLowerCase() === user.university.trim().toLowerCase();
 
     // If user belongs to this university and has higher XP than current top student, credit them
     const topStudent = isMyUni && effectiveXp > u.avgXp * 2 ? user.name : u.topStudent;

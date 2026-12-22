@@ -1,4 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useLiveRates } from "@/hooks/use-live-rates";
 import {
   ArrowRight,
   Award,
@@ -184,6 +185,7 @@ function formatBadgeProgress(badge: Badge) {
 }
 
 function ProfileContent() {
+  const rates = useLiveRates();
   const { user, signOut, updateProfile } = useAuth();
   const navigate = useNavigate();
   const { getOverallStats, getRecentAttempts } = useExamProgress();
@@ -353,7 +355,7 @@ function ProfileContent() {
     toast.success("Password updated");
   }
 
-  const withdrawableEtb = Math.floor(wallet.balance / 8);
+  const withdrawableEtb = rates.toEtb(wallet.balance);
 
   const statCards = [
     {
@@ -590,7 +592,7 @@ function ProfileContent() {
                   icon: Coins,
                   color: "bg-amber-50 border-amber-100 text-amber-700",
                   label: "3. Redeem your XP",
-                  sub: "8 XP = 1 ETB",
+                  sub: `${rates.rate} XP = 1 ETB`,
                 },
               ].map((step) => (
                 <Link
@@ -904,7 +906,7 @@ function ProfileContent() {
                 </div>
                 <Link
                   to="/certificates"
-                  className="inline-flex items-center gap-1 rounded-lg bg-brand-gold text-brand-navy font-bold px-3 py-1 text-xs shadow-xs hover:brightness-105 transition"
+                  className="inline-flex items-center gap-1 rounded-lg bg-brand-gold text-[color:var(--accent-foreground,#0f172a)] font-bold px-3 py-1 text-xs shadow-xs hover:brightness-105 transition"
                 >
                   {userUnlockedCerts.length > 0
                     ? "Claim Unlocked Certificates →"

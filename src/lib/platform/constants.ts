@@ -72,7 +72,8 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   editor: EDITOR,
   author: ["article.write", "article.submit", "exam.submit", "media.manage"],
   contributor: ["article.submit", "exam.submit"],
-  student: ["exam.submit"],
+  // Students write too, but only as submissions: nothing is public until an editor approves it.
+  student: ["article.submit", "exam.submit"],
 };
 
 export const STAFF_ROLES: readonly Role[] = ["admin", "editor", "author"] as const;
@@ -315,17 +316,32 @@ export type SessionUser = {
 /** Flat, JSON-safe detail attached to an error (server functions can only return serializable shapes). */
 export type ApiErrorData = Record<string, string | number | boolean | null>;
 
+/**
+ * The real server-side error behind a generic "internal" failure. Only the Vite dev server sends
+ * it (see `toFailure`); a production build never does, so internals can't leak to visitors.
+ */
+export type ApiErrorDebug = { name: string; message: string; stack?: string };
+
 export class ApiError extends Error {
   status: number;
   code: string;
   /** Optional structured detail the UI can act on (e.g. the existing paper a duplicate matched). */
   data?: ApiErrorData;
-  constructor(status: number, code: string, message: string, data?: ApiErrorData) {
+  /** Dev server only: what actually went wrong on the server. */
+  debug?: ApiErrorDebug;
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    data?: ApiErrorData,
+    debug?: ApiErrorDebug,
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     if (data) this.data = data;
+    if (debug) this.debug = debug;
   }
 }
 
@@ -334,5 +350,14 @@ export class ApiError extends Error {
  * (wrong password, validation, permissions) reach the UI as a readable message and never trip the
  * app-wide "500 error page" middleware.
  */
-export type ApiFailure = { ok: false; error: { code: string; message: string; status: number; data?: ApiErrorData } };
+export type ApiFailure = {
+  ok: false;
+  error: {
+    code: string;
+    message: string;
+    status: number;
+    data?: ApiErrorData;
+    debug?: ApiErrorDebug;
+  };
+};
 export type ApiResult<T> = { ok: true; data: T } | ApiFailure;

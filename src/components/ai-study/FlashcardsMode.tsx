@@ -58,7 +58,9 @@ export function FlashcardsMode({
   const [isGenModalOpen, setIsGenModalOpen] = useState(false);
   const [genQuantity, setGenQuantity] = useState<number>(10);
   const [customQuantity, setCustomQuantity] = useState<string>("15");
-  const [genDifficulty, setGenDifficulty] = useState<"easy" | "intermediate" | "advanced" | "mixed">("mixed");
+  const [genDifficulty, setGenDifficulty] = useState<
+    "easy" | "intermediate" | "advanced" | "mixed"
+  >("mixed");
 
   // Session Completion State
   const [sessionFinished, setSessionFinished] = useState(false);
@@ -124,9 +126,7 @@ export function FlashcardsMode({
       const storageKey = `study2earn_fc_progress_${subjectTitle}`;
       const saved = JSON.parse(localStorage.getItem(storageKey) || "{}");
       if (Object.keys(saved).length > 0) {
-        setFlashcards(
-          initialFlashcards.map((c) => (saved[c.id] ? { ...c, ...saved[c.id] } : c)),
-        );
+        setFlashcards(initialFlashcards.map((c) => (saved[c.id] ? { ...c, ...saved[c.id] } : c)));
       } else {
         setFlashcards(initialFlashcards);
       }
@@ -168,7 +168,10 @@ export function FlashcardsMode({
       : 0;
 
   // Spaced repetition scheduler helper
-  const calculateSpacedRepetition = (rating: "again" | "hard" | "good" | "easy", currentRepetitions = 0) => {
+  const calculateSpacedRepetition = (
+    rating: "again" | "hard" | "good" | "easy",
+    currentRepetitions = 0,
+  ) => {
     let intervalDays = 1;
     let mastery: FlashcardMastery = "unfamiliar";
 
@@ -261,7 +264,10 @@ export function FlashcardsMode({
   const handleRateCard = (id: string | undefined, rating: "again" | "hard" | "good" | "easy") => {
     if (!id) return;
     const card = flashcards.find((c) => c.id === id);
-    const { intervalDays, dueDate, mastery } = calculateSpacedRepetition(rating, card?.repetitions || 0);
+    const { intervalDays, dueDate, mastery } = calculateSpacedRepetition(
+      rating,
+      card?.repetitions || 0,
+    );
 
     setFlashcards((prev) => {
       const updated = prev.map((c) =>
@@ -329,9 +335,7 @@ export function FlashcardsMode({
 
   const handleSetMastery = (id: string | undefined, mastery: FlashcardMastery) => {
     if (!id) return;
-    setFlashcards((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, mastery } : c)),
-    );
+    setFlashcards((prev) => prev.map((c) => (c.id === id ? { ...c, mastery } : c)));
     onMasteryChange?.(id, mastery);
     // Auto advance on rating in slideshow mode
     if (viewMode === "slideshow" && currentIndex < activeCards.length - 1) {
@@ -341,9 +345,7 @@ export function FlashcardsMode({
 
   const handleToggleStar = (id: string, e?: React.MouseEvent) => {
     e?.stopPropagation();
-    setFlashcards((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, starred: !c.starred } : c)),
-    );
+    setFlashcards((prev) => prev.map((c) => (c.id === id ? { ...c, starred: !c.starred } : c)));
   };
 
   const handleResetProgress = () => {
@@ -480,7 +482,12 @@ export function FlashcardsMode({
                 : "text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800",
             )}
           >
-            <Star className={cn("size-4", filterStarredOnly ? "fill-amber-400 text-amber-400" : "text-slate-400")} />
+            <Star
+              className={cn(
+                "size-4",
+                filterStarredOnly ? "fill-amber-400 text-amber-400" : "text-slate-400",
+              )}
+            />
             <span className="ml-1.5 hidden sm:inline">Starred</span>
           </Button>
 
@@ -616,7 +623,9 @@ export function FlashcardsMode({
                   <h3 className="font-serif text-lg font-bold text-slate-900 dark:text-white">
                     Generate Flashcards with Google Gemini
                   </h3>
-                  <p className="text-xs text-slate-500">Synthesizes targeted active-recall cards from chapter notes</p>
+                  <p className="text-xs text-slate-500">
+                    Synthesizes targeted active-recall cards from chapter notes
+                  </p>
                 </div>
               </div>
               <button
@@ -712,10 +721,12 @@ export function FlashcardsMode({
 
               <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/50 p-3.5 border border-slate-100 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 space-y-1">
                 <p className="font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
-                  <CheckCircle2 className="size-3.5 text-emerald-500" /> Grounded in Chapter Material
+                  <CheckCircle2 className="size-3.5 text-emerald-500" /> Grounded in Chapter
+                  Material
                 </p>
                 <p>
-                  Flashcards are generated strictly from the current course concepts, verified definitions, and high-yield exit exam items.
+                  Flashcards are generated strictly from the current course concepts, verified
+                  definitions, and high-yield exit exam items.
                 </p>
               </div>
             </div>
@@ -788,8 +799,9 @@ export function FlashcardsMode({
       )}
 
       {/* ── MODE 1: SLIDESHOW VIEW (The Studley 3D Flip Experience) ── */}
-      {viewMode === "slideshow" && currentCard && (
-        sessionFinished ? (
+      {viewMode === "slideshow" &&
+        currentCard &&
+        (sessionFinished ? (
           /* ── SESSION COMPLETION SUMMARY ── */
           <div className="mx-auto max-w-xl rounded-3xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 text-center shadow-xl space-y-6 animate-in fade-in zoom-in-95 duration-200">
             <div className="mx-auto flex size-16 items-center justify-center rounded-3xl bg-emerald-50 text-emerald-600 dark:bg-emerald-950/70 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 shadow-sm">
@@ -807,21 +819,27 @@ export function FlashcardsMode({
             {/* Metrics 3-box */}
             <div className="grid grid-cols-3 gap-2.5 sm:gap-3 text-left">
               <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/60 p-3 sm:p-4 border border-slate-100 dark:border-slate-800">
-                <span className="block text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-400">Studied</span>
+                <span className="block text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Studied
+                </span>
                 <span className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white mt-0.5 block">
                   {cardsReviewedInSession.size || activeCards.length}
                 </span>
                 <span className="text-[10px] sm:text-[11px] text-slate-500">Cards</span>
               </div>
               <div className="rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/40 p-3 sm:p-4 border border-emerald-100 dark:border-emerald-900/40">
-                <span className="block text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">Known</span>
+                <span className="block text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                  Known
+                </span>
                 <span className="text-xl sm:text-2xl font-extrabold text-emerald-700 dark:text-emerald-300 mt-0.5 block">
                   {sessionKnownCards.size}
                 </span>
                 <span className="text-[10px] sm:text-[11px] text-emerald-600/80">Remembered</span>
               </div>
               <div className="rounded-2xl bg-rose-50/70 dark:bg-rose-950/40 p-3 sm:p-4 border border-rose-100 dark:border-rose-900/40">
-                <span className="block text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400">Needs Review</span>
+                <span className="block text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400">
+                  Needs Review
+                </span>
                 <span className="text-xl sm:text-2xl font-extrabold text-rose-700 dark:text-rose-300 mt-0.5 block">
                   {sessionReviewCards.size}
                 </span>
@@ -833,7 +851,9 @@ export function FlashcardsMode({
             <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/40 p-4 border border-slate-100 dark:border-slate-800 text-left space-y-2">
               <div className="flex justify-between text-xs font-bold">
                 <span className="text-slate-700 dark:text-slate-300">Overall Topic Mastery</span>
-                <span className="text-emerald-600 dark:text-emerald-400">{masteredPct}% Mastered</span>
+                <span className="text-emerald-600 dark:text-emerald-400">
+                  {masteredPct}% Mastered
+                </span>
               </div>
               <Progress value={masteredPct} className="h-2.5" />
             </div>
@@ -870,274 +890,287 @@ export function FlashcardsMode({
             </div>
           </div>
         ) : (
-        <div className="flex flex-col items-center space-y-6">
-          {/* Card counter header */}
-          <div className="flex w-full max-w-2xl items-center justify-between px-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
-            <span className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-slate-900 dark:text-white">
-              <Sparkles className="size-3.5 text-amber-500" />
-              Card {currentIndex + 1} of {activeCards.length}
-            </span>
-            <span className="text-slate-400 dark:text-slate-500">
-              <kbd className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 font-mono text-[10px]">Space</kbd> flip ·{" "}
-              <kbd className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 font-mono text-[10px]">←</kbd>{" "}
-              <kbd className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 font-mono text-[10px]">→</kbd> navigate
-            </span>
-          </div>
+          <div className="flex flex-col items-center space-y-6">
+            {/* Card counter header */}
+            <div className="flex w-full max-w-2xl items-center justify-between px-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
+              <span className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-slate-900 dark:text-white">
+                <Sparkles className="size-3.5 text-amber-500" />
+                Card {currentIndex + 1} of {activeCards.length}
+              </span>
+              <span className="text-slate-400 dark:text-slate-500">
+                <kbd className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 font-mono text-[10px]">
+                  Space
+                </kbd>{" "}
+                flip ·{" "}
+                <kbd className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 font-mono text-[10px]">
+                  ←
+                </kbd>{" "}
+                <kbd className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 font-mono text-[10px]">
+                  →
+                </kbd>{" "}
+                navigate
+              </span>
+            </div>
 
-          {/* The 3D Flip Card */}
-          <div
-            onClick={() => setIsFlipped(!isFlipped)}
-            role="button"
-            tabIndex={0}
-            aria-label="Flashcard. Click to flip."
-            className="group relative h-84 w-full max-w-2xl cursor-pointer select-none [perspective:1400px]"
-          >
+            {/* The 3D Flip Card */}
             <div
-              className={cn(
-                "relative size-full rounded-3xl transition-transform duration-500 [transform-style:preserve-3d]",
-                isFlipped ? "[transform:rotateY(180deg)]" : "",
-              )}
+              onClick={() => setIsFlipped(!isFlipped)}
+              role="button"
+              tabIndex={0}
+              aria-label="Flashcard. Click to flip."
+              className="group relative h-84 w-full max-w-2xl cursor-pointer select-none [perspective:1400px]"
             >
-              {/* ── FRONT FACE ── */}
-              <div className="absolute inset-0 flex flex-col justify-between rounded-3xl border border-slate-200/90 bg-white dark:border-slate-800 dark:bg-slate-900 p-8 shadow-xl shadow-slate-200/40 dark:shadow-none [backface-visibility:hidden]">
-                <div className="flex items-center justify-between">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 dark:bg-slate-800 px-3 py-1 text-xs font-bold text-slate-700 dark:text-slate-300">
-                    {currentCard.topic || subjectTitle}
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={(e) => handleToggleStar(currentCard.id, e)}
-                      title={currentCard.starred ? "Remove star" : "Star this card"}
-                      className="rounded-full p-2 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-amber-500 transition-colors"
-                    >
-                      <Star
-                        className={cn(
-                          "size-5 transition-colors",
-                          currentCard.starred ? "fill-amber-400 text-amber-400" : "",
-                        )}
-                      />
-                    </button>
-                    <span className="rounded-full bg-slate-50 dark:bg-slate-800 px-2.5 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                      Question / Axiom
+              <div
+                className={cn(
+                  "relative size-full rounded-3xl transition-transform duration-500 [transform-style:preserve-3d]",
+                  isFlipped ? "[transform:rotateY(180deg)]" : "",
+                )}
+              >
+                {/* ── FRONT FACE ── */}
+                <div className="absolute inset-0 flex flex-col justify-between rounded-3xl border border-slate-200/90 bg-white dark:border-slate-800 dark:bg-slate-900 p-8 shadow-xl shadow-slate-200/40 dark:shadow-none [backface-visibility:hidden]">
+                  <div className="flex items-center justify-between">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 dark:bg-slate-800 px-3 py-1 text-xs font-bold text-slate-700 dark:text-slate-300">
+                      {currentCard.topic || subjectTitle}
                     </span>
-                  </div>
-                </div>
-
-                <div className="my-auto text-center px-4">
-                  <p className="font-serif text-2xl font-bold leading-relaxed text-slate-900 dark:text-white md:text-3xl tracking-tight">
-                    {currentCard.front}
-                  </p>
-                </div>
-
-                <div className="flex items-center justify-between border-t border-slate-100 dark:border-slate-800 pt-4 text-xs text-slate-400">
-                  <span className="flex items-center gap-1.5">
-                    <RotateCw className="size-3.5" />
-                    Click or press space to flip
-                  </span>
-                  <div className="flex items-center gap-2">
-                    {currentCard.dueDate && (
-                      <span className="rounded bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-slate-600 dark:text-slate-300">
-                        Due: {currentCard.dueDate}
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={(e) => handleToggleStar(currentCard.id, e)}
+                        title={currentCard.starred ? "Remove star" : "Star this card"}
+                        className="rounded-full p-2 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-amber-500 transition-colors"
+                      >
+                        <Star
+                          className={cn(
+                            "size-5 transition-colors",
+                            currentCard.starred ? "fill-amber-400 text-amber-400" : "",
+                          )}
+                        />
+                      </button>
+                      <span className="rounded-full bg-slate-50 dark:bg-slate-800 px-2.5 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                        Question / Axiom
                       </span>
-                    )}
-                    {currentCard.mastery === "mastered" ? (
-                      <span className="font-bold text-emerald-600 dark:text-emerald-400">✓ Mastered</span>
-                    ) : currentCard.mastery === "familiar" ? (
-                      <span className="font-bold text-blue-600 dark:text-blue-400">★ Familiar</span>
-                    ) : currentCard.mastery === "learning" ? (
-                      <span className="font-bold text-amber-600 dark:text-amber-400">● Learning</span>
-                    ) : (
-                      <span>○ Unfamiliar</span>
-                    )}
+                    </div>
                   </div>
-                </div>
-              </div>
 
-              {/* ── BACK FACE ── */}
-              <div className="absolute inset-0 flex flex-col justify-between rounded-3xl border border-indigo-950/40 bg-gradient-to-br from-slate-950 via-indigo-950 to-blue-950 p-8 text-white shadow-2xl [backface-visibility:hidden] [transform:rotateY(180deg)]">
-                <div className="flex items-center justify-between">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-bold text-amber-300 backdrop-blur-sm border border-white/10">
-                    {currentCard.topic || subjectTitle}
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={(e) => handleToggleStar(currentCard.id, e)}
-                      title={currentCard.starred ? "Remove star" : "Star this card"}
-                      className="rounded-full p-2 text-white/60 hover:bg-white/10 hover:text-amber-300"
-                    >
-                      <Star
-                        className={cn(
-                          "size-5 transition-colors",
-                          currentCard.starred ? "fill-amber-300 text-amber-300" : "",
-                        )}
-                      />
-                    </button>
-                    <span className="rounded-full bg-white/10 px-2.5 py-1 text-[10px] font-bold text-white/70 uppercase tracking-wider">
-                      Answer / Explanation
+                  <div className="my-auto text-center px-4">
+                    <p className="font-serif text-2xl font-bold leading-relaxed text-slate-900 dark:text-white md:text-3xl tracking-tight">
+                      {currentCard.front}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center justify-between border-t border-slate-100 dark:border-slate-800 pt-4 text-xs text-slate-400">
+                    <span className="flex items-center gap-1.5">
+                      <RotateCw className="size-3.5" />
+                      Click or press space to flip
                     </span>
+                    <div className="flex items-center gap-2">
+                      {currentCard.dueDate && (
+                        <span className="rounded bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                          Due: {currentCard.dueDate}
+                        </span>
+                      )}
+                      {currentCard.mastery === "mastered" ? (
+                        <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                          ✓ Mastered
+                        </span>
+                      ) : currentCard.mastery === "familiar" ? (
+                        <span className="font-bold text-blue-600 dark:text-blue-400">
+                          ★ Familiar
+                        </span>
+                      ) : currentCard.mastery === "learning" ? (
+                        <span className="font-bold text-amber-600 dark:text-amber-400">
+                          ● Learning
+                        </span>
+                      ) : (
+                        <span>○ Unfamiliar</span>
+                      )}
+                    </div>
                   </div>
                 </div>
 
-                <div className="my-auto max-h-48 overflow-y-auto px-4 text-center">
-                  <p className="whitespace-pre-line text-lg font-medium leading-relaxed text-white/95 md:text-xl">
-                    {currentCard.back}
-                  </p>
-                </div>
-
-                <div className="flex items-center justify-between border-t border-white/10 pt-4 text-xs text-white/60">
-                  <span className="flex items-center gap-1.5">
-                    <RotateCw className="size-3.5" />
-                    Click to flip back
-                  </span>
-                  <div className="flex items-center gap-2">
-                    {currentCard.dueDate && (
-                      <span className="rounded bg-white/10 px-2 py-0.5 text-[10px] font-bold text-white/90">
-                        Next: {currentCard.dueDate}
+                {/* ── BACK FACE ── */}
+                <div className="absolute inset-0 flex flex-col justify-between rounded-3xl border border-indigo-950/40 bg-gradient-to-br from-slate-950 via-indigo-950 to-blue-950 p-8 text-white shadow-2xl [backface-visibility:hidden] [transform:rotateY(180deg)]">
+                  <div className="flex items-center justify-between">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-bold text-amber-300 backdrop-blur-sm border border-white/10">
+                      {currentCard.topic || subjectTitle}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={(e) => handleToggleStar(currentCard.id, e)}
+                        title={currentCard.starred ? "Remove star" : "Star this card"}
+                        className="rounded-full p-2 text-white/60 hover:bg-white/10 hover:text-amber-300"
+                      >
+                        <Star
+                          className={cn(
+                            "size-5 transition-colors",
+                            currentCard.starred ? "fill-amber-300 text-amber-300" : "",
+                          )}
+                        />
+                      </button>
+                      <span className="rounded-full bg-white/10 px-2.5 py-1 text-[10px] font-bold text-white/70 uppercase tracking-wider">
+                        Answer / Explanation
                       </span>
-                    )}
-                    <span className="font-bold text-amber-300">Rate [1, 2, 3, 4]</span>
+                    </div>
+                  </div>
+
+                  <div className="my-auto max-h-48 overflow-y-auto px-4 text-center">
+                    <p className="whitespace-pre-line text-lg font-medium leading-relaxed text-white/95 md:text-xl">
+                      {currentCard.back}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center justify-between border-t border-white/10 pt-4 text-xs text-white/60">
+                    <span className="flex items-center gap-1.5">
+                      <RotateCw className="size-3.5" />
+                      Click to flip back
+                    </span>
+                    <div className="flex items-center gap-2">
+                      {currentCard.dueDate && (
+                        <span className="rounded bg-white/10 px-2 py-0.5 text-[10px] font-bold text-white/90">
+                          Next: {currentCard.dueDate}
+                        </span>
+                      )}
+                      <span className="font-bold text-amber-300">Rate [1, 2, 3, 4]</span>
+                    </div>
                   </div>
                 </div>
               </div>
             </div>
-          </div>
 
-          {/* ── Two Primary Quick Action Buttons (Mark as Known / Needs Review) ── */}
-          <div className="flex flex-wrap items-center justify-center gap-3 w-full max-w-2xl">
-            <button
-              type="button"
-              onClick={() => handleRateCard(currentCard.id, "again")}
-              className="flex-1 min-w-[160px] flex items-center justify-center gap-2 rounded-2xl border-2 border-rose-300/80 bg-rose-50/90 hover:bg-rose-100 text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:hover:bg-rose-950/60 dark:text-rose-200 py-2.5 px-4 font-bold text-xs sm:text-sm transition-all shadow-xs cursor-pointer active:scale-98"
-              title="Mark as Needs Review (Shortcut: 1)"
-            >
-              <X className="size-4 text-rose-600 dark:text-rose-400" />
-              <span>Mark as Needs Review</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleRateCard(currentCard.id, "good")}
-              className="flex-1 min-w-[160px] flex items-center justify-center gap-2 rounded-2xl border-2 border-emerald-300/80 bg-emerald-50/90 hover:bg-emerald-100 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:hover:bg-emerald-950/60 dark:text-emerald-200 py-2.5 px-4 font-bold text-xs sm:text-sm transition-all shadow-xs cursor-pointer active:scale-98"
-              title="Mark as Known (Shortcut: 3 or 4)"
-            >
-              <Check className="size-4 text-emerald-600 dark:text-emerald-400" />
-              <span>Mark as Known</span>
-            </button>
-          </div>
-
-          {/* ── Navigation & Spaced Repetition 4-Grade Rating Buttons ── */}
-          <div className="flex w-full max-w-2xl flex-col items-center gap-4 sm:flex-row sm:justify-between">
-            {/* Prev / Next controls */}
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={handlePrev}
-                disabled={activeCards.length <= 1}
-                className="size-11 rounded-2xl border-slate-200 dark:border-slate-700 p-0 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
-              >
-                <ChevronLeft className="size-6" />
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={handleNext}
-                disabled={activeCards.length <= 1}
-                className="size-11 rounded-2xl border-slate-200 dark:border-slate-700 p-0 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
-              >
-                <ChevronRight className="size-6" />
-              </Button>
-            </div>
-
-            {/* Spaced Repetition 4 Ratings */}
-            <div className="flex flex-wrap items-center gap-2">
+            {/* ── Two Primary Quick Action Buttons (Mark as Known / Needs Review) ── */}
+            <div className="flex flex-wrap items-center justify-center gap-3 w-full max-w-2xl">
               <button
                 type="button"
                 onClick={() => handleRateCard(currentCard.id, "again")}
-                className={cn(
-                  "flex items-center gap-1.5 rounded-2xl border px-3 py-2 text-xs font-bold transition-all shadow-xs cursor-pointer",
-                  currentCard.lastRating === "again"
-                    ? "border-rose-400 bg-rose-50 text-rose-800 dark:bg-rose-950/70 dark:text-rose-200 ring-2 ring-rose-300 dark:ring-rose-700"
-                    : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:border-rose-300 hover:bg-rose-50/50",
-                )}
-                title="Review again in 1 day (Shortcut: 1)"
+                className="flex-1 min-w-[160px] flex items-center justify-center gap-2 rounded-2xl border-2 border-rose-300/80 bg-rose-50/90 hover:bg-rose-100 text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:hover:bg-rose-950/60 dark:text-rose-200 py-2.5 px-4 font-bold text-xs sm:text-sm transition-all shadow-xs cursor-pointer active:scale-98"
+                title="Mark as Needs Review (Shortcut: 1)"
               >
-                <span className="flex size-4.5 items-center justify-center rounded-full bg-rose-100 dark:bg-rose-900/60 text-[10px] font-bold text-rose-700 dark:text-rose-300">
-                  1
-                </span>
-                <span>Again</span>
-                <span className="rounded bg-rose-100 dark:bg-rose-900/60 px-1 py-0.2 text-[9px] font-semibold text-rose-600 dark:text-rose-300">
-                  1d
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleRateCard(currentCard.id, "hard")}
-                className={cn(
-                  "flex items-center gap-1.5 rounded-2xl border px-3 py-2 text-xs font-bold transition-all shadow-xs cursor-pointer",
-                  currentCard.lastRating === "hard"
-                    ? "border-amber-400 bg-amber-50 text-amber-800 dark:bg-amber-950/70 dark:text-amber-200 ring-2 ring-amber-300 dark:ring-amber-700"
-                    : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:border-amber-300 hover:bg-amber-50/50",
-                )}
-                title="Review in 2 days (Shortcut: 2)"
-              >
-                <span className="flex size-4.5 items-center justify-center rounded-full bg-amber-100 dark:bg-amber-900/60 text-[10px] font-bold text-amber-700 dark:text-amber-300">
-                  2
-                </span>
-                <span>Hard</span>
-                <span className="rounded bg-amber-100 dark:bg-amber-900/60 px-1 py-0.2 text-[9px] font-semibold text-amber-700 dark:text-amber-300">
-                  2d
-                </span>
+                <X className="size-4 text-rose-600 dark:text-rose-400" />
+                <span>Mark as Needs Review</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => handleRateCard(currentCard.id, "good")}
-                className={cn(
-                  "flex items-center gap-1.5 rounded-2xl border px-3 py-2 text-xs font-bold transition-all shadow-xs cursor-pointer",
-                  currentCard.lastRating === "good"
-                    ? "border-blue-400 bg-blue-50 text-blue-800 dark:bg-blue-950/70 dark:text-blue-200 ring-2 ring-blue-300 dark:ring-blue-700"
-                    : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:border-blue-300 hover:bg-blue-50/50",
-                )}
-                title="Review in 4 days (Shortcut: 3)"
+                className="flex-1 min-w-[160px] flex items-center justify-center gap-2 rounded-2xl border-2 border-emerald-300/80 bg-emerald-50/90 hover:bg-emerald-100 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:hover:bg-emerald-950/60 dark:text-emerald-200 py-2.5 px-4 font-bold text-xs sm:text-sm transition-all shadow-xs cursor-pointer active:scale-98"
+                title="Mark as Known (Shortcut: 3 or 4)"
               >
-                <span className="flex size-4.5 items-center justify-center rounded-full bg-blue-100 dark:bg-blue-900/60 text-[10px] font-bold text-blue-700 dark:text-blue-300">
-                  3
-                </span>
-                <span>Good</span>
-                <span className="rounded bg-blue-100 dark:bg-blue-900/60 px-1 py-0.2 text-[9px] font-semibold text-blue-700 dark:text-blue-300">
-                  4d
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleRateCard(currentCard.id, "easy")}
-                className={cn(
-                  "flex items-center gap-1.5 rounded-2xl border px-3 py-2 text-xs font-bold transition-all shadow-xs cursor-pointer",
-                  currentCard.lastRating === "easy"
-                    ? "border-emerald-400 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-200 ring-2 ring-emerald-300 dark:ring-emerald-700"
-                    : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:border-emerald-300 hover:bg-emerald-50/50",
-                )}
-                title="Mastered! Review in 7 days (Shortcut: 4)"
-              >
-                <span className="flex size-4.5 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-                  4
-                </span>
-                <span>Easy</span>
-                <span className="rounded bg-emerald-100 dark:bg-emerald-900/60 px-1 py-0.2 text-[9px] font-semibold text-emerald-700 dark:text-emerald-300">
-                  7d
-                </span>
-                <Check className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+                <Check className="size-4 text-emerald-600 dark:text-emerald-400" />
+                <span>Mark as Known</span>
               </button>
             </div>
+
+            {/* ── Navigation & Spaced Repetition 4-Grade Rating Buttons ── */}
+            <div className="flex w-full max-w-2xl flex-col items-center gap-4 sm:flex-row sm:justify-between">
+              {/* Prev / Next controls */}
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handlePrev}
+                  disabled={activeCards.length <= 1}
+                  className="size-11 rounded-2xl border-slate-200 dark:border-slate-700 p-0 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                >
+                  <ChevronLeft className="size-6" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleNext}
+                  disabled={activeCards.length <= 1}
+                  className="size-11 rounded-2xl border-slate-200 dark:border-slate-700 p-0 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                >
+                  <ChevronRight className="size-6" />
+                </Button>
+              </div>
+
+              {/* Spaced Repetition 4 Ratings */}
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleRateCard(currentCard.id, "again")}
+                  className={cn(
+                    "flex items-center gap-1.5 rounded-2xl border px-3 py-2 text-xs font-bold transition-all shadow-xs cursor-pointer",
+                    currentCard.lastRating === "again"
+                      ? "border-rose-400 bg-rose-50 text-rose-800 dark:bg-rose-950/70 dark:text-rose-200 ring-2 ring-rose-300 dark:ring-rose-700"
+                      : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:border-rose-300 hover:bg-rose-50/50",
+                  )}
+                  title="Review again in 1 day (Shortcut: 1)"
+                >
+                  <span className="flex size-4.5 items-center justify-center rounded-full bg-rose-100 dark:bg-rose-900/60 text-[10px] font-bold text-rose-700 dark:text-rose-300">
+                    1
+                  </span>
+                  <span>Again</span>
+                  <span className="rounded bg-rose-100 dark:bg-rose-900/60 px-1 py-0.2 text-[9px] font-semibold text-rose-600 dark:text-rose-300">
+                    1d
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleRateCard(currentCard.id, "hard")}
+                  className={cn(
+                    "flex items-center gap-1.5 rounded-2xl border px-3 py-2 text-xs font-bold transition-all shadow-xs cursor-pointer",
+                    currentCard.lastRating === "hard"
+                      ? "border-amber-400 bg-amber-50 text-amber-800 dark:bg-amber-950/70 dark:text-amber-200 ring-2 ring-amber-300 dark:ring-amber-700"
+                      : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:border-amber-300 hover:bg-amber-50/50",
+                  )}
+                  title="Review in 2 days (Shortcut: 2)"
+                >
+                  <span className="flex size-4.5 items-center justify-center rounded-full bg-amber-100 dark:bg-amber-900/60 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                    2
+                  </span>
+                  <span>Hard</span>
+                  <span className="rounded bg-amber-100 dark:bg-amber-900/60 px-1 py-0.2 text-[9px] font-semibold text-amber-700 dark:text-amber-300">
+                    2d
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleRateCard(currentCard.id, "good")}
+                  className={cn(
+                    "flex items-center gap-1.5 rounded-2xl border px-3 py-2 text-xs font-bold transition-all shadow-xs cursor-pointer",
+                    currentCard.lastRating === "good"
+                      ? "border-blue-400 bg-blue-50 text-blue-800 dark:bg-blue-950/70 dark:text-blue-200 ring-2 ring-blue-300 dark:ring-blue-700"
+                      : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:border-blue-300 hover:bg-blue-50/50",
+                  )}
+                  title="Review in 4 days (Shortcut: 3)"
+                >
+                  <span className="flex size-4.5 items-center justify-center rounded-full bg-blue-100 dark:bg-blue-900/60 text-[10px] font-bold text-blue-700 dark:text-blue-300">
+                    3
+                  </span>
+                  <span>Good</span>
+                  <span className="rounded bg-blue-100 dark:bg-blue-900/60 px-1 py-0.2 text-[9px] font-semibold text-blue-700 dark:text-blue-300">
+                    4d
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleRateCard(currentCard.id, "easy")}
+                  className={cn(
+                    "flex items-center gap-1.5 rounded-2xl border px-3 py-2 text-xs font-bold transition-all shadow-xs cursor-pointer",
+                    currentCard.lastRating === "easy"
+                      ? "border-emerald-400 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-200 ring-2 ring-emerald-300 dark:ring-emerald-700"
+                      : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:border-emerald-300 hover:bg-emerald-50/50",
+                  )}
+                  title="Mastered! Review in 7 days (Shortcut: 4)"
+                >
+                  <span className="flex size-4.5 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                    4
+                  </span>
+                  <span>Easy</span>
+                  <span className="rounded bg-emerald-100 dark:bg-emerald-900/60 px-1 py-0.2 text-[9px] font-semibold text-emerald-700 dark:text-emerald-300">
+                    7d
+                  </span>
+                  <Check className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+                </button>
+              </div>
+            </div>
           </div>
-        </div>
-        )
-      )}
+        ))}
 
       {/* ── MODE 2: GRID VIEW (Browse all flashcards with search) ── */}
       {viewMode === "grid" && (
@@ -1153,7 +1186,9 @@ export function FlashcardsMode({
               />
             </div>
             <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
-              <span>Showing {activeCards.length} of {flashcards.length} cards</span>
+              <span>
+                Showing {activeCards.length} of {flashcards.length} cards
+              </span>
               <button
                 type="button"
                 onClick={handleResetProgress}
@@ -1291,4 +1326,3 @@ export function FlashcardsMode({
     </div>
   );
 }
-

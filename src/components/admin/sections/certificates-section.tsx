@@ -300,10 +300,7 @@ export function CertificatesAdminSection() {
                 )}
               >
                 {/* Top accent foil bar */}
-                <div
-                  className="h-1.5 w-full"
-                  style={{ backgroundColor: cert.themeColor.accent }}
-                />
+                <div className="h-1.5 w-full" style={{ backgroundColor: cert.themeColor.accent }} />
 
                 <CardContent className="p-5 flex flex-col h-[calc(100%-6px)] justify-between space-y-4">
                   {/* Header row: Category & On/Off switch */}
@@ -321,9 +318,7 @@ export function CertificatesAdminSection() {
                       <span
                         className={cn(
                           "text-[10px] font-bold uppercase",
-                          isActive
-                            ? "text-emerald-600 dark:text-emerald-400"
-                            : "text-slate-400",
+                          isActive ? "text-emerald-600 dark:text-emerald-400" : "text-slate-400",
                         )}
                       >
                         {isActive ? "ON" : "OFF"}
@@ -341,9 +336,7 @@ export function CertificatesAdminSection() {
                     <h4 className="font-serif text-base font-bold text-slate-900 dark:text-white leading-snug">
                       {cert.title}
                     </h4>
-                    <p className="text-xs text-muted-foreground line-clamp-2">
-                      {cert.subtitle}
-                    </p>
+                    <p className="text-xs text-muted-foreground line-clamp-2">{cert.subtitle}</p>
                   </div>
 
                   {/* Requirement Threshold Card */}
@@ -479,14 +472,13 @@ export function CertificatesAdminSection() {
           <AlertDialogHeader>
             <AlertDialogTitle>Reset Certificates to Default?</AlertDialogTitle>
             <AlertDialogDescription>
-              This will restore all default certificates (Study Time, Question Solver, Freshman Core, MoE National, Iron Mind, Financial Markets) and enable the feature globally.
+              This will restore all default certificates (Study Time, Question Solver, Freshman
+              Core, MoE National, Iron Mind, Financial Markets) and enable the feature globally.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleResetConfirmed}>
-              Reset to Defaults
-            </AlertDialogAction>
+            <AlertDialogAction onClick={handleResetConfirmed}>Reset to Defaults</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

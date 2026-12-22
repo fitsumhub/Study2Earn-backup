@@ -29,7 +29,9 @@ export interface DisciplineTheme {
   ctaGradient: string;
 }
 
-export function getDisciplineTheme(studySet: Pick<StudySet, "title" | "subject" | "courseCode">): DisciplineTheme {
+export function getDisciplineTheme(
+  studySet: Pick<StudySet, "title" | "subject" | "courseCode">,
+): DisciplineTheme {
   const token = `${studySet.courseCode || ""} ${studySet.subject} ${studySet.title}`.toLowerCase();
 
   if (/(cosc|net|data|comp|soft|hci|network|database|program|cyber|web)/.test(token)) {
@@ -192,7 +194,10 @@ export function StudySetOptionsMenu({
                 )}
               >
                 <span className="flex items-center gap-2 truncate">
-                  <span className="size-2 rounded-full shrink-0" style={{ backgroundColor: f.color }} />
+                  <span
+                    className="size-2 rounded-full shrink-0"
+                    style={{ backgroundColor: f.color }}
+                  />
                   <span className="truncate">{f.name}</span>
                 </span>
                 {studySet.folderId === f.id && <span className="text-[10px]">✓</span>}
@@ -282,13 +287,23 @@ export function StudySetCard({
       className="group relative flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs transition-all duration-200 hover:-translate-y-1 hover:border-slate-300 hover:shadow-xl dark:border-slate-800 dark:bg-slate-900/95 dark:hover:border-slate-700 cursor-pointer overflow-hidden"
     >
       {/* Top Discipline Accent Hairline */}
-      <div className={cn("absolute top-0 inset-x-0 h-1 bg-gradient-to-r opacity-90 group-hover:opacity-100 transition-opacity", theme.accentBar)} />
+      <div
+        className={cn(
+          "absolute top-0 inset-x-0 h-1 bg-gradient-to-r opacity-90 group-hover:opacity-100 transition-opacity",
+          theme.accentBar,
+        )}
+      />
 
       {/* ── Top Content & Header Meta ── */}
       <div>
         <div className="flex items-start justify-between gap-2 pt-0.5">
           <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-            <span className={cn("rounded-md border px-2 py-0.5 text-[10px] font-bold font-mono", theme.codeBadge)}>
+            <span
+              className={cn(
+                "rounded-md border px-2 py-0.5 text-[10px] font-bold font-mono",
+                theme.codeBadge,
+              )}
+            >
               {studySet.courseCode || studySet.subject}
             </span>
             <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300 truncate max-w-[130px]">
@@ -296,7 +311,10 @@ export function StudySetCard({
             </span>
             {assignedFolder && (
               <span className="inline-flex items-center gap-1 rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-white dark:bg-slate-950 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
-                <span className="size-1.5 rounded-full shrink-0" style={{ backgroundColor: assignedFolder.color }} />
+                <span
+                  className="size-1.5 rounded-full shrink-0"
+                  style={{ backgroundColor: assignedFolder.color }}
+                />
                 <span className="truncate max-w-[72px]">{assignedFolder.name}</span>
               </span>
             )}

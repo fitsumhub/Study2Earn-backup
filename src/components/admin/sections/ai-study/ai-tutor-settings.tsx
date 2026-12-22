@@ -174,7 +174,11 @@ export function AiTutorSettings() {
               onClick={() => void handleSave()}
               className="gap-1.5 bg-brand-navy text-white hover:bg-brand-navy/90 text-xs font-semibold shrink-0"
             >
-              {saving ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}
+              {saving ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <Save className="size-3.5" />
+              )}
               {saving ? "Saving…" : "Save Tutor Config"}
             </Button>
           </div>
@@ -212,12 +216,8 @@ export function AiTutorSettings() {
                     <h4 className="mt-3 font-serif text-sm font-bold text-brand-navy">
                       {item.title}
                     </h4>
-                    <p className="text-[11px] font-medium text-slate-500 mt-0.5">
-                      {item.tagline}
-                    </p>
-                    <p className="mt-2 text-xs text-slate-500 leading-relaxed">
-                      {item.desc}
-                    </p>
+                    <p className="text-[11px] font-medium text-slate-500 mt-0.5">{item.tagline}</p>
+                    <p className="mt-2 text-xs text-slate-500 leading-relaxed">{item.desc}</p>
                   </div>
 
                   <div className="mt-3 pt-3 border-t border-slate-100">
@@ -261,7 +261,10 @@ export function AiTutorSettings() {
 
             <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
               <div className="space-y-0.5 pr-2">
-                <Label htmlFor="amharic-toggle" className="text-xs font-semibold text-brand-navy cursor-pointer flex items-center gap-1.5">
+                <Label
+                  htmlFor="amharic-toggle"
+                  className="text-xs font-semibold text-brand-navy cursor-pointer flex items-center gap-1.5"
+                >
                   <Languages className="size-4 text-brand-gold" />
                   Bilingual Amharic Support (አማርኛ ድጋፍ)
                 </Label>
@@ -355,7 +358,8 @@ export function AiTutorSettings() {
             Generation Guardrails & Fallback Policy
           </CardTitle>
           <CardDescription className="text-xs">
-            Safeguards against excessive token consumption and automated fallback when AI quotas run out.
+            Safeguards against excessive token consumption and automated fallback when AI quotas run
+            out.
           </CardDescription>
         </CardHeader>
 
@@ -366,7 +370,8 @@ export function AiTutorSettings() {
                 Max Questions Cap per Generation: {maxQuestionLimit}
               </Label>
               <p className="text-[11px] text-slate-500">
-                Upper limit allowed for a student in a single study set generation request to control token consumption.
+                Upper limit allowed for a student in a single study set generation request to
+                control token consumption.
               </p>
               <div className="flex items-center gap-1.5 pt-1">
                 {[10, 15, 20, 25, 30].map((num) => (
@@ -392,7 +397,8 @@ export function AiTutorSettings() {
                 Quota Exhaustion / Key Absence Fallback Policy
               </Label>
               <p className="text-[11px] text-slate-500">
-                Determines behavior if the active AI API provider returns quota errors or is unreachable.
+                Determines behavior if the active AI API provider returns quota errors or is
+                unreachable.
               </p>
               <Select
                 value={fallbackMode}

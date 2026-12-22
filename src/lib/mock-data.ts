@@ -11,12 +11,7 @@ export type LibraryCategory =
   // Admins can add custom categories at runtime; keep the type open to strings.
   | (string & {});
 
-export type LibraryResourceType =
-  | "module"
-  | "textbook"
-  | "solutions"
-  | "past-exam"
-  | "sample";
+export type LibraryResourceType = "module" | "textbook" | "solutions" | "past-exam" | "sample";
 
 export type LibraryBook = {
   id: string;

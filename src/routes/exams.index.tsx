@@ -1,13 +1,16 @@
+import { useLiveRates } from "@/hooks/use-live-rates";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   ArrowRight,
   ArrowUpDown,
   Brain,
+  Briefcase,
   CheckCircle2,
   ChevronRight,
   CircleDot,
   ClipboardList,
   Clock,
+  Code2,
   Coins,
   Compass,
   Flame,
@@ -17,9 +20,11 @@ import {
   LayoutList,
   Play,
   RotateCcw,
+  Scale,
   Search,
   Sparkles,
   Star,
+  Stethoscope,
   Target,
   TrendingUp,
   Trophy,
@@ -82,6 +87,42 @@ const CATEGORY_META: Record<
 };
 
 const CATEGORIES = ["All", "Natural Science", "Social Science", "Common"] as const;
+const EXIT_DEPARTMENTS = ["All", "Computing", "Business", "Law", "Health"] as const;
+const LEVELS = ["all", "freshman", "exit"] as const;
+type ExamLevelFilter = (typeof LEVELS)[number];
+
+const EXIT_DEPT_META: Record<string, { pill: string; badge: string; icon: typeof Target }> = {
+  Computing: {
+    pill: "bg-cyan-600 text-white",
+    badge:
+      "bg-cyan-50 text-cyan-800 border-cyan-200 dark:bg-cyan-950/60 dark:text-cyan-300 dark:border-cyan-800/80",
+    icon: Code2,
+  },
+  Engineering: {
+    pill: "bg-indigo-600 text-white",
+    badge:
+      "bg-indigo-50 text-indigo-800 border-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800/80",
+    icon: Target,
+  },
+  Business: {
+    pill: "bg-emerald-600 text-white",
+    badge:
+      "bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/80",
+    icon: Briefcase,
+  },
+  Law: {
+    pill: "bg-rose-700 text-white",
+    badge:
+      "bg-rose-50 text-rose-800 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800/80",
+    icon: Scale,
+  },
+  Health: {
+    pill: "bg-teal-600 text-white",
+    badge:
+      "bg-teal-50 text-teal-800 border-teal-200 dark:bg-teal-950/60 dark:text-teal-300 dark:border-teal-800/80",
+    icon: Stethoscope,
+  },
+};
 
 type GameMode = "all" | "speed" | "national" | "in-progress" | "mastered" | "mistakes";
 type SortOption = "recommended" | "etb" | "duration" | "pass-rate" | "progress";
@@ -122,19 +163,6 @@ const SCORE_GRADE = (score: number) => {
   };
 };
 
-const LIVE_STUDENT_PULSES = [
-  { name: "Kenenisa T.", univ: "AAU", course: "Maths 1011", reward: "150 ETB", time: "Just now" },
-  { name: "Bilen M.", univ: "Hawassa", course: "Physics", reward: "125 ETB", time: "2m ago" },
-  { name: "Dawit A.", univ: "Jimma Univ", course: "Logic", reward: "100 ETB", time: "4m ago" },
-  {
-    name: "Yonas B.",
-    univ: "Gondar Univ",
-    course: "Emerging Tech",
-    reward: "200 ETB",
-    time: "9m ago",
-  },
-];
-
 /** Formats remaining time until midnight East Africa Time (UTC+3). */
 function getSprintCountdown(): string {
   const now = new Date();
@@ -161,6 +189,7 @@ function formatRelativeAttempt(iso: string): string {
 // ─── Main Exams Page ──────────────────────────────────────────────────────────
 
 function ExamsPage() {
+  const rates = useLiveRates();
   const { user } = useAuth();
   const { courses, totalAvailableEtb } = useExamsCatalog();
   const { getCourseStats, getOverallStats, getRecentAttempts, getNextChapter, isChapterCompleted } =
@@ -168,7 +197,9 @@ function ExamsPage() {
   const { unresolvedCount, mistakes } = useMistakes();
 
   const [query, setQuery] = useState("");
+  const [level, setLevel] = useState<ExamLevelFilter>("all");
   const [category, setCategory] = useState<(typeof CATEGORIES)[number]>("All");
+  const [exitDepartment, setExitDepartment] = useState<(typeof EXIT_DEPARTMENTS)[number]>("All");
   const [gameMode, setGameMode] = useState<GameMode>("all");
   const [sortBy, setSortBy] = useState<SortOption>("recommended");
   const [displayMode, setDisplayMode] = useState<"grid" | "list">("grid");
@@ -226,16 +257,64 @@ function ExamsPage() {
     return started ?? null;
   }, [courses, statsByCourse]);
 
-  const categoryCounts = useMemo(
+  const levelCounts = useMemo(() => {
+    let freshman = 0;
+    let exit = 0;
+    for (const c of courses) {
+      if (c.level === "exit") exit++;
+      else freshman++;
+    }
+    return { all: courses.length, freshman, exit };
+  }, [courses]);
+
+  const freshmanCourses = useMemo(() => courses.filter((c) => c.level !== "exit"), [courses]);
+  const exitCourses = useMemo(() => courses.filter((c) => c.level === "exit"), [courses]);
+
+  const categoryCounts = useMemo(() => {
+    const pool = level === "freshman" ? freshmanCourses : courses;
+    return Object.fromEntries(
+      CATEGORIES.map((cat) => [
+        cat,
+        cat === "All" ? pool.length : pool.filter((c) => c.category === cat).length,
+      ]),
+    );
+  }, [courses, freshmanCourses, level]);
+
+  const exitDeptCounts = useMemo(
     () =>
       Object.fromEntries(
-        CATEGORIES.map((cat) => [
-          cat,
-          cat === "All" ? courses.length : courses.filter((c) => c.category === cat).length,
+        EXIT_DEPARTMENTS.map((dept) => [
+          dept,
+          dept === "All"
+            ? exitCourses.length
+            : exitCourses.filter((c) => c.department === dept).length,
         ]),
       ),
-    [courses],
+    [exitCourses],
   );
+
+  const visibleChips = useMemo(() => {
+    if (level === "exit") {
+      return EXIT_DEPARTMENTS.map((dept) => ({
+        key: dept,
+        label: dept,
+        count: exitDeptCounts[dept] ?? 0,
+        active: exitDepartment === dept,
+        icon: EXIT_DEPT_META[dept]?.icon ?? Layers,
+        isUserTrack: false,
+        onClick: () => setExitDepartment(dept),
+      }));
+    }
+    return CATEGORIES.map((cat) => ({
+      key: cat,
+      label: cat,
+      count: categoryCounts[cat] ?? 0,
+      active: category === cat,
+      icon: CATEGORY_META[cat]?.icon ?? Layers,
+      isUserTrack: trackCategory !== null && cat === trackCategory,
+      onClick: () => setCategory(cat),
+    }));
+  }, [level, exitDeptCounts, exitDepartment, categoryCounts, category, trackCategory]);
 
   const modeCounts = useMemo(() => {
     let speed = 0;
@@ -246,7 +325,12 @@ function ExamsPage() {
     for (const c of courses) {
       const s = statsByCourse.get(c.id);
       if (c.durationMinutes <= 20) speed++;
-      if (c.category === "Natural Science" || c.short.includes("Demo") || c.durationMinutes >= 25) {
+      if (
+        c.level === "exit" ||
+        c.category === "Natural Science" ||
+        c.short.includes("Demo") ||
+        c.durationMinutes >= 25
+      ) {
         national++;
       }
       if (s && s.completed > 0 && s.completed < s.total) inProgress++;
@@ -267,19 +351,34 @@ function ExamsPage() {
     const q = query.trim().toLowerCase();
     const matches = courses.filter((course) => {
       const stats = statsByCourse.get(course.id);
-      const matchesCategory = category === "All" || course.category === category;
+      const isExit = course.level === "exit";
+      const matchesLevel = level === "all" || (level === "exit" ? isExit : !isExit);
+      if (!matchesLevel) return false;
+
+      const matchesCategory =
+        level === "exit"
+          ? exitDepartment === "All" || course.department === exitDepartment
+          : category === "All" || course.category === category;
+
       const matchesQuery =
         !q ||
         course.name.toLowerCase().includes(q) ||
         course.short.toLowerCase().includes(q) ||
         course.category.toLowerCase().includes(q) ||
-        course.chapters.some((ch) => ch.title.toLowerCase().includes(q));
+        (course.department ?? "").toLowerCase().includes(q) ||
+        (course.courseCode ?? "").toLowerCase().includes(q) ||
+        course.chapters.some(
+          (ch) =>
+            ch.title.toLowerCase().includes(q) ||
+            (ch.yearEc ? String(ch.yearEc).includes(q) : false),
+        );
 
       if (!matchesCategory || !matchesQuery) return false;
 
       if (gameMode === "speed") return course.durationMinutes <= 20;
       if (gameMode === "national") {
         return (
+          isExit ||
           course.category === "Natural Science" ||
           course.short.includes("Demo") ||
           course.durationMinutes >= 25
@@ -315,9 +414,56 @@ function ExamsPage() {
     }
 
     return sorted;
-  }, [courses, query, category, gameMode, sortBy, trackCategory, mistakeCourseIds, statsByCourse]);
+  }, [
+    courses,
+    query,
+    level,
+    category,
+    exitDepartment,
+    gameMode,
+    sortBy,
+    trackCategory,
+    mistakeCourseIds,
+    statsByCourse,
+  ]);
 
-  const hasActiveFilter = query.trim().length > 0 || category !== "All" || gameMode !== "all";
+  const hasActiveFilter =
+    query.trim().length > 0 ||
+    level !== "all" ||
+    category !== "All" ||
+    exitDepartment !== "All" ||
+    gameMode !== "all";
+
+  const scrollToCatalog = () => {
+    const el = document.getElementById("courses-catalog");
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  const handleLevelChange = (next: ExamLevelFilter) => {
+    setLevel(next);
+    if (next === "exit") setCategory("All");
+    if (next === "freshman") setExitDepartment("All");
+  };
+
+  const handleHeroSearchSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    scrollToCatalog();
+  };
+
+  const handleHeroCategoryClick = (cat: (typeof CATEGORIES)[number]) => {
+    setLevel("freshman");
+    setExitDepartment("All");
+    setCategory(cat);
+    if (cat !== "All") scrollToCatalog();
+  };
+
+  const resetAllFilters = () => {
+    setQuery("");
+    setLevel("all");
+    setCategory("All");
+    setExitDepartment("All");
+    setGameMode("all");
+  };
 
   return (
     <ComingSoonGate pageKey="exams">
@@ -331,39 +477,74 @@ function ExamsPage() {
         <SiteHeader />
 
         {/* ═════════════════════════════════════════════════════
-            LIVE CAMPUS ARENA PULSE BAR (White-Blue / Midnight)
+            LIVE CURRICULUM SUMMARY BAR
             ═════════════════════════════════════════════════════ */}
         <div className="border-b border-sky-200/80 dark:border-slate-800/80 bg-sky-50/90 dark:bg-[color:var(--s2e-night-deep,#060b16)] py-2 px-4 text-slate-700 dark:text-slate-200 text-xs">
           <div className="mx-auto max-w-7xl flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
               <span className="relative flex size-2">
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
                 <span className="relative inline-flex size-2 rounded-full bg-emerald-500" />
               </span>
               <span className="font-medium text-slate-700 dark:text-slate-300">
-                <strong className="text-slate-900 dark:text-white font-bold">438 Scholars</strong>{" "}
-                Taking Mock Exams Now
+                <strong className="text-slate-900 dark:text-white font-bold">
+                  {courses.length} Courses
+                </strong>{" "}
+                · {overall.total} Chapter Exams
               </span>
               <span className="text-sky-300 dark:text-slate-600 hidden sm:inline">•</span>
               <span className="font-bold text-sky-700 dark:text-sky-300 hidden sm:inline-flex items-center gap-1.5">
-                <Coins className="size-3.5 text-amber-500" /> 18,750 ETB Paid Out This Week
+                <Coins className="size-3.5 text-amber-500" /> {totalAvailableEtb.toLocaleString()}{" "}
+                ETB Cash Pool
               </span>
             </div>
 
-            <div className="hidden lg:flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-300">
-              {LIVE_STUDENT_PULSES.slice(0, 2).map((p, i) => (
-                <div
-                  key={i}
-                  className="flex items-center gap-1.5 rounded-full bg-white dark:bg-white/5 border border-sky-200/80 dark:border-white/10 px-2.5 py-0.5 shadow-2xs"
-                >
-                  <span className="font-bold text-slate-900 dark:text-white">{p.name}</span>
-                  <span className="text-slate-400">({p.univ})</span>
-                  <span className="font-bold text-emerald-600 dark:text-emerald-400">
-                    +{p.reward}
-                  </span>
-                  <span className="text-slate-400 text-[10px]">{p.time}</span>
-                </div>
-              ))}
+            <div className="hidden lg:flex items-center gap-1.5 text-[11px]">
+              <button
+                type="button"
+                onClick={() => {
+                  handleLevelChange("exit");
+                  scrollToCatalog();
+                }}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-semibold transition cursor-pointer",
+                  level === "exit"
+                    ? "border-amber-500 bg-amber-500 text-slate-950"
+                    : "border-amber-300/80 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 hover:border-amber-400",
+                )}
+              >
+                <GraduationCap className="size-3" />
+                <span>Exit Exams</span>
+                <span className="text-[10px] font-bold tabular-nums opacity-80">
+                  {levelCounts.exit}
+                </span>
+              </button>
+              {(["Natural Science", "Social Science", "Common"] as const).map((cat) => {
+                const active = level !== "exit" && category === cat;
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => handleHeroCategoryClick(cat)}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-semibold transition cursor-pointer",
+                      active
+                        ? "border-sky-500 bg-sky-600 text-white"
+                        : "border-sky-200/80 dark:border-white/10 bg-white dark:bg-white/5 text-slate-700 dark:text-slate-300 hover:border-sky-400",
+                    )}
+                  >
+                    <span>{cat}</span>
+                    <span
+                      className={cn(
+                        "text-[10px] font-bold tabular-nums",
+                        active ? "text-white/85" : "text-slate-400",
+                      )}
+                    >
+                      {categoryCounts[cat] ?? 0}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -390,35 +571,29 @@ function ExamsPage() {
               }}
             />
 
-            <div className="relative mx-auto max-w-7xl px-4 sm:px-6 py-9 lg:py-12">
-              <div className="grid gap-8 lg:grid-cols-12 lg:items-center">
+            <div className="relative mx-auto max-w-7xl px-4 sm:px-6 py-6 lg:py-8">
+              <div className="grid gap-6 lg:gap-8 lg:grid-cols-12 lg:items-center">
                 {/* Left Column */}
-                <div className="space-y-5 lg:col-span-7">
+                <div className="space-y-3 lg:col-span-7">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-300/80 dark:border-sky-400/35 bg-white/90 dark:bg-sky-400/12 px-3 py-1 text-xs font-bold text-sky-700 dark:text-sky-300 shadow-2xs backdrop-blur-sm">
-                      <Sparkles className="size-3.5 text-sky-500 dark:text-sky-300" />
-                      MoE Exit Exam Blueprint • {courses.length} Courses
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-300/80 dark:border-sky-400/35 bg-white/90 dark:bg-sky-400/12 px-2.5 py-0.5 text-[11px] font-bold text-sky-700 dark:text-sky-300 shadow-2xs backdrop-blur-sm">
+                      <Sparkles className="size-3 text-sky-500 dark:text-sky-300" />
+                      Exit Exam Practice • {courses.length} Courses
                     </span>
-                    {trackCategory && (
-                      <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 dark:border-blue-400/30 bg-blue-50/90 dark:bg-blue-500/15 px-3 py-1 text-xs font-semibold text-blue-700 dark:text-blue-200">
-                        <GraduationCap className="size-3.5 text-blue-600 dark:text-blue-300" />
-                        {trackCategory} Track
-                      </span>
-                    )}
                   </div>
 
                   <div>
-                    <h1 className="font-serif text-3xl font-black text-slate-900 dark:text-white sm:text-4xl lg:text-[44px] leading-[1.12] tracking-tight">
+                    <h1 className="font-serif text-xl font-black text-slate-900 dark:text-white sm:text-2xl lg:text-[32px] leading-[1.18] tracking-tight">
                       Ethiopian Exit Exam Arena.{" "}
                       <span className="block sm:inline bg-gradient-to-r from-sky-600 via-blue-600 to-cyan-500 dark:from-sky-300 dark:via-blue-300 dark:to-cyan-200 bg-clip-text text-transparent">
                         Take Exam. Master. Get Paid.
                       </span>
                     </h1>
-                    <p className="mt-3 max-w-xl text-slate-600 dark:text-slate-300 text-sm sm:text-base leading-relaxed">
-                      Simulated university exit exams across every freshman chapter. Score{" "}
-                      <strong className="text-sky-700 dark:text-sky-300">60%+</strong> to pass, earn{" "}
-                      <strong className="text-slate-900 dark:text-white">XP</strong>, and convert
-                      directly into{" "}
+                    <p className="mt-1.5 max-w-xl text-slate-600 dark:text-slate-300 text-xs sm:text-sm leading-snug">
+                      Timed mock exams across Natural Science, Social Science &amp; Common courses.
+                      Score <strong className="text-sky-700 dark:text-sky-300">60%+</strong> to
+                      pass, earn <strong className="text-slate-900 dark:text-white">XP</strong>, and
+                      withdraw{" "}
                       <strong className="text-emerald-600 dark:text-emerald-400">
                         ETB payouts
                       </strong>{" "}
@@ -426,8 +601,162 @@ function ExamsPage() {
                     </p>
                   </div>
 
+                  {/* Hero Search Bar + Submit Button */}
+                  <form
+                    onSubmit={handleHeroSearchSubmit}
+                    role="search"
+                    aria-label="Search mock exams"
+                    className="max-w-xl rounded-2xl border border-sky-200/90 dark:border-slate-700 bg-white dark:bg-slate-900/95 p-1.5 shadow-md shadow-sky-900/5 dark:shadow-xl focus-within:border-sky-500 focus-within:ring-2 focus-within:ring-sky-500/20 transition"
+                  >
+                    <div className="flex items-center gap-2">
+                      <div className="relative flex flex-1 items-center min-w-0">
+                        <Search
+                          className="pointer-events-none absolute left-3 size-4 text-sky-500 dark:text-sky-400"
+                          aria-hidden="true"
+                        />
+                        <input
+                          id="hero-exams-search"
+                          name="heroExamsSearch"
+                          type="search"
+                          value={query}
+                          onChange={(e) => setQuery(e.target.value)}
+                          placeholder="Search courses or codes…"
+                          aria-label="Search courses, codes, or chapter topics"
+                          className={cn(
+                            "w-full bg-transparent py-2.5 pl-9 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none",
+                            query ? "pr-8" : "pr-2",
+                          )}
+                        />
+                        {query && (
+                          <button
+                            type="button"
+                            onClick={() => setQuery("")}
+                            aria-label="Clear search"
+                            className="absolute right-2 rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200 cursor-pointer"
+                          >
+                            <X className="size-3.5" />
+                          </button>
+                        )}
+                      </div>
+                      <button
+                        type="submit"
+                        className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 px-4 py-2.5 text-xs sm:text-sm font-bold text-white shadow-xs transition active:scale-95 cursor-pointer"
+                      >
+                        <Search className="size-3.5 sm:size-4" />
+                        <span>Search</span>
+                      </button>
+                    </div>
+                  </form>
+
+                  {/* Level Switcher: All / Freshman / Exit Exam */}
+                  <div
+                    role="tablist"
+                    aria-label="Exam curriculum level"
+                    className="grid w-full grid-cols-3 sm:inline-flex sm:w-auto items-center gap-1 rounded-2xl border border-sky-200/90 dark:border-white/15 bg-white/90 dark:bg-slate-900/80 p-1 shadow-2xs"
+                  >
+                    {(
+                      [
+                        { id: "all", label: "All Exams", count: levelCounts.all },
+                        { id: "freshman", label: "Freshman", count: levelCounts.freshman },
+                        { id: "exit", label: "Exit Exam", count: levelCounts.exit },
+                      ] as const
+                    ).map((item) => {
+                      const active = level === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => handleLevelChange(item.id)}
+                          className={cn(
+                            "inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-xl px-2 py-1.5 text-[11px] font-bold transition cursor-pointer sm:gap-1.5 sm:px-3 sm:text-xs",
+                            active
+                              ? item.id === "exit"
+                                ? "bg-amber-400 text-slate-950 shadow-xs"
+                                : "bg-gradient-to-r from-sky-500 to-blue-600 text-white shadow-xs"
+                              : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white",
+                          )}
+                        >
+                          {item.id === "exit" && (
+                            <GraduationCap className="hidden size-3.5 sm:block" />
+                          )}
+                          <span>{item.label}</span>
+                          <span
+                            className={cn(
+                              "rounded-full px-1.5 py-px text-[10px] font-bold tabular-nums",
+                              active
+                                ? item.id === "exit"
+                                  ? "bg-slate-950/15 text-slate-950"
+                                  : "bg-white/25 text-white"
+                                : "bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400",
+                            )}
+                          >
+                            {item.count}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Category / Department Selector Pills */}
+                  <div
+                    role="group"
+                    aria-label={
+                      level === "exit"
+                        ? "Filter Exit Exams by department"
+                        : "Filter mock exams by category"
+                    }
+                    className="flex flex-wrap items-center gap-2"
+                  >
+                    {visibleChips.map((chip) => {
+                      const Icon = chip.icon;
+                      return (
+                        <button
+                          key={chip.key}
+                          type="button"
+                          aria-pressed={chip.active}
+                          onClick={chip.onClick}
+                          className={cn(
+                            "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer",
+                            chip.active
+                              ? "border-sky-500 bg-gradient-to-r from-sky-500 to-blue-600 text-white shadow-xs"
+                              : "border-sky-200/90 dark:border-white/15 bg-white/90 dark:bg-white/[0.06] text-slate-700 dark:text-slate-200 hover:border-sky-400 hover:bg-white dark:hover:bg-white/12",
+                          )}
+                        >
+                          <Icon
+                            className={cn(
+                              "size-3.5 shrink-0",
+                              chip.active ? "text-white" : "text-sky-600 dark:text-sky-300",
+                            )}
+                          />
+                          <span>{chip.label}</span>
+                          {chip.isUserTrack && (
+                            <GraduationCap
+                              className={cn(
+                                "size-3 shrink-0",
+                                chip.active ? "text-white/90" : "text-sky-600 dark:text-sky-300",
+                              )}
+                              aria-label="Your track"
+                            />
+                          )}
+                          <span
+                            className={cn(
+                              "rounded-full px-1.5 py-px text-[10px] font-bold tabular-nums",
+                              chip.active
+                                ? "bg-white/25 text-white"
+                                : "bg-sky-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300",
+                            )}
+                          >
+                            {chip.count}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
                   {/* Action Buttons */}
-                  <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
                     {nextChapter && (
                       <Link
                         to="/exams/$courseId/$chapterId"
@@ -435,7 +764,7 @@ function ExamsPage() {
                           courseId: nextChapter.course.id,
                           chapterId: nextChapter.chapter.id,
                         }}
-                        className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 px-5 py-3 text-xs sm:text-sm font-black text-white shadow-md shadow-sky-500/25 transition-all hover:-translate-y-0.5 active:scale-95"
+                        className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 px-5 py-2.5 text-xs sm:text-sm font-black text-white shadow-md shadow-sky-500/25 transition-all hover:-translate-y-0.5 active:scale-95"
                       >
                         <Play className="size-4 fill-white" />
                         <span>Take Exam: {nextChapter.course.short}</span>
@@ -446,20 +775,24 @@ function ExamsPage() {
                     {unresolvedCount > 0 && (
                       <Link
                         to="/exams/mistakes"
-                        className="inline-flex items-center gap-2 rounded-xl border border-red-200 dark:border-red-400/40 bg-red-50 dark:bg-red-500/15 hover:bg-red-100 dark:hover:bg-red-500/25 px-4 py-3 text-xs sm:text-sm font-bold text-red-700 dark:text-red-200 transition"
+                        className="inline-flex items-center gap-2 rounded-xl border border-red-200 dark:border-red-400/40 bg-red-50 dark:bg-red-500/15 hover:bg-red-100 dark:hover:bg-red-500/25 px-4 py-2.5 text-xs sm:text-sm font-bold text-red-700 dark:text-red-200 transition"
                       >
                         <Brain className="size-4 text-red-500 dark:text-red-300" />
                         <span>Drill Mistakes ({unresolvedCount})</span>
                       </Link>
                     )}
 
-                    <a
-                      href="#courses-catalog"
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 dark:border-white/15 bg-white/90 dark:bg-white/8 hover:bg-white dark:hover:bg-white/15 px-4 py-3 text-xs sm:text-sm font-semibold text-sky-900 dark:text-white/90 shadow-2xs transition"
-                    >
-                      <Layers className="size-4 text-sky-600 dark:text-sky-300" />
-                      Browse {courses.length} Courses
-                    </a>
+                    {hasActiveFilter && (
+                      <a
+                        href="#courses-catalog"
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 dark:border-white/15 bg-white/90 dark:bg-white/8 hover:bg-white dark:hover:bg-white/15 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-sky-900 dark:text-white/90 shadow-2xs transition"
+                      >
+                        <span>
+                          View {filtered.length} Match{filtered.length !== 1 ? "es" : ""}
+                        </span>
+                        <ArrowRight className="size-3.5" />
+                      </a>
+                    )}
                   </div>
 
                   {/* 4-Metric HUD Strip */}
@@ -843,37 +1176,33 @@ function ExamsPage() {
                       )}
                     </div>
 
-                    {/* Category Filter Chips */}
+                    {/* Dynamic Category / Department Filter Chips */}
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {CATEGORIES.map((cat) => {
-                        const isActive = category === cat;
-                        const count = categoryCounts[cat] ?? 0;
-                        return (
-                          <button
-                            key={cat}
-                            type="button"
-                            onClick={() => setCategory(cat)}
+                      {visibleChips.map((chip) => (
+                        <button
+                          key={chip.key}
+                          type="button"
+                          onClick={chip.onClick}
+                          className={cn(
+                            "inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer",
+                            chip.active
+                              ? "border-sky-500 bg-gradient-to-r from-sky-500 to-blue-600 text-white shadow-xs"
+                              : "border-slate-200 dark:border-slate-700 bg-sky-50/50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 hover:border-sky-300 dark:hover:border-slate-600 hover:text-sky-900 dark:hover:text-white",
+                          )}
+                        >
+                          {chip.label}
+                          <span
                             className={cn(
-                              "inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer",
-                              isActive
-                                ? "border-sky-500 bg-gradient-to-r from-sky-500 to-blue-600 text-white shadow-xs"
-                                : "border-slate-200 dark:border-slate-700 bg-sky-50/50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 hover:border-sky-300 dark:hover:border-slate-600 hover:text-sky-900 dark:hover:text-white",
+                              "rounded-full px-1.5 py-px text-[10px] font-bold tabular-nums",
+                              chip.active
+                                ? "bg-white/25 text-white"
+                                : "bg-white dark:bg-slate-700 text-slate-500 dark:text-slate-400",
                             )}
                           >
-                            {cat}
-                            <span
-                              className={cn(
-                                "rounded-full px-1.5 py-px text-[10px] font-bold tabular-nums",
-                                isActive
-                                  ? "bg-white/25 text-white"
-                                  : "bg-white dark:bg-slate-700 text-slate-500 dark:text-slate-400",
-                              )}
-                            >
-                              {count}
-                            </span>
-                          </button>
-                        );
-                      })}
+                            {chip.count}
+                          </span>
+                        </button>
+                      ))}
                     </div>
                   </div>
 
@@ -936,11 +1265,7 @@ function ExamsPage() {
                     {hasActiveFilter && (
                       <button
                         type="button"
-                        onClick={() => {
-                          setQuery("");
-                          setCategory("All");
-                          setGameMode("all");
-                        }}
+                        onClick={resetAllFilters}
                         className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-sky-50 dark:hover:bg-slate-800 transition cursor-pointer"
                       >
                         <RotateCcw className="size-3" /> Reset
@@ -964,11 +1289,7 @@ function ExamsPage() {
                   </p>
                   <button
                     type="button"
-                    onClick={() => {
-                      setQuery("");
-                      setCategory("All");
-                      setGameMode("all");
-                    }}
+                    onClick={resetAllFilters}
                     className="mt-4 inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:opacity-95 cursor-pointer"
                   >
                     <RotateCcw className="size-3.5" /> Show All Courses
@@ -1148,7 +1469,7 @@ function ExamsPage() {
                     </span>
                   </div>
                   <p className="mt-3 font-serif text-2xl font-bold text-slate-900 dark:text-white">
-                    8 XP = 1 ETB
+                    {rates.rate} XP = 1 ETB
                   </p>
                   <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                     Zero transaction fees. Convert exam winnings directly to your Ethiopian bank or
@@ -1240,16 +1561,23 @@ function CourseCard({
 
           {/* Overlay Metadata Row */}
           <div className="absolute inset-x-0 bottom-0 flex flex-wrap items-center gap-1.5 p-3 z-10">
+            {course.level === "exit" && (
+              <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 shadow-xs">
+                <GraduationCap className="size-2.5" /> Exit Exam
+              </span>
+            )}
             <span
               className={cn(
                 "text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full shadow-xs",
-                catMeta.pill,
+                course.level === "exit" && course.department
+                  ? (EXIT_DEPT_META[course.department]?.pill ?? catMeta.pill)
+                  : catMeta.pill,
               )}
             >
-              {course.category}
+              {course.level === "exit" && course.department ? course.department : course.category}
             </span>
 
-            {recommended && (
+            {recommended && course.level !== "exit" && (
               <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-white text-sky-800 shadow-xs">
                 <Sparkles className="size-2.5 text-sky-500" /> For You
               </span>
@@ -1257,7 +1585,16 @@ function CourseCard({
 
             <span className="ml-auto inline-flex items-center gap-1 text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full bg-black/60 text-white border border-white/15 backdrop-blur-md">
               <ClipboardList className="size-2.5 text-white/80" />
-              {course.chapters.length} Exams
+              {course.level === "exit"
+                ? (() => {
+                    const yrs = course.chapters
+                      .map((c) => c.yearEc)
+                      .filter((y): y is number => typeof y === "number");
+                    return yrs.length > 1
+                      ? `${Math.min(...yrs)}–${Math.max(...yrs)} E.C.`
+                      : `${course.chapters.length} Years`;
+                  })()
+                : `${course.chapters.length} Exams`}
             </span>
           </div>
         </CourseCover>
@@ -1305,8 +1642,12 @@ function CourseCard({
             <span className="text-slate-500 dark:text-slate-400 font-medium truncate pr-2">
               {nextChapter
                 ? isComplete
-                  ? "All exams passed"
-                  : `Next: Exam ${resolvedIndex + 1} · ${nextChapter.title}`
+                  ? course.level === "exit"
+                    ? "All year papers passed"
+                    : "All exams passed"
+                  : course.level === "exit"
+                    ? `Next: ${nextChapter.title}`
+                    : `Next: Exam ${resolvedIndex + 1} · ${nextChapter.title}`
                 : "Exam Progress"}
             </span>
             <span className="font-mono font-bold text-slate-700 dark:text-slate-200 shrink-0 tabular-nums">
@@ -1396,12 +1737,22 @@ function CourseListRow({
 
         <div className="min-w-0 flex-1 space-y-2">
           <div className="flex flex-wrap items-center gap-1.5">
+            {course.level === "exit" && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-slate-950">
+                <GraduationCap className="size-2.5" /> Exit Exam
+              </span>
+            )}
             <span
-              className={cn("text-[10px] font-bold px-2 py-0.5 rounded-full border", catMeta.badge)}
+              className={cn(
+                "text-[10px] font-bold px-2 py-0.5 rounded-full border",
+                course.level === "exit" && course.department
+                  ? (EXIT_DEPT_META[course.department]?.badge ?? catMeta.badge)
+                  : catMeta.badge,
+              )}
             >
-              {course.category}
+              {course.level === "exit" && course.department ? course.department : course.category}
             </span>
-            {recommended && (
+            {recommended && course.level !== "exit" && (
               <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 px-2 py-0.5 text-[10px] font-bold text-sky-700 dark:text-sky-300">
                 <Sparkles className="size-2.5" /> Track Match
               </span>
@@ -1419,8 +1770,8 @@ function CourseListRow({
 
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
             <span>
-              {course.chapters.length} Exams · {course.questionsPerExam} Qs ·{" "}
-              {course.durationMinutes}m
+              {course.chapters.length} {course.level === "exit" ? "Yearly Papers" : "Exams"} ·{" "}
+              {course.questionsPerExam} Qs · {course.durationMinutes}m
             </span>
             <span>{course.passRate}% Avg Pass</span>
             <span className="font-mono font-bold text-slate-700 dark:text-slate-200">
@@ -1443,7 +1794,13 @@ function CourseListRow({
             )}
           >
             <Play className="size-3.5 fill-current" />
-            <span>{isComplete ? "Retake Exam" : `Take Exam ${resolvedIndex + 1}`}</span>
+            <span>
+              {isComplete
+                ? "Retake Paper"
+                : course.level === "exit"
+                  ? `Start ${nextChapter.yearEc ? `${nextChapter.yearEc} E.C.` : "Paper"}`
+                  : `Take Exam ${resolvedIndex + 1}`}
+            </span>
           </Link>
         )}
         <Link

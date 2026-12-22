@@ -404,7 +404,7 @@ export function InsigniaCarousel() {
   };
 
   return (
-    <div className="relative">
+    <div className="relative w-full min-w-0">
       {/* Carousel viewport with soft water-fade side masks */}
       <div
         onMouseEnter={() => {

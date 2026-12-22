@@ -87,9 +87,7 @@ async function getWsUrl() {
       const tabs = await res.json();
       const pageTarget = tabs.find(
         (t) =>
-          t.type === "page" &&
-          !t.url.startsWith("chrome-extension://") &&
-          t.webSocketDebuggerUrl,
+          t.type === "page" && !t.url.startsWith("chrome-extension://") && t.webSocketDebuggerUrl,
       );
       if (pageTarget) return pageTarget.webSocketDebuggerUrl;
     } catch {}
@@ -367,7 +365,9 @@ async function runUserTester() {
         return text.includes('Commercial Bank') || text.includes('CBE') || text.includes('Telebirr') || text.includes('Withdrawal') || text.includes('Bank') || text.includes('ETB');
       })()
     `);
-    console.log(`  ✓ Ethiopian Bank payout methods and withdrawal interface available: ${hasBankSection}`);
+    console.log(
+      `  ✓ Ethiopian Bank payout methods and withdrawal interface available: ${hasBankSection}`,
+    );
 
     // ─── USER TEST 8: National Top Scholars Leaderboard (/leaderboard) ────────
     console.log("\n[USER TEST 8] Testing National & University Leaderboard (/leaderboard)...");
@@ -394,7 +394,10 @@ async function runUserTester() {
         return val || document.body.innerText;
       })()
     `);
-    const hasStudentName = profileName.includes('Selamawit') || profileName.includes('Tadesse') || profileName.includes('Addis Ababa');
+    const hasStudentName =
+      profileName.includes("Selamawit") ||
+      profileName.includes("Tadesse") ||
+      profileName.includes("Addis Ababa");
     console.log(`  ✓ Profile loaded with student credentials: ${hasStudentName}`);
 
     // ─── USER TEST 10: Overall Console & Error Health ─────────────────────────

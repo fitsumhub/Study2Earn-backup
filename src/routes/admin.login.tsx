@@ -23,12 +23,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { useAuth } from "@/hooks/use-auth";
-import {
-  DEMO_ADMIN_USER,
-  DEMO_DEV_USER,
-  isAdminUser,
-  type AuthUser,
-} from "@/lib/auth-data";
+import { DEMO_ADMIN_USER, DEMO_DEV_USER, isAdminUser, type AuthUser } from "@/lib/auth-data";
 import { endServerSession, linkServerLogin } from "@/lib/platform/legacy-bridge";
 import { cn } from "@/lib/utils";
 
@@ -228,7 +223,9 @@ function AdminLoginPage() {
             S
           </div>
           <div className="flex flex-col leading-tight">
-            <span className="font-serif text-lg font-bold text-white tracking-wide">Study2Earn</span>
+            <span className="font-serif text-lg font-bold text-white tracking-wide">
+              Study2Earn
+            </span>
             <span className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-widest text-brand-gold">
               <Terminal className="size-2.5" />
               Admin &amp; Dev Portal
@@ -248,8 +245,8 @@ function AdminLoginPage() {
               <span className="block text-slate-300">&amp; Operations Console</span>
             </h2>
             <p className="mt-3 text-sm leading-relaxed text-slate-300/80">
-              Instant access for platform developers, QA engineers, and system administrators to test
-              all platform features, manage mock exams, and review financial withdrawals.
+              Instant access for platform developers, QA engineers, and system administrators to
+              test all platform features, manage mock exams, and review financial withdrawals.
             </p>
           </div>
 
@@ -302,7 +299,6 @@ function AdminLoginPage() {
       {/* ── Right panel ── */}
       <div className="flex min-h-screen items-center justify-center px-6 py-12">
         <div className="w-full max-w-lg space-y-6">
-
           {/* Mobile logo */}
           <div className="flex items-center justify-between lg:hidden">
             <Link to="/" className="flex items-center gap-2.5">
@@ -380,7 +376,9 @@ function AdminLoginPage() {
 
             {/* Quick autofill pills */}
             <div className="mt-4 pt-3 border-t border-white/10 flex flex-wrap items-center gap-2 text-xs">
-              <span className="text-[10px] font-semibold text-slate-300/75">Autofill credentials:</span>
+              <span className="text-[10px] font-semibold text-slate-300/75">
+                Autofill credentials:
+              </span>
               <button
                 type="button"
                 onClick={() => handleAutofill(DEMO_DEV_USER, "dev123")}
@@ -456,7 +454,9 @@ function AdminLoginPage() {
                   >
                     Password
                   </label>
-                  <span className="text-[10px] text-slate-500">Demo password: any 4+ characters</span>
+                  <span className="text-[10px] text-slate-500">
+                    Demo password: any 4+ characters
+                  </span>
                 </div>
                 <div className="relative">
                   <Lock className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-500" />
@@ -492,7 +492,10 @@ function AdminLoginPage() {
               </div>
 
               {formError && (
-                <p role="alert" className="rounded-xl border border-red-500/40 bg-red-950/50 px-3 py-2 text-xs font-medium text-red-200">
+                <p
+                  role="alert"
+                  className="rounded-xl border border-red-500/40 bg-red-950/50 px-3 py-2 text-xs font-medium text-red-200"
+                >
                   {formError}
                 </p>
               )}
@@ -537,7 +540,6 @@ function AdminLoginPage() {
               Student Portal Sign In
             </Link>
           </div>
-
         </div>
       </div>
     </div>

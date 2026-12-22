@@ -45,9 +45,9 @@ export function downloadWithdrawalsCsv(
     r.userId,
     r.university,
     r.method === "usdt" ? "USDT (Binance Pay)" : "Bank Transfer",
-    r.method === "usdt" ? "Binance" : r.bankName ?? r.bankId ?? "—",
-    r.method === "usdt" ? r.binanceUid ?? "—" : r.accountNumber ?? "—",
-    r.method === "usdt" ? "Binance Account" : r.accountName ?? "—",
+    r.method === "usdt" ? "Binance" : (r.bankName ?? r.bankId ?? "—"),
+    r.method === "usdt" ? (r.binanceUid ?? "—") : (r.accountNumber ?? "—"),
+    r.method === "usdt" ? "Binance Account" : (r.accountName ?? "—"),
     r.amountEtb,
     r.amountUsdt ?? "—",
     r.xpDeducted,
@@ -60,9 +60,10 @@ export function downloadWithdrawalsCsv(
 
   const csvContent =
     "\uFEFF" + // UTF-8 BOM for Excel compatibility
-    [headers.map(escapeCsvCell).join(","), ...rows.map((row) => row.map(escapeCsvCell).join(","))].join(
-      "\r\n",
-    );
+    [
+      headers.map(escapeCsvCell).join(","),
+      ...rows.map((row) => row.map(escapeCsvCell).join(",")),
+    ].join("\r\n");
 
   const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
@@ -99,9 +100,10 @@ export function downloadBankBatchFile(
 
   const csvContent =
     "\uFEFF" +
-    [headers.map(escapeCsvCell).join(","), ...rows.map((row) => row.map(escapeCsvCell).join(","))].join(
-      "\r\n",
-    );
+    [
+      headers.map(escapeCsvCell).join(","),
+      ...rows.map((row) => row.map(escapeCsvCell).join(",")),
+    ].join("\r\n");
 
   const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);

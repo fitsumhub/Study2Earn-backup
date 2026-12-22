@@ -338,7 +338,6 @@ export function APlusNotesViewer({
     return () => {
       el.style.overflowAnchor = before;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useLayoutEffect(() => {
     const el = scroller();
@@ -347,7 +346,6 @@ export function APlusNotesViewer({
     if (!el || !a || !node) return;
     const top = node.getBoundingClientRect().top - el.getBoundingClientRect().top;
     if (Math.abs(top - a.top) > 1) el.scrollTop += top - a.top;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drawn]);
 
   // Resume where the student stopped: the chapter they were in, and how far down it.
@@ -576,7 +574,10 @@ export function APlusNotesViewer({
           type="button"
           onClick={() => setKeyOnly((k) => !k)}
           aria-pressed={keyOnly}
-          className={cn(toolbarButton, keyOnly && "bg-amber-500/15 text-amber-700 dark:text-amber-300")}
+          className={cn(
+            toolbarButton,
+            keyOnly && "bg-amber-500/15 text-amber-700 dark:text-amber-300",
+          )}
           title="Focus on key definitions, formulas, and exam summaries"
         >
           <Lightbulb className="size-3.5" /> {keyOnly ? "Full Notes" : "Key Points"}

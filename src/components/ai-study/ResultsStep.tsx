@@ -82,10 +82,7 @@ export function ResultsStep({
     () => result.writtenQuestions || generateWrittenQuestionsFromResult(result),
     [result],
   );
-  const podcast = useMemo(
-    () => result.podcast || generatePodcastFromResult(result),
-    [result],
-  );
+  const podcast = useMemo(() => result.podcast || generatePodcastFromResult(result), [result]);
 
   // Quiz mode tracking
   const [answeredCount, setAnsweredCount] = useState(0);
@@ -156,7 +153,7 @@ export function ResultsStep({
           className="pointer-events-none absolute inset-0 opacity-[0.03]"
           style={{
             backgroundImage:
-              'url("data:image/svg+xml,%3Csvg viewBox=\'0 0 256 256\' xmlns=\'http://www.w3.org/2000/svg\'%3E%3Cfilter id=\'noise\'%3E%3CfeTurbulence type=\'fractalNoise\' baseFrequency=\'0.9\' numOctaves=\'4\' stitchTiles=\'stitch\'/%3E%3C/filter%3E%3Crect width=\'100%25\' height=\'100%25\' filter=\'url(%23noise)\'/%3E%3C/svg%3E")',
+              "url(\"data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)'/%3E%3C/svg%3E\")",
           }}
         />
 
@@ -320,9 +317,7 @@ export function ResultsStep({
                     <span
                       className={cn(
                         "rounded-full px-2 py-0.5 text-[10px] font-extrabold",
-                        isActive
-                          ? "bg-white/20 text-brand-gold"
-                          : "bg-slate-100 text-slate-500",
+                        isActive ? "bg-white/20 text-brand-gold" : "bg-slate-100 text-slate-500",
                       )}
                     >
                       {tab.badge}
@@ -407,9 +402,7 @@ export function ResultsStep({
               >
                 <div className="flex flex-wrap items-center justify-between gap-4">
                   <div className="flex items-center gap-4">
-                    <div className="text-3xl font-bold font-serif text-brand-navy">
-                      {scorePct}%
-                    </div>
+                    <div className="text-3xl font-bold font-serif text-brand-navy">{scorePct}%</div>
                     <div>
                       <h4 className="font-serif text-lg font-bold text-brand-navy">
                         {scorePct >= 80
@@ -529,7 +522,9 @@ export function ResultsStep({
                   <div className="flex size-8 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
                     <FileText className="size-4" />
                   </div>
-                  <h3 className="font-serif text-lg font-bold text-brand-navy">Definitions & Glossary</h3>
+                  <h3 className="font-serif text-lg font-bold text-brand-navy">
+                    Definitions & Glossary
+                  </h3>
                 </div>
                 <span className="rounded-full bg-blue-50 px-3 py-0.5 text-xs font-bold text-blue-700">
                   {result.notes.definitions.length} terms

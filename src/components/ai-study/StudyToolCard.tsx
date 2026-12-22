@@ -33,7 +33,8 @@ export const STUDY_TOOLS: StudyToolDef[] = [
     emoji: "📚",
     category: "mastery",
     badge: "Concept Deep-Dive",
-    description: "Deep conceptual breakdown with real-world analogies, governing equations, and Ethiopian exam pitfalls.",
+    description:
+      "Deep conceptual breakdown with real-world analogies, governing equations, and Ethiopian exam pitfalls.",
     sampleInput: "Explain Newton's Laws of Motion and rotational kinematics with examples.",
     iconBg: "bg-blue-500/10",
     iconColor: "text-blue-600 dark:text-blue-400",
@@ -45,8 +46,10 @@ export const STUDY_TOOLS: StudyToolDef[] = [
     emoji: "📝",
     category: "mastery",
     badge: "High-Yield Summary",
-    description: "Condense long chapters, lecture slides, or reading materials into essential revision bullet points.",
-    sampleInput: "Paste chapter notes or outline to generate executive summaries and memory triggers.",
+    description:
+      "Condense long chapters, lecture slides, or reading materials into essential revision bullet points.",
+    sampleInput:
+      "Paste chapter notes or outline to generate executive summaries and memory triggers.",
     iconBg: "bg-amber-500/10",
     iconColor: "text-amber-600 dark:text-amber-400",
     borderHover: "hover:border-amber-500/50",
@@ -57,7 +60,8 @@ export const STUDY_TOOLS: StudyToolDef[] = [
     emoji: "🧠",
     category: "recall",
     badge: "Active Recall",
-    description: "Instant question & answer flashcard decks formatted for spaced repetition and rapid memorization.",
+    description:
+      "Instant question & answer flashcard decks formatted for spaced repetition and rapid memorization.",
     sampleInput: "Generate 10 flashcards for Logic & Critical Thinking informal fallacies.",
     iconBg: "bg-violet-500/10",
     iconColor: "text-violet-600 dark:text-violet-400",
@@ -69,7 +73,8 @@ export const STUDY_TOOLS: StudyToolDef[] = [
     emoji: "❓",
     category: "exam",
     badge: "MCQ & Explanations",
-    description: "Targeted multiple-choice questions with full rationale for correct options and distractor traps.",
+    description:
+      "Targeted multiple-choice questions with full rationale for correct options and distractor traps.",
     sampleInput: "Create 5 multiple choice questions on differential calculus and limits.",
     iconBg: "bg-emerald-500/10",
     iconColor: "text-emerald-600 dark:text-emerald-400",
@@ -81,7 +86,8 @@ export const STUDY_TOOLS: StudyToolDef[] = [
     emoji: "📊",
     category: "exam",
     badge: "Exit Exam Simulator",
-    description: "Timed mock exam simulation adhering to Ethiopian Ministry of Education exit exam weightings.",
+    description:
+      "Timed mock exam simulation adhering to Ethiopian Ministry of Education exit exam weightings.",
     sampleInput: "Simulate a 15-minute General Physics Exit Exam mock with scoring rubrics.",
     iconBg: "bg-rose-500/10",
     iconColor: "text-rose-600 dark:text-rose-400",
@@ -93,7 +99,8 @@ export const STUDY_TOOLS: StudyToolDef[] = [
     emoji: "📅",
     category: "planning",
     badge: "Semester Roadmap",
-    description: "Structured 7-day or exam countdown revision schedule customized to chapters and daily study hours.",
+    description:
+      "Structured 7-day or exam countdown revision schedule customized to chapters and daily study hours.",
     sampleInput: "Create a 7-day revision plan for Freshman Mathematics and General Biology.",
     iconBg: "bg-indigo-500/10",
     iconColor: "text-indigo-600 dark:text-indigo-400",
@@ -105,7 +112,8 @@ export const STUDY_TOOLS: StudyToolDef[] = [
     emoji: "📄",
     category: "mastery",
     badge: "Document Scanner",
-    description: "Inspect uploaded study materials to automatically detect key formulas, definitions, and high-yield traps.",
+    description:
+      "Inspect uploaded study materials to automatically detect key formulas, definitions, and high-yield traps.",
     sampleInput: "Extract all key definitions and mathematical laws from my lecture handout.",
     iconBg: "bg-teal-500/10",
     iconColor: "text-teal-600 dark:text-teal-400",
@@ -117,7 +125,8 @@ export const STUDY_TOOLS: StudyToolDef[] = [
     emoji: "💡",
     category: "mastery",
     badge: "Socratic Method",
-    description: "Interactive Socratic AI tutor that guides your thought process step by step without spoiling answers.",
+    description:
+      "Interactive Socratic AI tutor that guides your thought process step by step without spoiling answers.",
     sampleInput: "Help me understand why kinetic energy is proportional to the square of velocity.",
     iconBg: "bg-orange-500/10",
     iconColor: "text-orange-600 dark:text-orange-400",
@@ -196,4 +205,3 @@ export function StudyToolCard({ tool, onLaunch, onOpenWorkspace }: StudyToolCard
     </div>
   );
 }
-

@@ -1,3 +1,4 @@
+import { useLiveRates } from "@/hooks/use-live-rates";
 import { useNavigate } from "@tanstack/react-router";
 import {
   ArrowRight,
@@ -69,12 +70,24 @@ const NAVIGATION_ITEMS: SearchResultItem[] = [
     id: "nav-ai-study",
     category: "navigation",
     title: "AI Study Sets & Copilot",
-    subtitle: "Upload files, audio, images, or record lectures to generate 3D flashcards, quizzes & notes",
+    subtitle:
+      "Upload files, audio, images, or record lectures to generate 3D flashcards, quizzes & notes",
     badge: "AI Sets",
     badgeColor: "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300",
     icon: Sparkles,
     url: "/ai-study",
-    keywords: ["ai", "study sets", "flashcards", "quiz", "notes", "summary", "record", "lecture", "audio", "cheat sheet"],
+    keywords: [
+      "ai",
+      "study sets",
+      "flashcards",
+      "quiz",
+      "notes",
+      "summary",
+      "record",
+      "lecture",
+      "audio",
+      "cheat sheet",
+    ],
   },
   {
     id: "nav-exams",
@@ -207,6 +220,7 @@ interface GlobalSearchDialogProps {
 }
 
 export function GlobalSearchDialog({ open, onOpenChange }: GlobalSearchDialogProps) {
+  const rates = useLiveRates();
   const navigate = useNavigate();
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
@@ -228,7 +242,10 @@ export function GlobalSearchDialog({ open, onOpenChange }: GlobalSearchDialogPro
     const trimmed = text.trim();
     if (!trimmed || trimmed.length < 2) return;
     try {
-      const updated = [trimmed, ...recentSearches.filter((s) => s.toLowerCase() !== trimmed.toLowerCase())].slice(0, 6);
+      const updated = [
+        trimmed,
+        ...recentSearches.filter((s) => s.toLowerCase() !== trimmed.toLowerCase()),
+      ].slice(0, 6);
       setRecentSearches(updated);
       localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(updated));
     } catch {
@@ -312,7 +329,12 @@ export function GlobalSearchDialog({ open, onOpenChange }: GlobalSearchDialogPro
           badgeColor: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300",
           icon: CircleDot,
           url: `/exams/${c.id}/${ch.id}`,
-          keywords: [c.name.toLowerCase(), c.short.toLowerCase(), ch.title.toLowerCase(), `chapter ${idx + 1}`],
+          keywords: [
+            c.name.toLowerCase(),
+            c.short.toLowerCase(),
+            ch.title.toLowerCase(),
+            `chapter ${idx + 1}`,
+          ],
         });
       });
     });
@@ -346,9 +368,10 @@ export function GlobalSearchDialog({ open, onOpenChange }: GlobalSearchDialogPro
         const titleMatch = item.title.toLowerCase().includes(q);
         const subtitleMatch = item.subtitle.toLowerCase().includes(q);
         const badgeMatch = item.badge?.toLowerCase().includes(q);
-        const keywordMatch = tokens.every((token) =>
-          item.keywords.some((kw) => kw.includes(token)) ||
-          item.title.toLowerCase().includes(token),
+        const keywordMatch = tokens.every(
+          (token) =>
+            item.keywords.some((kw) => kw.includes(token)) ||
+            item.title.toLowerCase().includes(token),
         );
         return titleMatch || subtitleMatch || badgeMatch || keywordMatch;
       })
@@ -579,19 +602,18 @@ export function GlobalSearchDialog({ open, onOpenChange }: GlobalSearchDialogPro
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
-                            <p className="truncate font-serif text-sm font-bold">
-                              {item.title}
-                            </p>
+                            <p className="truncate font-serif text-sm font-bold">{item.title}</p>
                             {item.badge && (
                               <span
                                 className={cn(
                                   "rounded-md px-1.5 py-0.2 text-[10px] font-bold shrink-0",
                                   isSelected
                                     ? "bg-white/20 text-white dark:bg-slate-900/30 dark:text-slate-950"
-                                    : item.badgeColor || "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
+                                    : item.badgeColor ||
+                                        "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
                                 )}
                               >
-                                {item.badge}
+                                {rates.text(item.badge)}
                               </span>
                             )}
                           </div>
@@ -632,7 +654,8 @@ export function GlobalSearchDialog({ open, onOpenChange }: GlobalSearchDialogPro
                   No matches found for "{query}"
                 </h3>
                 <p className="mt-1 text-xs text-slate-500">
-                  Try searching for course names like "Physics", "Math", "Logic", or keywords like "Telebirr" or "Mistakes".
+                  Try searching for course names like "Physics", "Math", "Logic", or keywords like
+                  "Telebirr" or "Mistakes".
                 </p>
               </div>
             )}

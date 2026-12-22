@@ -21,7 +21,12 @@ export type UploadedFile = {
   alt: string | null;
 };
 
-function putWithProgress(url: string, file: File, onProgress?: (pct: number) => void, signal?: AbortSignal): Promise<void> {
+function putWithProgress(
+  url: string,
+  file: File,
+  onProgress?: (pct: number) => void,
+  signal?: AbortSignal,
+): Promise<void> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("PUT", url);
@@ -41,7 +46,14 @@ function putWithProgress(url: string, file: File, onProgress?: (pct: number) => 
       }
       reject(new ApiError(xhr.status, code, message));
     };
-    xhr.onerror = () => reject(new ApiError(0, "network", "The upload was interrupted. Check your connection and try again."));
+    xhr.onerror = () =>
+      reject(
+        new ApiError(
+          0,
+          "network",
+          "The upload was interrupted. Check your connection and try again.",
+        ),
+      );
     xhr.onabort = () => reject(new ApiError(0, "aborted", "Upload cancelled."));
     signal?.addEventListener("abort", () => xhr.abort(), { once: true });
     xhr.send(file);
@@ -53,10 +65,14 @@ export async function uploadFile(
   purpose: UploadPurposeName,
   opts: { alt?: string; onProgress?: (pct: number) => void; signal?: AbortSignal } = {},
 ): Promise<UploadedFile> {
-  const slot = await unwrap(startUploadFn({ data: { purpose, filename: file.name, size: file.size } }));
+  const slot = await unwrap(
+    startUploadFn({ data: { purpose, filename: file.name, size: file.size } }),
+  );
   await putWithProgress(slot.uploadUrl, file, opts.onProgress, opts.signal);
   opts.onProgress?.(99);
-  const { file: done } = await unwrap(finalizeUploadFn({ data: { token: slot.token, alt: opts.alt ?? null } }));
+  const { file: done } = await unwrap(
+    finalizeUploadFn({ data: { token: slot.token, alt: opts.alt ?? null } }),
+  );
   opts.onProgress?.(100);
   return done;
 }

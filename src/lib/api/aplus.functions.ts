@@ -46,7 +46,8 @@ export const aplusStatusFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { getRequest } = await import("@tanstack/react-start/server");
     const { ctxFromRequest } = await import("../../server/auth/ctx.server");
-    const { getAiStudyPolicy, getUserQuota } = await import("../../server/services/ai-study.server");
+    const { getAiStudyPolicy, getUserQuota } =
+      await import("../../server/services/ai-study.server");
     const { unavailableError } = await import("../ai-router.server");
     const { AI_PROVIDERS_META } = await import("../ai-providers");
     const { readAdminApiConfig } = await import("../admin-api-config.server");

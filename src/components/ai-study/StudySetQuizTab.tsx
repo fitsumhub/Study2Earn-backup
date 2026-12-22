@@ -43,7 +43,9 @@ export function StudySetQuizTab({
   onNavigateTab,
   onStudySetUpdated,
 }: StudySetQuizTabProps) {
-  const [filterDifficulty, setFilterDifficulty] = useState<"all" | "easy" | "medium" | "hard">("all");
+  const [filterDifficulty, setFilterDifficulty] = useState<"all" | "easy" | "medium" | "hard">(
+    "all",
+  );
   const [focusWeakOnly, setFocusWeakOnly] = useState(initialFocusWeak);
   const [feedbackMode, setFeedbackMode] = useState<"immediate" | "end_of_test">("immediate");
   const [retryMissedOnly, setRetryMissedOnly] = useState(false);
@@ -72,7 +74,14 @@ export function StudySetQuizTab({
       }
     }
     return pool;
-  }, [studySet.quizzes, studySet.weakTopics, focusWeakOnly, filterDifficulty, retryMissedOnly, missedIndices]);
+  }, [
+    studySet.quizzes,
+    studySet.weakTopics,
+    focusWeakOnly,
+    filterDifficulty,
+    retryMissedOnly,
+    missedIndices,
+  ]);
 
   // Sliced questions based on chosen question count (5, 10, 20, 25, or all)
   const questions = React.useMemo(() => {
@@ -379,7 +388,8 @@ export function StudySetQuizTab({
                 }}
                 className={cn(
                   "text-xs font-bold rounded-xl h-8 cursor-pointer",
-                  quizCountOption === cnt && "border-purple-500 bg-purple-50 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300",
+                  quizCountOption === cnt &&
+                    "border-purple-500 bg-purple-50 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300",
                 )}
               >
                 {cnt} Questions
@@ -439,7 +449,10 @@ export function StudySetQuizTab({
                         {idx + 1}. {q.question}
                       </p>
                       <p className="text-slate-700 dark:text-slate-300">
-                        <strong className="text-emerald-700 dark:text-emerald-300">Correct Answer:</strong> {q.options[q.correctIndex]}
+                        <strong className="text-emerald-700 dark:text-emerald-300">
+                          Correct Answer:
+                        </strong>{" "}
+                        {q.options[q.correctIndex]}
                       </p>
                       {!isCorrect && userAns !== undefined && (
                         <p className="text-rose-700 dark:text-rose-300">
@@ -618,7 +631,11 @@ export function StudySetQuizTab({
                       : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-700",
                     !hasEnough && "border-dashed",
                   )}
-                  title={hasEnough ? `${count} Questions` : `${count} Questions (${basePool.length} currently available)`}
+                  title={
+                    hasEnough
+                      ? `${count} Questions`
+                      : `${count} Questions (${basePool.length} currently available)`
+                  }
                 >
                   {count} Questions
                 </button>
@@ -658,8 +675,7 @@ export function StudySetQuizTab({
             }}
             className="inline-flex items-center gap-1.5 rounded-xl bg-purple-50 px-2.5 py-1 text-xs font-bold text-purple-700 hover:bg-purple-100 dark:bg-purple-950/60 dark:text-purple-300 dark:hover:bg-purple-900/60 transition cursor-pointer border border-purple-200/60 dark:border-purple-800/60"
           >
-            <Sparkles className="size-3 text-amber-500" />
-            + Generate Questions (5, 10, 20, 25)
+            <Sparkles className="size-3 text-amber-500" />+ Generate Questions (5, 10, 20, 25)
           </button>
         </div>
       </div>
@@ -760,8 +776,12 @@ export function StudySetQuizTab({
 
                 {isRevealed && (
                   <div className="shrink-0 ml-2">
-                    {isCorrect && <CheckCircle2 className="size-5 text-emerald-600 dark:text-emerald-400" />}
-                    {!isCorrect && isSelected && <XCircle className="size-5 text-rose-600 dark:text-rose-400" />}
+                    {isCorrect && (
+                      <CheckCircle2 className="size-5 text-emerald-600 dark:text-emerald-400" />
+                    )}
+                    {!isCorrect && isSelected && (
+                      <XCircle className="size-5 text-rose-600 dark:text-rose-400" />
+                    )}
                   </div>
                 )}
                 {!isRevealed && isSelected && (
@@ -816,7 +836,11 @@ export function StudySetQuizTab({
                   <p className="font-bold text-purple-700 dark:text-purple-400 mb-1 flex items-center gap-1.5">
                     💡 Pedagogical Intuition:
                   </p>
-                  Think of it from first principles: rather than memorizing the option, remember that in Ethiopian University exams, instructors test whether you can recognize the governing constraint. In this case, <strong>{currentQ.options[currentQ.correctIndex]}</strong> is the only choice that satisfies all boundary conditions simultaneously!
+                  Think of it from first principles: rather than memorizing the option, remember
+                  that in Ethiopian University exams, instructors test whether you can recognize the
+                  governing constraint. In this case,{" "}
+                  <strong>{currentQ.options[currentQ.correctIndex]}</strong> is the only choice that
+                  satisfies all boundary conditions simultaneously!
                 </div>
               )}
             </div>
@@ -977,4 +1001,3 @@ export function StudySetQuizTab({
     </div>
   );
 }
-

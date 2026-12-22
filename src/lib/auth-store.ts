@@ -164,7 +164,7 @@ export function authenticateUser(
       if (inputHash !== existing.passwordHash && !isDemo) {
         return {
           success: false,
-          error: "Incorrect password. Please verify your credentials or try 'Enter demo'.",
+          error: "Email or password is incorrect.",
         };
       }
     }
@@ -270,7 +270,8 @@ export function signInWithGoogle(googleProfile: {
   const startXp = 50;
   let newId: string;
   do {
-    newId = `STU-G${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`.toUpperCase();
+    newId =
+      `STU-G${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`.toUpperCase();
   } while (newId === DEMO_USER.id);
 
   const newUser: AuthUser = {

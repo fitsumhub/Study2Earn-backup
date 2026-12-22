@@ -74,7 +74,10 @@ function downloadFilename(
   // csv/tsv and txt/md have no signature, so the stored MIME type (or the URL) decides those.
   const hint = mime && mime !== "application/octet-stream" ? mime : (book.pdfUrl ?? "");
   const ext = sniffExtension(fmt === "pdf" || fmt === "other" ? "other" : fmt, head, hint);
-  const base = book.short.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const base = book.short
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
   return `${base || "book"}.${ext}`;
 }
 

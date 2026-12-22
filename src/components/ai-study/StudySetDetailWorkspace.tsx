@@ -144,7 +144,10 @@ export function StudySetDetailWorkspace({
 
   const scrollNav = (direction: "left" | "right") => {
     if (navScrollRef.current) {
-      navScrollRef.current.scrollBy({ left: direction === "left" ? -220 : 220, behavior: "smooth" });
+      navScrollRef.current.scrollBy({
+        left: direction === "left" ? -220 : 220,
+        behavior: "smooth",
+      });
     }
   };
 
@@ -196,7 +199,10 @@ export function StudySetDetailWorkspace({
       return;
     }
     const tsv = studySet.flashcards
-      .map((fc) => `${fc.front.replace(/\t/g, " ")}\t${fc.back.replace(/\t/g, " ")}\t${fc.topic || ""}`)
+      .map(
+        (fc) =>
+          `${fc.front.replace(/\t/g, " ")}\t${fc.back.replace(/\t/g, " ")}\t${fc.topic || ""}`,
+      )
       .join("\n");
     const blob = new Blob([tsv], { type: "text/tab-separated-values;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -432,7 +438,9 @@ export function StudySetDetailWorkspace({
               {/* Course / Chapter Switcher Dropdown */}
               {allSets.length > 1 && (
                 <div className="hidden lg:flex items-center gap-1.5 ml-1.5 border-l border-slate-200 dark:border-slate-800 pl-2 shrink-0">
-                  <span className="text-[10px] uppercase tracking-wider text-slate-400 font-bold shrink-0">Chapter:</span>
+                  <span className="text-[10px] uppercase tracking-wider text-slate-400 font-bold shrink-0">
+                    Chapter:
+                  </span>
                   <select
                     aria-label="Switch course chapter"
                     value={studySet.id}
@@ -445,7 +453,8 @@ export function StudySetDetailWorkspace({
                   >
                     {allSets.map((s) => (
                       <option key={s.id} value={s.id}>
-                        {s.courseCode ? `[${s.courseCode}] ` : ""}{s.title}
+                        {s.courseCode ? `[${s.courseCode}] ` : ""}
+                        {s.title}
                       </option>
                     ))}
                   </select>
@@ -608,7 +617,10 @@ export function StudySetDetailWorkspace({
 
             <div className="flex items-center gap-2 text-xs">
               <span className="text-slate-400 dark:text-slate-500 text-[11px]">
-                Chapter: <strong className="text-slate-700 dark:text-slate-300 font-semibold">{studySet.title}</strong>
+                Chapter:{" "}
+                <strong className="text-slate-700 dark:text-slate-300 font-semibold">
+                  {studySet.title}
+                </strong>
               </span>
             </div>
           </div>
@@ -693,9 +705,7 @@ export function StudySetDetailWorkspace({
         )}
 
         {/* 9. SOURCE NOTES & RAW MATERIALS */}
-        {activeTab === "sources" && (
-          <StudySetSourcesTab studySet={studySet} />
-        )}
+        {activeTab === "sources" && <StudySetSourcesTab studySet={studySet} />}
       </div>
 
       {/* ── Rename Modal ── */}
@@ -752,13 +762,18 @@ export function StudySetDetailWorkspace({
             </div>
 
             <p className="text-xs text-slate-500">
-              Anyone with this link can practice your flashcards, quizzes, and written tests on Study2Earn:
+              Anyone with this link can practice your flashcards, quizzes, and written tests on
+              Study2Earn:
             </p>
 
             <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2 dark:border-slate-800 dark:bg-slate-800/60">
               <input
                 readOnly
-                value={typeof window !== "undefined" ? `${window.location.origin}/ai-study?set=${studySet.id}&tab=${activeTab}` : ""}
+                value={
+                  typeof window !== "undefined"
+                    ? `${window.location.origin}/ai-study?set=${studySet.id}&tab=${activeTab}`
+                    : ""
+                }
                 className="flex-1 bg-transparent text-xs text-slate-700 dark:text-slate-300 font-mono outline-hidden truncate"
               />
               <Button
@@ -826,7 +841,9 @@ export function StudySetDetailWorkspace({
                   <Printer className="size-4.5" />
                 </div>
                 <div className="min-w-0">
-                  <p className="text-xs font-bold text-slate-900 dark:text-white">Print / Save PDF</p>
+                  <p className="text-xs font-bold text-slate-900 dark:text-white">
+                    Print / Save PDF
+                  </p>
                   <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
                     Print full study notes, cheat sheet & formulas
                   </p>
@@ -860,7 +877,9 @@ export function StudySetDetailWorkspace({
                   <Brain className="size-4.5" />
                 </div>
                 <div className="min-w-0">
-                  <p className="text-xs font-bold text-slate-900 dark:text-white">Anki Deck (.txt)</p>
+                  <p className="text-xs font-bold text-slate-900 dark:text-white">
+                    Anki Deck (.txt)
+                  </p>
                   <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
                     {studySet.flashcards.length} cards tab-separated for Anki import
                   </p>
@@ -877,7 +896,9 @@ export function StudySetDetailWorkspace({
                   <FileCode className="size-4.5" />
                 </div>
                 <div className="min-w-0">
-                  <p className="text-xs font-bold text-slate-900 dark:text-white">JSON Pack (.json)</p>
+                  <p className="text-xs font-bold text-slate-900 dark:text-white">
+                    JSON Pack (.json)
+                  </p>
                   <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
                     Complete backup with quizzes, rubrics & sources
                   </p>
@@ -902,4 +923,3 @@ export function StudySetDetailWorkspace({
     </div>
   );
 }
-

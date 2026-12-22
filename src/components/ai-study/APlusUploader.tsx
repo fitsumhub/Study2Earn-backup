@@ -190,9 +190,7 @@ export function APlusUploader({
       setPhase("batch");
 
       for (let i = 0; i < items.length; i++) {
-        setQueue((prev) =>
-          prev.map((q, k) => (k === i ? { ...q, status: "running" } : q)),
-        );
+        setQueue((prev) => prev.map((q, k) => (k === i ? { ...q, status: "running" } : q)));
         const ac = new AbortController();
         abortRef.current = ac;
         const r = await runAplus({
@@ -517,7 +515,8 @@ export function APlusUploader({
                 <FileUp className="mx-auto size-10 text-muted-foreground" />
                 <p className="mt-3 font-semibold">Drop PDF, PowerPoint, Word, or TXT files</p>
                 <p className="text-xs text-muted-foreground">
-                  .pdf · .ppt/.pptx · .doc/.docx · .txt — up to 100 MB each. Single or multiple files.
+                  .pdf · .ppt/.pptx · .doc/.docx · .txt — up to 100 MB each. Single or multiple
+                  files.
                 </p>
                 <button
                   type="button"
@@ -592,7 +591,8 @@ export function APlusUploader({
                   {queue.length} document{queue.length === 1 ? "" : "s"} queued
                 </p>
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  Combine all documents into one unified course Study Set, or generate a separate set for each file.
+                  Combine all documents into one unified course Study Set, or generate a separate
+                  set for each file.
                 </p>
               </div>
               <ul className="max-h-64 space-y-2 overflow-y-auto">

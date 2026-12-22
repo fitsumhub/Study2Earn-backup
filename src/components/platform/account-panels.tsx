@@ -54,6 +54,7 @@ import {
   ARTICLE_STATUS_LABELS,
   EXAM_STATUS_LABELS,
   pick as pickLabel,
+  roleCan,
   type SessionUser,
 } from "@/lib/platform/constants";
 import type { ArticleStatus, ExamStatus } from "@/lib/platform/constants";
@@ -244,15 +245,15 @@ export function OverviewPanel({
           </AppLink>
           {canWrite && (
             <AppLink
-              href="/cms/articles/new"
+              href={user.role === "admin" ? "/admin?section=blog&item=new" : "/blog/write?item=new"}
               className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold hover:border-sky-300 dark:border-slate-700 dark:bg-slate-900"
             >
               <PenLine className="size-4" /> {t("account.writeArticle")}
             </AppLink>
           )}
-          {isStaff && (
+          {isStaff && user.role === "admin" && (
             <AppLink
-              href="/cms"
+              href="/admin?section=blog"
               className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold hover:border-sky-300 dark:border-slate-700 dark:bg-slate-900"
             >
               <ShieldCheck className="size-4" /> {t("account.openStudio")}
@@ -549,12 +550,19 @@ export function ContributionsPanel({ user }: { user: SessionUser }) {
                 <span className={chip(a.status)}>
                   {pickLabel(ARTICLE_STATUS_LABELS[a.status as ArticleStatus], lang)}
                 </span>
-                <AppLink
-                  href={`/cms/articles/${a.id}`}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-semibold hover:border-sky-300 dark:border-slate-700"
-                >
-                  <Edit3 className="size-3.5" /> {t("account.edit")}
-                </AppLink>
+                {(user.role === "admin" ||
+                  (roleCan(user.role, "article.submit") && a.status !== "scheduled")) && (
+                  <AppLink
+                    href={
+                      user.role === "admin"
+                        ? `/admin?section=blog&item=${a.id}`
+                        : `/blog/write?item=${a.id}`
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-semibold hover:border-sky-300 dark:border-slate-700"
+                  >
+                    <Edit3 className="size-3.5" /> {t("account.edit")}
+                  </AppLink>
+                )}
                 {a.status === "published" && (
                   <AppLink
                     href={`/blog/${a.slug}`}

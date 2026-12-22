@@ -640,12 +640,13 @@ function AdminNavItem({
   onSelect: () => void;
 }) {
   const { isMobile, setOpenMobile } = useSidebar();
+  const badgeHint = item.section === "content" && badge > 0 ? `${badge} pending sync` : undefined;
 
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
         isActive={active}
-        tooltip={item.label}
+        tooltip={badgeHint ? `${item.label} (${badgeHint})` : item.label}
         onClick={() => {
           onSelect();
           // On mobile the nav lives in an off-canvas drawer — close it after
@@ -670,6 +671,8 @@ function AdminNavItem({
         <span className="flex-1 truncate group-data-[collapsible=icon]:hidden">{item.label}</span>
         {badge > 0 && (
           <Badge
+            title={badgeHint}
+            aria-label={badgeHint}
             className={cn(
               "h-5 min-w-5 justify-center px-1.5 text-[10px] font-mono font-bold group-data-[collapsible=icon]:hidden",
               active

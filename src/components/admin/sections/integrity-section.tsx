@@ -391,7 +391,7 @@ export function IntegritySection({ admin }: IntegritySectionProps) {
               <AlertTriangle className="size-3.5" />
               2. Incident Audit Log ({events.length})
               {openCount > 0 && (
-                <span className="ml-1 rounded-full bg-amber-500 px-1.5 py-0.2 text-[10px] font-bold text-white">
+                <span className="ml-1 rounded-full bg-amber-500 px-1.5 py-0.2 text-[10px] font-bold text-slate-950">
                   {openCount}
                 </span>
               )}
@@ -642,7 +642,7 @@ export function IntegritySection({ admin }: IntegritySectionProps) {
                 {openCount > 0 && (
                   <Button
                     size="sm"
-                    className="h-8 text-xs font-bold bg-amber-500 hover:bg-amber-600 text-white rounded-xl shadow-2xs cursor-pointer"
+                    className="h-8 text-xs font-bold bg-amber-500 hover:bg-amber-600 text-slate-950 rounded-xl shadow-2xs cursor-pointer"
                     onClick={() => {
                       resolveAll();
                       toast.success(`Confirmed all ${openCount} open anti-cheat violations.`);

@@ -30,6 +30,8 @@ export const duplicateThemeSchema = z.object({
 
 export const slugRefSchema = z.object({ slug: slugSchema });
 export const enableThemeSchema = z.object({ slug: slugSchema, enabled: z.boolean() });
+export const offerThemeSchema = z.object({ slug: slugSchema, offered: z.boolean() });
+export const scheduleOverrideSchema = z.object({ scheduleOverrides: z.boolean() });
 
 const ruleSchema = z.object({
   recurrence: z.enum(RECURRENCES),

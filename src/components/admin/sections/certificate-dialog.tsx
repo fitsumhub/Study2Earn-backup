@@ -22,10 +22,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import type {
-  CertificateCategory,
-  CertificateTier,
-} from "@/lib/certificate-data";
+import type { CertificateCategory, CertificateTier } from "@/lib/certificate-data";
 import type { ManagedCertificate } from "@/lib/certificate-store";
 
 const TIERS: CertificateTier[] = [
@@ -121,7 +118,9 @@ export function CertificateDialog({
       setTarget("50");
       setUnit("Questions");
       setReqLabel("50+ Exam Questions Solved");
-      setCitation("Conferred in distinguished recognition of academic dedication and curriculum study on Study2Earn.");
+      setCitation(
+        "Conferred in distinguished recognition of academic dedication and curriculum study on Study2Earn.",
+      );
       setSealText("ACADEMIC MERIT · SCHOLAR SEAL");
       setSig1Name("Dr. Worku Alemayehu");
       setSig1Title("Directorate of Higher Education Standards");
@@ -212,9 +211,7 @@ export function CertificateDialog({
                 <span
                   className={cn(
                     "rounded-full px-2 py-0.5 text-[10px] font-bold uppercase",
-                    active
-                      ? "bg-emerald-100 text-emerald-800"
-                      : "bg-slate-200 text-slate-600",
+                    active ? "bg-emerald-100 text-emerald-800" : "bg-slate-200 text-slate-600",
                   )}
                 >
                   {active ? "Live / Issuing" : "Paused"}
@@ -224,11 +221,7 @@ export function CertificateDialog({
                 When enabled, students can see and claim this credential on /rewards.
               </p>
             </div>
-            <Switch
-              id="cert-active"
-              checked={active}
-              onCheckedChange={setActive}
-            />
+            <Switch id="cert-active" checked={active} onCheckedChange={setActive} />
           </div>
 
           {/* Title & Subtitle */}
@@ -281,10 +274,7 @@ export function CertificateDialog({
 
             <div className="space-y-1">
               <Label className="text-xs font-semibold">Category Domain</Label>
-              <Select
-                value={category}
-                onValueChange={(v) => setCategory(v as CertificateCategory)}
-              >
+              <Select value={category} onValueChange={(v) => setCategory(v as CertificateCategory)}>
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
@@ -437,11 +427,7 @@ export function CertificateDialog({
           </div>
 
           <DialogFooter className="pt-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-            >
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
             <Button type="submit" className="bg-brand-navy font-bold">

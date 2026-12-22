@@ -1,0 +1,321 @@
+/**
+ * "Save changes" for admin-managed sections. This browser's stored data is the draft; the server
+ * holds what everyone else sees. Visitors take the published copy. An admin's unsaved edits are
+ * never overwritten until they are saved or discarded.
+ */
+import { useSyncExternalStore } from "react";
+
+import { getPublishedFn, publishFn, saveSharedFileFn } from "@/lib/api/published.functions";
+import { unwrap } from "@/lib/api/client";
+import { untouchedAdminData } from "@/lib/admin-store";
+import { CERTIFICATE_TEMPLATES } from "@/lib/certificate-data";
+import { mediaReady, resolveMediaUrl } from "@/lib/media-store";
+import { sniffExtension, type LibraryFormat } from "@/lib/library-upload";
+import { PUBLISH_SLICES, type SliceId } from "@/lib/publish-keys";
+
+type Slice = (typeof PUBLISH_SLICES)[number];
+type Synced = Record<string, { hash: string; revision: number }>;
+
+const SYNC_KEY = "study2earn-published-sync";
+/** Set once this browser has been used to administer: its edits are never silently replaced. */
+const EDITOR_KEY = "study2earn-editor";
+export const markEditorBrowser = () => localStorage.setItem(EDITOR_KEY, "1");
+const EVENTS = [
+  "admin-data-change",
+  "library-change",
+  "rewards-control-change",
+  "referral-control-change",
+  "referral-change",
+  "storage",
+];
+/** Ad view and click counts move on their own; they are not edits. */
+const COUNTERS = ["impressions", "clicks", "daily"] as const;
+
+let remote: Record<string, { value: string; revision: number }> = {};
+
+const readJson = <T>(key: string, fallback: T): T => {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+};
+
+/** The section as it would be published, or null when this browser has nothing stored for it. */
+function read(slice: Slice): string | null {
+  const raw = localStorage.getItem(slice.key);
+  if (raw === null) return null;
+  if ("field" in slice) {
+    const all = readJson<Record<string, unknown>>(slice.key, {});
+    return slice.field in all ? JSON.stringify(all[slice.field]) : null;
+  }
+  if (slice.id === "ads") {
+    const ads = readJson<Record<string, unknown>[]>(slice.key, []);
+    return JSON.stringify(
+      ads.map((ad) => {
+        const copy = { ...ad };
+        for (const k of COUNTERS) delete copy[k];
+        return copy;
+      }),
+    );
+  }
+  return raw;
+}
+
+function write(slice: Slice, value: string) {
+  if ("field" in slice) {
+    const all = readJson<Record<string, unknown>>(slice.key, {});
+    all[slice.field] = JSON.parse(value);
+    localStorage.setItem(slice.key, JSON.stringify(all));
+    return;
+  }
+  if (slice.id === "ads") {
+    const mine = new Map(readJson<Record<string, unknown>[]>(slice.key, []).map((a) => [a.id, a]));
+    const next = (JSON.parse(value) as Record<string, unknown>[]).map((ad) => ({
+      ...ad,
+      impressions: mine.get(ad.id)?.impressions ?? 0,
+      clicks: mine.get(ad.id)?.clicks ?? 0,
+      daily: mine.get(ad.id)?.daily,
+    }));
+    localStorage.setItem(slice.key, JSON.stringify(next));
+    return;
+  }
+  localStorage.setItem(slice.key, value);
+}
+
+function hash(raw: string) {
+  // Exam attempt counts move on their own; they are not edits.
+  const value = raw.replace(/"attempts":\d+/g, "");
+  let h = 5381;
+  for (let i = 0; i < value.length; i++) h = ((h << 5) + h + value.charCodeAt(i)) | 0;
+  return `${value.length}:${h}`;
+}
+
+/** Tell the open screens that stored data changed underneath them. */
+function announce() {
+  for (const name of [
+    ...EVENTS,
+    "category-change",
+    "ad-change",
+    "integrity-change",
+    "leaderboard-prizes-change",
+    "referral-tiers-change",
+    "coming-soon-change",
+    "frames-change",
+    "frames-catalog-change",
+  ])
+    window.dispatchEvent(new Event(name));
+}
+
+/** Load what is published. `keepDrafts` protects an admin's unsaved edits. */
+export async function pull(admin: boolean) {
+  const keepDrafts = admin || localStorage.getItem(EDITOR_KEY) === "1";
+  remote = await unwrap(getPublishedFn());
+  const synced = readJson<Synced>(SYNC_KEY, {});
+  let touched = false;
+  for (const slice of PUBLISH_SLICES) {
+    const server = remote[slice.id];
+    if (!server) continue;
+    const known = synced[slice.id];
+    if (known?.revision === server.revision) continue;
+    const local = read(slice);
+    // Differs from what this browser last took or saved, or was never published from here.
+    const edited = local !== null && (known ? hash(local) !== known.hash : local !== server.value);
+    if (keepDrafts && edited) continue;
+    write(slice, server.value);
+    synced[slice.id] = { hash: hash(read(slice) ?? server.value), revision: server.revision };
+    touched = true;
+  }
+  localStorage.setItem(SYNC_KEY, JSON.stringify(synced));
+  if (touched) announce();
+  refresh();
+}
+
+// ── Unsaved state ───────────────────────────────────────────────────────────
+
+let changed: SliceId[] = [];
+let saving = false;
+let snapshot = { changed, saving };
+const listeners = new Set<() => void>();
+
+const emit = () => {
+  snapshot = { changed, saving };
+  listeners.forEach((l) => l());
+};
+
+let builtIn: Map<SliceId, string> | null = null;
+/** Never-published sections that still hold the app's own defaults are not changes. */
+function isBuiltIn(slice: Slice, value: string) {
+  // The certificate list is written to storage the first time it is read. Its version number
+  // travels with it, so visitors don't re-migrate (and lose) a published, edited list.
+  if (slice.id === "certificates" || slice.id === "certificates-version") {
+    const list = localStorage.getItem("study2earn-certificates-catalog");
+    return list === JSON.stringify(CERTIFICATE_TEMPLATES.map((c) => ({ ...c, active: true })));
+  }
+  if (!("field" in slice)) return false;
+  if (!builtIn) {
+    const data = untouchedAdminData() as unknown as Record<string, unknown>;
+    builtIn = new Map(
+      PUBLISH_SLICES.flatMap((s) =>
+        "field" in s ? [[s.id, hash(JSON.stringify(data[s.field]))] as const] : [],
+      ),
+    );
+  }
+  return builtIn.get(slice.id) === hash(value);
+}
+
+export function refresh() {
+  const synced = readJson<Synced>(SYNC_KEY, {});
+  const next = PUBLISH_SLICES.filter((slice) => {
+    const local = read(slice);
+    if (local === null) return false;
+    const known = synced[slice.id];
+    return known ? hash(local) !== known.hash : !isBuiltIn(slice, local);
+  }).map((s) => s.id);
+  if (next.join() === changed.join()) return;
+  changed = next;
+  emit();
+}
+
+export const usePublishState = () =>
+  useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => snapshot,
+    () => snapshot,
+  );
+
+/** True when every changed section already has a published copy to go back to. */
+export const canDiscard = () => changed.length > 0 && changed.every((id) => !!remote[id]);
+
+export function discard() {
+  const synced = readJson<Synced>(SYNC_KEY, {});
+  for (const slice of PUBLISH_SLICES) {
+    const server = remote[slice.id];
+    if (!server || !changed.includes(slice.id)) continue;
+    write(slice, server.value);
+    synced[slice.id] = { hash: hash(read(slice) ?? server.value), revision: server.revision };
+  }
+  localStorage.setItem(SYNC_KEY, JSON.stringify(synced));
+  announce();
+  refresh();
+}
+
+// ── Files held only in this browser ─────────────────────────────────────────
+
+const FORMAT_OF_PREFIX: Record<string, LibraryFormat> = {
+  pdf: "pdf",
+  ppt: "ppt",
+  doc: "doc",
+  epub: "epub",
+  xls: "sheet",
+  txt: "text",
+  pic: "image",
+  img: "image",
+  aud: "audio",
+  vid: "video",
+};
+
+function formatOfMime(mime: string): LibraryFormat {
+  if (mime.startsWith("image/")) return "image";
+  if (mime.startsWith("audio/")) return "audio";
+  if (mime.startsWith("video/")) return "video";
+  if (mime.startsWith("text/")) return "text";
+  if (/sheet|excel/.test(mime)) return "sheet";
+  if (/presentation|powerpoint/.test(mime)) return "ppt";
+  if (/word/.test(mime)) return "doc";
+  if (mime.includes("epub")) return "epub";
+  return "pdf";
+}
+
+async function upload(pointer: string, done: Map<string, string>): Promise<string> {
+  const known = done.get(pointer);
+  if (known) return known;
+  const dataUrl = pointer.startsWith("data:") ? pointer : resolveMediaUrl(pointer);
+  if (!dataUrl?.startsWith("data:"))
+    throw new Error(
+      "A file in your changes is missing from this browser. Upload it again, then save.",
+    );
+  const base64 = dataUrl.slice(dataUrl.indexOf(",") + 1);
+  const head = Uint8Array.from(atob(base64.slice(0, 64)), (c) => c.charCodeAt(0));
+  const prefix = /^local:([a-z]+)-/.exec(pointer)?.[1];
+  const mime = dataUrl.slice(5, dataUrl.indexOf(";"));
+  const format = (prefix && FORMAT_OF_PREFIX[prefix]) || formatOfMime(mime);
+  const ext = sniffExtension(format, head, mime);
+  const { url } = await unwrap(saveSharedFileFn({ data: { ext, base64 } }));
+  done.set(pointer, url);
+  return url;
+}
+
+/** Upload every browser-only file a value points to and return the value with real addresses. */
+async function shareFiles(value: unknown, done: Map<string, string>): Promise<unknown> {
+  if (typeof value === "string") {
+    const local = /^local:(?!job-)[a-z]+-/.test(value);
+    const inline = value.length > 20_000 && /^data:[\w.+/-]+;base64,/.test(value);
+    return local || inline ? upload(value, done) : value;
+  }
+  if (Array.isArray(value)) {
+    const out = [];
+    for (const v of value) out.push(await shareFiles(v, done));
+    return out;
+  }
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) out[k] = await shareFiles(v, done);
+    return out;
+  }
+  return value;
+}
+
+/** Publish every changed section. Throws with a readable message when it can't. */
+export async function saveChanges() {
+  if (saving || !changed.length) return;
+  saving = true;
+  emit();
+  try {
+    await mediaReady;
+    const synced = readJson<Synced>(SYNC_KEY, {});
+    const files = new Map<string, string>();
+    const changes: { id: SliceId; value: string; baseRevision: number }[] = [];
+    for (const slice of PUBLISH_SLICES) {
+      if (!changed.includes(slice.id)) continue;
+      const local = read(slice);
+      if (local === null) continue;
+      let value = local;
+      if (local.includes("local:") || local.includes("data:")) {
+        value = JSON.stringify(await shareFiles(JSON.parse(local), files));
+        if (value !== local) write(slice, value);
+      }
+      changes.push({
+        id: slice.id,
+        value,
+        // Never taken from the server: the first save is refused so nothing is replaced unseen.
+        baseRevision: synced[slice.id]?.revision ?? 0,
+      });
+    }
+    try {
+      const revisions = await unwrap(publishFn({ data: { changes } }));
+      for (const c of changes) {
+        remote[c.id] = { value: c.value, revision: revisions[c.id] };
+        synced[c.id] = { hash: hash(c.value), revision: revisions[c.id] };
+      }
+      localStorage.setItem(SYNC_KEY, JSON.stringify(synced));
+      announce();
+    } catch (e) {
+      // After a clash, remember the newer version so a second save replaces it on purpose.
+      remote = await unwrap(getPublishedFn());
+      for (const c of changes)
+        if (remote[c.id] && synced[c.id]) synced[c.id].revision = remote[c.id].revision;
+        else if (remote[c.id]) synced[c.id] = { hash: "", revision: remote[c.id].revision };
+      localStorage.setItem(SYNC_KEY, JSON.stringify(synced));
+      throw e;
+    }
+  } finally {
+    saving = false;
+    refresh();
+    emit();
+  }
+}

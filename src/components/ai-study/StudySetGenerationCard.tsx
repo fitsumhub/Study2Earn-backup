@@ -1,11 +1,4 @@
-import {
-  CheckCircle2,
-  FileText,
-  Loader2,
-  ShieldCheck,
-  Sparkles,
-  Zap,
-} from "lucide-react";
+import { CheckCircle2, FileText, Loader2, ShieldCheck, Sparkles, Zap } from "lucide-react";
 import { useMemo } from "react";
 import { cn } from "@/lib/utils";
 
@@ -104,7 +97,10 @@ export function StudySetGenerationCard({
               strokeLinejoin="round"
               className="size-8 text-amber-300 drop-shadow-sm"
             >
-              <path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.636 5.636l2.122 2.122m8.485 8.485l2.122 2.122M5.636 18.364l2.122-2.122m8.485-8.485l2.122-2.122" opacity="0.3" />
+              <path
+                d="M12 3v3m0 12v3M3 12h3m12 0h3M5.636 5.636l2.122 2.122m8.485 8.485l2.122 2.122M5.636 18.364l2.122-2.122m8.485-8.485l2.122-2.122"
+                opacity="0.3"
+              />
               <path
                 d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4L12 2z"
                 fill="url(#sparkle-grad)"
@@ -112,7 +108,14 @@ export function StudySetGenerationCard({
                 strokeWidth="1.2"
               />
               <defs>
-                <linearGradient id="sparkle-grad" x1="3" y1="2" x2="21" y2="20" gradientUnits="userSpaceOnUse">
+                <linearGradient
+                  id="sparkle-grad"
+                  x1="3"
+                  y1="2"
+                  x2="21"
+                  y2="20"
+                  gradientUnits="userSpaceOnUse"
+                >
                   <stop stopColor="#FDE047" />
                   <stop offset="0.5" stopColor="#C084FC" />
                   <stop offset="1" stopColor="#38BDF8" />
@@ -177,12 +180,10 @@ export function StudySetGenerationCard({
               key={stage.id}
               className={cn(
                 "flex items-center justify-between gap-3 rounded-xl border p-3 text-xs font-medium transition-all duration-300",
-                isDone &&
-                  "border-emerald-500/30 bg-emerald-950/20 text-emerald-300 shadow-xs",
+                isDone && "border-emerald-500/30 bg-emerald-950/20 text-emerald-300 shadow-xs",
                 isCurrent &&
                   "border-cyan-500/40 bg-cyan-950/25 text-cyan-200 shadow-sm shadow-cyan-950/40 ring-1 ring-cyan-500/20",
-                isQueued &&
-                  "border-slate-800/60 bg-slate-900/20 text-slate-500 opacity-60",
+                isQueued && "border-slate-800/60 bg-slate-900/20 text-slate-500 opacity-60",
               )}
             >
               <div className="flex items-center gap-2.5 min-w-0">
@@ -200,9 +201,7 @@ export function StudySetGenerationCard({
 
               <div className="shrink-0 text-right">
                 {isDone ? (
-                  <span className="text-[11px] font-bold text-emerald-400">
-                    ✓ Done
-                  </span>
+                  <span className="text-[11px] font-bold text-emerald-400">✓ Done</span>
                 ) : isCurrent ? (
                   <span className="text-[11px] font-semibold text-cyan-400 animate-pulse">
                     Processing...

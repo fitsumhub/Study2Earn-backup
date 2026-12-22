@@ -107,7 +107,8 @@ export const INGESTION_HUBS: Array<{
     shortLabel: "Mic",
     label: "Live Lecture Studio",
     tag: "Browser Mic • Auto-Transcribe",
-    description: "Record university lectures directly in class and convert spoken explanations into structured flashcards & notes.",
+    description:
+      "Record university lectures directly in class and convert spoken explanations into structured flashcards & notes.",
     cta: "Launch Live Audio Recorder",
     icon: Mic,
     iconColor: "text-rose-300",
@@ -119,7 +120,8 @@ export const INGESTION_HUBS: Array<{
     shortLabel: "YouTube",
     label: "YouTube & Video URL",
     tag: "Lecture Video • Web Articles",
-    description: "Import any lecture recording or educational URL to generate timed MCQs, summaries, and key concepts.",
+    description:
+      "Import any lecture recording or educational URL to generate timed MCQs, summaries, and key concepts.",
     cta: "Import Video / Web URL",
     icon: Youtube,
     iconColor: "text-red-300",
@@ -131,7 +133,8 @@ export const INGESTION_HUBS: Array<{
     shortLabel: "Paste",
     label: "Syllabus & Text Paste",
     tag: "Telegram Notes • Outlines",
-    description: "Paste raw syllabus chapters, professor outlines, or exam review notes for instant multi-modal pack synthesis.",
+    description:
+      "Paste raw syllabus chapters, professor outlines, or exam review notes for instant multi-modal pack synthesis.",
     cta: "Open Text Paste Studio",
     icon: Sparkles,
     iconColor: "text-amber-300",
@@ -143,12 +146,12 @@ export const INGESTION_HUBS: Array<{
     shortLabel: "MoE",
     label: "MoE Curriculum Library",
     tag: "Ethiopian Textbooks • Exit Prep",
-    description: "Load pre-indexed official Ministry of Education university textbooks and calibrated question banks.",
+    description: "Load course textbooks from the Library and the chapter practice question banks.",
     cta: "Browse MoE Textbooks",
     icon: BookOpen,
     iconColor: "text-emerald-300",
     accentGradient: "from-emerald-500 to-teal-500",
-    badge: "Official MoE",
+    badge: "Course books",
   },
 ];
 
@@ -226,7 +229,9 @@ export function AIStudyHeader({
   const totalFlashcards = activeSets.reduce((acc, s) => acc + s.flashcards.length, 0);
   const avgMastery =
     activeSets.length > 0
-      ? Math.round(activeSets.reduce((acc, s) => acc + s.progress.overallPct, 0) / activeSets.length)
+      ? Math.round(
+          activeSets.reduce((acc, s) => acc + s.progress.overallPct, 0) / activeSets.length,
+        )
       : 0;
   const streakDays = stats.studyStreakDays || 3;
 
@@ -400,7 +405,9 @@ export function AIStudyHeader({
                   <Sparkles className="size-3.5 text-sky-500 dark:text-amber-300" />
                   <span>🇪🇹 MoE Freshman &amp; Exit Exam AI Studio</span>
                   <span className="h-1 w-1 rounded-full bg-sky-400 dark:bg-cyan-400" />
-                  <span className="text-emerald-600 dark:text-emerald-300 font-mono text-[11px]">{providerLabel} Engine</span>
+                  <span className="text-emerald-600 dark:text-emerald-300 font-mono text-[11px]">
+                    {providerLabel} Engine
+                  </span>
                 </div>
 
                 <div>
@@ -412,9 +419,18 @@ export function AIStudyHeader({
                   </h1>
                   <p className="mt-3 max-w-xl text-slate-600 dark:text-slate-300 text-sm sm:text-[15px] leading-relaxed">
                     Convert PDFs, PowerPoint slides, classroom recordings, or YouTube lectures into{" "}
-                    <span className="text-slate-900 dark:text-white font-semibold">3D spaced-recall flashcards</span>,{" "}
-                    <span className="text-sky-700 dark:text-sky-300 font-semibold">exit-exam quizzes</span>, and{" "}
-                    <span className="text-emerald-600 dark:text-emerald-300 font-semibold">2-host audio briefings</span>.
+                    <span className="text-slate-900 dark:text-white font-semibold">
+                      3D spaced-recall flashcards
+                    </span>
+                    ,{" "}
+                    <span className="text-sky-700 dark:text-sky-300 font-semibold">
+                      exit-exam quizzes
+                    </span>
+                    , and{" "}
+                    <span className="text-emerald-600 dark:text-emerald-300 font-semibold">
+                      2-host audio briefings
+                    </span>
+                    .
                   </p>
                 </div>
 
@@ -529,7 +545,12 @@ export function AIStudyHeader({
                           )}
                           title={hub.label}
                         >
-                          <Icon className={cn("size-3.5", isActive ? "text-sky-600 dark:text-sky-300" : "text-slate-400")} />
+                          <Icon
+                            className={cn(
+                              "size-3.5",
+                              isActive ? "text-sky-600 dark:text-sky-300" : "text-slate-400",
+                            )}
+                          />
                           <span className="truncate max-w-full">{hub.shortLabel}</span>
                         </button>
                       );
@@ -556,10 +577,13 @@ export function AIStudyHeader({
                         </div>
 
                         <h3 className="text-sm font-bold text-slate-900 dark:text-white group-hover:text-sky-600 dark:group-hover:text-cyan-300 transition-colors">
-                          {isDraggingOver ? "Drop Files to Generate!" : "Drop Lecture Files or Browse"}
+                          {isDraggingOver
+                            ? "Drop Files to Generate!"
+                            : "Drop Lecture Files or Browse"}
                         </h3>
                         <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 max-w-xs leading-relaxed">
-                          Instant extraction from PDF, PowerPoint slides, Word notes, or page photos.
+                          Instant extraction from PDF, PowerPoint slides, Word notes, or page
+                          photos.
                         </p>
 
                         <div className="mt-3.5 flex items-center gap-2">
@@ -580,10 +604,18 @@ export function AIStudyHeader({
                         </div>
 
                         <div className="mt-3.5 flex flex-wrap items-center justify-center gap-1.5 text-[10px] font-mono text-slate-500 dark:text-slate-400">
-                          <span className="rounded bg-white dark:bg-white/8 border border-sky-100 dark:border-transparent px-1.5 py-0.5 text-slate-600 dark:text-slate-300">.PDF</span>
-                          <span className="rounded bg-white dark:bg-white/8 border border-sky-100 dark:border-transparent px-1.5 py-0.5 text-slate-600 dark:text-slate-300">.PPTX</span>
-                          <span className="rounded bg-white dark:bg-white/8 border border-sky-100 dark:border-transparent px-1.5 py-0.5 text-slate-600 dark:text-slate-300">.DOCX</span>
-                          <span className="rounded bg-white dark:bg-white/8 border border-sky-100 dark:border-transparent px-1.5 py-0.5 text-slate-600 dark:text-slate-300">.JPG/PNG</span>
+                          <span className="rounded bg-white dark:bg-white/8 border border-sky-100 dark:border-transparent px-1.5 py-0.5 text-slate-600 dark:text-slate-300">
+                            .PDF
+                          </span>
+                          <span className="rounded bg-white dark:bg-white/8 border border-sky-100 dark:border-transparent px-1.5 py-0.5 text-slate-600 dark:text-slate-300">
+                            .PPTX
+                          </span>
+                          <span className="rounded bg-white dark:bg-white/8 border border-sky-100 dark:border-transparent px-1.5 py-0.5 text-slate-600 dark:text-slate-300">
+                            .DOCX
+                          </span>
+                          <span className="rounded bg-white dark:bg-white/8 border border-sky-100 dark:border-transparent px-1.5 py-0.5 text-slate-600 dark:text-slate-300">
+                            .JPG/PNG
+                          </span>
                         </div>
                       </div>
                     ) : (
@@ -649,10 +681,7 @@ export function AIStudyHeader({
       )}
 
       {/* AI Provider Settings Modal */}
-      <AiProviderSettingsModal
-        isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
-      />
+      <AiProviderSettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
     </div>
   );
 }

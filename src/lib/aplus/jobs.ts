@@ -247,7 +247,8 @@ export function hydrateJobsFromServer(
         flashcards: "pending",
         exam: "pending",
       },
-      stages: (sj.stages as Partial<Record<PipelineStageId, PipelineStageState>>) ?? defaultStageMap(),
+      stages:
+        (sj.stages as Partial<Record<PipelineStageId, PipelineStageState>>) ?? defaultStageMap(),
       documentId: sj.documentId,
       textRef: local?.textRef ?? "",
       resultsRef: local?.resultsRef ?? null,
@@ -263,13 +264,16 @@ export function hydrateJobsFromServer(
 }
 
 /** Seed a server-restored job's text + results blobs locally when resuming on another session/browser. */
-export function restoreJobBlobs(jobId: string, text: string, results?: Record<string, ChunkResult>) {
+export function restoreJobBlobs(
+  jobId: string,
+  text: string,
+  results?: Record<string, ChunkResult>,
+) {
   const j = getJob(jobId);
   if (!j) return;
   const textRef = j.textRef || putBlob(text, null, "job");
-  const resultsRef = results && Object.keys(results).length
-    ? putBlob(results, j.resultsRef, "job")
-    : j.resultsRef;
+  const resultsRef =
+    results && Object.keys(results).length ? putBlob(results, j.resultsRef, "job") : j.resultsRef;
   patchJob(jobId, { textRef, resultsRef });
 }
 

@@ -1271,10 +1271,10 @@ function RewardsContent() {
                           )}
                         </div>
                         <h4 className="font-serif text-lg sm:text-xl font-bold text-slate-900 dark:text-white pt-1">
-                          Official MoE Study &amp; Exam Credentials
+                          Study &amp; Exam Certificates
                         </h4>
                         <p className="text-xs text-slate-600 dark:text-slate-300 max-w-xl">
-                          Unlock verified seals and claim up to{" "}
+                          Unlock certificates and claim up to{" "}
                           <strong className="text-sky-700 dark:text-sky-300">
                             +{unclaimedCertXp.toLocaleString()} XP
                           </strong>{" "}
@@ -1889,7 +1889,7 @@ function RewardsContent() {
                   <AlertDialogFooter>
                     <AlertDialogCancel>Cancel</AlertDialogCancel>
                     <AlertDialogAction
-                      className="bg-brand-gold hover:brightness-110"
+                      className="bg-brand-gold text-[color:var(--accent-foreground,#0f172a)] font-semibold hover:brightness-110"
                       onClick={confirmSpend}
                     >
                       Confirm redemption
@@ -2153,7 +2153,7 @@ function VIPThemesSelector({
           </Button>
           {isOwned ? (
             <Button
-              className="bg-brand-navy hover:bg-brand-navy/90"
+              className="bg-brand-navy text-white hover:bg-brand-navy/90"
               disabled={isEquipped}
               onClick={() => onEquip(selected, selectedTheme.label)}
             >
@@ -2161,7 +2161,7 @@ function VIPThemesSelector({
             </Button>
           ) : (
             <Button
-              className="bg-brand-gold hover:brightness-110"
+              className="bg-brand-gold text-[color:var(--accent-foreground,#0f172a)] font-semibold hover:brightness-110"
               disabled={!canAfford}
               onClick={() => onUnlock(selected, selectedTheme.label)}
             >

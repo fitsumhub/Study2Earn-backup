@@ -1,6 +1,7 @@
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   AlertCircle,
+  ArrowDown,
   ArrowLeft,
   ArrowRight,
   BadgeCheck,
@@ -9,115 +10,50 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
-  Flame,
   FlaskConical,
   Gift,
   Globe,
   GraduationCap,
+  HelpCircle,
   KeyRound,
   Landmark,
   Loader2,
   Lock,
   Mail,
   Moon,
-  Shield,
-  ShieldCheck,
   Sparkles,
   Sun,
   User,
   Zap,
 } from "lucide-react";
-import React, { useEffect, useState, type CSSProperties } from "react";
+import React, { useEffect, useRef, useState, type CSSProperties } from "react";
 import { toast } from "sonner";
 
-import ethiopianLibraryImg from "@/assets/ethiopian-campus-library.jpg";
-import { BankLogo } from "@/components/bank-logo";
-import { useAnimatedNumber, useFluidSurface } from "@/components/dashboard/use-fluid-surface";
-import { ProfileFrameAvatar } from "@/components/frames/ProfileFrameAvatar";
+import loginCampusBg from "@/assets/login-campus-bg.jpg";
+import { HowPayoutsModal } from "@/components/auth/HowPayoutsModal";
+import { SignInHero } from "@/components/auth/sign-in-hero";
+import { LandingPage } from "@/components/landing/LandingPage";
 import { GoogleAuthModal, type GoogleAccountInfo } from "@/components/google-auth-modal";
 import { GoogleLogo } from "@/components/google-logo";
-import { UsdtLogo } from "@/components/usdt-logo";
+import { formatLoginText, getLoginCopy } from "@/content/loginI18n";
 import { useAuth } from "@/hooks/use-auth";
+import { useLang } from "@/hooks/use-lang";
 import { useReferralControl } from "@/hooks/use-referral-control";
+import { useRewardsControl } from "@/hooks/use-rewards-control";
 import { useTheme } from "@/hooks/use-theme";
 import { forgotPasswordFn } from "@/lib/api/auth.functions";
 import { errorMessage, unwrap } from "@/lib/api/client";
 import type { StudyTrack } from "@/lib/auth-data";
 import { getRedirectContext } from "@/lib/auth-redirect";
 import { getRememberedEmail, setRememberedEmail } from "@/lib/auth-store";
-import { ethiopianBanks, getBankById } from "@/lib/ethiopian-banks";
+import { getEthiopianYear } from "@/lib/ethiopian-calendar";
 import { leaderboard } from "@/lib/mock-data";
 import { linkServerLogin } from "@/lib/platform/legacy-bridge";
 import { cn } from "@/lib/utils";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-const AUTH_PAYOUT_FEED = [
-  {
-    bankId: "cbe",
-    destination: "CBE Account",
-    amount: "250 ETB",
-    student: "Abebe B. · AAU",
-    time: "Just now",
-  },
-  {
-    bankId: "telebirr",
-    destination: "Telebirr Instant",
-    amount: "480 ETB",
-    student: "Selamawit T. · ASTU",
-    time: "1m ago",
-  },
-  {
-    bankId: "awash",
-    destination: "Awash Bank",
-    amount: "350 ETB",
-    student: "Kidus Y. · Jimma",
-    time: "3m ago",
-  },
-  {
-    bankId: "dashen",
-    destination: "Dashen Bank",
-    amount: "600 ETB",
-    student: "Bethlehem H. · BDU",
-    time: "5m ago",
-  },
-  {
-    bankId: "usdt",
-    destination: "Binance USDT",
-    amount: "15 USDT",
-    student: "Dawit M. · Hawassa",
-    time: "7m ago",
-  },
-] as const;
-
-const CAMPUS_PULSE_FEED = [
-  {
-    student: "Kidus Y.",
-    uni: "Addis Ababa University",
-    detail: "Scored 92% on Phys 1011 Mock",
-    badge: "+185 XP",
-  },
-  {
-    student: "Bethlehem H.",
-    uni: "ASTU Adama",
-    detail: "Withdrew 575 ETB via Awash (0% Fee)",
-    badge: "575 ETB Paid",
-  },
-  {
-    student: "Hanna D.",
-    uni: "Bahir Dar University",
-    detail: "Finished MoE Biology Ch. 4",
-    badge: "+200 XP",
-  },
-  {
-    student: "Selamawit T.",
-    uni: "AAU 4 Kilo",
-    detail: "14-Day Exit Exam Study Streak",
-    badge: "+250 XP",
-  },
-] as const;
-
-const BANK_STRIP = ethiopianBanks.slice(0, 6);
+// Vite / TanStack Start equivalent of NODE_ENV !== "production" || NEXT_PUBLIC_ENABLE_DEMO === "true"
+const ENABLE_DEMO = import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEMO === "true";
 
 const ETHIOPIAN_UNIVERSITIES = [
   "Addis Ababa University (AAU)",
@@ -152,11 +88,14 @@ const ETHIOPIAN_UNIVERSITIES = [
 
 function BrandCrest({ compact = false }: { compact?: boolean }) {
   return (
-    <Link to="/" className="group inline-flex items-center gap-2.5 focus:outline-none">
+    <Link
+      to="/"
+      className="group inline-flex min-h-11 items-center gap-2 rounded-xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:gap-2.5"
+    >
       <div
         className={cn(
           "relative grid shrink-0 place-items-center overflow-hidden rounded-xl bg-gradient-to-br from-sky-500 to-blue-600 font-serif font-bold text-white shadow-md shadow-sky-500/30 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105 group-hover:-rotate-3",
-          compact ? "size-8 text-base" : "size-9.5 text-lg",
+          compact ? "size-8 text-base" : "size-8.5 text-base sm:size-9.5 sm:text-lg",
         )}
       >
         <span aria-hidden="true" className="s2e-nav-sheen pointer-events-none absolute inset-0" />
@@ -166,261 +105,16 @@ function BrandCrest({ compact = false }: { compact?: boolean }) {
         <span
           className={cn(
             "block font-serif font-bold tracking-tight text-slate-900 dark:text-white leading-none transition-colors group-hover:text-sky-600 dark:group-hover:text-sky-300",
-            compact ? "text-base" : "text-xl",
+            compact ? "text-base" : "text-[15px] sm:text-xl",
           )}
         >
           Study<span className="text-brand-gold">2</span>Earn
         </span>
-        <span className="mt-0.5 block text-[9.5px] font-bold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+        <span className="mt-0.5 hidden text-[9.5px] font-bold uppercase tracking-[0.14em] text-slate-600 sm:block dark:text-slate-300">
           Ethiopia · MoE Exit Prep
         </span>
       </div>
     </Link>
-  );
-}
-
-/**
- * 2029 Spatial Hero Deck synced with Study2Earn's homepage product showcase & liquid-glass motion.
- * Combines 3D damped tilt (`useFluidSurface`), orbiting scholar + accuracy satellites, framed Ethiopian
- * university library visual, rotating CBE/Telebirr/Awash/Dashen/USDT live payouts, and bank rail strip.
- */
-function SpatialHeroShowcase({
-  payoutIndex,
-  onSelectPayout,
-}: {
-  payoutIndex: number;
-  onSelectPayout: (idx: number) => void;
-}) {
-  const { ref, surfaceHandlers } = useFluidSurface<HTMLDivElement>({
-    maxTilt: 3.4,
-    damping: 10,
-  });
-  const animatedXp = useAnimatedNumber(1240, 860);
-  const animatedEtb = useAnimatedNumber(155, 860);
-  const activePayout = AUTH_PAYOUT_FEED[payoutIndex];
-  const activeBank = activePayout.bankId === "usdt" ? undefined : getBankById(activePayout.bankId);
-
-  return (
-    <div
-      className="s2e-fluid-enter relative space-y-4"
-      style={{ "--s2e-stagger": 2 } as CSSProperties}
-    >
-      {/* Interactive 3D Showcase Frame */}
-      <div className="s2e-fluid-stage relative">
-        {/* Ambient multi-spectrum illumination halo behind 3D deck */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -inset-4 rounded-[32px] bg-gradient-to-tr from-brand-gold/20 via-sky-500/18 to-emerald-500/20 blur-2xl opacity-75 dark:opacity-50"
-        />
-
-        {/* Floating Top-Left Satellite Pill: Live Scholar XP */}
-        <div className="s2e-auth-float-a pointer-events-none absolute -left-3 -top-4 z-30 hidden xl:flex items-center gap-2.5 rounded-2xl border border-white/95 bg-white/92 px-3 py-2 shadow-[0_14px_32px_-8px_rgba(15,23,42,0.18)] backdrop-blur-xl ring-1 ring-slate-900/5 dark:border-slate-700/90 dark:bg-slate-900/92 dark:ring-white/10">
-          <ProfileFrameAvatar initials="AB" frameId="exam-master" size="xs" equipped />
-          <div className="leading-tight">
-            <p className="text-[11px] font-bold text-slate-900 dark:text-white">Abebe B. · AAU</p>
-            <p className="font-mono text-[10.5px] font-extrabold text-amber-600 dark:text-amber-400 tabular-nums">
-              {animatedXp.toLocaleString()} XP{" "}
-              <span className="text-slate-400 font-normal">≈ {animatedEtb} ETB</span>
-            </p>
-          </div>
-        </div>
-
-        {/* Floating Top-Right Satellite Pill: Readiness & Streak */}
-        <div className="s2e-auth-float-b pointer-events-none absolute -right-3 top-6 z-30 hidden xl:flex items-center gap-2 rounded-2xl border border-white/95 bg-white/92 px-3 py-2 shadow-[0_14px_32px_-8px_rgba(15,23,42,0.18)] backdrop-blur-xl ring-1 ring-slate-900/5 dark:border-slate-700/90 dark:bg-slate-900/92 dark:ring-white/10">
-          <span className="grid size-7 place-items-center rounded-xl bg-emerald-500/15 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-400">
-            <Flame className="size-4 fill-amber-400 text-amber-500" />
-          </span>
-          <div className="leading-tight">
-            <p className="text-[11px] font-bold text-slate-900 dark:text-white">14-Day Streak</p>
-            <p className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
-              94.2% Mock Mastery
-            </p>
-          </div>
-        </div>
-
-        {/* Main 3D Tilt Liquid Card */}
-        <div
-          ref={ref}
-          {...surfaceHandlers}
-          style={{ "--s2e-card-glow": "#0ea5e9" } as CSSProperties}
-          className="s2e-fluid-card group relative overflow-hidden rounded-3xl border border-white/95 bg-white/95 shadow-[0_24px_60px_-14px_rgba(15,23,42,0.16)] ring-1 ring-slate-900/8 dark:border-slate-800/90 dark:bg-slate-900/92 dark:ring-white/10"
-        >
-          {/* Cursor spotlight rim, internal glare & water ripple */}
-          <span aria-hidden="true" className="s2e-fluid-border-glow absolute inset-0 z-30" />
-          <span
-            aria-hidden="true"
-            className="s2e-fluid-glare pointer-events-none absolute inset-0 z-20"
-          />
-          <span aria-hidden="true" className="s2e-fluid-ripple pointer-events-none absolute z-20" />
-
-          {/* Signature Ethiopian Tricolor Top Ribbon matching index.tsx hero */}
-          <div
-            aria-hidden="true"
-            className="s2e-water-bar relative z-30 h-1.5 w-full bg-gradient-to-r from-emerald-500 via-amber-400 to-rose-500"
-          />
-
-          {/* Framed Ethiopian Campus Library Viewport */}
-          <div className="relative aspect-[16/9] w-full overflow-hidden">
-            <img
-              src={ethiopianLibraryImg}
-              alt="Ethiopian university library desk with open textbooks and woven Habesha bookmark"
-              className="s2e-auth-ken-burns size-full object-cover object-[52%_38%] select-none"
-            />
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/65 via-transparent to-slate-950/15"
-            />
-
-            {/* Floating Live Settlement Voucher (mirrors Study2Earn homepage hero) */}
-            <div className="absolute inset-x-3 bottom-3 z-20 rounded-2xl border border-white/90 bg-white/95 p-3 shadow-2xl backdrop-blur-xl ring-1 ring-slate-900/8 dark:border-slate-700/80 dark:bg-slate-900/94 dark:ring-white/10">
-              <div className="flex items-center justify-between gap-2.5">
-                <div
-                  key={activePayout.bankId}
-                  className="s2e-auth-ticker-enter flex min-w-0 flex-1 items-center gap-2.5"
-                >
-                  <div className="relative shrink-0">
-                    {activePayout.bankId === "usdt" ? (
-                      <UsdtLogo size="sm" className="size-10 rounded-xl shadow-xs" />
-                    ) : activeBank ? (
-                      <BankLogo
-                        bank={activeBank}
-                        size="sm"
-                        className="size-10 rounded-xl border border-slate-200/90 bg-[#ffffff] p-1 shadow-xs hover:scale-100 dark:border-slate-700 dark:bg-[#ffffff]"
-                      />
-                    ) : null}
-                    <span className="absolute -bottom-1 -right-1 grid size-4 place-items-center rounded-full bg-emerald-500 text-white ring-2 ring-white dark:ring-slate-900">
-                      <CheckCircle2 className="size-2.5 stroke-[3]" />
-                    </span>
-                  </div>
-
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <span className="relative flex size-1.5">
-                        <span className="s2e-live-beacon absolute inline-flex size-full rounded-full bg-emerald-500 opacity-75" />
-                        <span className="relative inline-flex size-1.5 rounded-full bg-emerald-500" />
-                      </span>
-                      <p className="truncate text-[9.5px] font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-                        Verified Settlement · {activePayout.time}
-                      </p>
-                    </div>
-                    <p className="truncate text-xs font-bold text-slate-900 dark:text-white">
-                      <span className="text-emerald-600 dark:text-emerald-400 font-extrabold">
-                        {activePayout.amount}
-                      </span>{" "}
-                      <span className="font-normal text-slate-500 dark:text-slate-400">to</span>{" "}
-                      {activePayout.destination}
-                    </p>
-                    <p className="truncate text-[10px] text-slate-500 dark:text-slate-400">
-                      {activePayout.student} · 0% Withdrawal Fee
-                    </p>
-                  </div>
-                </div>
-
-                <span className="hidden sm:inline-flex shrink-0 items-center rounded-lg border border-amber-300/60 bg-amber-50 px-2 py-1 font-mono text-[10px] font-bold text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300">
-                  8 XP = 1 ETB
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Interactive Payout Bank Selector Strip */}
-          <div className="flex items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/85 px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-950/60">
-            <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-              {BANK_STRIP.map((bank) => {
-                const isActive = activePayout.bankId === bank.id;
-                return (
-                  <button
-                    key={bank.id}
-                    type="button"
-                    onClick={() => {
-                      const found = AUTH_PAYOUT_FEED.findIndex((p) => p.bankId === bank.id);
-                      if (found >= 0) onSelectPayout(found);
-                    }}
-                    title={`${bank.name} (${bank.short})`}
-                    className={cn(
-                      "rounded-lg border px-1.5 py-0.5 transition-all duration-200 cursor-pointer",
-                      isActive
-                        ? "border-sky-400 bg-white shadow-sm ring-2 ring-sky-500/20 -translate-y-0.5 dark:border-sky-400 dark:bg-[#ffffff]"
-                        : "border-slate-200/80 bg-[#ffffff] opacity-75 hover:opacity-100 hover:-translate-y-0.5 dark:border-slate-700",
-                    )}
-                  >
-                    <BankLogo
-                      bank={bank}
-                      size="sm"
-                      className="h-4.5 w-7 border-0 bg-transparent p-0 shadow-none hover:scale-100 dark:bg-transparent"
-                    />
-                  </button>
-                );
-              })}
-              <button
-                type="button"
-                onClick={() => onSelectPayout(4)}
-                title="Binance USDT"
-                className={cn(
-                  "rounded-lg border p-0.5 transition-all duration-200 cursor-pointer",
-                  activePayout.bankId === "usdt"
-                    ? "border-amber-400 ring-2 ring-amber-400/25 -translate-y-0.5"
-                    : "border-transparent opacity-80 hover:opacity-100 hover:-translate-y-0.5",
-                )}
-              >
-                <UsdtLogo size="xs" className="size-5 rounded-md shadow-none hover:scale-100" />
-              </button>
-            </div>
-
-            <div
-              className="flex shrink-0 items-center gap-1"
-              role="tablist"
-              aria-label="Payout rails"
-            >
-              {AUTH_PAYOUT_FEED.map((item, idx) => (
-                <button
-                  key={item.bankId}
-                  type="button"
-                  role="tab"
-                  aria-selected={idx === payoutIndex}
-                  aria-label={`Preview ${item.destination} settlement`}
-                  onClick={() => onSelectPayout(idx)}
-                  className={cn(
-                    "h-1.5 rounded-full transition-all duration-300 cursor-pointer",
-                    idx === payoutIndex
-                      ? "w-4 bg-gradient-to-r from-sky-500 to-blue-600"
-                      : "w-1.5 bg-slate-300 hover:bg-slate-400 dark:bg-slate-700",
-                  )}
-                />
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Liquid Readiness Bar + Metric Pills */}
-      <div className="grid grid-cols-3 gap-2.5">
-        <div className="s2e-3d-pill rounded-2xl border border-white/95 bg-white/88 p-2.5 text-center shadow-xs backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/80">
-          <p className="font-serif text-base font-extrabold text-slate-900 dark:text-white">
-            12,500+
-          </p>
-          <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
-            MoE Questions
-          </p>
-        </div>
-        <div className="s2e-3d-pill rounded-2xl border border-white/95 bg-white/88 p-2.5 text-center shadow-xs backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/80">
-          <p className="font-serif text-base font-extrabold text-sky-600 dark:text-sky-400">
-            15+ Banks
-          </p>
-          <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
-            &amp; Binance USDT
-          </p>
-        </div>
-        <div className="s2e-3d-pill rounded-2xl border border-white/95 bg-white/88 p-2.5 text-center shadow-xs backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/80">
-          <p className="font-serif text-base font-extrabold text-emerald-600 dark:text-emerald-400">
-            100% Free
-          </p>
-          <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
-            0% Cashout Fee
-          </p>
-        </div>
-      </div>
-    </div>
   );
 }
 
@@ -437,6 +131,7 @@ export function AuthShell({
   const navigate = useNavigate();
   const router = useRouter();
   const { signIn, signInWithGoogle, authenticate } = useAuth();
+  const { lang, setLang } = useLang();
   const { isDark, toggleTheme } = useTheme();
   const redirectContext = getRedirectContext(redirectTo);
 
@@ -445,27 +140,23 @@ export function AuthShell({
     setMounted(true);
   }, []);
   const showDark = mounted && isDark;
+  const showLang = mounted ? lang : "en";
+  const c = getLoginCopy(showLang);
+  const ecYear = getEthiopianYear();
 
-  const [payoutIndex, setPayoutIndex] = useState(0);
-  const [campusIdx, setCampusIdx] = useState(0);
-  useEffect(() => {
-    const payoutTimer = setInterval(() => {
-      setPayoutIndex((prev) => (prev + 1) % AUTH_PAYOUT_FEED.length);
-    }, 3600);
-    const campusTimer = setInterval(() => {
-      setCampusIdx((prev) => (prev + 1) % CAMPUS_PULSE_FEED.length);
-    }, 4400);
-    return () => {
-      clearInterval(payoutTimer);
-      clearInterval(campusTimer);
-    };
-  }, []);
+  // Live rate and minimum, the same values the Rewards page uses.
+  const { config: rewardsConfig } = useRewardsControl();
+
+  const emailInputRef = useRef<HTMLInputElement>(null);
+  const [payoutsOpen, setPayoutsOpen] = useState(false);
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [rememberMe, setRememberMe] = useState(false);
+  const [rememberedEmailLoaded, setRememberedEmailLoaded] = useState(false);
   const [emailTouched, setEmailTouched] = useState(false);
   const [passwordTouched, setPasswordTouched] = useState(false);
+  const [submitAttempted, setSubmitAttempted] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [authSuccess, setAuthSuccess] = useState(false);
@@ -486,17 +177,36 @@ export function AuthShell({
     setForgotError(null);
     setForgotSentInfo(null);
     setFormError(null);
+    setSubmitAttempted(false);
     setAuthSuccess(false);
     setSubmitting(false);
   }, [mode]);
+
+  // Autofocus email on desktop only, without scrolling past the top of the page.
+  useEffect(() => {
+    if (!isLogin || forgotView) return;
+    if (window.matchMedia("(min-width: 1024px)").matches && window.scrollY === 0) {
+      emailInputRef.current?.focus({ preventScroll: true });
+    }
+  }, [isLogin, forgotView]);
 
   useEffect(() => {
     const remembered = getRememberedEmail();
     if (remembered) {
       setEmail(remembered);
       setRememberMe(true);
+      setRememberedEmailLoaded(true);
     }
   }, []);
+
+  const handleClearRememberedEmail = () => {
+    setEmail("");
+    setEmailTouched(false);
+    setRememberMe(false);
+    setRememberedEmailLoaded(false);
+    setRememberedEmail("");
+    setFormError(null);
+  };
 
   const navigateToDestination = () => {
     const destination =
@@ -551,13 +261,22 @@ export function AuthShell({
     }
   };
 
+  const trimmedEmailVal = email.trim();
   const emailError =
-    emailTouched && email.length > 0 && !EMAIL_REGEX.test(email)
-      ? "Enter a valid email address"
+    emailTouched || submitAttempted
+      ? trimmedEmailVal.length === 0
+        ? c.emailEmptyError
+        : !EMAIL_REGEX.test(trimmedEmailVal)
+          ? c.emailInvalidError
+          : undefined
       : undefined;
   const passwordError =
-    passwordTouched && password.length > 0 && password.length < 6
-      ? "Password must be at least 6 characters"
+    passwordTouched || submitAttempted
+      ? password.length === 0
+        ? c.passwordEmptyError
+        : password.length < 6
+          ? c.passwordShortError
+          : undefined
       : undefined;
 
   const handleDemoLogin = () => {
@@ -573,7 +292,7 @@ export function AuthShell({
     navigateToDestination();
   };
 
-  const handleQuickLogin = (demoEmail: string, demoPass: string) => {
+  const handleQuickLogin = async (demoEmail: string, demoPass: string) => {
     setEmail(demoEmail);
     setPassword(demoPass);
     setEmailTouched(false);
@@ -582,6 +301,9 @@ export function AuthShell({
 
     const res = authenticate(demoEmail, demoPass);
     if (res.success && res.user) {
+      if (ENABLE_DEMO) {
+        await linkServerLogin(demoEmail, demoPass);
+      }
       if (rememberMe) {
         setRememberedEmail(demoEmail);
       }
@@ -601,18 +323,10 @@ export function AuthShell({
     setFormError(null);
     setEmailTouched(true);
     setPasswordTouched(true);
+    setSubmitAttempted(true);
 
     const trimmedEmail = email.trim();
-    if (!EMAIL_REGEX.test(trimmedEmail)) {
-      const msg = "Please enter a valid email address.";
-      setFormError(msg);
-      toast.error("Invalid email address", { description: msg });
-      return;
-    }
-    if (password.length < 6) {
-      const msg = "Password must be at least 6 characters.";
-      setFormError(msg);
-      toast.error("Invalid password", { description: msg });
+    if (!trimmedEmail || !EMAIL_REGEX.test(trimmedEmail) || password.length < 6) {
       return;
     }
 
@@ -636,11 +350,14 @@ export function AuthShell({
         }
 
         setSubmitting(false);
-        const msg = res.error || "Please verify your credentials and try again.";
+        const msg = c.wrongCredentials;
         setFormError(msg);
-        toast.error("Sign in failed", { description: msg });
+        toast.error(msg);
         return;
       }
+
+      // Also open the real server-side HttpOnly session cookie (powers /blog, /past-exams, /cms).
+      await linkServerLogin(trimmedEmail, password);
 
       if (rememberMe) {
         setRememberedEmail(trimmedEmail);
@@ -670,9 +387,9 @@ export function AuthShell({
       navigateToDestination();
     } catch {
       setSubmitting(false);
-      const msg = "An unexpected error occurred. Please try again.";
+      const msg = c.unexpectedError;
       setFormError(msg);
-      toast.error("Unable to sign in", { description: msg });
+      toast.error(msg);
     }
   };
 
@@ -720,79 +437,131 @@ export function AuthShell({
   const topThree = leaderboard.slice(0, 3);
   const isLeaderboardRedirect = redirectContext?.path === "/leaderboard";
   const isRewardsRedirect = redirectContext?.path === "/rewards";
-  const activeCampus = CAMPUS_PULSE_FEED[campusIdx];
-  const compactPayout = AUTH_PAYOUT_FEED[payoutIndex];
+  const safeRedirectTarget =
+    !redirectContext &&
+    redirectTo &&
+    redirectTo.startsWith("/") &&
+    !redirectTo.startsWith("//") &&
+    !redirectTo.startsWith("/login") &&
+    !redirectTo.startsWith("/register")
+      ? redirectTo
+      : null;
+  const redirectTargetLabel =
+    safeRedirectTarget === "/profile"
+      ? "your Student Profile"
+      : safeRedirectTarget === "/dashboard"
+        ? "your Dashboard"
+        : safeRedirectTarget === "/ai-study"
+          ? "AI Study Workspace"
+          : safeRedirectTarget === "/exams"
+            ? "Mock Exams"
+            : safeRedirectTarget === "/library"
+              ? "Study Library"
+              : safeRedirectTarget;
 
   return (
-    <div className="relative min-h-screen flex flex-col overflow-x-clip bg-gradient-to-b from-white via-sky-50/85 to-blue-100/55 text-slate-900 dark:from-[#070d1a] dark:via-[#0b1528] dark:to-[#0d1d38] dark:text-slate-100">
-      {/* Study2Earn Native Pattern + Drifting 2029 Liquid Aurora Canvas */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 opacity-75 dark:opacity-35"
-        style={{ backgroundImage: "var(--s2e-pattern)" }}
-      />
-      <div
-        aria-hidden="true"
-        className="s2e-auth-aurora pointer-events-none fixed -right-32 -top-32 size-[520px] rounded-full bg-gradient-to-br from-sky-300/25 via-blue-400/15 to-emerald-400/15 blur-3xl dark:from-sky-500/15 dark:to-blue-600/10"
-      />
-      <div
-        aria-hidden="true"
-        className="s2e-auth-aurora pointer-events-none fixed -bottom-32 -left-32 size-[460px] rounded-full bg-gradient-to-tr from-emerald-300/20 via-amber-300/15 to-sky-300/20 blur-3xl dark:from-emerald-500/10 dark:to-amber-500/10"
-        style={{ animationDelay: "-8s" }}
-      />
+    <div className="relative flex min-h-screen flex-col overflow-x-clip bg-[#F6F8F4] text-slate-900 dark:bg-[#0B1218] dark:text-slate-100">
+      {/* Full-Viewport Architectural Ethiopian Campus Study Background */}
+      <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
+        <img
+          src={loginCampusBg}
+          alt=""
+          width={1344}
+          height={756}
+          fetchPriority="high"
+          decoding="async"
+          className="s2e-auth-bg-image size-full object-cover object-center select-none"
+        />
+        {/* Calibrated daylight & nocturnal scrims: architecture stays rich while frosted cards stay razor-sharp */}
+        <div className="absolute inset-0 bg-gradient-to-br from-[#F6F8F4]/72 via-[#F2F7FB]/54 to-sky-100/62 dark:from-[#070d16]/82 dark:via-[#0b1523]/72 dark:to-[#08121a]/84" />
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              "radial-gradient(ellipse 85% 75% at 50% 45%, transparent 28%, rgba(15, 23, 42, 0.16) 100%)",
+          }}
+        />
+        <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[#F6F8F4]/75 to-transparent dark:from-[#070d16]/80" />
+        <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-[#F6F8F4]/80 to-transparent dark:from-[#070d16]/85" />
+        <div
+          className="absolute inset-0 opacity-30 dark:opacity-20"
+          style={{ backgroundImage: "var(--s2e-pattern)" }}
+        />
+      </div>
 
-      {/* Unified Top Spatial Navigation Bar */}
-      <header className="relative z-20 mx-auto flex w-full max-w-7xl items-center justify-between gap-3 px-4 pt-3.5 pb-1.5 sm:px-6 lg:px-10 lg:pt-4">
-        <div className="flex items-center gap-3 sm:gap-4">
-          <BrandCrest />
-
-          <Link
-            to="/"
-            className="s2e-3d-pill group hidden sm:inline-flex items-center gap-1.5 rounded-full border border-slate-200/90 bg-white/90 px-3 py-1.5 text-xs font-semibold text-slate-600 shadow-2xs backdrop-blur-md hover:border-sky-300 hover:text-sky-700 dark:border-slate-800 dark:bg-slate-900/85 dark:text-slate-300 dark:hover:border-sky-500/40 dark:hover:text-sky-300"
-          >
-            <ArrowLeft className="size-3.5 transition-transform duration-200 group-hover:-translate-x-0.5" />
-            <span>Back to home</span>
-          </Link>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {/* Live Campus Pulse Strip (desktop) */}
-          <div className="hidden xl:inline-flex items-center gap-2 rounded-full border border-sky-200/80 bg-white/90 px-3 py-1 text-[11px] shadow-2xs backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/85">
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-wider text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
-              <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              Live
-            </span>
-            <span
-              key={activeCampus.student}
-              className="s2e-auth-ticker-enter flex items-center gap-1.5"
-            >
-              <strong className="font-semibold text-slate-800 dark:text-white">
-                {activeCampus.student}
-              </strong>
-              <span className="text-slate-500 dark:text-slate-400">{activeCampus.detail}</span>
-              <span className="font-mono text-[10px] font-bold text-sky-700 dark:text-sky-300">
-                {activeCampus.badge}
-              </span>
-            </span>
+      {/* Unified Top Spatial Navigation Bar (generous top padding prevents header pill clipping) */}
+      <header className="relative z-20 mx-auto flex w-full max-w-[calc(1160px+5rem)] items-center justify-between gap-2 px-3 pt-5 pb-2 sm:gap-3 sm:px-6 sm:pt-6 lg:px-10">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+          <div className="shrink-0 rounded-2xl border border-white/90 bg-white/92 px-2 py-0.5 shadow-xs backdrop-blur-xl sm:px-3 sm:py-1 dark:border-white/15 dark:bg-slate-900/88">
+            <BrandCrest />
           </div>
 
-          <span className="hidden items-center gap-1.5 rounded-full border border-emerald-200/90 bg-emerald-50/90 px-3 py-1 text-[11px] font-bold text-emerald-700 shadow-2xs backdrop-blur-md sm:inline-flex dark:border-emerald-700/40 dark:bg-emerald-950/60 dark:text-emerald-300">
-            <Landmark className="size-3" /> 8 XP = 1 ETB · 0% Fee
-          </span>
-
           <Link
             to="/"
-            aria-label="Back to home"
-            className="s2e-3d-pill inline-flex size-8.5 items-center justify-center rounded-xl border border-slate-200/90 bg-white/90 text-slate-600 shadow-2xs backdrop-blur-md sm:hidden dark:border-slate-800 dark:bg-slate-900/85 dark:text-slate-300"
+            className="s2e-3d-pill group hidden min-h-11 items-center gap-1.5 rounded-full border border-white/90 bg-white/92 px-3.5 text-xs font-semibold text-slate-800 shadow-xs backdrop-blur-xl hover:border-sky-300 hover:text-sky-700 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none sm:inline-flex dark:border-white/15 dark:bg-slate-900/88 dark:text-slate-100 dark:hover:border-sky-500/40 dark:hover:text-sky-300"
           >
-            <ArrowLeft className="size-4" />
+            <ArrowLeft className="size-3.5 transition-transform duration-200 group-hover:-translate-x-0.5" />
+            <span>{c.backToHome}</span>
           </Link>
+
+          {isLogin ? (
+            <button
+              type="button"
+              onClick={() =>
+                document
+                  .getElementById("universities")
+                  ?.scrollIntoView({ behavior: "smooth", block: "start" })
+              }
+              className="s2e-3d-pill group hidden min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-white/90 bg-white/92 px-3.5 text-xs font-semibold text-slate-800 shadow-xs backdrop-blur-xl hover:border-sky-300 hover:text-sky-700 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none lg:inline-flex dark:border-white/15 dark:bg-slate-900/88 dark:text-slate-100 dark:hover:border-sky-500/40 dark:hover:text-sky-300"
+            >
+              <span>{c.exploreFeatures}</span>
+              <ArrowDown className="size-3.5 transition-transform duration-200 group-hover:translate-y-0.5" />
+            </button>
+          ) : null}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <div className="hidden items-center gap-1 rounded-full border border-emerald-300/90 bg-emerald-50/95 px-2.5 text-[11px] font-bold text-emerald-900 shadow-xs backdrop-blur-md xl:inline-flex dark:border-emerald-600/50 dark:bg-emerald-950/85 dark:text-emerald-200">
+            <Landmark aria-hidden="true" className="size-3.5 shrink-0" />
+            <span>{rewardsConfig.xpPerEtb} XP = 1 ETB</span>
+            <button
+              type="button"
+              onClick={() => setPayoutsOpen(true)}
+              className="ml-1 inline-flex min-h-11 cursor-pointer items-center gap-1 border-l border-emerald-300/80 pl-2 text-[11px] font-bold underline decoration-emerald-700/40 underline-offset-2 hover:decoration-emerald-700 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:border-emerald-700/60"
+            >
+              <HelpCircle aria-hidden="true" className="size-3.5 shrink-0" />
+              <span>{c.howPayoutsWork}</span>
+            </button>
+          </div>
+
+          <div
+            role="group"
+            aria-label={c.langGroupLabel}
+            className="inline-flex min-h-11 shrink-0 items-center rounded-xl border border-slate-200/95 bg-white/95 p-0.5 text-[11px] font-bold shadow-xs backdrop-blur-md dark:border-slate-700 dark:bg-slate-900/92"
+          >
+            {(["en", "am"] as const).map((code) => (
+              <button
+                key={code}
+                type="button"
+                aria-pressed={showLang === code}
+                onClick={() => setLang(code)}
+                className={cn(
+                  "min-h-11 min-w-11 cursor-pointer rounded-lg px-2 transition focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                  showLang === code
+                    ? "bg-primary text-primary-foreground shadow-2xs"
+                    : "text-slate-700 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800",
+                )}
+              >
+                {code === "en" ? "EN" : "አማ"}
+              </button>
+            ))}
+          </div>
 
           <button
             type="button"
             onClick={toggleTheme}
-            aria-label={showDark ? "Switch to light mode" : "Switch to dark mode"}
-            className="group/theme inline-flex size-8.5 items-center justify-center rounded-xl border border-slate-200/90 bg-white/90 text-slate-600 shadow-2xs backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:border-sky-300 hover:text-sky-600 active:scale-95 dark:border-slate-800 dark:bg-slate-900/85 dark:text-slate-300 dark:hover:text-sky-300 cursor-pointer"
+            aria-label={showDark ? c.switchToLight : c.switchToDark}
+            className="group/theme inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-slate-200/95 bg-white/95 text-slate-700 shadow-xs backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:border-sky-300 hover:text-sky-700 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:scale-95 dark:border-slate-700 dark:bg-slate-900/92 dark:text-slate-200 dark:hover:text-sky-300"
           >
             <span className="relative size-4 transition-transform duration-300 group-hover/theme:rotate-12">
               <Sun
@@ -814,86 +583,52 @@ export function AuthShell({
         </div>
       </header>
 
-      {/* Main Unified Spatial Grid */}
-      <main className="relative z-10 mx-auto flex w-full max-w-7xl flex-1 items-center px-4 py-3 sm:px-6 lg:px-10 lg:py-3">
-        <div className="grid w-full items-center gap-7 lg:grid-cols-12 lg:gap-10 xl:gap-14">
-          {/* ── Left Column: Spatial Showcase Deck & Brand Story ── */}
-          <section className="hidden lg:block lg:col-span-6 space-y-4">
-            <div
-              className="s2e-fluid-enter space-y-2.5"
-              style={{ "--s2e-stagger": 1 } as CSSProperties}
+      {/* Hero on the left, sign-in card on the right; below 1024px the card comes first */}
+      <main className="relative z-10 mx-auto flex w-full max-w-[calc(1160px+5rem)] flex-1 items-start px-4 pb-8 pt-3 sm:px-6 lg:px-10 lg:pt-5">
+        <div className="grid w-full grid-cols-[minmax(0,1fr)] items-start gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,492px)] lg:gap-14">
+          {/* Leaderboard and Rewards sign-ins keep their own panel (desktop only, as before) */}
+          {redirectContext ? (
+            <section
+              data-auth="redirect-panel"
+              className="order-2 hidden space-y-4 rounded-[28px] border border-white/85 bg-white/80 p-7 shadow-[0_24px_64px_-16px_rgba(15,23,42,0.18)] ring-1 ring-slate-900/5 backdrop-blur-2xl sm:p-8 lg:order-1 lg:block dark:border-white/12 dark:bg-[#0b141d]/80 dark:ring-white/10"
             >
-              {/* Heritage & Blueprint Pill */}
-              <div className="inline-flex flex-wrap items-center gap-2 rounded-full border border-sky-200/90 bg-white/95 p-1 pr-3.5 shadow-2xs backdrop-blur-md dark:border-sky-500/30 dark:bg-slate-900/85">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-sky-500 to-blue-600 px-2.5 py-0.5 text-[10.5px] font-bold uppercase tracking-wider text-white">
-                  <span className="relative flex size-1.5">
-                    <span className="s2e-live-beacon absolute inline-flex size-full rounded-full bg-emerald-300 opacity-75" />
-                    <span className="relative inline-flex size-1.5 rounded-full bg-emerald-300" />
+              <div
+                className="s2e-fluid-enter space-y-2.5"
+                style={{ "--s2e-stagger": 1 } as CSSProperties}
+              >
+                {/* Heritage & Blueprint Pill */}
+                <div className="inline-flex flex-wrap items-center gap-2 rounded-full border border-sky-200/90 bg-white/95 p-1 pr-3.5 shadow-2xs backdrop-blur-md dark:border-sky-500/30 dark:bg-slate-900/85">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-sky-500 to-blue-600 px-2.5 py-0.5 text-[10.5px] font-bold uppercase tracking-wider text-white">
+                    <span className="relative flex size-1.5">
+                      <span className="s2e-live-beacon absolute inline-flex size-full rounded-full bg-emerald-300 opacity-75" />
+                      <span className="relative inline-flex size-1.5 rounded-full bg-emerald-300" />
+                    </span>
+                    {formatLoginText(c.ecBadge, { year: ecYear })}
                   </span>
-                  2017 E.C. MoE Blueprint
-                </span>
-                <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-slate-700 dark:text-slate-300">
-                  <span
-                    aria-hidden="true"
-                    className="inline-flex h-2.5 w-3.5 overflow-hidden rounded-[2px] ring-1 ring-black/10"
-                  >
-                    <span className="flex-1 bg-emerald-600" />
-                    <span className="flex-1 bg-amber-400" />
-                    <span className="flex-1 bg-rose-600" />
+                  <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-slate-700 dark:text-slate-300">
+                    <span
+                      aria-hidden="true"
+                      className="inline-flex h-2.5 w-3.5 overflow-hidden rounded-[2px] ring-1 ring-black/10"
+                    >
+                      <span className="flex-1 bg-emerald-600" />
+                      <span className="flex-1 bg-amber-400" />
+                      <span className="flex-1 bg-rose-600" />
+                    </span>
+                    ተምረህ ሽልማት አግኝ! · Learn, Excel &amp; Earn
                   </span>
-                  ተምረህ ሽልማት አግኝ! · Learn, Excel &amp; Earn
-                </span>
+                </div>
+                <h2 className="font-serif text-4xl font-black leading-[1.08] tracking-tight text-slate-900 dark:text-white xl:text-[44px]">
+                  {redirectContext.title}
+                </h2>
+                <p className="max-w-xl text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                  {redirectContext.subtitle}
+                </p>
               </div>
-
-              {redirectContext ? (
-                <>
-                  <h2 className="font-serif text-4xl font-black leading-[1.08] tracking-tight text-slate-900 dark:text-white xl:text-[44px]">
-                    {redirectContext.title}
-                  </h2>
-                  <p className="max-w-xl text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-                    {redirectContext.subtitle}
-                  </p>
-                </>
-              ) : (
-                <>
-                  <h2 className="font-serif text-4xl font-black leading-[1.08] tracking-tight text-slate-900 dark:text-white xl:text-[44px]">
-                    {forgotView ? (
-                      <>
-                        Recover Scholar Access.{" "}
-                        <span className="block bg-gradient-to-r from-sky-600 via-blue-600 to-cyan-500 bg-clip-text text-transparent italic dark:from-sky-300 dark:via-blue-300 dark:to-cyan-200">
-                          Resume Your Streak.
-                        </span>
-                      </>
-                    ) : isLogin ? (
-                      <>
-                        Master Exit Exams.{" "}
-                        <span className="block bg-gradient-to-r from-sky-600 via-blue-600 to-cyan-500 bg-clip-text text-transparent italic dark:from-sky-300 dark:via-blue-300 dark:to-cyan-200">
-                          Earn Real Ethiopian Birr.
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        Study With Precision.{" "}
-                        <span className="block bg-gradient-to-r from-sky-600 via-blue-600 to-cyan-500 bg-clip-text text-transparent italic dark:from-sky-300 dark:via-blue-300 dark:to-cyan-200">
-                          Claim +50 Welcome XP.
-                        </span>
-                      </>
-                    )}
-                  </h2>
-                  <p className="max-w-xl text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-                    Verified Ministry of Education textbooks, timed mock CBT exams, active recall AI
-                    flashcards, and instant 0%-fee cashouts to Ethiopian banks or Binance USDT.
-                  </p>
-                </>
-              )}
-            </div>
-
-            {redirectContext ? (
               <div className="space-y-4">
                 {isLeaderboardRedirect && (
                   <div className="space-y-2 rounded-3xl border border-white/95 bg-white/92 p-5 shadow-lg backdrop-blur-xl ring-1 ring-slate-900/5 dark:border-slate-800 dark:bg-slate-900/90">
                     <p className="text-[11px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
-                      Top Scholars This Week
+                      Leaderboard preview · Sample data
                     </p>
                     {topThree.map((st) => (
                       <div
@@ -913,16 +648,12 @@ export function AuthShell({
 
                 {isRewardsRedirect && (
                   <div className="rounded-3xl border border-amber-300/60 bg-white/92 p-5 shadow-lg backdrop-blur-xl dark:border-amber-500/30 dark:bg-slate-900/90">
-                    <div className="flex items-center justify-between">
-                      <p className="font-serif text-2xl font-extrabold text-slate-900 dark:text-white">
-                        8 XP = 1 ETB
-                      </p>
-                      <span className="rounded-full bg-emerald-500/15 px-3 py-0.5 text-[10.5px] font-bold text-emerald-700 dark:text-emerald-300">
-                        0% Fee
-                      </span>
-                    </div>
+                    <p className="font-serif text-2xl font-extrabold text-slate-900 dark:text-white">
+                      {rewardsConfig.xpPerEtb} XP = 1 ETB
+                    </p>
                     <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-300">
-                      Direct withdrawal to CBE, Telebirr, Awash, Dashen &amp; 12+ Ethiopian banks
+                      Withdraw to CBE, Telebirr, other Ethiopian banks or Binance USDT. Minimum{" "}
+                      {rewardsConfig.minWithdrawalEtb} ETB.
                     </p>
                   </div>
                 )}
@@ -939,81 +670,22 @@ export function AuthShell({
                   ))}
                 </ul>
               </div>
-            ) : (
-              <SpatialHeroShowcase payoutIndex={payoutIndex} onSelectPayout={setPayoutIndex} />
-            )}
-
-            {/* Trust Security Line */}
-            <div className="flex items-center justify-between text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              <span>Trusted by 14,800+ Ethiopian university scholars</span>
-              <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-semibold">
-                <ShieldCheck className="size-3.5" /> Scrypt &amp; HttpOnly Protected
-              </span>
+            </section>
+          ) : (
+            <div className="order-2 mx-auto w-full max-w-[476px] lg:order-1 lg:mx-0 lg:max-w-none">
+              <SignInHero onOpenPayouts={() => setPayoutsOpen(true)} />
             </div>
-          </section>
+          )}
 
-          {/* ── Right Column: 2029 Tactile Glass Authentication Card ── */}
-          <section className="mx-auto w-full max-w-[476px] space-y-4 lg:col-span-6 lg:max-w-[492px]">
-            {/* Compact Mobile & Tablet Adapted Brand Banner (syncs with homepage hero) */}
-            <div className="s2e-fluid-enter relative overflow-hidden rounded-2xl border border-white/90 bg-white/92 shadow-md backdrop-blur-xl ring-1 ring-slate-900/5 lg:hidden dark:border-slate-800 dark:bg-slate-900/90 dark:ring-white/10">
-              <div
-                aria-hidden="true"
-                className="s2e-water-bar h-1 w-full bg-gradient-to-r from-emerald-500 via-amber-400 to-rose-500"
-              />
-              <div className="grid sm:grid-cols-[1fr_148px] sm:items-stretch">
-                <div className="flex flex-col justify-between gap-2 p-3.5 sm:p-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/12 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
-                      <span
-                        aria-hidden="true"
-                        className="inline-flex h-2 w-3 overflow-hidden rounded-[2px] ring-1 ring-black/10"
-                      >
-                        <span className="flex-1 bg-emerald-600" />
-                        <span className="flex-1 bg-amber-400" />
-                        <span className="flex-1 bg-rose-600" />
-                      </span>
-                      2017 E.C. MoE Prep
-                    </span>
-                    <span className="rounded-full border border-amber-300/80 bg-amber-50 px-2.5 py-0.5 text-[10px] font-bold text-amber-800 dark:border-amber-500/30 dark:bg-amber-950/60 dark:text-amber-300">
-                      +50 XP Free
-                    </span>
-                  </div>
-                  <p className="hidden sm:block text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                    Study MoE textbooks, simulate mocks &amp; cash out instant Birr.
-                  </p>
-                  <div
-                    key={compactPayout.bankId}
-                    className="s2e-auth-ticker-enter flex items-center justify-between gap-2 text-xs"
-                  >
-                    <span className="truncate font-semibold text-slate-700 dark:text-slate-200">
-                      <strong className="text-emerald-600 dark:text-emerald-400">
-                        {compactPayout.amount}
-                      </strong>{" "}
-                      → {compactPayout.destination}
-                    </span>
-                    <span className="shrink-0 text-[10px] font-mono text-slate-500 dark:text-slate-400">
-                      15+ Banks
-                    </span>
-                  </div>
-                </div>
-                <div className="relative hidden sm:block sm:h-[108px] overflow-hidden">
-                  <img
-                    src={ethiopianLibraryImg}
-                    alt="Ethiopian university library desk"
-                    className="size-full object-cover object-[58%_45%]"
-                  />
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 bg-gradient-to-r from-white/80 via-transparent to-transparent dark:from-slate-900/80"
-                  />
-                </div>
-              </div>
-            </div>
-
+          {/* ── Right column: sign-in card ── */}
+          <section
+            data-auth="form-column"
+            className="order-1 mx-auto w-full max-w-[476px] space-y-4 lg:order-2 lg:max-w-[492px]"
+          >
             {/* Animated Magnetic Mode Switcher */}
             {!forgotView && (
               <div
-                className="s2e-fluid-enter relative grid grid-cols-2 rounded-2xl border border-slate-200/90 bg-white/80 p-1 shadow-xs backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/85"
+                className="s2e-fluid-enter relative grid grid-cols-2 rounded-2xl border border-white/85 bg-white/78 p-1 shadow-sm backdrop-blur-2xl dark:border-white/12 dark:bg-slate-900/78"
                 style={{ "--s2e-stagger": 1 } as CSSProperties}
               >
                 <span
@@ -1027,31 +699,31 @@ export function AuthShell({
                   to="/login"
                   search={{ redirect: redirectTo, ref: referralCode }}
                   className={cn(
-                    "relative z-10 rounded-xl py-2.5 text-center text-xs font-bold transition-colors duration-200",
+                    "relative z-10 flex min-h-11 items-center justify-center rounded-xl py-2.5 text-center text-xs font-bold transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none",
                     isLogin
                       ? "text-white"
-                      : "text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white",
+                      : "text-slate-700 hover:text-slate-900 dark:text-slate-200 dark:hover:text-white",
                   )}
                 >
-                  Sign In
+                  {c.tabSignIn}
                 </Link>
                 <Link
                   to="/register"
                   search={{ redirect: redirectTo, ref: referralCode }}
                   className={cn(
-                    "relative z-10 flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-center text-xs font-bold transition-colors duration-200",
+                    "relative z-10 flex min-h-11 items-center justify-center gap-1.5 rounded-xl py-2.5 text-center text-xs font-bold transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none",
                     !isLogin
                       ? "text-white"
-                      : "text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white",
+                      : "text-slate-700 hover:text-slate-900 dark:text-slate-200 dark:hover:text-white",
                   )}
                 >
-                  <span>Create Account</span>
+                  <span>{c.tabCreateAccount}</span>
                   <span
                     className={cn(
-                      "rounded-full px-1.5 py-0.5 text-[9.5px] font-bold transition-colors",
+                      "rounded-full px-1.5 py-0.5 text-[10px] font-bold transition-colors",
                       !isLogin
-                        ? "bg-white/20 text-amber-200"
-                        : "bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300",
+                        ? "bg-white/20 text-amber-100"
+                        : "bg-amber-100 text-amber-900 dark:bg-amber-500/25 dark:text-amber-200",
                     )}
                   >
                     +50 XP
@@ -1060,9 +732,9 @@ export function AuthShell({
               </div>
             )}
 
-            {/* Elevated 2029 Frosted Glass Auth Card */}
+            {/* Elevated 2029 Frosted Glass Auth Card (high opacity for WCAG AA readability) */}
             <div
-              className="s2e-fluid-enter relative overflow-hidden rounded-[28px] border border-white/95 bg-white/94 p-6 shadow-[0_28px_72px_-18px_rgba(14,116,204,0.16)] ring-1 ring-slate-900/5 backdrop-blur-2xl transition-[box-shadow,border-color] duration-300 focus-within:ring-2 focus-within:ring-sky-500/25 sm:p-8 dark:border-slate-800/90 dark:bg-slate-900/92 dark:ring-white/10 dark:shadow-[0_32px_80px_-20px_rgba(0,0,0,0.72)]"
+              className="s2e-fluid-enter relative overflow-hidden rounded-[28px] border border-white/95 bg-white/94 p-5 shadow-[0_28px_72px_-16px_rgba(15,23,42,0.24)] ring-1 ring-slate-900/6 backdrop-blur-2xl transition-[box-shadow,border-color] duration-300 focus-within:ring-2 focus-within:ring-sky-500/30 sm:p-6 dark:border-white/15 dark:bg-slate-900/92 dark:ring-white/10 dark:shadow-[0_32px_80px_-18px_rgba(0,0,0,0.82)]"
               style={{ "--s2e-stagger": 2 } as CSSProperties}
             >
               {/* Flowing Kinetic Water Bar Header Accent */}
@@ -1168,23 +840,50 @@ export function AuthShell({
                 </div>
               ) : isLogin ? (
                 /* ── LOGIN FORM ── */
-                <div className="space-y-4 animate-in fade-in slide-in-from-bottom-1 duration-200">
+                <div className="space-y-3 animate-in fade-in slide-in-from-bottom-1 duration-200">
                   <div>
                     <h1 className="font-serif text-2xl sm:text-[26px] font-bold tracking-tight text-slate-900 dark:text-white">
-                      Welcome back
+                      {c.welcomeBack}
                     </h1>
-                    <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                    <p className="mt-1 text-xs leading-relaxed text-slate-700 dark:text-slate-200">
                       {redirectContext
-                        ? `Sign in to unlock ${redirectContext.label}.`
-                        : "Enter your credentials to resume your study streak and XP wallet."}
+                        ? formatLoginText(c.welcomeContext, { target: redirectContext.label })
+                        : redirectTargetLabel
+                          ? formatLoginText(c.welcomeRedirect, { target: redirectTargetLabel })
+                          : c.welcomeSubtitle}
                     </p>
                   </div>
 
-                  {redirectContext && (
+                  {redirectContext ? (
                     <div className="flex items-center gap-2 rounded-xl border border-amber-200/90 bg-amber-50/85 px-3 py-2 text-xs font-medium text-amber-900 dark:border-amber-500/30 dark:bg-amber-950/30 dark:text-amber-200">
                       <Lock className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
                       <span>Authentication required to open {redirectContext.label}.</span>
                     </div>
+                  ) : (
+                    redirectTargetLabel && (
+                      <div className="space-y-2 rounded-xl border border-sky-200/90 bg-sky-50/85 px-3 py-2 text-xs font-medium text-sky-900 dark:border-sky-500/30 dark:bg-sky-950/40 dark:text-sky-200">
+                        <div className="flex items-center gap-2">
+                          <User className="size-3.5 shrink-0 text-sky-600 dark:text-sky-400" />
+                          <span>Destination after sign in: {redirectTargetLabel}</span>
+                        </div>
+                        {safeRedirectTarget === "/profile" && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="inline-flex items-center gap-1 rounded-full border border-sky-200/80 bg-white/85 px-2 py-0.5 text-[10.5px] font-semibold text-sky-800 dark:border-sky-500/30 dark:bg-slate-900/70 dark:text-sky-200">
+                              <Sparkles className="size-3 text-sky-600 dark:text-sky-400" />
+                              Equipped Frame
+                            </span>
+                            <span className="inline-flex items-center gap-1 rounded-full border border-sky-200/80 bg-white/85 px-2 py-0.5 text-[10.5px] font-semibold text-sky-800 dark:border-sky-500/30 dark:bg-slate-900/70 dark:text-sky-200">
+                              <Zap className="size-3 text-amber-500" />
+                              XP &amp; Streak
+                            </span>
+                            <span className="inline-flex items-center gap-1 rounded-full border border-sky-200/80 bg-white/85 px-2 py-0.5 text-[10.5px] font-semibold text-sky-800 dark:border-sky-500/30 dark:bg-slate-900/70 dark:text-sky-200">
+                              <BadgeCheck className="size-3 text-emerald-600 dark:text-emerald-400" />
+                              Certificates
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    )
                   )}
 
                   {/* Google Sign-In */}
@@ -1192,36 +891,35 @@ export function AuthShell({
                     type="button"
                     onClick={() => setGoogleModalOpen(true)}
                     disabled={submitting || googleLoading || authSuccess}
-                    className="s2e-3d-pill flex w-full items-center justify-center gap-3 rounded-xl border border-slate-200/95 bg-white py-2.5 px-4 text-sm font-semibold text-slate-700 shadow-2xs hover:border-sky-300 hover:bg-slate-50 disabled:opacity-70 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-100 dark:hover:border-slate-600 dark:hover:bg-slate-800 cursor-pointer"
+                    className="s2e-3d-pill flex min-h-11 w-full cursor-pointer items-center justify-center gap-3 rounded-xl border border-slate-300 bg-white py-2.5 px-4 text-sm font-semibold text-slate-800 shadow-2xs hover:border-sky-400 hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none disabled:opacity-70 dark:border-slate-700 dark:bg-slate-800/95 dark:text-slate-100 dark:hover:border-slate-500 dark:hover:bg-slate-800"
                   >
                     {googleLoading ? (
                       <Loader2 className="size-4.5 animate-spin text-sky-600" />
                     ) : (
                       <GoogleLogo className="size-4.5 shrink-0" />
                     )}
-                    <span>Continue with Google</span>
+                    <span>{c.continueGoogle}</span>
                   </button>
 
                   {/* Divider */}
-                  <div className="relative flex items-center justify-center py-0.5">
-                    <div className="absolute inset-0 flex items-center">
-                      <div className="w-full border-t border-slate-200/90 dark:border-slate-800" />
-                    </div>
-                    <span className="relative bg-[#ffffff] px-3 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-slate-400 dark:bg-slate-900">
-                      or continue with email
+                  <div className="flex items-center gap-3 py-0.5">
+                    <span className="h-px flex-1 bg-slate-300/90 dark:bg-slate-700" />
+                    <span className="text-[11px] font-semibold tracking-[0.1em] text-slate-700 uppercase dark:text-slate-200">
+                      {c.orEmail}
                     </span>
+                    <span className="h-px flex-1 bg-slate-300/90 dark:bg-slate-700" />
                   </div>
 
                   {/* Form */}
-                  <form className="space-y-3.5" onSubmit={handleSubmit} noValidate>
+                  <form className="space-y-3" onSubmit={handleSubmit} noValidate>
                     <AuthField
-                      label="Email address"
+                      inputRef={emailInputRef}
+                      label={c.emailLabel}
                       name="email"
                       type="email"
-                      placeholder="you@university.edu.et or personal email"
+                      placeholder={c.emailPlaceholder}
                       icon={Mail}
                       autoComplete="email"
-                      autoFocus={!email}
                       required
                       value={email}
                       onChange={(v) => {
@@ -1229,31 +927,35 @@ export function AuthShell({
                         if (formError) setFormError(null);
                       }}
                       onBlur={() => setEmailTouched(true)}
-                      valid={EMAIL_REGEX.test(email)}
+                      valid={EMAIL_REGEX.test(email.trim())}
                       error={emailError}
                     />
 
                     <div className="space-y-1.5">
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <label
                           htmlFor="login-password"
-                          className="block text-xs font-semibold text-slate-700 dark:text-slate-200"
+                          className="block text-xs font-semibold text-slate-800 dark:text-slate-100"
                         >
-                          Password
+                          {c.passwordLabel}
                         </label>
                         <button
                           type="button"
                           onClick={openForgotView}
-                          className="text-[11.5px] font-semibold text-sky-600 transition hover:text-sky-700 hover:underline dark:text-sky-400 cursor-pointer"
+                          className="inline-flex min-h-11 cursor-pointer items-center rounded-md px-1 text-xs font-semibold text-sky-700 transition hover:text-sky-800 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:text-sky-300"
                         >
-                          Forgot password?
+                          {c.forgotPassword}
                         </button>
                       </div>
                       <PasswordInput
                         id="login-password"
                         label={null}
                         name="password"
+                        placeholder={c.passwordPlaceholder}
                         autoComplete="current-password"
+                        showLabel={c.showPassword}
+                        hideLabel={c.hidePassword}
+                        capsLockText={c.capsLockOn}
                         required
                         value={password}
                         onChange={(v) => {
@@ -1265,28 +967,39 @@ export function AuthShell({
                       />
                     </div>
 
-                    <div className="flex items-center justify-between pt-0.5">
+                    <div className="flex items-center justify-between gap-2">
                       <label
                         htmlFor="login-remember"
-                        className="flex cursor-pointer select-none items-center gap-2"
+                        className="flex min-h-11 cursor-pointer select-none items-center gap-2.5"
                       >
                         <input
                           id="login-remember"
                           type="checkbox"
                           checked={rememberMe}
                           onChange={(e) => setRememberMe(e.target.checked)}
-                          className="size-4 rounded border-slate-300 text-sky-600 accent-sky-600 focus:ring-sky-500/20 cursor-pointer"
+                          className="size-4.5 cursor-pointer rounded border-slate-400 text-sky-600 accent-sky-600 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none"
                         />
-                        <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
-                          Remember me on this device
+                        <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
+                          {c.rememberMe}
                         </span>
                       </label>
+                      {rememberedEmailLoaded && email.length > 0 ? (
+                        <button
+                          type="button"
+                          onClick={handleClearRememberedEmail}
+                          aria-label={c.clearSavedAria}
+                          className="inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-md px-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:text-slate-200 dark:hover:bg-slate-800"
+                        >
+                          <span aria-hidden="true">×</span>
+                          <span>{c.clearSaved}</span>
+                        </button>
+                      ) : null}
                     </div>
 
                     {formError && (
                       <div
                         role="alert"
-                        className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700 animate-in fade-in slide-in-from-top-1 duration-150 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+                        className="flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800 animate-in fade-in slide-in-from-top-1 duration-150 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-200"
                       >
                         <AlertCircle className="mt-0.5 size-4 shrink-0" />
                         <span>{formError}</span>
@@ -1297,10 +1010,10 @@ export function AuthShell({
                       type="submit"
                       disabled={submitting || authSuccess}
                       className={cn(
-                        "s2e-nav-cta relative flex w-full items-center justify-center gap-2 overflow-hidden rounded-xl py-3 text-sm font-bold text-white transition-all duration-200 active:scale-[0.99] disabled:opacity-90 cursor-pointer",
+                        "s2e-nav-cta relative flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 overflow-hidden rounded-xl py-3 text-sm font-bold text-white transition-all duration-200 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-80",
                         authSuccess
-                          ? "bg-emerald-600 shadow-lg shadow-emerald-500/25"
-                          : "bg-gradient-to-r from-sky-500 to-blue-600 shadow-lg shadow-sky-500/25 hover:-translate-y-0.5 hover:brightness-110",
+                          ? "bg-emerald-700 shadow-lg shadow-emerald-600/25"
+                          : "bg-gradient-to-r from-sky-600 to-blue-700 shadow-lg shadow-sky-600/25 hover:-translate-y-0.5 hover:brightness-110",
                       )}
                     >
                       <span
@@ -1311,74 +1024,82 @@ export function AuthShell({
                         {authSuccess ? (
                           <>
                             <CheckCircle2 className="size-4" />
-                            <span>Signed in — opening workspace…</span>
+                            <span>{c.signedIn}</span>
                           </>
                         ) : submitting ? (
                           <>
                             <Loader2 className="size-4 animate-spin" />
-                            <span>Signing in…</span>
+                            <span>{c.signingIn}</span>
                           </>
                         ) : (
                           <>
-                            <span>{redirectContext?.cta ?? "Sign in"}</span>
+                            <span>
+                              {redirectContext?.cta ??
+                                (safeRedirectTarget === "/profile" ? c.signInToProfile : c.signIn)}
+                            </span>
                             <ArrowRight className="size-4" />
                           </>
                         )}
                       </span>
                     </button>
+
+                    <p className="text-center text-xs leading-relaxed text-slate-700 dark:text-slate-200">
+                      {c.agreePrefix}{" "}
+                      <Link
+                        to="/terms"
+                        className="inline-flex min-h-11 items-center font-semibold text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                      >
+                        {c.termsLink}
+                      </Link>{" "}
+                      {c.andWord}{" "}
+                      <Link
+                        to="/privacy"
+                        className="inline-flex min-h-11 items-center font-semibold text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                      >
+                        {c.privacyLink}
+                      </Link>
+                      .
+                    </p>
                   </form>
 
-                  {/* Discreet Quick Access & Demo Student Bar */}
-                  <div className="space-y-2.5 border-t border-slate-100 pt-3.5 dark:border-slate-800">
-                    <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl bg-slate-50/90 px-2.5 py-2 dark:bg-slate-950/50">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        Quick demo:
-                      </span>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => handleQuickLogin("aplusethiopia1@gmail.com", "demo123")}
-                          className="s2e-3d-pill rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:border-sky-400 hover:text-sky-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 cursor-pointer"
-                        >
-                          Abebe (1,240 XP)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleQuickLogin("selamawit@aau.edu.et", "student123")}
-                          className="s2e-3d-pill rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:border-sky-400 hover:text-sky-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 cursor-pointer"
-                        >
-                          Selamawit (AAU)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleQuickLogin("admin@study2earn.et", "admin123")}
-                          className="s2e-3d-pill rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:border-amber-400 hover:text-amber-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 cursor-pointer"
-                        >
-                          Admin
-                        </button>
+                  {/* Demo shortcuts: strictly disabled in production unless VITE_ENABLE_DEMO="true". Admin demo removed. */}
+                  {ENABLE_DEMO ? (
+                    <div className="space-y-2 border-t border-slate-200 pt-3 dark:border-slate-800">
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-100/90 px-3 py-2 dark:bg-slate-950/60">
+                        <span className="text-[11px] font-bold tracking-wider text-slate-700 uppercase dark:text-slate-200">
+                          {c.quickDemoLabel}
+                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleQuickLogin("aplusethiopia1@gmail.com", "demo123")}
+                            className="s2e-3d-pill inline-flex min-h-11 cursor-pointer items-center rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 hover:border-sky-400 hover:text-sky-700 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                          >
+                            Abebe (1,240 XP)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleQuickLogin("selamawit@aau.edu.et", "student123")}
+                            className="s2e-3d-pill inline-flex min-h-11 cursor-pointer items-center rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 hover:border-sky-400 hover:text-sky-700 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                          >
+                            Selamawit (AAU)
+                          </button>
+                        </div>
                       </div>
-                    </div>
 
-                    <button
-                      type="button"
-                      onClick={handleDemoLogin}
-                      className="s2e-3d-pill inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200/90 bg-slate-50/70 py-2 px-3 text-xs font-semibold text-slate-600 hover:border-sky-300 hover:bg-sky-50/70 hover:text-sky-700 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-300 dark:hover:border-sky-500/40 dark:hover:text-sky-300 cursor-pointer"
-                    >
-                      <Zap className="size-3.5 text-amber-500" />
-                      <span>Or enter demo student workspace without an account</span>
-                    </button>
-
-                    <p className="text-center text-xs text-slate-500 dark:text-slate-400">
-                      New to Study2Earn?{" "}
-                      <Link
-                        to="/register"
-                        search={{ redirect: redirectTo, ref: referralCode }}
-                        className="font-bold text-sky-600 hover:underline dark:text-sky-400"
+                      <button
+                        type="button"
+                        onClick={handleDemoLogin}
+                        className="s2e-3d-pill inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 py-2 px-3 text-xs font-semibold text-slate-700 hover:border-sky-400 hover:bg-sky-50 hover:text-sky-800 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200 dark:hover:border-sky-500/40 dark:hover:text-sky-200"
                       >
-                        Create an account (+50 XP)
-                      </Link>
-                    </p>
-                  </div>
+                        <Zap
+                          aria-hidden="true"
+                          className="size-3.5 text-amber-600 dark:text-amber-400"
+                        />
+                        <span>{c.demoWorkspaceBtn}</span>
+                      </button>
+                    </div>
+                  ) : null}
                 </div>
               ) : (
                 /* ── REGISTRATION FLOW ── */
@@ -1388,34 +1109,59 @@ export function AuthShell({
                   onGoogleSignUp={() => setGoogleModalOpen(true)}
                 />
               )}
-
-              {/* Admin Portal Link */}
-              <div className="mt-4 border-t border-slate-100 pt-3 text-center dark:border-slate-800">
-                <Link
-                  to="/admin/login"
-                  className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-400 transition-colors hover:text-sky-700 dark:hover:text-sky-300"
-                >
-                  <Shield className="size-3" />
-                  <span>Admin &amp; Academic Developer Console</span>
-                </Link>
-              </div>
             </div>
           </section>
         </div>
       </main>
 
-      {/* Clean Legal Footer */}
-      <footer className="relative z-10 mx-auto w-full max-w-7xl px-4 pb-5 pt-2 text-center text-[11px] text-slate-400 dark:text-slate-500">
-        By continuing, you agree to Study2Earn&apos;s{" "}
-        <Link to="/terms" className="underline hover:text-sky-600 dark:hover:text-sky-300">
-          Terms
-        </Link>{" "}
-        and{" "}
-        <Link to="/privacy" className="underline hover:text-sky-600 dark:hover:text-sky-300">
-          Privacy Policy
-        </Link>
-        .
-      </footer>
+      {/* Landing sections below the sign-in hero (sign-in page only; the register page is unchanged) */}
+      {isLogin ? (
+        <LandingPage
+          logo={<BrandCrest compact />}
+          registerSearch={{ redirect: redirectTo, ref: referralCode }}
+          onDemoLogin={handleDemoLogin}
+          legalNote={
+            <>
+              By continuing, you agree to Study2Earn&apos;s{" "}
+              <Link
+                to="/terms"
+                className="font-semibold underline hover:text-sky-600 dark:hover:text-sky-300"
+              >
+                Terms
+              </Link>{" "}
+              and{" "}
+              <Link
+                to="/privacy"
+                className="font-semibold underline hover:text-sky-600 dark:hover:text-sky-300"
+              >
+                Privacy Policy
+              </Link>
+              .
+            </>
+          }
+        />
+      ) : (
+        /* Clean Legal Footer (on /login the note lives inside LandingFooter) */
+        <footer className="relative z-10 mx-auto w-full max-w-[calc(1160px+5rem)] px-4 pb-5 pt-2 text-center">
+          <p className="inline-block rounded-full border border-white/75 bg-white/75 px-4 py-1.5 text-[11px] font-medium text-slate-600 shadow-2xs backdrop-blur-md dark:border-white/10 dark:bg-slate-900/70 dark:text-slate-300">
+            By continuing, you agree to Study2Earn&apos;s{" "}
+            <Link
+              to="/terms"
+              className="font-semibold underline hover:text-sky-600 dark:hover:text-sky-300"
+            >
+              Terms
+            </Link>{" "}
+            and{" "}
+            <Link
+              to="/privacy"
+              className="font-semibold underline hover:text-sky-600 dark:hover:text-sky-300"
+            >
+              Privacy Policy
+            </Link>
+            .
+          </p>
+        </footer>
+      )}
 
       {/* Google Sign-In / OAuth Account Chooser Modal */}
       <GoogleAuthModal
@@ -1423,6 +1169,9 @@ export function AuthShell({
         onOpenChange={setGoogleModalOpen}
         onSelectAccount={handleGoogleAccountSelect}
       />
+
+      {/* Payout rules, timing, rails & anti-cheat transparency modal */}
+      <HowPayoutsModal open={payoutsOpen} onOpenChange={setPayoutsOpen} lang={showLang} />
     </div>
   );
 }
@@ -1438,6 +1187,7 @@ function SimpleRegisterFlow({
   redirectTo?: string;
   onGoogleSignUp?: () => void;
 }) {
+  const { config: rewardsConfig } = useRewardsControl();
   const [step, setStep] = useState<1 | 2>(1);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -1635,13 +1385,12 @@ function SimpleRegisterFlow({
                 </div>
               </button>
 
-              <div className="relative flex items-center justify-center">
-                <div className="absolute inset-0 flex items-center">
-                  <div className="w-full border-t border-slate-200/90 dark:border-slate-800" />
-                </div>
-                <span className="relative bg-[#ffffff] px-3 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-slate-400 dark:bg-slate-900">
+              <div className="flex items-center gap-3 py-0.5">
+                <span className="h-px flex-1 bg-slate-200/85 dark:bg-slate-700/75" />
+                <span className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-slate-500 dark:text-slate-400">
                   or register with email
                 </span>
+                <span className="h-px flex-1 bg-slate-200/85 dark:bg-slate-700/75" />
               </div>
             </>
           )}
@@ -1916,7 +1665,7 @@ function SimpleRegisterFlow({
                   Starting Welcome Bonus
                 </p>
                 <p className="text-[10.5px] text-amber-900/70 dark:text-slate-400">
-                  Redeemable toward Birr &amp; rewards (8 XP = 1 ETB)
+                  Redeemable toward Birr &amp; rewards ({rewardsConfig.xpPerEtb} XP = 1 ETB)
                 </p>
               </div>
             </div>
@@ -2038,6 +1787,7 @@ function AuthField({
   autoComplete,
   required,
   autoFocus,
+  inputRef,
 }: {
   label: string;
   name?: string;
@@ -2052,23 +1802,26 @@ function AuthField({
   autoComplete?: string;
   required?: boolean;
   autoFocus?: boolean;
+  inputRef?: React.Ref<HTMLInputElement>;
 }) {
   const id = `field-${name ?? label.toLowerCase().replace(/\s+/g, "-")}`;
+  const errorId = `${id}-error`;
   return (
     <div className="space-y-1.5">
       <label
         htmlFor={id}
-        className="block text-xs font-semibold text-slate-700 dark:text-slate-200"
+        className="block text-xs font-semibold text-slate-800 dark:text-slate-100"
       >
         {label}
       </label>
       <div className="group/input relative">
         {Icon && (
-          <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400 transition-all duration-200 group-focus-within/input:scale-110 group-focus-within/input:text-sky-600 dark:group-focus-within/input:text-sky-400">
+          <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-500 transition-all duration-200 group-focus-within/input:scale-110 group-focus-within/input:text-sky-700 dark:text-slate-400 dark:group-focus-within/input:text-sky-400">
             <Icon className="size-4" />
           </div>
         )}
         <input
+          ref={inputRef}
           id={id}
           name={name}
           type={type}
@@ -2080,26 +1833,35 @@ function AuthField({
           required={required}
           autoFocus={autoFocus}
           aria-invalid={error ? "true" : undefined}
+          aria-describedby={error ? errorId : undefined}
           className={cn(
-            "w-full rounded-xl border bg-white py-2.5 text-sm text-slate-900 placeholder:text-slate-400 transition-all duration-200 focus:outline-none focus:ring-4 dark:bg-slate-950/60 dark:text-white",
+            "min-h-11 w-full rounded-xl border bg-white py-2.5 text-sm text-slate-900 placeholder:text-slate-500 transition-all duration-200 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:outline-none dark:bg-slate-950/70 dark:text-white dark:placeholder:text-slate-400",
             Icon ? "pl-10 pr-9" : "px-4 pr-9",
             error
-              ? "border-rose-400 focus:border-rose-500 focus:ring-rose-500/15"
+              ? "border-rose-500 focus-visible:ring-rose-500"
               : valid
-                ? "border-emerald-300 focus:border-sky-500 focus:ring-sky-500/15 dark:border-emerald-700/70"
-                : "border-slate-200 focus:border-sky-500 focus:ring-sky-500/15 dark:border-slate-800 dark:focus:border-sky-500",
+                ? "border-emerald-400 dark:border-emerald-600"
+                : "border-slate-300 dark:border-slate-700",
           )}
         />
         {valid && !error && (
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3 text-emerald-500 animate-in zoom-in-75 duration-150"
+            className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3 text-emerald-600 animate-in zoom-in-75 duration-150 dark:text-emerald-400"
           >
             <Check className="size-4" />
           </span>
         )}
       </div>
-      {error && <p className="text-[11px] font-medium text-rose-500">{error}</p>}
+      {error && (
+        <p
+          id={errorId}
+          role="alert"
+          className="text-xs font-semibold text-rose-700 dark:text-rose-300"
+        >
+          {error}
+        </p>
+      )}
     </div>
   );
 }
@@ -2108,7 +1870,7 @@ function PasswordInput({
   label,
   name,
   id,
-  placeholder = "••••••••",
+  placeholder = "Enter your password",
   showStrength = false,
   value,
   onChange,
@@ -2116,6 +1878,9 @@ function PasswordInput({
   autoComplete,
   required,
   error,
+  showLabel = "Show password",
+  hideLabel = "Hide password",
+  capsLockText = "Caps Lock is turned on",
 }: {
   label: string | null;
   name: string;
@@ -2128,11 +1893,15 @@ function PasswordInput({
   autoComplete?: string;
   required?: boolean;
   error?: string;
+  showLabel?: string;
+  hideLabel?: string;
+  capsLockText?: string;
 }) {
   const [visible, setVisible] = useState(false);
   const [capsLock, setCapsLock] = useState(false);
   const strength = getStrength(value);
   const fieldId = id ?? `field-${name}`;
+  const errorId = `${fieldId}-error`;
 
   const checkCaps = (e: React.KeyboardEvent<HTMLInputElement>) => {
     setCapsLock(e.getModifierState("CapsLock"));
@@ -2143,13 +1912,13 @@ function PasswordInput({
       {label && (
         <label
           htmlFor={fieldId}
-          className="block text-xs font-semibold text-slate-700 dark:text-slate-200"
+          className="block text-xs font-semibold text-slate-800 dark:text-slate-100"
         >
           {label}
         </label>
       )}
       <div className="group/input relative">
-        <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400 transition-all duration-200 group-focus-within/input:scale-110 group-focus-within/input:text-sky-600 dark:group-focus-within/input:text-sky-400">
+        <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-500 transition-all duration-200 group-focus-within/input:scale-110 group-focus-within/input:text-sky-700 dark:text-slate-400 dark:group-focus-within/input:text-sky-400">
           <Lock className="size-4" />
         </div>
         <input
@@ -2168,29 +1937,36 @@ function PasswordInput({
           autoComplete={autoComplete}
           required={required}
           aria-invalid={error ? "true" : undefined}
+          aria-describedby={error ? errorId : undefined}
           className={cn(
-            "w-full rounded-xl border bg-white py-2.5 pl-10 pr-11 text-sm text-slate-900 placeholder:text-slate-400 transition-all duration-200 focus:outline-none focus:ring-4 dark:bg-slate-950/60 dark:text-white",
+            "min-h-11 w-full rounded-xl border bg-white py-2.5 pl-10 pr-12 text-sm text-slate-900 placeholder:text-slate-500 transition-all duration-200 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:outline-none dark:bg-slate-950/70 dark:text-white dark:placeholder:text-slate-400",
             error
-              ? "border-rose-400 focus:border-rose-500 focus:ring-rose-500/15"
-              : "border-slate-200 focus:border-sky-500 focus:ring-sky-500/15 dark:border-slate-800 dark:focus:border-sky-500",
+              ? "border-rose-500 focus-visible:ring-rose-500"
+              : "border-slate-300 dark:border-slate-700",
           )}
         />
         <button
           type="button"
           onClick={() => setVisible((v) => !v)}
-          className="absolute inset-y-0 right-0 flex items-center px-3.5 text-slate-400 transition-colors hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
-          aria-label={visible ? "Hide password" : "Show password"}
+          className="absolute inset-y-0 right-0 flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-r-xl text-slate-600 transition-colors hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:text-slate-300 dark:hover:text-white"
+          aria-label={visible ? hideLabel : showLabel}
         >
           {visible ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
         </button>
       </div>
 
       {capsLock && (
-        <p className="text-[11px] font-semibold text-amber-600 dark:text-amber-400">
-          Caps Lock is turned on
+        <p className="text-xs font-semibold text-amber-800 dark:text-amber-300">{capsLockText}</p>
+      )}
+      {error && (
+        <p
+          id={errorId}
+          role="alert"
+          className="text-xs font-semibold text-rose-700 dark:text-rose-300"
+        >
+          {error}
         </p>
       )}
-      {error && <p className="text-[11px] font-medium text-rose-500">{error}</p>}
 
       {showStrength && value.length > 0 && (
         <div className="space-y-1.5 pt-0.5">

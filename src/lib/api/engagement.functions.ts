@@ -19,14 +19,21 @@ export const listCommentsFn = createServerFn({ method: "POST" })
   .validator(input<{ articleId: string }>())
   .handler(async ({ data }) => {
     const { apiRun, parse, eng, schemas } = await mods();
-    return apiRun(async (ctx) => eng.listComments(ctx, parse(schemas.commentAddSchema.pick({ articleId: true }), data).articleId));
+    return apiRun(async (ctx) =>
+      eng.listComments(
+        ctx,
+        parse(schemas.commentAddSchema.pick({ articleId: true }), data).articleId,
+      ),
+    );
   });
 
 export const addCommentFn = createServerFn({ method: "POST" })
   .validator(input<{ articleId: string; body: string; parentId?: string | null }>())
   .handler(async ({ data }) => {
     const { apiRun, parse, ctxMod, eng, schemas } = await mods();
-    return apiRun(async (ctx) => eng.addComment(ctx, ctxMod.requireUser(ctx), parse(schemas.commentAddSchema, data)));
+    return apiRun(async (ctx) =>
+      eng.addComment(ctx, ctxMod.requireUser(ctx), parse(schemas.commentAddSchema, data)),
+    );
   });
 
 export const editCommentFn = createServerFn({ method: "POST" })
@@ -53,7 +60,9 @@ export const toggleCommentLikeFn = createServerFn({ method: "POST" })
   .validator(input<{ id: string }>())
   .handler(async ({ data }) => {
     const { apiRun, parse, ctxMod, eng, schemas } = await mods();
-    return apiRun(async (ctx) => eng.toggleCommentLike(ctxMod.requireUser(ctx), parse(schemas.idSchema, data).id));
+    return apiRun(async (ctx) =>
+      eng.toggleCommentLike(ctxMod.requireUser(ctx), parse(schemas.idSchema, data).id),
+    );
   });
 
 export const setReactionFn = createServerFn({ method: "POST" })
@@ -88,10 +97,19 @@ export const saveReadingProgressFn = createServerFn({ method: "POST" })
   });
 
 export const createReportFn = createServerFn({ method: "POST" })
-  .validator(input<{ entityType: "article" | "comment" | "exam"; entityId: string; reason: ReportReason; details?: string | null }>())
+  .validator(
+    input<{
+      entityType: "article" | "comment" | "exam";
+      entityId: string;
+      reason: ReportReason;
+      details?: string | null;
+    }>(),
+  )
   .handler(async ({ data }) => {
     const { apiRun, parse, ctxMod, eng, schemas } = await mods();
-    return apiRun(async (ctx) => eng.createReport(ctx, ctxMod.requireUser(ctx), parse(schemas.reportSchema, data)));
+    return apiRun(async (ctx) =>
+      eng.createReport(ctx, ctxMod.requireUser(ctx), parse(schemas.reportSchema, data)),
+    );
   });
 
 // ── Moderation (staff) ──────────────────────────────────────────────────────
@@ -100,7 +118,12 @@ export const listCommentsAdminFn = createServerFn({ method: "POST" })
   .validator(input<{ status?: string; q?: string; page?: number; pageSize?: number }>())
   .handler(async ({ data }) => {
     const { apiRun, parse, ctxMod, eng, schemas } = await mods();
-    return apiRun(async (ctx) => eng.listCommentsAdmin(ctxMod.requireUser(ctx), parse(schemas.adminCommentListSchema, data ?? {})));
+    return apiRun(async (ctx) =>
+      eng.listCommentsAdmin(
+        ctxMod.requireUser(ctx),
+        parse(schemas.adminCommentListSchema, data ?? {}),
+      ),
+    );
   });
 
 export const moderateCommentFn = createServerFn({ method: "POST" })
@@ -115,10 +138,19 @@ export const moderateCommentFn = createServerFn({ method: "POST" })
   });
 
 export const listReportsFn = createServerFn({ method: "POST" })
-  .validator(input<{ status?: ReportStatus; entityType?: "article" | "comment" | "exam"; page?: number; pageSize?: number }>())
+  .validator(
+    input<{
+      status?: ReportStatus;
+      entityType?: "article" | "comment" | "exam";
+      page?: number;
+      pageSize?: number;
+    }>(),
+  )
   .handler(async ({ data }) => {
     const { apiRun, parse, ctxMod, eng, schemas } = await mods();
-    return apiRun(async (ctx) => eng.listReports(ctxMod.requireUser(ctx), parse(schemas.reportListSchema, data ?? {})));
+    return apiRun(async (ctx) =>
+      eng.listReports(ctxMod.requireUser(ctx), parse(schemas.reportListSchema, data ?? {})),
+    );
   });
 
 export const resolveReportFn = createServerFn({ method: "POST" })

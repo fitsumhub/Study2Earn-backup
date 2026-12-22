@@ -16,7 +16,10 @@ const explainOutput = generateSmartCurriculumResponse(
 assert.ok(explainOutput.includes("General Physics (Phys 1011)"), "Mentions course in explain");
 assert.ok(explainOutput.includes("Core Intuition"), "Includes intuition section");
 assert.ok(explainOutput.includes("Key Definition"), "Includes key definition");
-assert.ok(explainOutput.includes("Ethiopian Exit Exam Pitfalls"), "Includes Ethiopian exam pitfalls");
+assert.ok(
+  explainOutput.includes("Ethiopian Exit Exam Pitfalls"),
+  "Includes Ethiopian exam pitfalls",
+);
 console.log("✓ Explain topic generation verified");
 
 // 2. Test Summarize Notes Tool
@@ -99,8 +102,11 @@ const chatRes = await runAiChatCompletion({
 });
 assert.equal(chatRes.ok, true, "Chat completion succeeds");
 assert.ok(chatRes.content.length > 50, "Content generated");
-assert.equal(chatRes.source, "curriculum_engine", "Falls back to curriculum engine when no api key");
+assert.equal(
+  chatRes.source,
+  "curriculum_engine",
+  "Falls back to curriculum engine when no api key",
+);
 console.log("✓ Chat completion wrapper verified");
 
 console.log("\nAll AI Study tests PASSED! 🎉");
-

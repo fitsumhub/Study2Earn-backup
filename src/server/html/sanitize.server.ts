@@ -111,7 +111,8 @@ export function tocFromHtml(html: string): TocItem[] {
   const toc: TocItem[] = [];
   const re = /<h([23]) id="([^"]+)"[^>]*>([\s\S]*?)<\/h\1>/g;
   let m: RegExpExecArray | null;
-  while ((m = re.exec(html))) toc.push({ id: m[2], text: htmlToText(m[3]), level: Number(m[1]) as 2 | 3 });
+  while ((m = re.exec(html)))
+    toc.push({ id: m[2], text: htmlToText(m[3]), level: Number(m[1]) as 2 | 3 });
   return toc;
 }
 
@@ -123,31 +124,35 @@ export function markdownToHtml(markdown: string, opts: { ugc?: boolean } = {}): 
 
 /** Single-line plain text (titles, names): strips every tag and control character. */
 export function plainText(input: string, max = 500): string {
-  return sanitizeHtml(String(input ?? ""), { allowedTags: [], allowedAttributes: {} })
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, max);
+  return (
+    sanitizeHtml(String(input ?? ""), { allowedTags: [], allowedAttributes: {} })
+      .replace(/&amp;/g, "&")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      // eslint-disable-next-line no-control-regex
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, max)
+  );
 }
 
 /** Multi-line plain text (comments, descriptions): keeps newlines, strips tags/control chars. */
 export function plainMultiline(input: string, max = 5000): string {
-  return sanitizeHtml(String(input ?? ""), { allowedTags: [], allowedAttributes: {} })
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
-    .replace(/\r\n/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim()
-    .slice(0, max);
+  return (
+    sanitizeHtml(String(input ?? ""), { allowedTags: [], allowedAttributes: {} })
+      .replace(/&amp;/g, "&")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      // eslint-disable-next-line no-control-regex
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
+      .replace(/\r\n/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim()
+      .slice(0, max)
+  );
 }

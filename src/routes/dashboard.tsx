@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useLiveRates } from "@/hooks/use-live-rates";
 import type { CSSProperties } from "react";
-import { useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   ArrowRight,
@@ -10,6 +11,8 @@ import {
   BookOpen,
   Check,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   ClipboardList,
   Clock,
   Coins,
@@ -39,6 +42,7 @@ import { SponsorAd } from "@/components/sponsor-ad";
 import { SiteHeader, SiteFooter, BookCover } from "@/components/site-chrome";
 import { BankLogo } from "@/components/bank-logo";
 import { useLibraryProgress } from "@/hooks/use-library-progress";
+import type { LibraryBook } from "@/lib/mock-data";
 import { useReadingTime } from "@/hooks/use-reading-time";
 import { getReadingActiveDays } from "@/lib/reading-time-store";
 import { useAuth } from "@/hooks/use-auth";
@@ -53,7 +57,6 @@ import { getEffectiveLeaderboard, getUserNationalRank } from "@/lib/leaderboard-
 import { getStudySets } from "@/lib/study-set-store";
 import { ethiopianBanks } from "@/lib/ethiopian-banks";
 import { useEvaluatedCertificates } from "@/hooks/use-certificates-catalog";
-import { MIN_WITHDRAWAL_ETB, xpToEtb } from "@/lib/withdrawal-data";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/dashboard")({
@@ -112,6 +115,7 @@ function calcStreak(activeDates: string[]): { current: number; studiedToday: boo
 }
 
 function DashboardContent() {
+  const rates = useLiveRates();
   const { user } = useAuth();
   const wallet = useWallet();
   const { equipped: equippedFrame } = useFrames();
@@ -138,12 +142,12 @@ function DashboardContent() {
   const { current: streakDays, studiedToday } = calcStreak(activeDates);
   const nextIncomplete = next && !isChapterCompleted(next.course.id, next.chapter.id);
   const totalXp = wallet.balance;
-  const withdrawableEtb = xpToEtb(totalXp);
+  const withdrawableEtb = rates.toEtb(totalXp);
 
-  const minWithdrawalXp = MIN_WITHDRAWAL_ETB * 8; // 400 XP
+  const minWithdrawalXp = rates.minXp;
   const withdrawalReady = totalXp >= minWithdrawalXp;
   const withdrawalProgressPct = Math.min(100, Math.round((totalXp / minWithdrawalXp) * 100));
-  const etbShortfall = Math.max(0, MIN_WITHDRAWAL_ETB - withdrawableEtb);
+  const etbShortfall = Math.max(0, rates.minEtb - withdrawableEtb);
 
   const targetReadingMins = 15;
   const currentReadingMins = Math.floor(reading.totalSeconds / 60);
@@ -154,12 +158,15 @@ function DashboardContent() {
   const featuredBanks = ethiopianBanks.slice(0, 6);
 
   const continueBooks = [...books]
-    .filter((b) => b.progress > 0 && b.progress < 100)
-    .sort((a, b) => b.progress - a.progress)
-    .slice(0, 4);
+    .filter((b) => b.progress > 0 && b.progress < 100 && b.published !== false)
+    .sort((a, b) => b.progress - a.progress);
 
-  const fallbackBooks = books.slice(0, 4);
-  const readingBooks = continueBooks.length > 0 ? continueBooks : fallbackBooks;
+  const inProgressIds = new Set(continueBooks.map((b) => b.id));
+  const otherBooks = books.filter((b) => !inProgressIds.has(b.id) && b.published !== false);
+  const readingBooks = [...continueBooks, ...otherBooks].slice(
+    0,
+    Math.max(10, continueBooks.length),
+  );
 
   const displayHistory = recentAttempts.slice(0, 5).map((a) => ({
     key: a.id,
@@ -199,14 +206,16 @@ function DashboardContent() {
       label: "Wallet balance",
       animatedTarget: totalXp,
       formatValue: (xp) => ({ primary: xp.toLocaleString(), unit: "XP" }),
-      sub: (xp) => `≈ ${xpToEtb(xp).toLocaleString()} ETB · 8 XP = 1 ETB`,
-      pill: withdrawalReady ? "Cashout Available" : `${etbShortfall} ETB to 50 ETB min`,
+      sub: (xp) => `≈ ${rates.toEtb(xp).toLocaleString()} ETB · ${rates.rate} XP = 1 ETB`,
+      pill: withdrawalReady
+        ? "Cashout Available"
+        : `${etbShortfall} ETB to ${rates.minEtb} ETB min`,
       pillColor: withdrawalReady
         ? "border-emerald-200/85 bg-emerald-50/90 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300"
         : "border-amber-200/85 bg-amber-50/90 text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-300",
       actionLabel: "Cashout",
       progressPct: withdrawalProgressPct,
-      progressLabel: withdrawalReady ? "Cashout unlocked" : "To 50 ETB min",
+      progressLabel: withdrawalReady ? "Cashout unlocked" : `To ${rates.minEtb} ETB min`,
       progressValueLabel: `${withdrawalProgressPct}%`,
       progressTrackClass: "bg-amber-100/80 dark:bg-amber-950/45",
       progressFillClass: withdrawalReady
@@ -218,7 +227,7 @@ function DashboardContent() {
       iconBg:
         "bg-gradient-to-br from-amber-100 via-amber-50 to-amber-200/80 text-amber-700 dark:from-amber-900/70 dark:via-amber-950/75 dark:to-amber-950/90 dark:text-amber-300",
       topEdgeGradient: "bg-gradient-to-r from-amber-400 via-orange-400 to-emerald-400",
-      glowHex: "#f59e0b",
+      glowHex: "var(--color-amber-500)",
       cornerTint: "bg-amber-200/70",
       unitColorClass: "text-amber-600 dark:text-amber-400",
       ringStrokeClass: withdrawalReady
@@ -286,7 +295,7 @@ function DashboardContent() {
       iconBg:
         "bg-gradient-to-br from-sky-100 via-blue-50 to-blue-200/80 text-blue-700 dark:from-blue-900/70 dark:via-blue-950/75 dark:to-blue-950/90 dark:text-blue-300",
       topEdgeGradient: "bg-gradient-to-r from-sky-400 via-blue-500 to-indigo-500",
-      glowHex: "#3b82f6",
+      glowHex: "var(--color-blue-500)",
       cornerTint: "bg-sky-200/70",
       unitColorClass: "text-slate-400 dark:text-slate-400",
       ringStrokeClass: "text-blue-500 dark:text-blue-400",
@@ -313,7 +322,7 @@ function DashboardContent() {
       iconBg:
         "bg-gradient-to-br from-amber-100 via-orange-50 to-amber-200/80 text-amber-700 dark:from-amber-900/70 dark:via-orange-950/75 dark:to-orange-950/90 dark:text-amber-300",
       topEdgeGradient: "bg-gradient-to-r from-orange-400 via-amber-400 to-yellow-400",
-      glowHex: "#ea580c",
+      glowHex: "var(--color-amber-600)",
       cornerTint: "bg-orange-200/70",
       unitColorClass: "text-amber-600 dark:text-amber-400",
       ringStrokeClass: "text-amber-500 dark:text-amber-400",
@@ -341,7 +350,7 @@ function DashboardContent() {
       titleColorClass: "text-slate-900 dark:text-blue-100",
       subColorClass: "text-blue-700/80 dark:text-blue-300/80",
       accentBarClass: "bg-gradient-to-r from-sky-400 via-blue-500 to-indigo-500",
-      glowHex: "#2563eb",
+      glowHex: "var(--color-blue-600)",
     },
     {
       to: "/library",
@@ -379,7 +388,7 @@ function DashboardContent() {
       titleColorClass: "text-slate-900 dark:text-amber-100",
       subColorClass: "text-amber-800/80 dark:text-amber-300/80",
       accentBarClass: "bg-gradient-to-r from-amber-400 via-orange-400 to-amber-500",
-      glowHex: "#d97706",
+      glowHex: "var(--color-amber-600)",
     },
     {
       to: "/rewards",
@@ -445,34 +454,35 @@ function DashboardContent() {
       titleColorClass: "text-slate-900 dark:text-violet-100",
       subColorClass: "text-violet-700/80 dark:text-violet-300/80",
       accentBarClass: "bg-gradient-to-r from-violet-400 via-indigo-500 to-purple-500",
-      glowHex: "#7c3aed",
+      glowHex: "var(--color-violet-600)",
     },
   ];
 
   return (
-    <main className="flex-1">
+    <main className="flex-1 min-w-0">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 py-8 sm:py-12">
         {/* ── Header ── */}
         <header className="mb-8 sm:mb-10 section-enter">
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-4">
+            <div className="flex items-center gap-3 sm:gap-4 min-w-0">
               <ProfileFrameAvatar
                 initials={
                   user?.name
                     ? user.name
-                      .split(" ")
-                      .map((n) => n[0])
-                      .join("")
-                      .slice(0, 2)
-                      .toUpperCase()
+                        .split(" ")
+                        .map((n) => n[0])
+                        .join("")
+                        .slice(0, 2)
+                        .toUpperCase()
                     : "ST"
                 }
                 avatarUrl={resolveMediaUrl(user?.avatarUrl)}
                 frameId={equippedFrame}
                 size="md"
+                className="shrink-0"
                 equipped={!!equippedFrame}
               />
-              <div>
+              <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-xs font-bold text-brand-gold uppercase tracking-wider">
                     {new Date().getHours() < 12
@@ -492,10 +502,10 @@ function DashboardContent() {
                     </span>
                   )}
                 </div>
-                <h1 className="font-serif text-3xl md:text-4xl font-bold text-brand-navy mt-1">
+                <h1 className="font-serif text-2xl sm:text-3xl md:text-4xl font-bold text-brand-navy mt-1 break-words">
                   {firstName} 👋
                 </h1>
-                <p className="mt-1 text-slate-500 text-sm">
+                <p className="mt-1 text-slate-500 text-sm break-words">
                   {user?.university ?? "Your university"}
                   {user?.department ? ` · ${user.department}` : ""}
                   {examStats.total > 0 ? (
@@ -548,21 +558,21 @@ function DashboardContent() {
         </header>
 
         {/* ── Stat cards ── */}
-        <div className="mb-6 grid grid-cols-2 gap-3.5 sm:mb-7 sm:gap-5 md:grid-cols-4">
+        <div className="mb-6 grid grid-cols-2 gap-3 sm:mb-7 sm:gap-5 md:grid-cols-4">
           {statCards.map((s, i) => (
             <DashboardStatCard key={s.label} stat={s} index={i} />
           ))}
         </div>
 
         {/* ── Quick Actions ── */}
-        <div className="mb-8 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-3.5 lg:grid-cols-6">
+        <div className="mb-8 grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3.5 lg:grid-cols-6">
           {quickActions.map((a, i) => (
             <DashboardActionTile key={a.to} action={a} index={i} />
           ))}
         </div>
 
         {/* ── Official Ethiopian Bank Cashout Hub ── */}
-        <div className="mb-8 rounded-2xl bg-gradient-to-br from-white/90 via-sky-50/88 to-blue-100/75 dark:from-[color:var(--s2e-night-1,#090e1a)]/92 dark:via-[color:var(--s2e-night-2,#0d172e)]/90 dark:to-[color:var(--s2e-night-3,#0c1c38)]/92 p-6 sm:p-7 text-slate-900 dark:text-white border border-sky-200/90 dark:border-slate-800 shadow-lg shadow-sky-900/5 relative overflow-hidden">
+        <div className="mb-8 rounded-2xl bg-gradient-to-br from-white/90 via-sky-50/88 to-blue-100/75 dark:from-[color:var(--s2e-night-1,#090e1a)]/92 dark:via-[color:var(--s2e-night-2,#0d172e)]/90 dark:to-[color:var(--s2e-night-3,#0c1c38)]/92 p-4 sm:p-7 text-slate-900 dark:text-white border border-sky-200/90 dark:border-slate-800 shadow-lg shadow-sky-900/5 relative overflow-hidden">
           <div
             className="pointer-events-none absolute inset-0 opacity-75"
             style={{ backgroundImage: "var(--s2e-pattern)" }}
@@ -574,7 +584,7 @@ function DashboardContent() {
 
           <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-6">
             {/* Left side: Balance & Progress */}
-            <div className="space-y-3 max-w-xl">
+            <div className="space-y-3 max-w-xl min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-100/90 dark:bg-sky-500/20 text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-500/30 px-3 py-1 text-xs font-bold uppercase tracking-wider">
                   <Landmark className="size-3.5 text-sky-600 dark:text-sky-400" />
@@ -593,13 +603,13 @@ function DashboardContent() {
               </div>
 
               <div>
-                <div className="flex items-baseline gap-3">
+                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                   <p className="font-serif text-3xl sm:text-4xl font-bold text-slate-900 dark:text-white">
                     {withdrawableEtb}{" "}
                     <span className="text-xl sm:text-2xl text-sky-600 dark:text-sky-300">ETB</span>
                   </p>
                   <p className="text-xs text-slate-500 dark:text-white/60 font-mono">
-                    ({totalXp.toLocaleString()} XP · Fixed rate: 8 XP = 1 ETB)
+                    ({totalXp.toLocaleString()} XP · Current rate: {rates.rate} XP = 1 ETB)
                   </p>
                 </div>
                 <p className="text-xs text-slate-600 dark:text-white/70 mt-1">
@@ -610,9 +620,11 @@ function DashboardContent() {
 
               {/* Progress to minimum withdrawal */}
               <div>
-                <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-white/60 mb-1.5">
-                  <span>Minimum withdrawal: 50 ETB (400 XP)</span>
-                  <span className="font-mono text-sky-700 dark:text-sky-300 font-bold">
+                <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-white/60 mb-1.5">
+                  <span>
+                    Minimum withdrawal: {rates.minEtb} ETB ({rates.minXp.toLocaleString()} XP)
+                  </span>
+                  <span className="font-mono text-sky-700 dark:text-sky-300 font-bold shrink-0">
                     {withdrawalProgressPct}% reached
                   </span>
                 </div>
@@ -640,8 +652,8 @@ function DashboardContent() {
             </div>
 
             {/* Right side: Bank partner logos & CTA */}
-            <div className="flex flex-col items-start lg:items-end gap-4 shrink-0">
-              <div>
+            <div className="flex flex-col items-start lg:items-end gap-4 shrink-0 min-w-0 w-full lg:w-auto">
+              <div className="w-full lg:w-auto">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-white/50 mb-2 lg:text-right">
                   Supported Ethiopian Banks:
                 </p>
@@ -688,14 +700,14 @@ function DashboardContent() {
         </div>
 
         {/* ── Daily Study Goals & Streak Tracker ── */}
-        <div className="mb-6 rounded-2xl bg-gradient-to-r from-orange-50 via-amber-50 to-orange-50/60 dark:from-orange-950/40 dark:via-amber-950/30 dark:to-slate-900 border border-orange-200/90 dark:border-orange-500/30 p-5 shadow-xs">
+        <div className="mb-6 rounded-2xl bg-gradient-to-r from-orange-50 via-amber-50 to-orange-50/60 dark:from-orange-950/40 dark:via-amber-950/30 dark:to-slate-900 border border-orange-200/90 dark:border-orange-500/30 p-4 sm:p-5 shadow-xs">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-4">
+            <div className="flex items-start sm:items-center gap-3.5 sm:gap-4 min-w-0">
               <div className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-orange-500 to-amber-500 text-white shadow-md shadow-orange-500/25">
                 <Flame className="size-6 animate-pulse" />
               </div>
-              <div>
-                <div className="flex items-center gap-2">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
                   <p className="font-serif font-bold text-lg text-orange-950">
                     {streakDays} Day Study Streak 🔥
                   </p>
@@ -714,7 +726,7 @@ function DashboardContent() {
             </div>
 
             {/* Daily goals checklist */}
-            <div className="flex flex-wrap items-center gap-2.5 bg-white/80 rounded-xl p-2.5 border border-orange-200/80">
+            <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 bg-white/80 rounded-xl p-2.5 border border-orange-200/80">
               <div
                 className={cn(
                   "flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium border",
@@ -760,12 +772,12 @@ function DashboardContent() {
         {/* Sponsored */}
         <SponsorAd placement="dashboard" className="mb-6" />
 
-        <div className="grid lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 sm:gap-6">
           {/* Next exam hero */}
-          <div className="lg:col-span-2 rounded-2xl bg-gradient-to-br from-white via-sky-50/90 to-blue-100/80 dark:from-[color:var(--s2e-night-1,#090e1a)] dark:via-[color:var(--s2e-night-2,#0d172e)] dark:to-[color:var(--s2e-night-3,#0c1c38)] p-8 text-slate-900 dark:text-white border border-sky-200/90 dark:border-slate-800 shadow-xs relative overflow-hidden">
+          <div className="min-w-0 lg:col-span-2 rounded-2xl bg-gradient-to-br from-white via-sky-50/90 to-blue-100/80 dark:from-[color:var(--s2e-night-1,#090e1a)] dark:via-[color:var(--s2e-night-2,#0d172e)] dark:to-[color:var(--s2e-night-3,#0c1c38)] p-5 sm:p-8 text-slate-900 dark:text-white border border-sky-200/90 dark:border-slate-800 shadow-xs relative overflow-hidden">
             <div className="absolute -right-20 -top-20 size-64 bg-sky-300/25 dark:bg-sky-500/15 rounded-full blur-3xl" />
-            <div className="relative">
-              <div className="flex items-center gap-2 mb-1">
+            <div className="relative min-w-0">
+              <div className="flex flex-wrap items-center gap-2 mb-1">
                 <span className="inline-block px-3 py-1 bg-white dark:bg-white/10 text-[10px] font-bold uppercase tracking-widest rounded-full border border-sky-200 dark:border-white/20 text-sky-700 dark:text-sky-300">
                   {nextIncomplete ? "Next up" : next ? "Continue practice" : "Get started"}
                 </span>
@@ -777,10 +789,10 @@ function DashboardContent() {
               </div>
               {next ? (
                 <>
-                  <h2 className="font-serif text-3xl font-bold mt-4 text-slate-900 dark:text-white">
+                  <h2 className="font-serif text-2xl sm:text-3xl font-bold mt-4 text-slate-900 dark:text-white break-words">
                     {next.chapter.title}
                   </h2>
-                  <p className="text-slate-600 dark:text-slate-300 mt-2">
+                  <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 mt-2 break-words">
                     {next.course.name} • {next.course.questionsPerExam} Questions •{" "}
                     {next.course.durationMinutes} Minutes
                   </p>
@@ -801,13 +813,13 @@ function DashboardContent() {
                         courseId: next.course.id,
                         chapterId: next.chapter.id,
                       }}
-                      className="inline-block bg-gradient-to-r from-sky-500 to-blue-600 px-6 py-3 rounded-xl font-bold text-white text-sm hover:brightness-110 transition-all shadow-md shadow-sky-500/25"
+                      className="inline-block bg-gradient-to-r from-sky-500 to-blue-600 px-5 sm:px-6 py-2.5 sm:py-3 rounded-xl font-bold text-white text-sm hover:brightness-110 transition-all shadow-md shadow-sky-500/25"
                     >
                       {nextIncomplete ? "Start Exam Now" : "Retake Chapter"}
                     </Link>
                     <Link
                       to="/library"
-                      className="inline-block rounded-xl border border-sky-200 dark:border-white/20 bg-white dark:bg-white/10 px-6 py-3 text-sm font-semibold text-sky-900 dark:text-white hover:bg-sky-50 dark:hover:bg-white/15 transition"
+                      className="inline-block rounded-xl border border-sky-200 dark:border-white/20 bg-white dark:bg-white/10 px-5 sm:px-6 py-2.5 sm:py-3 text-sm font-semibold text-sky-900 dark:text-white hover:bg-sky-50 dark:hover:bg-white/15 transition"
                     >
                       Open Library
                     </Link>
@@ -815,10 +827,10 @@ function DashboardContent() {
                 </>
               ) : (
                 <>
-                  <h2 className="font-serif text-3xl font-bold mt-4 text-slate-900 dark:text-white">
+                  <h2 className="font-serif text-2xl sm:text-3xl font-bold mt-4 text-slate-900 dark:text-white">
                     All chapters complete!
                   </h2>
-                  <p className="text-slate-600 dark:text-slate-300 mt-2 mb-8">
+                  <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 mt-2 mb-8">
                     Retake any chapter to improve your score.
                   </p>
                   <Link
@@ -833,19 +845,19 @@ function DashboardContent() {
           </div>
 
           {/* Reading reward */}
-          <div className="rounded-2xl bg-white dark:bg-slate-900 p-6 border border-slate-100 dark:border-slate-800">
+          <div className="min-w-0 rounded-2xl bg-white dark:bg-slate-900 p-4 sm:p-6 border border-slate-100 dark:border-slate-800">
             <ReadingRewardCard reading={reading} compact />
           </div>
 
           {/* AI Study Sets Hub */}
-          <div className="lg:col-span-3 rounded-2xl bg-gradient-to-r from-white via-sky-50/95 to-blue-100/80 dark:from-[color:var(--s2e-night-1,#090e1a)] dark:via-[color:var(--s2e-night-2,#0d172e)] dark:to-[color:var(--s2e-night-3,#0c1c38)] p-6 text-slate-900 dark:text-white border border-sky-200/90 dark:border-slate-800 shadow-sm">
+          <div className="min-w-0 lg:col-span-3 rounded-2xl bg-gradient-to-r from-white via-sky-50/95 to-blue-100/80 dark:from-[color:var(--s2e-night-1,#090e1a)] dark:via-[color:var(--s2e-night-2,#0d172e)] dark:to-[color:var(--s2e-night-3,#0c1c38)] p-4 sm:p-6 text-slate-900 dark:text-white border border-sky-200/90 dark:border-slate-800 shadow-sm">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
-              <div className="flex items-center gap-2.5">
-                <div className="flex size-10 items-center justify-center rounded-xl bg-sky-100 dark:bg-sky-500/20 text-sky-600 dark:text-sky-300 border border-sky-200 dark:border-sky-500/30">
+              <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+                <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-sky-100 dark:bg-sky-500/20 text-sky-600 dark:text-sky-300 border border-sky-200 dark:border-sky-500/30">
                   <Sparkles className="size-5" />
                 </div>
-                <div>
-                  <div className="flex items-center gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
                     <h3 className="font-serif text-lg font-bold text-slate-900 dark:text-white">
                       AI Study Sets
                     </h3>
@@ -853,13 +865,13 @@ function DashboardContent() {
                       NEW
                     </span>
                   </div>
-                  <p className="text-xs text-slate-600 dark:text-slate-300">
+                  <p className="text-xs text-slate-600 dark:text-slate-300 break-words">
                     Upload documents, audio recordings, images, or paste links to generate 3D
                     flashcards, quizzes & cheat sheets.
                   </p>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <Link
                   to="/ai-study"
                   className="rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 px-4 py-2 text-xs font-bold text-white hover:brightness-110 transition shadow-xs"
@@ -881,20 +893,20 @@ function DashboardContent() {
                   key={st.id}
                   to="/ai-study"
                   search={{ set: st.id, tab: "notes" }}
-                  className="rounded-xl bg-white/90 dark:bg-white/5 p-3.5 border border-sky-200/80 dark:border-white/10 hover:border-sky-400 dark:hover:border-sky-400/50 hover:bg-white dark:hover:bg-white/10 transition group"
+                  className="min-w-0 block rounded-xl bg-white/90 dark:bg-white/5 p-3.5 border border-sky-200/80 dark:border-white/10 hover:border-sky-400 dark:hover:border-sky-400/50 hover:bg-white dark:hover:bg-white/10 transition group"
                 >
-                  <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-white/60 mb-1">
-                    <span className="font-mono text-sky-600 dark:text-sky-300 font-bold">
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-white/60 mb-1">
+                    <span className="font-mono text-sky-600 dark:text-sky-300 font-bold truncate">
                       {st.courseCode || st.subject}
                     </span>
-                    <span>{st.flashcards.length} cards</span>
+                    <span className="shrink-0">{st.flashcards.length} cards</span>
                   </div>
                   <p className="font-semibold text-xs text-slate-900 dark:text-white truncate group-hover:text-sky-600 dark:group-hover:text-sky-300 transition-colors">
                     {st.title}
                   </p>
-                  <div className="mt-2.5 flex items-center justify-between text-[10px] text-slate-500 dark:text-white/50">
+                  <div className="mt-2.5 flex items-center justify-between gap-2 text-[10px] text-slate-500 dark:text-white/50">
                     <span>Mastery: {st.progress.overallPct}%</span>
-                    <span className="text-sky-600 dark:text-sky-300 font-bold group-hover:translate-x-0.5 transition-transform">
+                    <span className="shrink-0 text-sky-600 dark:text-sky-300 font-bold group-hover:translate-x-0.5 transition-transform">
                       Practice →
                     </span>
                   </div>
@@ -904,27 +916,27 @@ function DashboardContent() {
           </div>
 
           {/* Academic Certificates & Honors Showcase */}
-          <div className="lg:col-span-3 rounded-2xl bg-gradient-to-br from-white via-sky-50/90 to-blue-100/80 dark:from-[color:var(--s2e-night-1,#090e1a)] dark:via-[color:var(--s2e-night-2,#0d172e)] dark:to-[color:var(--s2e-night-3,#0c1c38)] p-6 text-slate-900 dark:text-white border border-sky-200/90 dark:border-slate-800 shadow-lg relative overflow-hidden">
+          <div className="min-w-0 lg:col-span-3 rounded-2xl bg-gradient-to-br from-white via-sky-50/90 to-blue-100/80 dark:from-[color:var(--s2e-night-1,#090e1a)] dark:via-[color:var(--s2e-night-2,#0d172e)] dark:to-[color:var(--s2e-night-3,#0c1c38)] p-4 sm:p-6 text-slate-900 dark:text-white border border-sky-200/90 dark:border-slate-800 shadow-lg relative overflow-hidden">
             <div className="pointer-events-none absolute -right-20 -top-20 size-64 rounded-full bg-sky-300/20 dark:bg-sky-400/15 blur-3xl" />
             <div className="pointer-events-none absolute -left-16 -bottom-16 size-56 rounded-full bg-blue-300/20 dark:bg-blue-600/15 blur-2xl" />
 
-            <div className="relative">
+            <div className="relative min-w-0">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5">
-                <div className="space-y-1">
+                <div className="space-y-1 min-w-0">
                   <div className="inline-flex items-center gap-1.5 rounded-full border border-sky-200 dark:border-sky-400/35 bg-white/90 dark:bg-sky-400/15 px-3 py-0.5 text-xs font-bold text-sky-700 dark:text-sky-300 backdrop-blur-md">
-                    <GraduationCap className="size-3.5" />
+                    <GraduationCap className="size-3.5 shrink-0" />
                     <span>MoE Curriculum Alliance Credentials</span>
                   </div>
                   <h3 className="font-serif text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
                     Academic Certificates & Honors
                   </h3>
-                  <p className="text-xs text-slate-600 dark:text-slate-300 max-w-xl">
+                  <p className="text-xs text-slate-600 dark:text-slate-300 max-w-xl break-words">
                     Earn verified Ministry of Education & Study2Earn accredited certificates for
                     your study hours, chapter mastery, and question milestones.
                   </p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <div className="rounded-xl border border-sky-200/80 dark:border-white/10 bg-white/90 dark:bg-white/5 px-3 py-1.5 backdrop-blur-md text-center">
                     <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">
                       Claimed
@@ -959,16 +971,16 @@ function DashboardContent() {
                   <Link
                     key={cert.id}
                     to="/certificates"
-                    className="group relative flex flex-col justify-between rounded-xl bg-white/90 dark:bg-white/5 p-4 border border-sky-200/80 dark:border-white/10 hover:border-sky-400 dark:hover:border-sky-400/60 hover:bg-white dark:hover:bg-white/10 transition-all duration-200"
+                    className="min-w-0 group relative flex flex-col justify-between rounded-xl bg-white/90 dark:bg-white/5 p-4 border border-sky-200/80 dark:border-white/10 hover:border-sky-400 dark:hover:border-sky-400/60 hover:bg-white dark:hover:bg-white/10 transition-all duration-200"
                   >
-                    <div>
+                    <div className="min-w-0">
                       <div className="flex items-center justify-between gap-1 mb-2">
                         <span className="text-[10px] font-bold text-slate-500 dark:text-slate-300 truncate">
                           {cert.tier}
                         </span>
                         <span
                           className={cn(
-                            "rounded-full px-2 py-0.5 text-[9px] font-bold",
+                            "shrink-0 rounded-full px-2 py-0.5 text-[9px] font-bold",
                             cert.claimed
                               ? "bg-emerald-50 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30"
                               : cert.unlocked
@@ -984,7 +996,7 @@ function DashboardContent() {
                         </span>
                       </div>
 
-                      <div className="flex items-center gap-2.5 mb-2">
+                      <div className="flex items-center gap-2.5 mb-2 min-w-0">
                         <div
                           className="size-8 rounded-lg grid place-items-center shrink-0 border"
                           style={{
@@ -994,26 +1006,28 @@ function DashboardContent() {
                         >
                           <Award className="size-4" style={{ color: cert.themeColor.accent }} />
                         </div>
-                        <p className="font-serif text-xs font-bold text-white line-clamp-1 group-hover:text-brand-gold transition-colors">
+                        <p className="min-w-0 font-serif text-xs font-bold text-slate-900 dark:text-white line-clamp-1 group-hover:text-brand-gold transition-colors">
                           {cert.title}
                         </p>
                       </div>
 
-                      <p className="text-[11px] text-slate-400 line-clamp-1 mb-2">
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1 mb-2">
                         {cert.requirement.label}
                       </p>
                     </div>
 
-                    <div className="space-y-1.5 pt-2 border-t border-white/10">
+                    <div className="space-y-1.5 pt-2 border-t border-sky-200/70 dark:border-white/10">
                       <Progress
                         value={cert.pct}
-                        className="h-1.5 bg-white/10 [&>div]:bg-gradient-to-r [&>div]:from-amber-400 [&>div]:to-brand-gold"
+                        className="h-1.5 bg-sky-100 dark:bg-white/10 [&>div]:bg-gradient-to-r [&>div]:from-amber-400 [&>div]:to-brand-gold"
                       />
-                      <div className="flex items-center justify-between text-[10px] text-slate-400">
-                        <span>
+                      <div className="flex items-center justify-between gap-2 text-[10px] text-slate-500 dark:text-slate-400">
+                        <span className="truncate">
                           {cert.metCount}/{cert.totalCriteria} criteria met
                         </span>
-                        <span className="font-mono font-bold text-brand-gold">{cert.pct}%</span>
+                        <span className="shrink-0 font-mono font-bold text-brand-gold">
+                          {cert.pct}%
+                        </span>
                       </div>
                     </div>
                   </Link>
@@ -1023,46 +1037,18 @@ function DashboardContent() {
           </div>
 
           {/* Continue reading */}
-          <div className="lg:col-span-2 rounded-2xl bg-white p-6 border border-slate-100">
-            <div className="flex items-center justify-between mb-6">
-              <h3 className="font-serif text-xl font-bold text-brand-navy">
-                {continueBooks.length > 0 ? "Continue reading" : "Popular books"}
-              </h3>
-              <Link
-                to="/library"
-                className="text-sm font-medium text-brand-navy hover:underline decoration-brand-gold underline-offset-2"
-              >
-                All books
-              </Link>
-            </div>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              {readingBooks.map((b) => (
-                <Link
-                  key={b.id}
-                  to="/library/read/$bookId"
-                  params={{ bookId: b.id }}
-                  className="group"
-                >
-                  <div className="mb-3 overflow-hidden rounded-lg transition-transform duration-200 group-hover:scale-105">
-                    <BookCover short={b.short} id={b.id} name={b.name} coverUrl={b.coverUrl} />
-                  </div>
-                  <h4 className="text-xs font-bold leading-tight line-clamp-2 group-hover:text-brand-navy transition-colors">
-                    {b.name}
-                  </h4>
-                  <Progress value={b.progress} className="mt-2 h-1 [&>div]:bg-brand-gold" />
-                  <p className="mt-1 text-[10px] text-slate-500">{b.progress}% read</p>
-                </Link>
-              ))}
-            </div>
-          </div>
+          <ContinueReadingShelf
+            readingBooks={readingBooks}
+            hasInProgress={continueBooks.length > 0}
+          />
 
           {/* Leaderboard snapshot */}
-          <div className="rounded-2xl bg-white p-6 border border-slate-100">
-            <div className="flex items-center justify-between mb-6">
+          <div className="min-w-0 rounded-2xl bg-white p-4 sm:p-6 border border-slate-100">
+            <div className="flex items-center justify-between gap-2 mb-6">
               <h3 className="font-serif text-xl font-bold text-brand-navy">Your ranking</h3>
               <Link
                 to="/leaderboard"
-                className="text-sm font-medium text-brand-navy hover:underline decoration-brand-gold underline-offset-2"
+                className="shrink-0 text-sm font-medium text-brand-navy hover:underline decoration-brand-gold underline-offset-2"
               >
                 View
               </Link>
@@ -1071,12 +1057,12 @@ function DashboardContent() {
               {boardTop3.map((s) => (
                 <div
                   key={`${s.id || s.name}-${s.rank}`}
-                  className="flex items-center justify-between text-sm"
+                  className="flex items-center justify-between gap-2 text-sm"
                 >
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
                     <span
                       className={cn(
-                        "font-bold text-xs w-5 text-center",
+                        "font-bold text-xs w-5 shrink-0 text-center",
                         s.rank === 1 ? "text-brand-gold" : "text-slate-400",
                       )}
                     >
@@ -1091,9 +1077,10 @@ function DashboardContent() {
                       avatarUrl={resolveMediaUrl(s.avatarUrl)}
                       frameId={s.isYou ? equippedFrame : undefined}
                       size="xs"
+                      className="shrink-0"
                       equipped={s.isYou && !!equippedFrame}
                     />
-                    <span className="font-medium text-xs">
+                    <span className="font-medium text-xs truncate">
                       {s.name.split(" ")[0]} {s.name.split(" ")[1]?.[0]}.
                       {s.isYou && (
                         <span className="ml-1 text-[9px] font-bold text-brand-gold bg-brand-gold/10 px-1 py-0.5 rounded">
@@ -1102,35 +1089,36 @@ function DashboardContent() {
                       )}
                     </span>
                   </div>
-                  <span className="text-xs font-mono text-slate-500">
+                  <span className="text-xs font-mono text-slate-500 shrink-0">
                     {s.xp.toLocaleString()} <span className="text-[10px] text-slate-400">XP</span>
                   </span>
                 </div>
               ))}
               {myRank && !boardTop3.some((s) => s.isYou || s.id === user?.id) ? (
-                <div className="flex items-center justify-between text-sm pt-3 border-t border-slate-100 bg-brand-gold/5 -mx-2 px-2 py-2 rounded-lg">
-                  <div className="flex items-center gap-3">
-                    <span className="font-bold text-xs w-5 text-center text-brand-gold">
+                <div className="flex items-center justify-between gap-2 text-sm pt-3 border-t border-slate-100 bg-brand-gold/5 sm:-mx-2 px-2 py-2 rounded-lg">
+                  <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                    <span className="font-bold text-xs w-5 shrink-0 text-center text-brand-gold">
                       {String(myRank.rank).padStart(2, "0")}
                     </span>
                     <ProfileFrameAvatar
                       initials={
                         user?.name
                           ? user.name
-                            .split(" ")
-                            .map((n) => n[0])
-                            .join("")
-                            .slice(0, 2)
+                              .split(" ")
+                              .map((n) => n[0])
+                              .join("")
+                              .slice(0, 2)
                           : "ST"
                       }
                       avatarUrl={resolveMediaUrl(user?.avatarUrl)}
                       frameId={equippedFrame}
                       size="xs"
+                      className="shrink-0"
                       equipped={!!equippedFrame}
                     />
-                    <span className="font-bold text-brand-navy text-xs">You</span>
+                    <span className="font-bold text-brand-navy text-xs truncate">You</span>
                   </div>
-                  <span className="text-xs font-mono text-brand-navy font-bold">
+                  <span className="text-xs font-mono text-brand-navy font-bold shrink-0">
                     {totalXp.toLocaleString()}{" "}
                     <span className="text-[10px] text-brand-gold">XP</span>
                   </span>
@@ -1140,13 +1128,13 @@ function DashboardContent() {
           </div>
 
           {/* Mistake Notebook Banner */}
-          <div className="lg:col-span-3 rounded-2xl bg-gradient-to-r from-rose-50 via-amber-50/60 to-white dark:from-rose-950/35 dark:via-slate-900 dark:to-slate-950 border border-rose-200/90 dark:border-rose-500/30 p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-3.5">
+          <div className="min-w-0 lg:col-span-3 rounded-2xl bg-gradient-to-r from-rose-50 via-amber-50/60 to-white dark:from-rose-950/35 dark:via-slate-900 dark:to-slate-950 border border-rose-200/90 dark:border-rose-500/30 p-4 sm:p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start sm:items-center gap-3.5 min-w-0">
               <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-rose-100 dark:bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-500/30">
                 <AlertCircle className="size-5" />
               </div>
-              <div>
-                <div className="flex items-center gap-2">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
                   <h3 className="font-serif font-bold text-base text-rose-950 dark:text-rose-200">
                     {unresolvedCount > 0
                       ? `Mistake Notebook: ${unresolvedCount} Question${unresolvedCount !== 1 ? "s" : ""} to Master`
@@ -1162,7 +1150,7 @@ function DashboardContent() {
                     </span>
                   )}
                 </div>
-                <p className="text-xs text-rose-900/80 mt-1 max-w-2xl">
+                <p className="text-xs text-rose-900/80 mt-1 max-w-2xl break-words">
                   {unresolvedCount > 0
                     ? "Questions missed in recent Exit Exam mock sessions are preserved here with comprehensive answer explanations. Re-practice them to turn weak points into full marks."
                     : "No unresolved mistakes found. Every question from your completed mock exams has been reviewed and solved!"}
@@ -1185,12 +1173,12 @@ function DashboardContent() {
           </div>
 
           {/* Exam history */}
-          <div className="lg:col-span-3 rounded-2xl bg-white p-6 border border-slate-100">
-            <div className="flex items-center justify-between mb-6">
+          <div className="min-w-0 lg:col-span-3 rounded-2xl bg-white p-4 sm:p-6 border border-slate-100">
+            <div className="flex items-center justify-between gap-2 mb-6">
               <h3 className="font-serif text-xl font-bold text-brand-navy">Recent exams</h3>
               <Link
                 to="/exams"
-                className="text-sm font-medium text-brand-navy hover:underline decoration-brand-gold underline-offset-2"
+                className="shrink-0 text-sm font-medium text-brand-navy hover:underline decoration-brand-gold underline-offset-2"
               >
                 All courses
               </Link>
@@ -1207,7 +1195,7 @@ function DashboardContent() {
                 </Link>
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto max-w-full">
                 <table className="w-full min-w-[540px] text-sm">
                   <thead>
                     <tr className="text-left text-xs font-bold uppercase tracking-wider text-slate-400 border-b border-slate-100">
@@ -1270,5 +1258,107 @@ function DashboardContent() {
         </div>
       </div>
     </main>
+  );
+}
+
+/** Horizontally scrollable bookshelf for Continue reading / Popular books. */
+function ContinueReadingShelf({
+  readingBooks,
+  hasInProgress,
+}: {
+  readingBooks: LibraryBook[];
+  hasInProgress: boolean;
+}) {
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+
+  const updateScrollState = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    setCanScrollLeft(el.scrollLeft > 4);
+    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+  }, []);
+
+  useEffect(() => {
+    updateScrollState();
+    const el = scrollRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(updateScrollState);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [readingBooks.length, updateScrollState]);
+
+  const scrollShelf = (direction: -1 | 1) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const distance = Math.max(200, Math.round(el.clientWidth * 0.75));
+    el.scrollBy({ left: direction * distance, behavior: "smooth" });
+  };
+
+  return (
+    <div className="min-w-0 lg:col-span-2 rounded-2xl bg-white p-4 sm:p-6 border border-slate-100">
+      <div className="flex items-center justify-between gap-2 mb-5">
+        <h3 className="font-serif text-xl font-bold text-brand-navy truncate">
+          {hasInProgress ? "Continue reading" : "Popular books"}
+        </h3>
+        <div className="flex items-center gap-2 shrink-0">
+          {(canScrollLeft || canScrollRight) && (
+            <div className="flex items-center gap-1" role="group" aria-label="Scroll books">
+              <button
+                type="button"
+                onClick={() => scrollShelf(-1)}
+                disabled={!canScrollLeft}
+                aria-label="Scroll books left"
+                className="inline-flex size-7 sm:size-8 items-center justify-center rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-35 disabled:cursor-not-allowed transition"
+              >
+                <ChevronLeft className="size-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollShelf(1)}
+                disabled={!canScrollRight}
+                aria-label="Scroll books right"
+                className="inline-flex size-7 sm:size-8 items-center justify-center rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-35 disabled:cursor-not-allowed transition"
+              >
+                <ChevronRight className="size-4" />
+              </button>
+            </div>
+          )}
+          <Link
+            to="/library"
+            className="shrink-0 text-sm font-medium text-brand-navy hover:underline decoration-brand-gold underline-offset-2"
+          >
+            All books
+          </Link>
+        </div>
+      </div>
+      <div
+        ref={scrollRef}
+        onScroll={updateScrollState}
+        data-testid="continue-reading-scroll"
+        className="flex gap-3 sm:gap-4 overflow-x-auto scroll-smooth snap-x snap-mandatory touch-scroll max-sm:scrollbar-none sm:[scrollbar-width:thin] sm:[&::-webkit-scrollbar]:h-1.5 sm:[&::-webkit-scrollbar-track]:rounded-full sm:[&::-webkit-scrollbar-track]:bg-slate-100 dark:sm:[&::-webkit-scrollbar-track]:bg-slate-800 sm:[&::-webkit-scrollbar-thumb]:rounded-full sm:[&::-webkit-scrollbar-thumb]:bg-slate-300/80 dark:sm:[&::-webkit-scrollbar-thumb]:bg-slate-600/80 py-2 -my-2 pb-3 px-0.5 -mx-0.5"
+      >
+        {readingBooks.map((b) => (
+          <Link
+            key={b.id}
+            to="/library/read/$bookId"
+            params={{ bookId: b.id }}
+            className="min-w-0 shrink-0 snap-start w-[44%] min-[480px]:w-[31%] md:w-[22.5%] group"
+          >
+            <div className="mb-3 overflow-hidden rounded-lg transition-transform duration-200 group-hover:scale-105">
+              <BookCover short={b.short} id={b.id} name={b.name} coverUrl={b.coverUrl} />
+            </div>
+            <h4 className="text-xs font-bold leading-tight line-clamp-2 group-hover:text-brand-navy transition-colors">
+              {b.name}
+            </h4>
+            <Progress value={b.progress} className="mt-2 h-1 [&>div]:bg-brand-gold" />
+            <p className="mt-1 text-[10px] text-slate-500">
+              {b.progress > 0 ? `${b.progress}% read` : hasInProgress ? "Up next · 0%" : "0% read"}
+            </p>
+          </Link>
+        ))}
+      </div>
+    </div>
   );
 }

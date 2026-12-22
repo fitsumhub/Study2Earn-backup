@@ -19,7 +19,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { SiteHeader, SiteFooter, BookCover, BackToTop } from "@/components/site-chrome";
@@ -44,6 +44,7 @@ import { useCategories } from "@/hooks/use-categories";
 import { useFavorites } from "@/hooks/use-favorites";
 import { useLibraryProgress } from "@/hooks/use-library-progress";
 import { useReadingTime } from "@/hooks/use-reading-time";
+import { CATEGORY_COLORS, categoryBadgeClass } from "@/lib/category-store";
 import { formatLastRead, isBookAvailable, lastReadRank } from "@/lib/library-store";
 import { encodePdfPath, hasDedicatedPdf, openBookPdfInBrowser } from "@/lib/book-pdfs";
 import { lengthLabel, specOf, unitOf } from "@/lib/library-upload";
@@ -100,8 +101,13 @@ function openVerb(fmt: DocumentFormat, progress: number, compact = false) {
   const verb = specOf(fmt)?.verb ?? "read";
   if (verb === "play") return progress === 100 ? "Play again" : "Play";
   if (verb === "view") return "Open";
-  if (compact) return progress === 100 ? "✓ Read again" : progress > 0 ? "Continue →" : "Start reading";
-  return progress === 100 ? "Read again in viewer" : progress > 0 ? "Continue reading" : "Start reading";
+  if (compact)
+    return progress === 100 ? "✓ Read again" : progress > 0 ? "Continue →" : "Start reading";
+  return progress === 100
+    ? "Read again in viewer"
+    : progress > 0
+      ? "Continue reading"
+      : "Start reading";
 }
 
 function formatReadTime(minutes: number) {
@@ -115,10 +121,38 @@ function LibraryPage() {
   const navigate = useNavigate();
   const { books, updateBooks } = useLibraryProgress();
   const reading = useReadingTime();
-  const { categoryNames } = useCategories();
+  const { categories, visibleCategories } = useCategories();
   const { isFavorite, toggle: toggleFavorite, favorites } = useFavorites();
-  const filters = useMemo<string[]>(() => ["All", ...categoryNames], [categoryNames]);
+  const filters = useMemo<string[]>(
+    () => ["All", ...visibleCategories.map((c) => c.name)],
+    [visibleCategories],
+  );
   const [activeFilter, setActiveFilter] = useState<string>("All");
+
+  // Support deep-linking from admin Categories ("/library?category=...")
+  useEffect(() => {
+    try {
+      const cat = new URLSearchParams(window.location.search).get("category");
+      if (cat && visibleCategories.some((c) => c.name === cat)) {
+        setActiveFilter(cat);
+      }
+    } catch {
+      // ignore URL errors
+    }
+  }, [visibleCategories]);
+
+  // Reset active filter if that category was hidden, renamed, or deleted.
+  useEffect(() => {
+    if (activeFilter !== "All" && !filters.includes(activeFilter)) {
+      setActiveFilter("All");
+    }
+  }, [activeFilter, filters]);
+
+  const categoryCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const b of books) counts[b.category] = (counts[b.category] ?? 0) + 1;
+    return counts;
+  }, [books]);
   const [resourceFilter, setResourceFilter] = useState<"all" | LibraryResourceType>("all");
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<SortKey>("popular");
@@ -248,7 +282,7 @@ function LibraryPage() {
             className={cn(
               "flex-1 overflow-y-auto",
               selectedBook &&
-              "hidden lg:block lg:max-w-md xl:max-w-lg lg:shrink-0 lg:border-r lg:border-slate-200",
+                "hidden lg:block lg:max-w-md xl:max-w-lg lg:shrink-0 lg:border-r lg:border-slate-200",
             )}
           >
             <div className="mx-auto max-w-7xl px-6 py-12 lg:max-w-none lg:py-8">
@@ -305,7 +339,9 @@ function LibraryPage() {
                       <p className="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-slate-400 truncate">
                         {stat.label}
                       </p>
-                      <p className="font-serif text-lg sm:text-2xl font-bold text-brand-navy truncate">{stat.value}</p>
+                      <p className="font-serif text-lg sm:text-2xl font-bold text-brand-navy truncate">
+                        {stat.value}
+                      </p>
                     </div>
                   </div>
                 ))}
@@ -463,21 +499,44 @@ function LibraryPage() {
 
               {/* Filters */}
               <div className="mb-3 -mx-4 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:px-0 scrollbar-none touch-scroll pb-1">
-                {filters.map((f) => (
-                  <button
-                    key={f}
-                    type="button"
-                    onClick={() => setActiveFilter(f)}
-                    className={cn(
-                      "shrink-0 rounded-full border px-4 py-2 text-sm font-medium transition",
-                      activeFilter === f
-                        ? "border-brand-navy bg-brand-navy text-white shadow-xs"
-                        : "border-slate-200 bg-white text-slate-600 hover:border-brand-navy/40",
-                    )}
-                  >
-                    {f}
-                  </button>
-                ))}
+                {filters.map((f) => {
+                  const catMeta =
+                    f === "All" ? null : (visibleCategories.find((c) => c.name === f) ?? null);
+                  const count = f === "All" ? books.length : (categoryCounts[f] ?? 0);
+                  const active = activeFilter === f;
+                  return (
+                    <button
+                      key={f}
+                      type="button"
+                      onClick={() => setActiveFilter(f)}
+                      className={cn(
+                        "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-4 py-2 text-sm font-medium transition",
+                        active
+                          ? "border-brand-navy bg-brand-navy text-white shadow-xs"
+                          : "border-slate-200 bg-white text-slate-600 hover:border-brand-navy/40",
+                      )}
+                    >
+                      {catMeta && (
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            "size-2 shrink-0 rounded-full",
+                            active ? "bg-white/90" : CATEGORY_COLORS[catMeta.color].dot,
+                          )}
+                        />
+                      )}
+                      <span>{f}</span>
+                      <span
+                        className={cn(
+                          "text-xs tabular-nums",
+                          active ? "text-white/75" : "text-slate-400",
+                        )}
+                      >
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
 
               {/* Resource type filter pills */}
@@ -598,7 +657,8 @@ function LibraryPage() {
                           <BookDocumentBadges book={book} showSize />
                         </div>
                         <p className="mt-1 text-xs text-slate-500">
-                          {lengthLabel(getDocumentFormat(book.pdfUrl), book.pages)} • {book.students} students • ★ {book.rating} •{" "}
+                          {lengthLabel(getDocumentFormat(book.pdfUrl), book.pages)} •{" "}
+                          {book.students} students • ★ {book.rating} •{" "}
                           <span className="inline-flex items-center gap-0.5">
                             <Timer className="size-3" /> {timeLabel(book)}
                           </span>
@@ -733,12 +793,12 @@ function DownloadButton({
         unavailable
           ? "No file available yet"
           : busy
-          ? downloading.percent !== null
-            ? `Downloading… ${downloading.percent}%`
-            : "Downloading…"
-          : downloaded
-            ? "Downloaded — download again"
-            : "Download PDF"
+            ? downloading.percent !== null
+              ? `Downloading… ${downloading.percent}%`
+              : "Downloading…"
+            : downloaded
+              ? "Downloaded — download again"
+              : "Download PDF"
       }
       className={cn(
         "inline-flex items-center justify-center gap-1 rounded-lg border font-medium transition",
@@ -746,10 +806,10 @@ function DownloadButton({
         unavailable
           ? "cursor-not-allowed border-slate-100 bg-slate-50 text-slate-300"
           : busy
-          ? "cursor-wait border-brand-navy/20 bg-brand-navy/5 text-brand-navy"
-          : downloaded
-            ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:border-emerald-300"
-            : "border-slate-200 text-slate-500 hover:border-slate-300 hover:text-brand-navy",
+            ? "cursor-wait border-brand-navy/20 bg-brand-navy/5 text-brand-navy"
+            : downloaded
+              ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:border-emerald-300"
+              : "border-slate-200 text-slate-500 hover:border-slate-300 hover:text-brand-navy",
       )}
     >
       {busy ? (
@@ -769,13 +829,8 @@ function DownloadButton({
 }
 
 /** Shared badges for grid cards & list rows (category, course code, real PDF kind & size). */
-function BookDocumentBadges({
-  book,
-  showSize = false,
-}: {
-  book: LibraryBook;
-  showSize?: boolean;
-}) {
+function BookDocumentBadges({ book, showSize = false }: { book: LibraryBook; showSize?: boolean }) {
+  const { categories } = useCategories();
   const fmt = getDocumentFormat(book.pdfUrl);
   const asset = getPdfAssetByUrl(book.pdfUrl);
   const resourceKind = book.resourceType ?? asset?.kind;
@@ -783,16 +838,25 @@ function BookDocumentBadges({
 
   return (
     <>
-      <Badge variant="secondary" className="text-[10px]">
+      <Badge
+        variant="secondary"
+        className={cn("text-[10px]", categoryBadgeClass(book.category, categories))}
+      >
         {book.category}
       </Badge>
       {book.courseCode && (
-        <Badge variant="outline" className="border-slate-200 bg-slate-50 text-[10px] font-mono text-slate-600">
+        <Badge
+          variant="outline"
+          className="border-slate-200 bg-slate-50 text-[10px] font-mono text-slate-600"
+        >
           {book.courseCode}
         </Badge>
       )}
       {!isBookAvailable(book) ? (
-        <Badge variant="outline" className="border-slate-300 bg-slate-100 text-[10px] font-semibold text-slate-600">
+        <Badge
+          variant="outline"
+          className="border-slate-300 bg-slate-100 text-[10px] font-semibold text-slate-600"
+        >
           Coming soon
         </Badge>
       ) : fmt !== "pdf" && fmt !== "other" ? (
@@ -873,10 +937,14 @@ function BookCard({
       >
         <Heart className={cn("size-3.5", favorite && "fill-rose-500")} />
       </button>
-      <button type="button" onClick={onRead} className="flex flex-1 flex-col items-stretch text-left">
+      <button
+        type="button"
+        onClick={onRead}
+        className="flex flex-1 flex-col items-stretch text-left"
+      >
         <div className="relative mb-4 p-1">
           {featured && (
-            <span className="absolute left-3 top-3 z-20 flex items-center gap-1 rounded-full bg-amber-500 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-md ring-1 ring-white/30">
+            <span className="absolute left-3 top-3 z-20 flex items-center gap-1 rounded-full bg-amber-500 px-2.5 py-0.5 text-[10px] font-bold text-slate-950 shadow-md ring-1 ring-white/30">
               <Sparkles className="size-2.5" /> Start here
             </span>
           )}
@@ -926,10 +994,10 @@ function BookCard({
             !available
               ? "cursor-not-allowed bg-slate-100 text-slate-400"
               : book.progress === 100
-              ? "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
-              : book.progress > 0
-                ? "bg-brand-navy text-white hover:bg-brand-navy/90"
-                : "bg-brand-gold/10 text-brand-navy hover:bg-brand-gold/20",
+                ? "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                : book.progress > 0
+                  ? "bg-brand-navy text-white hover:bg-brand-navy/90"
+                  : "bg-brand-gold/10 text-brand-navy hover:bg-brand-gold/20",
           )}
         >
           {!available
@@ -1044,7 +1112,9 @@ function BookDetailPanel({
             }
           />
           <Meta
-            label={isMediaFormat(getDocumentFormat(book.pdfUrl)) ? "Running time" : "Est. reading time"}
+            label={
+              isMediaFormat(getDocumentFormat(book.pdfUrl)) ? "Running time" : "Est. reading time"
+            }
             value={formatReadTime(estimateReadMinutes(book.pages, getDocumentFormat(book.pdfUrl)))}
           />
           {asset && <Meta label="PDF File Size" value={formatPdfBytes(asset.bytes)} />}
@@ -1059,9 +1129,7 @@ function BookDetailPanel({
           </div>
           <Progress value={book.progress} className="h-2 [&>div]:bg-brand-gold" />
           {book.lastRead && book.lastRead !== "Never" && (
-            <p className="mt-2 text-xs text-slate-500">
-              Last read {formatLastRead(book.lastRead)}
-            </p>
+            <p className="mt-2 text-xs text-slate-500">Last read {formatLastRead(book.lastRead)}</p>
           )}
         </div>
 
@@ -1092,8 +1160,8 @@ function BookDetailPanel({
             className={cn(
               "flex-1 gap-2",
               downloaded &&
-              !busy &&
-              "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 hover:text-emerald-800",
+                !busy &&
+                "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 hover:text-emerald-800",
             )}
             disabled={busy || !available}
             onClick={onDownload}
@@ -1144,7 +1212,8 @@ function BookDetailPanel({
                     <div className="min-w-0">
                       <p className="truncate text-xs font-semibold text-brand-navy">{comp.name}</p>
                       <p className="text-[11px] text-slate-500">
-                        {shortLength(getDocumentFormat(comp.pdfUrl), comp.pages)}{compAsset ? ` · ${formatPdfBytes(compAsset.bytes)}` : ""}
+                        {shortLength(getDocumentFormat(comp.pdfUrl), comp.pages)}
+                        {compAsset ? ` · ${formatPdfBytes(compAsset.bytes)}` : ""}
                       </p>
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
@@ -1248,15 +1317,20 @@ function FeaturedBookBanner({ book, onRead }: { book: LibraryBook; onRead: () =>
             </span>
           </div>
 
-          <h2 className="font-serif text-xl font-bold text-slate-900 dark:text-white sm:text-2xl">{book.name}</h2>
-          <p className="mt-1.5 max-w-lg text-sm text-slate-600 dark:text-slate-300">{book.description}</p>
+          <h2 className="font-serif text-xl font-bold text-slate-900 dark:text-white sm:text-2xl">
+            {book.name}
+          </h2>
+          <p className="mt-1.5 max-w-lg text-sm text-slate-600 dark:text-slate-300">
+            {book.description}
+          </p>
 
           {/* Earn callout */}
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-2 rounded-xl border border-sky-200 dark:border-sky-500/30 bg-white/90 dark:bg-sky-500/10 px-3 py-2">
               <Zap className="size-4 shrink-0 text-sky-600 dark:text-sky-400" />
               <span className="text-xs font-semibold text-slate-700 dark:text-white">
-                Read <strong className="text-sky-700 dark:text-sky-300">10 hours</strong> across any books → earn{" "}
+                Read <strong className="text-sky-700 dark:text-sky-300">10 hours</strong> across any
+                books → earn{" "}
                 <strong className="text-emerald-600 dark:text-emerald-400">100 ETB</strong> cash
               </span>
             </div>

@@ -134,7 +134,10 @@ function loadWorkbook(bytes: Uint8Array): Workbook {
       const id = attr(m[0], "Id");
       const target = attr(m[0], "Target");
       if (id && target) {
-        rels.set(id, target.startsWith("/") ? target.slice(1) : `xl/${target.replace(/^\.\//, "")}`);
+        rels.set(
+          id,
+          target.startsWith("/") ? target.slice(1) : `xl/${target.replace(/^\.\//, "")}`,
+        );
       }
     }
   }

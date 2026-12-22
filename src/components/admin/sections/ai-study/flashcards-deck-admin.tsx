@@ -38,10 +38,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { useAdminAiStudy } from "@/lib/admin-ai-study-store";
 import { generateMoreFlashcardsFn } from "@/lib/api/ai-study.functions";
-import type {
-  FlashcardMastery,
-  StudySetFlashcard,
-} from "@/lib/study-set-store";
+import type { FlashcardMastery, StudySetFlashcard } from "@/lib/study-set-store";
 import { cn } from "@/lib/utils";
 
 export function FlashcardsDeckAdmin() {
@@ -53,7 +50,10 @@ export function FlashcardsDeckAdmin() {
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
-    if (studySets.length > 0 && (!selectedSetId || !studySets.some((s) => s.id === selectedSetId))) {
+    if (
+      studySets.length > 0 &&
+      (!selectedSetId || !studySets.some((s) => s.id === selectedSetId))
+    ) {
       setSelectedSetId(studySets[0].id);
     }
   }, [studySets, selectedSetId]);
@@ -80,7 +80,9 @@ export function FlashcardsDeckAdmin() {
 
   // AI Generator state
   const [aiCount, setAiCount] = useState<number>(10);
-  const [aiDifficulty, setAiDifficulty] = useState<"easy" | "intermediate" | "advanced" | "mixed">("mixed");
+  const [aiDifficulty, setAiDifficulty] = useState<"easy" | "intermediate" | "advanced" | "mixed">(
+    "mixed",
+  );
   const [aiTopicPrompt, setAiTopicPrompt] = useState("");
   const [isAiGenerating, setIsAiGenerating] = useState(false);
 
@@ -220,8 +222,13 @@ export function FlashcardsDeckAdmin() {
     if (!currentSet) return;
     setIsAiGenerating(true);
     try {
-      const topicQuery = aiTopicPrompt.trim() || `${currentSet.courseCode}: ${currentSet.title} (Difficulty: ${aiDifficulty})`;
-      const sourceSnippet = currentSet.sources?.[0]?.contentSnippet || currentSet.notes?.summary || currentSet.description;
+      const topicQuery =
+        aiTopicPrompt.trim() ||
+        `${currentSet.courseCode}: ${currentSet.title} (Difficulty: ${aiDifficulty})`;
+      const sourceSnippet =
+        currentSet.sources?.[0]?.contentSnippet ||
+        currentSet.notes?.summary ||
+        currentSet.description;
 
       const res = await generateMoreFlashcardsFn({
         data: {
@@ -232,7 +239,10 @@ export function FlashcardsDeckAdmin() {
       });
 
       if (res && "ok" in res && res.ok === false) {
-        const errMsg = "error" in res && typeof res.error === "string" ? res.error : "Failed to synthesize flashcards.";
+        const errMsg =
+          "error" in res && typeof res.error === "string"
+            ? res.error
+            : "Failed to synthesize flashcards.";
         toast.error(errMsg);
         return;
       }
@@ -249,7 +259,9 @@ export function FlashcardsDeckAdmin() {
 
         const combined = [...(currentSet.flashcards || []), ...newFlashcards];
         if (await persistFlashcards(combined)) {
-          toast.success(`Generated and saved ${newFlashcards.length} flashcards to ${currentSet.courseCode}!`);
+          toast.success(
+            `Generated and saved ${newFlashcards.length} flashcards to ${currentSet.courseCode}!`,
+          );
           setIsAiBatchOpen(false);
           setAiTopicPrompt("");
         }
@@ -321,7 +333,9 @@ export function FlashcardsDeckAdmin() {
             <SelectContent className="max-h-72">
               {studySets.map((s) => (
                 <SelectItem key={s.id} value={s.id} className="text-xs">
-                  <span className="font-bold text-amber-600 dark:text-amber-400 mr-1.5">{s.courseCode}</span>
+                  <span className="font-bold text-amber-600 dark:text-amber-400 mr-1.5">
+                    {s.courseCode}
+                  </span>
                   {s.title} ({s.flashcards?.length || 0})
                 </SelectItem>
               ))}
@@ -474,20 +488,26 @@ export function FlashcardsDeckAdmin() {
                     ) : card.mastery === "learning" ? (
                       <Badge className="bg-amber-50 text-amber-700 text-[9px]">Learning</Badge>
                     ) : (
-                      <Badge variant="outline" className="text-[9px] text-slate-400">Unfamiliar</Badge>
+                      <Badge variant="outline" className="text-[9px] text-slate-400">
+                        Unfamiliar
+                      </Badge>
                     )}
                   </div>
                 </div>
 
                 <div className="space-y-1">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Front (Prompt):</span>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Front (Prompt):
+                  </span>
                   <p className="font-serif text-sm font-bold text-slate-900 dark:text-white leading-snug">
                     {card.front}
                   </p>
                 </div>
 
                 <div className="space-y-1 border-t border-slate-100 dark:border-slate-800 pt-2">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Back (Answer):</span>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Back (Answer):
+                  </span>
                   <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed line-clamp-4">
                     {card.back}
                   </p>
@@ -568,10 +588,19 @@ export function FlashcardsDeckAdmin() {
               />
             </div>
             <div className="flex justify-end gap-2 pt-2">
-              <Button type="button" variant="outline" size="sm" onClick={() => setIsAddCardOpen(false)}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setIsAddCardOpen(false)}
+              >
                 Cancel
               </Button>
-              <Button type="submit" size="sm" className="bg-amber-600 hover:bg-amber-700 text-white font-bold">
+              <Button
+                type="submit"
+                size="sm"
+                className="bg-amber-600 hover:bg-amber-700 text-white font-bold"
+              >
                 Save Flashcard
               </Button>
             </div>
@@ -616,10 +645,19 @@ export function FlashcardsDeckAdmin() {
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2">
-                <Button type="button" variant="outline" size="sm" onClick={() => setEditingCard(null)}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setEditingCard(null)}
+                >
                   Cancel
                 </Button>
-                <Button type="submit" size="sm" className="bg-amber-600 hover:bg-amber-700 text-white font-bold">
+                <Button
+                  type="submit"
+                  size="sm"
+                  className="bg-amber-600 hover:bg-amber-700 text-white font-bold"
+                >
                   Save Changes
                 </Button>
               </div>
@@ -669,7 +707,10 @@ export function FlashcardsDeckAdmin() {
 
               <div>
                 <Label className="text-xs font-bold">Difficulty</Label>
-                <Select value={aiDifficulty} onValueChange={(v) => setAiDifficulty(v as typeof aiDifficulty)}>
+                <Select
+                  value={aiDifficulty}
+                  onValueChange={(v) => setAiDifficulty(v as typeof aiDifficulty)}
+                >
                   <SelectTrigger className="mt-1 h-9 text-xs">
                     <SelectValue />
                   </SelectTrigger>
@@ -684,11 +725,17 @@ export function FlashcardsDeckAdmin() {
             </div>
 
             <div className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900 border border-amber-200">
-              ⚡ Generated cards are appended directly to <strong>{currentSet.courseCode}</strong> and become immediately active in the student 3D flashcard viewer.
+              ⚡ Generated cards are appended directly to <strong>{currentSet.courseCode}</strong>{" "}
+              and become immediately active in the student 3D flashcard viewer.
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
-              <Button type="button" variant="outline" size="sm" onClick={() => setIsAiBatchOpen(false)}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setIsAiBatchOpen(false)}
+              >
                 Cancel
               </Button>
               <Button
@@ -717,7 +764,9 @@ export function FlashcardsDeckAdmin() {
       <Dialog open={isResetConfirmOpen} onOpenChange={setIsResetConfirmOpen}>
         <DialogContent className="rounded-3xl max-w-md">
           <DialogHeader>
-            <DialogTitle className="font-serif text-base">Reset Spaced Repetition Mastery?</DialogTitle>
+            <DialogTitle className="font-serif text-base">
+              Reset Spaced Repetition Mastery?
+            </DialogTitle>
           </DialogHeader>
           <p className="text-xs text-slate-600 dark:text-slate-300">
             This resets mastery ratings for all {totalCards} flashcards in{" "}
@@ -748,4 +797,3 @@ export function FlashcardsDeckAdmin() {
     </div>
   );
 }
-

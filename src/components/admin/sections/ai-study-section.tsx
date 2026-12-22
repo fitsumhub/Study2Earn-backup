@@ -82,22 +82,22 @@ type AiStudyTab =
   | "test";
 type StudioOutput =
   | {
-    type: "quiz";
-    data: {
-      questions: Array<
-        Pick<StudySetQuizQuestion, "question" | "options" | "correctIndex" | "explanation">
-      >;
-    };
-  }
+      type: "quiz";
+      data: {
+        questions: Array<
+          Pick<StudySetQuizQuestion, "question" | "options" | "correctIndex" | "explanation">
+        >;
+      };
+    }
   | { type: "flashcards"; data: Array<Pick<StudySetFlashcard, "topic" | "front" | "back">> }
   | {
-    type: "written";
-    data: Array<Pick<StudySetWrittenQuestion, "prompt" | "modelAnswer" | "keyRubricPoints">>;
-  }
+      type: "written";
+      data: Array<Pick<StudySetWrittenQuestion, "prompt" | "modelAnswer" | "keyRubricPoints">>;
+    }
   | {
-    type: "fillblanks";
-    data: Array<Pick<StudySetFillBlank, "sentenceWithBlank" | "blankAnswer" | "hint">>;
-  }
+      type: "fillblanks";
+      data: Array<Pick<StudySetFillBlank, "sentenceWithBlank" | "blankAnswer" | "hint">>;
+    }
   | { type: "notes"; data: StudySetNotes & { title?: string } };
 
 export function AiStudySection({ admin: _admin }: { admin?: AdminDashboardState }) {
@@ -162,7 +162,9 @@ export function AiStudySection({ admin: _admin }: { admin?: AdminDashboardState 
           setStudioOutput({ type: "quiz", data: res.data });
           toast.success(`Generated ${res.data.questions.length} quiz questions in ${elapsed}ms!`);
         } else {
-          toast.error("reason" in res && res.reason ? String(res.reason) : "Quiz generation failed.");
+          toast.error(
+            "reason" in res && res.reason ? String(res.reason) : "Quiz generation failed.",
+          );
         }
       } else if (studioMode === "flashcards") {
         const res = await generateMoreFlashcardsFn({
@@ -179,7 +181,9 @@ export function AiStudySection({ admin: _admin }: { admin?: AdminDashboardState 
           setStudioOutput({ type: "flashcards", data: res.data });
           toast.success(`Generated ${res.data.length} flashcards in ${elapsed}ms!`);
         } else {
-          toast.error("reason" in res && res.reason ? String(res.reason) : "Flashcard generation failed.");
+          toast.error(
+            "reason" in res && res.reason ? String(res.reason) : "Flashcard generation failed.",
+          );
         }
       } else if (studioMode === "written") {
         const res = await generateMoreWrittenTestsFn({
@@ -196,7 +200,9 @@ export function AiStudySection({ admin: _admin }: { admin?: AdminDashboardState 
           setStudioOutput({ type: "written", data: res.data });
           toast.success(`Generated ${res.data.length} written test exercises in ${elapsed}ms!`);
         } else {
-          toast.error("reason" in res && res.reason ? String(res.reason) : "Written test generation failed.");
+          toast.error(
+            "reason" in res && res.reason ? String(res.reason) : "Written test generation failed.",
+          );
         }
       } else if (studioMode === "fillblanks") {
         const res = await generateMoreFillBlanksFn({
@@ -213,7 +219,11 @@ export function AiStudySection({ admin: _admin }: { admin?: AdminDashboardState 
           setStudioOutput({ type: "fillblanks", data: res.data });
           toast.success(`Generated ${res.data.length} fill-in-the-blank items in ${elapsed}ms!`);
         } else {
-          toast.error("reason" in res && res.reason ? String(res.reason) : "Fill-in-the-blanks generation failed.");
+          toast.error(
+            "reason" in res && res.reason
+              ? String(res.reason)
+              : "Fill-in-the-blanks generation failed.",
+          );
         }
       } else if (studioMode === "notes") {
         const res = await summarizeNotesFn({
@@ -233,7 +243,9 @@ export function AiStudySection({ admin: _admin }: { admin?: AdminDashboardState 
           setStudioOutput({ type: "notes", data: res.data });
           toast.success(`Generated detailed academic notes in ${elapsed}ms!`);
         } else {
-          toast.error("reason" in res && res.reason ? String(res.reason) : "Notes generation failed.");
+          toast.error(
+            "reason" in res && res.reason ? String(res.reason) : "Notes generation failed.",
+          );
         }
       }
     } catch (err: unknown) {

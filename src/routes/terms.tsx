@@ -1,3 +1,4 @@
+import { useLiveRates } from "@/hooks/use-live-rates";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowLeft, BookOpen, Coins, FileText, Mail, Shield, Users } from "lucide-react";
 
@@ -29,6 +30,7 @@ const SECTIONS = [
 ];
 
 function TermsPage() {
+  const rates = useLiveRates();
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
       <SiteHeader />
@@ -48,7 +50,9 @@ function TermsPage() {
                 <FileText className="size-5 text-sky-600 dark:text-sky-400" />
               </div>
               <div>
-                <h1 className="font-serif text-3xl font-bold text-slate-900 dark:text-white">Terms of Service</h1>
+                <h1 className="font-serif text-3xl font-bold text-slate-900 dark:text-white">
+                  Terms of Service
+                </h1>
                 <p className="text-sm text-slate-500 dark:text-white/50">
                   Last updated: June 2026 · Effective immediately
                 </p>
@@ -120,8 +124,12 @@ function TermsPage() {
                 <p>
                   XP earned through verified reading time and mock exam performance can be redeemed
                   for catalog items or withdrawn as ETB at a rate of{" "}
-                  <strong className="text-brand-navy">8 XP = 1 ETB</strong>. The minimum withdrawal
-                  threshold is <strong className="text-brand-navy">50 ETB (400 XP)</strong>.
+                  <strong className="text-brand-navy">{rates.rate} XP = 1 ETB</strong>. The minimum
+                  withdrawal threshold is{" "}
+                  <strong className="text-brand-navy">
+                    {rates.minEtb} ETB ({rates.minXp.toLocaleString()} XP)
+                  </strong>
+                  .
                 </p>
                 <ul className="mt-3 space-y-2 list-none">
                   {[

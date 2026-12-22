@@ -9,7 +9,14 @@
  * In production the local adapter is refused unless S2E_STORAGE=local is set explicitly, because a
  * serverless filesystem is ephemeral and files would silently vanish.
  */
-import { createReadStream, createWriteStream, mkdirSync, promises as fsp, existsSync, statSync } from "node:fs";
+import {
+  createReadStream,
+  createWriteStream,
+  mkdirSync,
+  promises as fsp,
+  existsSync,
+  statSync,
+} from "node:fs";
 import { dirname, join, normalize, sep } from "node:path";
 import { Readable } from "node:stream";
 
@@ -38,7 +45,10 @@ export interface StorageAdapter {
   head(key: string): Promise<{ size: number } | null>;
   delete(key: string): Promise<void>;
   /** Where the browser should PUT the raw upload. */
-  uploadTarget(key: string, opts: { expiresSec: number; origin: string; token: string }): Promise<{ url: string }>;
+  uploadTarget(
+    key: string,
+    opts: { expiresSec: number; origin: string; token: string },
+  ): Promise<{ url: string }>;
   /**
    * Local driver only: stream a request body to disk, refusing to exceed `maxBytes`. With an S3
    * bucket the browser uploads straight to storage, so this is absent. Callers check for it
@@ -66,7 +76,8 @@ class LocalStorage implements StorageAdapter {
   private path(key: string) {
     assertKey(key);
     const full = normalize(join(this.root, key));
-    if (!full.startsWith(this.root + sep)) throw new ApiError(400, "bad_key", "Invalid storage key.");
+    if (!full.startsWith(this.root + sep))
+      throw new ApiError(400, "bad_key", "Invalid storage key.");
     return full;
   }
 
@@ -77,7 +88,11 @@ class LocalStorage implements StorageAdapter {
   }
 
   /** Streams a request body straight to disk, refusing to exceed `maxBytes`. */
-  async putStream(key: string, body: ReadableStream<Uint8Array>, maxBytes: number): Promise<number> {
+  async putStream(
+    key: string,
+    body: ReadableStream<Uint8Array>,
+    maxBytes: number,
+  ): Promise<number> {
     const p = this.path(key);
     mkdirSync(dirname(p), { recursive: true });
     const out = createWriteStream(p);
@@ -94,7 +109,11 @@ class LocalStorage implements StorageAdapter {
       await new Promise<void>((res, rej) => out.end((e?: Error | null) => (e ? rej(e) : res())));
       return size;
     } catch (e) {
+      // The file is opened asynchronously: removing it before the stream has closed would let
+      // a late open create it again and leave it behind.
+      const closed = out.closed ? null : new Promise<void>((r) => out.once("close", () => r()));
       out.destroy();
+      await closed;
       await fsp.rm(p, { force: true });
       throw e;
     }
@@ -118,7 +137,9 @@ class LocalStorage implements StorageAdapter {
     const total = statSync(p).size;
     const start = Math.min(range?.start ?? 0, Math.max(0, total - 1));
     const end = Math.min(range?.end ?? total - 1, total - 1);
-    const body = Readable.toWeb(createReadStream(p, { start, end })) as unknown as ReadableStream<Uint8Array>;
+    const body = Readable.toWeb(
+      createReadStream(p, { start, end }),
+    ) as unknown as ReadableStream<Uint8Array>;
     return { body, length: end - start + 1, total, start, end, partial: !!range };
   }
 
@@ -203,7 +224,11 @@ class S3Storage implements StorageAdapter {
   }
 
   async put(key: string, data: Uint8Array, mime: string) {
-    const res = await this.fetch(this.url(key), { method: "PUT", body: data as BodyInit, headers: { "content-type": mime } });
+    const res = await this.fetch(this.url(key), {
+      method: "PUT",
+      body: data as BodyInit,
+      headers: { "content-type": mime },
+    });
     if (!res.ok) throw new Error(`S3 PUT ${res.status}: ${(await res.text()).slice(0, 200)}`);
   }
 
@@ -242,7 +267,14 @@ class S3Storage implements StorageAdapter {
       start = Number(m[1]);
       total = Number(m[3]);
     }
-    return { body: res.body as ReadableStream<Uint8Array>, length, total, start, end: start + length - 1, partial: res.status === 206 };
+    return {
+      body: res.body as ReadableStream<Uint8Array>,
+      length,
+      total,
+      start,
+      end: start + length - 1,
+      partial: res.status === 206,
+    };
   }
 
   async delete(key: string) {
@@ -272,7 +304,8 @@ type G = typeof globalThis & { __s2eStorage?: StorageAdapter };
 export function storageInfo(): { driver: "local" | "s3" | "none"; detail: string } {
   const s3 = s3ConfigFromEnv();
   if (s3) return { driver: "s3", detail: `${s3.endpoint} / ${s3.bucket}` };
-  if (isProd() && env("S2E_STORAGE") !== "local") return { driver: "none", detail: "No S3_* variables set" };
+  if (isProd() && env("S2E_STORAGE") !== "local")
+    return { driver: "none", detail: "No S3_* variables set" };
   return { driver: "local", detail: join(dataDir(), "uploads") };
 }
 

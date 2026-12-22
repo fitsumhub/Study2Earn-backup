@@ -1,3 +1,4 @@
+import { useLiveRates } from "@/hooks/use-live-rates";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   ArrowLeft,
@@ -62,8 +63,8 @@ import { useLeaderboardPrizes } from "@/hooks/use-leaderboard-prizes";
 import { useWallet } from "@/hooks/use-wallet";
 import { PRIZE_ICON_MAP, PRIZE_TINT_MAP } from "@/lib/leaderboard-prizes-store";
 import type { LeaderboardStudent, UniversityStudent } from "@/lib/leaderboard-store";
+import { getUniversityLogo } from "@/lib/platform/university-logo";
 import { resolveMediaUrl } from "@/lib/media-store";
-import { xpToEtb } from "@/lib/withdrawal-data";
 import { cn } from "@/lib/utils";
 import { buildSeoHead, buildBreadcrumbSchema, JsonLd } from "@/lib/seo-metadata";
 
@@ -245,6 +246,31 @@ function useCadenceCountdown(cadence: Tab) {
   return timeLeft;
 }
 
+/** The university's own logo on a white tile; a building icon only if there is none. */
+function UniLogo({ name, className }: { name: string | null; className?: string }) {
+  const src = getUniversityLogo({ name });
+  const [failed, setFailed] = useState(false);
+  return (
+    <div
+      className={cn(
+        "flex shrink-0 items-center justify-center overflow-hidden rounded-2xl border bg-white p-1 shadow-xs",
+        className,
+      )}
+    >
+      {src && !failed ? (
+        <img
+          src={src}
+          alt={`${name} logo`}
+          onError={() => setFailed(true)}
+          className="size-full object-contain"
+        />
+      ) : (
+        <Building2 className="size-1/2 text-slate-500" />
+      )}
+    </div>
+  );
+}
+
 function RankBadge({
   rank,
   className,
@@ -297,6 +323,7 @@ function LeaderboardPage() {
 }
 
 function LeaderboardContent() {
+  const rates = useLiveRates();
   const { user } = useAuth();
   const wallet = useWallet();
   const { equipped: equippedFrame } = useFrames();
@@ -485,7 +512,7 @@ function LeaderboardContent() {
         </div>
         <div className="hidden xl:flex absolute top-12 right-8 items-center gap-2.5 rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white/80 dark:bg-white/5 px-4 py-2 text-xs backdrop-blur-md shadow-xs pointer-events-none text-slate-700 dark:text-slate-300">
           <Sparkles className="size-3.5 text-amber-500 dark:text-amber-400" />
-          <span>Verified Exit-Exam Preparedness</span>
+          <span>Ranked by XP from exams and reading</span>
         </div>
 
         <div className="relative mx-auto max-w-5xl px-4 sm:px-6 pt-8 pb-10 sm:pt-10 sm:pb-12 text-center">
@@ -504,9 +531,7 @@ function LeaderboardContent() {
 
           {/* Hero Headline */}
           <h1 className="font-serif text-3xl sm:text-5xl lg:text-6xl font-black tracking-tight text-slate-900 dark:text-white leading-[1.1] max-w-4xl mx-auto">
-            <span className="text-slate-900 dark:text-slate-100">
-              Ethiopian National
-            </span>{" "}
+            <span className="text-slate-900 dark:text-slate-100">Ethiopian National</span>{" "}
             <span className="bg-gradient-to-r from-amber-600 via-brand-gold to-amber-700 dark:from-amber-200 dark:via-yellow-300 dark:to-amber-500 bg-clip-text text-transparent">
               Scholar Leaderboard
             </span>
@@ -574,7 +599,8 @@ function LeaderboardContent() {
                 <Flame className="size-3 text-amber-500 dark:text-amber-400" />
               </div>
               <span>
-                <strong className="text-slate-900 dark:text-white font-bold">50,000 ETB</strong> Prize Pool
+                <strong className="text-slate-900 dark:text-white font-bold">50,000 ETB</strong>{" "}
+                Prize Pool
               </span>
             </div>
 
@@ -583,7 +609,8 @@ function LeaderboardContent() {
                 <Users className="size-3 text-sky-500 dark:text-sky-400" />
               </div>
               <span>
-                <strong className="text-slate-900 dark:text-white font-bold">1,420</strong> Active Scholars
+                <strong className="text-slate-900 dark:text-white font-bold">1,420</strong> Active
+                Scholars
               </span>
             </div>
 
@@ -592,7 +619,8 @@ function LeaderboardContent() {
                 <Building2 className="size-3 text-emerald-500 dark:text-emerald-400" />
               </div>
               <span>
-                <strong className="text-slate-900 dark:text-white font-bold">15</strong> Public Campuses
+                <strong className="text-slate-900 dark:text-white font-bold">15</strong> Public
+                Campuses
               </span>
             </div>
 
@@ -601,7 +629,8 @@ function LeaderboardContent() {
                 <Shield className="size-3 text-purple-500 dark:text-purple-400" />
               </div>
               <span>
-                <strong className="text-slate-900 dark:text-white font-bold">CBE / Telebirr</strong> Instant Payout
+                <strong className="text-slate-900 dark:text-white font-bold">CBE / Telebirr</strong>{" "}
+                Instant Payout
               </span>
             </div>
           </div>
@@ -718,7 +747,9 @@ function LeaderboardContent() {
                   </p>
                   <div className="flex items-center gap-1 font-mono text-xs font-black text-amber-600 dark:text-amber-400">
                     <span>{first.xp.toLocaleString()} XP</span>
-                    <span className="text-slate-500 dark:text-slate-300 font-normal">· {first.hours}</span>
+                    <span className="text-slate-500 dark:text-slate-300 font-normal">
+                      · {first.hours}
+                    </span>
                   </div>
 
                   {/* 1st Pedestal */}
@@ -795,9 +826,11 @@ function LeaderboardContent() {
                     <span>#2 Campus</span>
                   </span>
 
-                  <div className="size-12 sm:size-14 rounded-2xl bg-slate-100 dark:bg-gradient-to-br dark:from-slate-700 dark:to-slate-900 border border-slate-300 dark:border-slate-500 flex items-center justify-center text-slate-700 dark:text-slate-200 shadow-xs group-hover:scale-105 transition-transform my-1">
-                    <Building2 className="size-6 text-slate-600 dark:text-slate-300" />
-                  </div>
+                  <UniLogo
+                    key={secondUni.name}
+                    name={secondUni.name}
+                    className="size-12 sm:size-14 border-slate-300 my-1 transition-transform group-hover:scale-105"
+                  />
 
                   <p className="text-xs sm:text-sm font-bold text-center text-slate-900 dark:text-white leading-tight truncate w-full group-hover:text-amber-600 dark:group-hover:text-amber-300 transition-colors">
                     {secondUni.name.replace(" University", "")}
@@ -811,7 +844,9 @@ function LeaderboardContent() {
 
                   {/* 2nd Pedestal */}
                   <div className="w-full h-24 sm:h-30 rounded-t-2xl bg-gradient-to-b from-slate-200 via-slate-100 to-slate-200/90 dark:from-slate-700/60 dark:via-slate-800/80 dark:to-slate-900 border border-slate-300 dark:border-slate-600/80 shadow-md flex flex-col items-center justify-center group-hover:border-slate-400 transition-all duration-300 relative overflow-hidden backdrop-blur-md">
-                    <span className="text-3xl font-serif font-black text-slate-600 dark:text-slate-200">2</span>
+                    <span className="text-3xl font-serif font-black text-slate-600 dark:text-slate-200">
+                      2
+                    </span>
                     <span className="text-[9px] font-extrabold uppercase tracking-widest text-slate-500 dark:text-slate-400">
                       Silver
                     </span>
@@ -828,9 +863,11 @@ function LeaderboardContent() {
                     <span>#1 National Campus</span>
                   </div>
 
-                  <div className="size-14 sm:size-16 rounded-2xl bg-gradient-to-br from-amber-400 to-yellow-500 dark:from-amber-500 dark:to-yellow-600 border-2 border-yellow-200 dark:border-yellow-300 flex items-center justify-center text-slate-950 shadow-sm dark:shadow-[0_0_25px_rgba(245,158,11,0.4)] group-hover:scale-105 transition-transform my-1">
-                    <Building2 className="size-7 text-slate-950" />
-                  </div>
+                  <UniLogo
+                    key={firstUni.name}
+                    name={firstUni.name}
+                    className="size-14 sm:size-16 border-2 border-amber-400 my-1 transition-transform group-hover:scale-105"
+                  />
 
                   <p className="text-xs sm:text-base font-extrabold text-center text-slate-900 dark:text-white leading-tight truncate w-full group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors">
                     {firstUni.name.replace(" University", "")}
@@ -844,7 +881,9 @@ function LeaderboardContent() {
 
                   {/* 1st Pedestal */}
                   <div className="w-full h-36 sm:h-44 rounded-t-2xl bg-gradient-to-b from-amber-400/30 via-amber-300/20 to-amber-400/25 dark:from-amber-500/35 dark:via-amber-600/20 dark:to-slate-900 border-2 border-amber-400 shadow-md dark:shadow-[0_0_35px_rgba(245,158,11,0.3)] flex flex-col items-center justify-center group-hover:border-yellow-300 transition-all duration-300 relative overflow-hidden backdrop-blur-md">
-                    <span className="text-4xl sm:text-5xl font-serif font-black text-amber-600 dark:text-amber-400">1</span>
+                    <span className="text-4xl sm:text-5xl font-serif font-black text-amber-600 dark:text-amber-400">
+                      1
+                    </span>
                     <span className="text-[10px] font-black uppercase tracking-widest text-amber-800 dark:text-amber-300">
                       Champion
                     </span>
@@ -861,9 +900,11 @@ function LeaderboardContent() {
                     <span>#3 Campus</span>
                   </span>
 
-                  <div className="size-12 sm:size-14 rounded-2xl bg-amber-100 dark:bg-gradient-to-br dark:from-amber-800 dark:to-amber-950 border border-amber-300 dark:border-amber-600 flex items-center justify-center text-amber-800 dark:text-amber-300 shadow-xs group-hover:scale-105 transition-transform my-1">
-                    <Building2 className="size-6 text-amber-700 dark:text-amber-400" />
-                  </div>
+                  <UniLogo
+                    key={thirdUni.name}
+                    name={thirdUni.name}
+                    className="size-12 sm:size-14 border-amber-300 my-1 transition-transform group-hover:scale-105"
+                  />
 
                   <p className="text-xs sm:text-sm font-bold text-center text-slate-900 dark:text-white leading-tight truncate w-full group-hover:text-amber-600 dark:group-hover:text-amber-300 transition-colors">
                     {thirdUni.name.replace(" University", "")}
@@ -877,7 +918,9 @@ function LeaderboardContent() {
 
                   {/* 3rd Pedestal */}
                   <div className="w-full h-20 sm:h-24 rounded-t-2xl bg-gradient-to-b from-amber-200/40 via-orange-100/30 to-amber-200/30 dark:from-amber-700/40 dark:via-amber-800/30 dark:to-slate-900 border border-amber-300 dark:border-amber-600/70 shadow-md flex flex-col items-center justify-center group-hover:border-amber-400 transition-all duration-300 relative overflow-hidden backdrop-blur-md">
-                    <span className="text-2xl sm:text-3xl font-serif font-black text-amber-700 dark:text-amber-400">3</span>
+                    <span className="text-2xl sm:text-3xl font-serif font-black text-amber-700 dark:text-amber-400">
+                      3
+                    </span>
                     <span className="text-[9px] font-extrabold uppercase tracking-widest text-amber-800 dark:text-amber-400/80">
                       Bronze
                     </span>
@@ -926,7 +969,11 @@ function LeaderboardContent() {
                 className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-white/5 hover:bg-slate-50 dark:hover:bg-white/10 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-all cursor-pointer active:scale-95 shadow-xs"
               >
                 <span>{showPrizes ? "Collapse" : "Show All Prizes"}</span>
-                {showPrizes ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
+                {showPrizes ? (
+                  <ChevronUp className="size-3.5" />
+                ) : (
+                  <ChevronDown className="size-3.5" />
+                )}
               </button>
             </div>
           </div>
@@ -983,7 +1030,9 @@ function LeaderboardContent() {
                       <span className="text-[10px] font-black uppercase tracking-widest text-amber-600 dark:text-amber-400 font-mono">
                         {p.rankLabel}
                       </span>
-                      <p className="font-bold text-sm text-slate-900 dark:text-white mt-0.5 leading-tight">{p.title}</p>
+                      <p className="font-bold text-sm text-slate-900 dark:text-white mt-0.5 leading-tight">
+                        {p.title}
+                      </p>
                     </div>
                   </div>
                 );
@@ -1018,7 +1067,9 @@ function LeaderboardContent() {
                     <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-400 bg-amber-50 dark:bg-amber-400/10 px-2 py-0.5 rounded-full border border-amber-300 dark:border-amber-400/30">
                       Your Standing
                     </span>
-                    <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">{user.university}</span>
+                    <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                      {user.university}
+                    </span>
                   </div>
                   <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white mt-0.5">
                     {user.name}
@@ -1038,7 +1089,10 @@ function LeaderboardContent() {
                   <p className="text-xs font-semibold text-amber-600 dark:text-amber-400">
                     {myXp.toLocaleString()}{" "}
                     <span className="text-[10px] uppercase font-bold">XP</span>
-                    <span className="text-slate-500 dark:text-slate-400 font-normal"> (≈ {xpToEtb(myXp)} ETB)</span>
+                    <span className="text-slate-500 dark:text-slate-400 font-normal">
+                      {" "}
+                      (≈ {rates.toEtb(myXp)} ETB)
+                    </span>
                   </p>
                 </div>
 
@@ -1090,8 +1144,11 @@ function LeaderboardContent() {
                     <strong className="text-slate-900 dark:text-white font-mono font-bold">
                       {nextTargetRank.xpGap.toLocaleString()} XP
                     </strong>{" "}
-                    needed to overtake <strong className="text-amber-700 dark:text-amber-300">{nextTargetRank.targetName}</strong> for #
-                    {nextTargetRank.targetRank}!
+                    needed to overtake{" "}
+                    <strong className="text-amber-700 dark:text-amber-300">
+                      {nextTargetRank.targetName}
+                    </strong>{" "}
+                    for #{nextTargetRank.targetRank}!
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
@@ -1099,7 +1156,9 @@ function LeaderboardContent() {
                     value={Math.max(15, 100 - (nextTargetRank.xpGap / (myXp + 1)) * 100)}
                     className="w-32 h-2 bg-slate-100 dark:bg-slate-800"
                   />
-                  <span className="text-[10px] font-mono text-amber-600 dark:text-amber-400 font-bold">In Reach</span>
+                  <span className="text-[10px] font-mono text-amber-600 dark:text-amber-400 font-bold">
+                    In Reach
+                  </span>
                 </div>
               </div>
             )}
@@ -1113,7 +1172,9 @@ function LeaderboardContent() {
             <h3 className="text-sm font-bold text-slate-900 dark:text-white">
               {tabInfo.description}
             </h3>
-            <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">({tabInfo.cadence})</span>
+            <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+              ({tabInfo.cadence})
+            </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -1125,7 +1186,11 @@ function LeaderboardContent() {
                   </SelectTrigger>
                   <SelectContent className="bg-white dark:bg-slate-900 border-slate-200 dark:border-white/15 text-slate-900 dark:text-white shadow-lg">
                     {ETHIOPIAN_UNIVERSITIES.map((u) => (
-                      <SelectItem key={u} value={u} className="text-xs focus:bg-slate-100 dark:focus:bg-white/10 focus:text-slate-900 dark:focus:text-white">
+                      <SelectItem
+                        key={u}
+                        value={u}
+                        className="text-xs focus:bg-slate-100 dark:focus:bg-white/10 focus:text-slate-900 dark:focus:text-white"
+                      >
                         {u}
                       </SelectItem>
                     ))}
@@ -1137,19 +1202,34 @@ function LeaderboardContent() {
                     <SelectValue placeholder="Field of Study" />
                   </SelectTrigger>
                   <SelectContent className="bg-white dark:bg-slate-900 border-slate-200 dark:border-white/15 text-slate-900 dark:text-white shadow-lg">
-                    <SelectItem value="all" className="text-xs focus:bg-slate-100 dark:focus:bg-white/10 focus:text-slate-900 dark:focus:text-white">
+                    <SelectItem
+                      value="all"
+                      className="text-xs focus:bg-slate-100 dark:focus:bg-white/10 focus:text-slate-900 dark:focus:text-white"
+                    >
                       All Academic Tracks
                     </SelectItem>
-                    <SelectItem value="tech" className="text-xs focus:bg-slate-100 dark:focus:bg-white/10 focus:text-slate-900 dark:focus:text-white">
+                    <SelectItem
+                      value="tech"
+                      className="text-xs focus:bg-slate-100 dark:focus:bg-white/10 focus:text-slate-900 dark:focus:text-white"
+                    >
                       Engineering & CS
                     </SelectItem>
-                    <SelectItem value="med" className="text-xs focus:bg-slate-100 dark:focus:bg-white/10 focus:text-slate-900 dark:focus:text-white">
+                    <SelectItem
+                      value="med"
+                      className="text-xs focus:bg-slate-100 dark:focus:bg-white/10 focus:text-slate-900 dark:focus:text-white"
+                    >
                       Health & Medicine
                     </SelectItem>
-                    <SelectItem value="natural" className="text-xs focus:bg-slate-100 dark:focus:bg-white/10 focus:text-slate-900 dark:focus:text-white">
+                    <SelectItem
+                      value="natural"
+                      className="text-xs focus:bg-slate-100 dark:focus:bg-white/10 focus:text-slate-900 dark:focus:text-white"
+                    >
                       Natural Science
                     </SelectItem>
-                    <SelectItem value="business" className="text-xs focus:bg-slate-100 dark:focus:bg-white/10 focus:text-slate-900 dark:focus:text-white">
+                    <SelectItem
+                      value="business"
+                      className="text-xs focus:bg-slate-100 dark:focus:bg-white/10 focus:text-slate-900 dark:focus:text-white"
+                    >
                       Business & Econ
                     </SelectItem>
                   </SelectContent>
@@ -1270,7 +1350,9 @@ function LeaderboardContent() {
                   </p>
                 </div>
                 <span className="text-xs font-mono text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-white/5 px-3 py-1 rounded-full border border-slate-200 dark:border-white/10">
-                  {query ? `${filteredRest.length} Scholars Found` : `${studentData.length} Scholars Ranked`}
+                  {query
+                    ? `${filteredRest.length} Scholars Found`
+                    : `${studentData.length} Scholars Ranked`}
                 </span>
               </div>
 
@@ -1366,10 +1448,12 @@ function LeaderboardContent() {
                           <div className="col-span-2 text-center">
                             <p className="font-bold text-xs sm:text-sm text-slate-900 dark:text-white font-mono">
                               {s.xp.toLocaleString()}{" "}
-                              <span className="text-[10px] text-amber-600 dark:text-amber-400 font-bold">XP</span>
+                              <span className="text-[10px] text-amber-600 dark:text-amber-400 font-bold">
+                                XP
+                              </span>
                             </p>
                             <p className="text-[10px] text-slate-400 font-mono">
-                              ≈ {xpToEtb(s.xp)} ETB
+                              ≈ {rates.toEtb(s.xp)} ETB
                             </p>
                           </div>
 
@@ -1497,23 +1581,26 @@ function LeaderboardContent() {
                           </span>
                         </span>
 
-                        <div className="col-span-5 min-w-0 pr-2">
-                          <div className="flex items-center gap-1.5">
-                            <p className="font-bold text-xs sm:text-sm text-slate-900 dark:text-white truncate group-hover:text-amber-600 dark:group-hover:text-amber-300 transition">
-                              {u.name}
+                        <div className="col-span-5 flex min-w-0 items-center gap-3 pr-2">
+                          <UniLogo name={u.name} className="size-10 border-slate-200" />
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <p className="font-bold text-xs sm:text-sm text-slate-900 dark:text-white truncate group-hover:text-amber-600 dark:group-hover:text-amber-300 transition">
+                                {u.name}
+                              </p>
+                              {isMyUni && (
+                                <span className="text-[9px] font-black uppercase text-slate-950 bg-amber-400 px-1.5 py-0.5 rounded shrink-0 shadow-xs">
+                                  Your Uni
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                              {u.city} · Top Scholar:{" "}
+                              <strong className="text-slate-700 dark:text-slate-300">
+                                {u.topStudent}
+                              </strong>
                             </p>
-                            {isMyUni && (
-                              <span className="text-[9px] font-black uppercase text-slate-950 bg-amber-400 px-1.5 py-0.5 rounded shrink-0 shadow-xs">
-                                Your Uni
-                              </span>
-                            )}
                           </div>
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                            {u.city} · Top Scholar:{" "}
-                            <strong className="text-slate-700 dark:text-slate-300">
-                              {u.topStudent}
-                            </strong>
-                          </p>
                         </div>
 
                         <div className="col-span-2 text-center">
@@ -1526,7 +1613,9 @@ function LeaderboardContent() {
                         <div className="col-span-2 text-center">
                           <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white font-mono">
                             {(u.totalXp / 1000).toFixed(0)}k{" "}
-                            <span className="text-[10px] text-amber-600 dark:text-amber-400 font-bold">XP</span>
+                            <span className="text-[10px] text-amber-600 dark:text-amber-400 font-bold">
+                              XP
+                            </span>
                           </span>
                         </div>
 
@@ -1571,9 +1660,11 @@ function LeaderboardContent() {
             {/* University Campus Overview Banner */}
             <div className="rounded-3xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900/90 p-6 shadow-sm dark:shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-center gap-4">
-                <div className="flex size-14 items-center justify-center rounded-2xl bg-amber-500/10 dark:bg-gradient-to-br dark:from-indigo-900 dark:to-slate-900 text-amber-600 dark:text-white shadow-xs">
-                  <Building2 className="size-7 text-amber-600 dark:text-amber-400" />
-                </div>
+                <UniLogo
+                  key={selectedUniversity}
+                  name={selectedUniversity}
+                  className="size-16 border-slate-200"
+                />
                 <div>
                   <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400">
                     National Standing #{uniInfo?.rank}
@@ -1592,13 +1683,17 @@ function LeaderboardContent() {
                   <p className="font-serif text-2xl font-bold text-slate-900 dark:text-white font-mono">
                     {uniInfo ? (uniInfo.totalXp / 1000).toFixed(0) : "—"}k
                   </p>
-                  <p className="text-[10px] text-amber-600 dark:text-amber-400 font-bold uppercase">Total XP</p>
+                  <p className="text-[10px] text-amber-600 dark:text-amber-400 font-bold uppercase">
+                    Total XP
+                  </p>
                 </div>
                 <div>
                   <p className="font-serif text-2xl font-bold text-slate-900 dark:text-white font-mono">
                     {uniInfo?.avgXp ?? "—"}
                   </p>
-                  <p className="text-[10px] text-slate-500 dark:text-slate-400 font-bold uppercase">Avg XP</p>
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400 font-bold uppercase">
+                    Avg XP
+                  </p>
                 </div>
               </div>
             </div>
@@ -1660,7 +1755,9 @@ function LeaderboardContent() {
                         <div className="text-right shrink-0">
                           <p className="font-bold text-xs sm:text-sm text-slate-900 dark:text-white font-mono">
                             {s.xp.toLocaleString()}{" "}
-                            <span className="text-[10px] text-amber-600 dark:text-amber-400 font-bold">XP</span>
+                            <span className="text-[10px] text-amber-600 dark:text-amber-400 font-bold">
+                              XP
+                            </span>
                           </p>
                           <span
                             className={cn(
@@ -1747,7 +1844,7 @@ function LeaderboardContent() {
                       {inspectedStudent.xp.toLocaleString()} XP
                     </p>
                     <span className="text-[10px] text-amber-600 font-semibold">
-                      ≈ {xpToEtb(inspectedStudent.xp)} ETB valuation
+                      ≈ {rates.toEtb(inspectedStudent.xp)} ETB valuation
                     </span>
                   </div>
 

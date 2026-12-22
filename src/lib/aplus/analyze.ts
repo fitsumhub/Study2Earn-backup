@@ -179,7 +179,11 @@ function chunkUnits(units: SourceUnit[], maxChars: number): SourceUnit[][] {
   for (const u of units) {
     if (u.text.length > maxChars) {
       // One huge unit: split on paragraph boundaries, keep the same number.
-      if (cur.length) (groups.push(cur), (cur = []), (size = 0));
+      if (cur.length) {
+        groups.push(cur);
+        cur = [];
+        size = 0;
+      }
       const paras = u.text.split(/\n{2,}/);
       let part: string[] = [];
       let psize = 0;
@@ -193,7 +197,10 @@ function chunkUnits(units: SourceUnit[], maxChars: number): SourceUnit[][] {
         for (let i = 0; i < p.length; i += maxChars) {
           const piece = p.slice(i, i + maxChars);
           if (p.length > maxChars) groups.push([{ ...u, text: piece }]);
-          else (part.push(piece), (psize += piece.length));
+          else {
+            part.push(piece);
+            psize += piece.length;
+          }
         }
       }
       if (part.length) groups.push([{ ...u, text: part.join("\n\n") }]);

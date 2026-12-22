@@ -26,7 +26,6 @@ import { Route as LeaderboardRouteImport } from './routes/leaderboard'
 import { Route as HelpRouteImport } from './routes/help'
 import { Route as ExamsRouteImport } from './routes/exams'
 import { Route as DashboardRouteImport } from './routes/dashboard'
-import { Route as CmsRouteImport } from './routes/cms'
 import { Route as CertificatesRouteImport } from './routes/certificates'
 import { Route as AiStudyRouteImport } from './routes/ai-study'
 import { Route as AdsDottxtRouteImport } from './routes/ads[.]txt'
@@ -37,7 +36,6 @@ import { Route as RewardsIndexRouteImport } from './routes/rewards.index'
 import { Route as PastExamsIndexRouteImport } from './routes/past-exams.index'
 import { Route as LibraryIndexRouteImport } from './routes/library.index'
 import { Route as ExamsIndexRouteImport } from './routes/exams.index'
-import { Route as CmsIndexRouteImport } from './routes/cms.index'
 import { Route as BlogIndexRouteImport } from './routes/blog.index'
 import { Route as AdminIndexRouteImport } from './routes/admin.index'
 import { Route as SitemapsFileRouteImport } from './routes/sitemaps.$file'
@@ -46,34 +44,22 @@ import { Route as PastExamsMineRouteImport } from './routes/past-exams.mine'
 import { Route as PastExamsSlugRouteImport } from './routes/past-exams.$slug'
 import { Route as ExamsMistakesRouteImport } from './routes/exams.mistakes'
 import { Route as ExamsCourseIdRouteImport } from './routes/exams.$courseId'
-import { Route as CmsUsersRouteImport } from './routes/cms.users'
-import { Route as CmsTaxonomyRouteImport } from './routes/cms.taxonomy'
-import { Route as CmsSettingsRouteImport } from './routes/cms.settings'
-import { Route as CmsSeoRouteImport } from './routes/cms.seo'
-import { Route as CmsPromotionsRouteImport } from './routes/cms.promotions'
-import { Route as CmsModerationRouteImport } from './routes/cms.moderation'
-import { Route as CmsMediaRouteImport } from './routes/cms.media'
-import { Route as CmsAuditRouteImport } from './routes/cms.audit'
-import { Route as CmsAppearanceRouteImport } from './routes/cms.appearance'
 import { Route as BlogWriteRouteImport } from './routes/blog.write'
 import { Route as BlogSlugRouteImport } from './routes/blog.$slug'
 import { Route as ApiAiChatRouteImport } from './routes/api.ai-chat'
 import { Route as AdminLoginRouteImport } from './routes/admin.login'
 import { Route as ExamsCourseIdIndexRouteImport } from './routes/exams.$courseId.index'
-import { Route as CmsExamsIndexRouteImport } from './routes/cms.exams.index'
-import { Route as CmsArticlesIndexRouteImport } from './routes/cms.articles.index'
 import { Route as RewardsClaimRedemptionIdRouteImport } from './routes/rewards.claim.$redemptionId'
 import { Route as PastExamsUniversitySlugRouteImport } from './routes/past-exams.university.$slug'
 import { Route as PastExamsDepartmentSlugRouteImport } from './routes/past-exams.department.$slug'
 import { Route as PastExamsCourseSlugRouteImport } from './routes/past-exams.course.$slug'
 import { Route as LibraryReadBookIdRouteImport } from './routes/library.read.$bookId'
 import { Route as ExamsCourseIdChapterIdRouteImport } from './routes/exams.$courseId.$chapterId'
-import { Route as CmsExamsIdRouteImport } from './routes/cms.exams.$id'
-import { Route as CmsArticlesIdRouteImport } from './routes/cms.articles.$id'
 import { Route as BlogTagSlugRouteImport } from './routes/blog.tag.$slug'
 import { Route as BlogCategorySlugRouteImport } from './routes/blog.category.$slug'
 import { Route as BlogAuthorSlugRouteImport } from './routes/blog.author.$slug'
 import { Route as ApiUploadTokenRouteImport } from './routes/api.upload.$token'
+import { Route as ApiSharedNameRouteImport } from './routes/api.shared.$name'
 import { Route as ApiFilesIdRouteImport } from './routes/api.files.$id'
 import { Route as ApiExamsSlugDownloadRouteImport } from './routes/api.exams.$slug.download'
 
@@ -162,11 +148,6 @@ const DashboardRoute = DashboardRouteImport.update({
   path: '/dashboard',
   getParentRoute: () => rootRouteImport,
 } as any)
-const CmsRoute = CmsRouteImport.update({
-  id: '/cms',
-  path: '/cms',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const CertificatesRoute = CertificatesRouteImport.update({
   id: '/certificates',
   path: '/certificates',
@@ -217,11 +198,6 @@ const ExamsIndexRoute = ExamsIndexRouteImport.update({
   path: '/',
   getParentRoute: () => ExamsRoute,
 } as any)
-const CmsIndexRoute = CmsIndexRouteImport.update({
-  id: '/',
-  path: '/',
-  getParentRoute: () => CmsRoute,
-} as any)
 const BlogIndexRoute = BlogIndexRouteImport.update({
   id: '/blog/',
   path: '/blog/',
@@ -262,51 +238,6 @@ const ExamsCourseIdRoute = ExamsCourseIdRouteImport.update({
   path: '/$courseId',
   getParentRoute: () => ExamsRoute,
 } as any)
-const CmsUsersRoute = CmsUsersRouteImport.update({
-  id: '/users',
-  path: '/users',
-  getParentRoute: () => CmsRoute,
-} as any)
-const CmsTaxonomyRoute = CmsTaxonomyRouteImport.update({
-  id: '/taxonomy',
-  path: '/taxonomy',
-  getParentRoute: () => CmsRoute,
-} as any)
-const CmsSettingsRoute = CmsSettingsRouteImport.update({
-  id: '/settings',
-  path: '/settings',
-  getParentRoute: () => CmsRoute,
-} as any)
-const CmsSeoRoute = CmsSeoRouteImport.update({
-  id: '/seo',
-  path: '/seo',
-  getParentRoute: () => CmsRoute,
-} as any)
-const CmsPromotionsRoute = CmsPromotionsRouteImport.update({
-  id: '/promotions',
-  path: '/promotions',
-  getParentRoute: () => CmsRoute,
-} as any)
-const CmsModerationRoute = CmsModerationRouteImport.update({
-  id: '/moderation',
-  path: '/moderation',
-  getParentRoute: () => CmsRoute,
-} as any)
-const CmsMediaRoute = CmsMediaRouteImport.update({
-  id: '/media',
-  path: '/media',
-  getParentRoute: () => CmsRoute,
-} as any)
-const CmsAuditRoute = CmsAuditRouteImport.update({
-  id: '/audit',
-  path: '/audit',
-  getParentRoute: () => CmsRoute,
-} as any)
-const CmsAppearanceRoute = CmsAppearanceRouteImport.update({
-  id: '/appearance',
-  path: '/appearance',
-  getParentRoute: () => CmsRoute,
-} as any)
 const BlogWriteRoute = BlogWriteRouteImport.update({
   id: '/blog/write',
   path: '/blog/write',
@@ -331,16 +262,6 @@ const ExamsCourseIdIndexRoute = ExamsCourseIdIndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => ExamsCourseIdRoute,
-} as any)
-const CmsExamsIndexRoute = CmsExamsIndexRouteImport.update({
-  id: '/exams/',
-  path: '/exams/',
-  getParentRoute: () => CmsRoute,
-} as any)
-const CmsArticlesIndexRoute = CmsArticlesIndexRouteImport.update({
-  id: '/articles/',
-  path: '/articles/',
-  getParentRoute: () => CmsRoute,
 } as any)
 const RewardsClaimRedemptionIdRoute =
   RewardsClaimRedemptionIdRouteImport.update({
@@ -373,16 +294,6 @@ const ExamsCourseIdChapterIdRoute = ExamsCourseIdChapterIdRouteImport.update({
   path: '/$chapterId',
   getParentRoute: () => ExamsCourseIdRoute,
 } as any)
-const CmsExamsIdRoute = CmsExamsIdRouteImport.update({
-  id: '/exams/$id',
-  path: '/exams/$id',
-  getParentRoute: () => CmsRoute,
-} as any)
-const CmsArticlesIdRoute = CmsArticlesIdRouteImport.update({
-  id: '/articles/$id',
-  path: '/articles/$id',
-  getParentRoute: () => CmsRoute,
-} as any)
 const BlogTagSlugRoute = BlogTagSlugRouteImport.update({
   id: '/blog/tag/$slug',
   path: '/blog/tag/$slug',
@@ -403,6 +314,11 @@ const ApiUploadTokenRoute = ApiUploadTokenRouteImport.update({
   path: '/api/upload/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiSharedNameRoute = ApiSharedNameRouteImport.update({
+  id: '/api/shared/$name',
+  path: '/api/shared/$name',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiFilesIdRoute = ApiFilesIdRouteImport.update({
   id: '/api/files/$id',
   path: '/api/files/$id',
@@ -421,7 +337,6 @@ export interface FileRoutesByFullPath {
   '/ads.txt': typeof AdsDottxtRoute
   '/ai-study': typeof AiStudyRoute
   '/certificates': typeof CertificatesRoute
-  '/cms': typeof CmsRouteWithChildren
   '/dashboard': typeof DashboardRoute
   '/exams': typeof ExamsRouteWithChildren
   '/help': typeof HelpRoute
@@ -443,15 +358,6 @@ export interface FileRoutesByFullPath {
   '/api/ai-chat': typeof ApiAiChatRoute
   '/blog/$slug': typeof BlogSlugRoute
   '/blog/write': typeof BlogWriteRoute
-  '/cms/appearance': typeof CmsAppearanceRoute
-  '/cms/audit': typeof CmsAuditRoute
-  '/cms/media': typeof CmsMediaRoute
-  '/cms/moderation': typeof CmsModerationRoute
-  '/cms/promotions': typeof CmsPromotionsRoute
-  '/cms/seo': typeof CmsSeoRoute
-  '/cms/settings': typeof CmsSettingsRoute
-  '/cms/taxonomy': typeof CmsTaxonomyRoute
-  '/cms/users': typeof CmsUsersRoute
   '/exams/$courseId': typeof ExamsCourseIdRouteWithChildren
   '/exams/mistakes': typeof ExamsMistakesRoute
   '/past-exams/$slug': typeof PastExamsSlugRoute
@@ -460,26 +366,22 @@ export interface FileRoutesByFullPath {
   '/sitemaps/$file': typeof SitemapsFileRoute
   '/admin/': typeof AdminIndexRoute
   '/blog/': typeof BlogIndexRoute
-  '/cms/': typeof CmsIndexRoute
   '/exams/': typeof ExamsIndexRoute
   '/library/': typeof LibraryIndexRoute
   '/past-exams/': typeof PastExamsIndexRoute
   '/rewards/': typeof RewardsIndexRoute
   '/api/files/$id': typeof ApiFilesIdRoute
+  '/api/shared/$name': typeof ApiSharedNameRoute
   '/api/upload/$token': typeof ApiUploadTokenRoute
   '/blog/author/$slug': typeof BlogAuthorSlugRoute
   '/blog/category/$slug': typeof BlogCategorySlugRoute
   '/blog/tag/$slug': typeof BlogTagSlugRoute
-  '/cms/articles/$id': typeof CmsArticlesIdRoute
-  '/cms/exams/$id': typeof CmsExamsIdRoute
   '/exams/$courseId/$chapterId': typeof ExamsCourseIdChapterIdRoute
   '/library/read/$bookId': typeof LibraryReadBookIdRoute
   '/past-exams/course/$slug': typeof PastExamsCourseSlugRoute
   '/past-exams/department/$slug': typeof PastExamsDepartmentSlugRoute
   '/past-exams/university/$slug': typeof PastExamsUniversitySlugRoute
   '/rewards/claim/$redemptionId': typeof RewardsClaimRedemptionIdRoute
-  '/cms/articles/': typeof CmsArticlesIndexRoute
-  '/cms/exams/': typeof CmsExamsIndexRoute
   '/exams/$courseId/': typeof ExamsCourseIdIndexRoute
   '/api/exams/$slug/download': typeof ApiExamsSlugDownloadRoute
 }
@@ -507,15 +409,6 @@ export interface FileRoutesByTo {
   '/api/ai-chat': typeof ApiAiChatRoute
   '/blog/$slug': typeof BlogSlugRoute
   '/blog/write': typeof BlogWriteRoute
-  '/cms/appearance': typeof CmsAppearanceRoute
-  '/cms/audit': typeof CmsAuditRoute
-  '/cms/media': typeof CmsMediaRoute
-  '/cms/moderation': typeof CmsModerationRoute
-  '/cms/promotions': typeof CmsPromotionsRoute
-  '/cms/seo': typeof CmsSeoRoute
-  '/cms/settings': typeof CmsSettingsRoute
-  '/cms/taxonomy': typeof CmsTaxonomyRoute
-  '/cms/users': typeof CmsUsersRoute
   '/exams/mistakes': typeof ExamsMistakesRoute
   '/past-exams/$slug': typeof PastExamsSlugRoute
   '/past-exams/mine': typeof PastExamsMineRoute
@@ -523,26 +416,22 @@ export interface FileRoutesByTo {
   '/sitemaps/$file': typeof SitemapsFileRoute
   '/admin': typeof AdminIndexRoute
   '/blog': typeof BlogIndexRoute
-  '/cms': typeof CmsIndexRoute
   '/exams': typeof ExamsIndexRoute
   '/library': typeof LibraryIndexRoute
   '/past-exams': typeof PastExamsIndexRoute
   '/rewards': typeof RewardsIndexRoute
   '/api/files/$id': typeof ApiFilesIdRoute
+  '/api/shared/$name': typeof ApiSharedNameRoute
   '/api/upload/$token': typeof ApiUploadTokenRoute
   '/blog/author/$slug': typeof BlogAuthorSlugRoute
   '/blog/category/$slug': typeof BlogCategorySlugRoute
   '/blog/tag/$slug': typeof BlogTagSlugRoute
-  '/cms/articles/$id': typeof CmsArticlesIdRoute
-  '/cms/exams/$id': typeof CmsExamsIdRoute
   '/exams/$courseId/$chapterId': typeof ExamsCourseIdChapterIdRoute
   '/library/read/$bookId': typeof LibraryReadBookIdRoute
   '/past-exams/course/$slug': typeof PastExamsCourseSlugRoute
   '/past-exams/department/$slug': typeof PastExamsDepartmentSlugRoute
   '/past-exams/university/$slug': typeof PastExamsUniversitySlugRoute
   '/rewards/claim/$redemptionId': typeof RewardsClaimRedemptionIdRoute
-  '/cms/articles': typeof CmsArticlesIndexRoute
-  '/cms/exams': typeof CmsExamsIndexRoute
   '/exams/$courseId': typeof ExamsCourseIdIndexRoute
   '/api/exams/$slug/download': typeof ApiExamsSlugDownloadRoute
 }
@@ -554,7 +443,6 @@ export interface FileRoutesById {
   '/ads.txt': typeof AdsDottxtRoute
   '/ai-study': typeof AiStudyRoute
   '/certificates': typeof CertificatesRoute
-  '/cms': typeof CmsRouteWithChildren
   '/dashboard': typeof DashboardRoute
   '/exams': typeof ExamsRouteWithChildren
   '/help': typeof HelpRoute
@@ -576,15 +464,6 @@ export interface FileRoutesById {
   '/api/ai-chat': typeof ApiAiChatRoute
   '/blog/$slug': typeof BlogSlugRoute
   '/blog/write': typeof BlogWriteRoute
-  '/cms/appearance': typeof CmsAppearanceRoute
-  '/cms/audit': typeof CmsAuditRoute
-  '/cms/media': typeof CmsMediaRoute
-  '/cms/moderation': typeof CmsModerationRoute
-  '/cms/promotions': typeof CmsPromotionsRoute
-  '/cms/seo': typeof CmsSeoRoute
-  '/cms/settings': typeof CmsSettingsRoute
-  '/cms/taxonomy': typeof CmsTaxonomyRoute
-  '/cms/users': typeof CmsUsersRoute
   '/exams/$courseId': typeof ExamsCourseIdRouteWithChildren
   '/exams/mistakes': typeof ExamsMistakesRoute
   '/past-exams/$slug': typeof PastExamsSlugRoute
@@ -593,26 +472,22 @@ export interface FileRoutesById {
   '/sitemaps/$file': typeof SitemapsFileRoute
   '/admin/': typeof AdminIndexRoute
   '/blog/': typeof BlogIndexRoute
-  '/cms/': typeof CmsIndexRoute
   '/exams/': typeof ExamsIndexRoute
   '/library/': typeof LibraryIndexRoute
   '/past-exams/': typeof PastExamsIndexRoute
   '/rewards/': typeof RewardsIndexRoute
   '/api/files/$id': typeof ApiFilesIdRoute
+  '/api/shared/$name': typeof ApiSharedNameRoute
   '/api/upload/$token': typeof ApiUploadTokenRoute
   '/blog/author/$slug': typeof BlogAuthorSlugRoute
   '/blog/category/$slug': typeof BlogCategorySlugRoute
   '/blog/tag/$slug': typeof BlogTagSlugRoute
-  '/cms/articles/$id': typeof CmsArticlesIdRoute
-  '/cms/exams/$id': typeof CmsExamsIdRoute
   '/exams/$courseId/$chapterId': typeof ExamsCourseIdChapterIdRoute
   '/library/read/$bookId': typeof LibraryReadBookIdRoute
   '/past-exams/course/$slug': typeof PastExamsCourseSlugRoute
   '/past-exams/department/$slug': typeof PastExamsDepartmentSlugRoute
   '/past-exams/university/$slug': typeof PastExamsUniversitySlugRoute
   '/rewards/claim/$redemptionId': typeof RewardsClaimRedemptionIdRoute
-  '/cms/articles/': typeof CmsArticlesIndexRoute
-  '/cms/exams/': typeof CmsExamsIndexRoute
   '/exams/$courseId/': typeof ExamsCourseIdIndexRoute
   '/api/exams/$slug/download': typeof ApiExamsSlugDownloadRoute
 }
@@ -625,7 +500,6 @@ export interface FileRouteTypes {
     | '/ads.txt'
     | '/ai-study'
     | '/certificates'
-    | '/cms'
     | '/dashboard'
     | '/exams'
     | '/help'
@@ -647,15 +521,6 @@ export interface FileRouteTypes {
     | '/api/ai-chat'
     | '/blog/$slug'
     | '/blog/write'
-    | '/cms/appearance'
-    | '/cms/audit'
-    | '/cms/media'
-    | '/cms/moderation'
-    | '/cms/promotions'
-    | '/cms/seo'
-    | '/cms/settings'
-    | '/cms/taxonomy'
-    | '/cms/users'
     | '/exams/$courseId'
     | '/exams/mistakes'
     | '/past-exams/$slug'
@@ -664,26 +529,22 @@ export interface FileRouteTypes {
     | '/sitemaps/$file'
     | '/admin/'
     | '/blog/'
-    | '/cms/'
     | '/exams/'
     | '/library/'
     | '/past-exams/'
     | '/rewards/'
     | '/api/files/$id'
+    | '/api/shared/$name'
     | '/api/upload/$token'
     | '/blog/author/$slug'
     | '/blog/category/$slug'
     | '/blog/tag/$slug'
-    | '/cms/articles/$id'
-    | '/cms/exams/$id'
     | '/exams/$courseId/$chapterId'
     | '/library/read/$bookId'
     | '/past-exams/course/$slug'
     | '/past-exams/department/$slug'
     | '/past-exams/university/$slug'
     | '/rewards/claim/$redemptionId'
-    | '/cms/articles/'
-    | '/cms/exams/'
     | '/exams/$courseId/'
     | '/api/exams/$slug/download'
   fileRoutesByTo: FileRoutesByTo
@@ -711,15 +572,6 @@ export interface FileRouteTypes {
     | '/api/ai-chat'
     | '/blog/$slug'
     | '/blog/write'
-    | '/cms/appearance'
-    | '/cms/audit'
-    | '/cms/media'
-    | '/cms/moderation'
-    | '/cms/promotions'
-    | '/cms/seo'
-    | '/cms/settings'
-    | '/cms/taxonomy'
-    | '/cms/users'
     | '/exams/mistakes'
     | '/past-exams/$slug'
     | '/past-exams/mine'
@@ -727,26 +579,22 @@ export interface FileRouteTypes {
     | '/sitemaps/$file'
     | '/admin'
     | '/blog'
-    | '/cms'
     | '/exams'
     | '/library'
     | '/past-exams'
     | '/rewards'
     | '/api/files/$id'
+    | '/api/shared/$name'
     | '/api/upload/$token'
     | '/blog/author/$slug'
     | '/blog/category/$slug'
     | '/blog/tag/$slug'
-    | '/cms/articles/$id'
-    | '/cms/exams/$id'
     | '/exams/$courseId/$chapterId'
     | '/library/read/$bookId'
     | '/past-exams/course/$slug'
     | '/past-exams/department/$slug'
     | '/past-exams/university/$slug'
     | '/rewards/claim/$redemptionId'
-    | '/cms/articles'
-    | '/cms/exams'
     | '/exams/$courseId'
     | '/api/exams/$slug/download'
   id:
@@ -757,7 +605,6 @@ export interface FileRouteTypes {
     | '/ads.txt'
     | '/ai-study'
     | '/certificates'
-    | '/cms'
     | '/dashboard'
     | '/exams'
     | '/help'
@@ -779,15 +626,6 @@ export interface FileRouteTypes {
     | '/api/ai-chat'
     | '/blog/$slug'
     | '/blog/write'
-    | '/cms/appearance'
-    | '/cms/audit'
-    | '/cms/media'
-    | '/cms/moderation'
-    | '/cms/promotions'
-    | '/cms/seo'
-    | '/cms/settings'
-    | '/cms/taxonomy'
-    | '/cms/users'
     | '/exams/$courseId'
     | '/exams/mistakes'
     | '/past-exams/$slug'
@@ -796,26 +634,22 @@ export interface FileRouteTypes {
     | '/sitemaps/$file'
     | '/admin/'
     | '/blog/'
-    | '/cms/'
     | '/exams/'
     | '/library/'
     | '/past-exams/'
     | '/rewards/'
     | '/api/files/$id'
+    | '/api/shared/$name'
     | '/api/upload/$token'
     | '/blog/author/$slug'
     | '/blog/category/$slug'
     | '/blog/tag/$slug'
-    | '/cms/articles/$id'
-    | '/cms/exams/$id'
     | '/exams/$courseId/$chapterId'
     | '/library/read/$bookId'
     | '/past-exams/course/$slug'
     | '/past-exams/department/$slug'
     | '/past-exams/university/$slug'
     | '/rewards/claim/$redemptionId'
-    | '/cms/articles/'
-    | '/cms/exams/'
     | '/exams/$courseId/'
     | '/api/exams/$slug/download'
   fileRoutesById: FileRoutesById
@@ -827,7 +661,6 @@ export interface RootRouteChildren {
   AdsDottxtRoute: typeof AdsDottxtRoute
   AiStudyRoute: typeof AiStudyRoute
   CertificatesRoute: typeof CertificatesRoute
-  CmsRoute: typeof CmsRouteWithChildren
   DashboardRoute: typeof DashboardRoute
   ExamsRoute: typeof ExamsRouteWithChildren
   HelpRoute: typeof HelpRoute
@@ -855,6 +688,7 @@ export interface RootRouteChildren {
   BlogIndexRoute: typeof BlogIndexRoute
   PastExamsIndexRoute: typeof PastExamsIndexRoute
   ApiFilesIdRoute: typeof ApiFilesIdRoute
+  ApiSharedNameRoute: typeof ApiSharedNameRoute
   ApiUploadTokenRoute: typeof ApiUploadTokenRoute
   BlogAuthorSlugRoute: typeof BlogAuthorSlugRoute
   BlogCategorySlugRoute: typeof BlogCategorySlugRoute
@@ -986,13 +820,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/cms': {
-      id: '/cms'
-      path: '/cms'
-      fullPath: '/cms'
-      preLoaderRoute: typeof CmsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/certificates': {
       id: '/certificates'
       path: '/certificates'
@@ -1063,13 +890,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ExamsIndexRouteImport
       parentRoute: typeof ExamsRoute
     }
-    '/cms/': {
-      id: '/cms/'
-      path: '/'
-      fullPath: '/cms/'
-      preLoaderRoute: typeof CmsIndexRouteImport
-      parentRoute: typeof CmsRoute
-    }
     '/blog/': {
       id: '/blog/'
       path: '/blog'
@@ -1126,69 +946,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ExamsCourseIdRouteImport
       parentRoute: typeof ExamsRoute
     }
-    '/cms/users': {
-      id: '/cms/users'
-      path: '/users'
-      fullPath: '/cms/users'
-      preLoaderRoute: typeof CmsUsersRouteImport
-      parentRoute: typeof CmsRoute
-    }
-    '/cms/taxonomy': {
-      id: '/cms/taxonomy'
-      path: '/taxonomy'
-      fullPath: '/cms/taxonomy'
-      preLoaderRoute: typeof CmsTaxonomyRouteImport
-      parentRoute: typeof CmsRoute
-    }
-    '/cms/settings': {
-      id: '/cms/settings'
-      path: '/settings'
-      fullPath: '/cms/settings'
-      preLoaderRoute: typeof CmsSettingsRouteImport
-      parentRoute: typeof CmsRoute
-    }
-    '/cms/seo': {
-      id: '/cms/seo'
-      path: '/seo'
-      fullPath: '/cms/seo'
-      preLoaderRoute: typeof CmsSeoRouteImport
-      parentRoute: typeof CmsRoute
-    }
-    '/cms/promotions': {
-      id: '/cms/promotions'
-      path: '/promotions'
-      fullPath: '/cms/promotions'
-      preLoaderRoute: typeof CmsPromotionsRouteImport
-      parentRoute: typeof CmsRoute
-    }
-    '/cms/moderation': {
-      id: '/cms/moderation'
-      path: '/moderation'
-      fullPath: '/cms/moderation'
-      preLoaderRoute: typeof CmsModerationRouteImport
-      parentRoute: typeof CmsRoute
-    }
-    '/cms/media': {
-      id: '/cms/media'
-      path: '/media'
-      fullPath: '/cms/media'
-      preLoaderRoute: typeof CmsMediaRouteImport
-      parentRoute: typeof CmsRoute
-    }
-    '/cms/audit': {
-      id: '/cms/audit'
-      path: '/audit'
-      fullPath: '/cms/audit'
-      preLoaderRoute: typeof CmsAuditRouteImport
-      parentRoute: typeof CmsRoute
-    }
-    '/cms/appearance': {
-      id: '/cms/appearance'
-      path: '/appearance'
-      fullPath: '/cms/appearance'
-      preLoaderRoute: typeof CmsAppearanceRouteImport
-      parentRoute: typeof CmsRoute
-    }
     '/blog/write': {
       id: '/blog/write'
       path: '/blog/write'
@@ -1223,20 +980,6 @@ declare module '@tanstack/react-router' {
       fullPath: '/exams/$courseId/'
       preLoaderRoute: typeof ExamsCourseIdIndexRouteImport
       parentRoute: typeof ExamsCourseIdRoute
-    }
-    '/cms/exams/': {
-      id: '/cms/exams/'
-      path: '/exams'
-      fullPath: '/cms/exams/'
-      preLoaderRoute: typeof CmsExamsIndexRouteImport
-      parentRoute: typeof CmsRoute
-    }
-    '/cms/articles/': {
-      id: '/cms/articles/'
-      path: '/articles'
-      fullPath: '/cms/articles/'
-      preLoaderRoute: typeof CmsArticlesIndexRouteImport
-      parentRoute: typeof CmsRoute
     }
     '/rewards/claim/$redemptionId': {
       id: '/rewards/claim/$redemptionId'
@@ -1280,20 +1023,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ExamsCourseIdChapterIdRouteImport
       parentRoute: typeof ExamsCourseIdRoute
     }
-    '/cms/exams/$id': {
-      id: '/cms/exams/$id'
-      path: '/exams/$id'
-      fullPath: '/cms/exams/$id'
-      preLoaderRoute: typeof CmsExamsIdRouteImport
-      parentRoute: typeof CmsRoute
-    }
-    '/cms/articles/$id': {
-      id: '/cms/articles/$id'
-      path: '/articles/$id'
-      fullPath: '/cms/articles/$id'
-      preLoaderRoute: typeof CmsArticlesIdRouteImport
-      parentRoute: typeof CmsRoute
-    }
     '/blog/tag/$slug': {
       id: '/blog/tag/$slug'
       path: '/blog/tag/$slug'
@@ -1320,6 +1049,13 @@ declare module '@tanstack/react-router' {
       path: '/api/upload/$token'
       fullPath: '/api/upload/$token'
       preLoaderRoute: typeof ApiUploadTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/shared/$name': {
+      id: '/api/shared/$name'
+      path: '/api/shared/$name'
+      fullPath: '/api/shared/$name'
+      preLoaderRoute: typeof ApiSharedNameRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/files/$id': {
@@ -1350,42 +1086,6 @@ const AdminRouteChildren: AdminRouteChildren = {
 }
 
 const AdminRouteWithChildren = AdminRoute._addFileChildren(AdminRouteChildren)
-
-interface CmsRouteChildren {
-  CmsAppearanceRoute: typeof CmsAppearanceRoute
-  CmsAuditRoute: typeof CmsAuditRoute
-  CmsMediaRoute: typeof CmsMediaRoute
-  CmsModerationRoute: typeof CmsModerationRoute
-  CmsPromotionsRoute: typeof CmsPromotionsRoute
-  CmsSeoRoute: typeof CmsSeoRoute
-  CmsSettingsRoute: typeof CmsSettingsRoute
-  CmsTaxonomyRoute: typeof CmsTaxonomyRoute
-  CmsUsersRoute: typeof CmsUsersRoute
-  CmsIndexRoute: typeof CmsIndexRoute
-  CmsArticlesIdRoute: typeof CmsArticlesIdRoute
-  CmsExamsIdRoute: typeof CmsExamsIdRoute
-  CmsArticlesIndexRoute: typeof CmsArticlesIndexRoute
-  CmsExamsIndexRoute: typeof CmsExamsIndexRoute
-}
-
-const CmsRouteChildren: CmsRouteChildren = {
-  CmsAppearanceRoute: CmsAppearanceRoute,
-  CmsAuditRoute: CmsAuditRoute,
-  CmsMediaRoute: CmsMediaRoute,
-  CmsModerationRoute: CmsModerationRoute,
-  CmsPromotionsRoute: CmsPromotionsRoute,
-  CmsSeoRoute: CmsSeoRoute,
-  CmsSettingsRoute: CmsSettingsRoute,
-  CmsTaxonomyRoute: CmsTaxonomyRoute,
-  CmsUsersRoute: CmsUsersRoute,
-  CmsIndexRoute: CmsIndexRoute,
-  CmsArticlesIdRoute: CmsArticlesIdRoute,
-  CmsExamsIdRoute: CmsExamsIdRoute,
-  CmsArticlesIndexRoute: CmsArticlesIndexRoute,
-  CmsExamsIndexRoute: CmsExamsIndexRoute,
-}
-
-const CmsRouteWithChildren = CmsRoute._addFileChildren(CmsRouteChildren)
 
 interface ExamsCourseIdRouteChildren {
   ExamsCourseIdChapterIdRoute: typeof ExamsCourseIdChapterIdRoute
@@ -1448,7 +1148,6 @@ const rootRouteChildren: RootRouteChildren = {
   AdsDottxtRoute: AdsDottxtRoute,
   AiStudyRoute: AiStudyRoute,
   CertificatesRoute: CertificatesRoute,
-  CmsRoute: CmsRouteWithChildren,
   DashboardRoute: DashboardRoute,
   ExamsRoute: ExamsRouteWithChildren,
   HelpRoute: HelpRoute,
@@ -1476,6 +1175,7 @@ const rootRouteChildren: RootRouteChildren = {
   BlogIndexRoute: BlogIndexRoute,
   PastExamsIndexRoute: PastExamsIndexRoute,
   ApiFilesIdRoute: ApiFilesIdRoute,
+  ApiSharedNameRoute: ApiSharedNameRoute,
   ApiUploadTokenRoute: ApiUploadTokenRoute,
   BlogAuthorSlugRoute: BlogAuthorSlugRoute,
   BlogCategorySlugRoute: BlogCategorySlugRoute,

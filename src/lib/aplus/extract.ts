@@ -4,6 +4,7 @@
  * tables, speaker notes, image alt text) and OCRs scanned PDF pages.
  */
 import { strFromU8, unzipSync } from "fflate";
+import type { PDFDocumentProxy } from "pdfjs-dist";
 
 export type ExtractCode =
   | "password"
@@ -277,9 +278,11 @@ export function linesFromItems(items: PdfItem[]): string {
   return out.join("\n");
 }
 
-const ocrWorkers = new Map<string, Promise<any>>();
+type OcrWorker = Awaited<ReturnType<(typeof import("tesseract.js"))["createWorker"]>>;
+
+const ocrWorkers = new Map<string, Promise<OcrWorker>>();
 /** One worker per slot and language, kept for later documents. */
-function getOcrWorker(slot: number, lang: string): Promise<any> {
+function getOcrWorker(slot: number, lang: string): Promise<OcrWorker> {
   const key = `${slot}:${lang}`;
   let worker = ocrWorkers.get(key);
   if (!worker) {
@@ -296,13 +299,13 @@ const ocrParallelism = () =>
 
 const ETHIOPIC = /[\u1200-\u137F]/;
 
-async function recognizePage(pdf: any, n: number, slot: number, lang: string) {
+async function recognizePage(pdf: PDFDocumentProxy, n: number, slot: number, lang: string) {
   const page = await pdf.getPage(n);
   const viewport = page.getViewport({ scale: 2 });
   const canvas = document.createElement("canvas");
   canvas.width = viewport.width;
   canvas.height = viewport.height;
-  await page.render({ canvasContext: canvas.getContext("2d")!, viewport, canvas } as any).promise;
+  await page.render({ canvasContext: canvas.getContext("2d")!, viewport, canvas }).promise;
   const worker = await getOcrWorker(slot, lang);
   const res = await worker.recognize(canvas);
   canvas.width = canvas.height = 0; // give the pixels back before the next page
@@ -325,7 +328,8 @@ async function extractPdf(
   let pdf;
   try {
     pdf = await pdfjs.getDocument({ data: buffer.slice(0) }).promise;
-  } catch (err: any) {
+  } catch (e) {
+    const err = e as { name?: string; message?: string } | null;
     if (err?.name === "PasswordException" || /password/i.test(err?.message ?? ""))
       throw new ExtractError(
         "password",
@@ -421,13 +425,23 @@ async function extractPdf(
 
 function extractTxt(buffer: Uint8Array): ExtractResult {
   if (buffer.includes(0)) {
-    throw new ExtractError("corrupt", "This text file contains binary data and cannot be read as notes.");
+    throw new ExtractError(
+      "corrupt",
+      "This text file contains binary data and cannot be read as notes.",
+    );
   }
-  const raw = new TextDecoder("utf-8").decode(buffer).replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").trim();
+  const raw = new TextDecoder("utf-8")
+    .decode(buffer)
+    .replace(/^\uFEFF/, "")
+    .replace(/\r\n?/g, "\n")
+    .trim();
   if (!raw) {
     throw new ExtractError("empty", "This text file is empty.");
   }
-  const paragraphs = raw.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+  const paragraphs = raw
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean);
   const sections: string[] = [];
   let current: string[] = [];
   let words = 0;

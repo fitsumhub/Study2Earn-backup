@@ -1,6 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { Bell, BookmarkCheck, Clock, Download, LayoutDashboard, LogIn, PenLine, UserRound } from "lucide-react";
+import {
+  Bell,
+  BookmarkCheck,
+  Clock,
+  Download,
+  LayoutDashboard,
+  LogIn,
+  PenLine,
+  UserRound,
+} from "lucide-react";
 
 import { getUnreadCountFn } from "@/lib/api/hub.functions";
 import { unwrap } from "@/lib/api/client";
@@ -23,16 +32,35 @@ import { AppLink, Container, EmptyState, PageShell, Skeleton } from "@/component
 import { useLang } from "@/hooks/use-lang";
 import { usePlatformSession } from "@/hooks/use-platform-session";
 
-const TABS = ["overview", "saved", "history", "downloads", "contributions", "notifications", "profile"] as const;
+const TABS = [
+  "overview",
+  "saved",
+  "history",
+  "downloads",
+  "contributions",
+  "notifications",
+  "profile",
+] as const;
 type Tab = (typeof TABS)[number];
 
 export const Route = createFileRoute("/account")({
   validateSearch: (s: Record<string, unknown>): { tab?: Tab } => {
     const tab = typeof s.tab === "string" ? s.tab : undefined;
-    return { tab: tab && tab !== "overview" && (TABS as readonly string[]).includes(tab) ? (tab as Tab) : undefined };
+    return {
+      tab:
+        tab && tab !== "overview" && (TABS as readonly string[]).includes(tab)
+          ? (tab as Tab)
+          : undefined,
+    };
   },
   head: () => {
-    const seo = buildSeoHead({ title: "My Study Space | Study2Earn", description: "Your saved articles, bookmarked past exams, downloads, notifications and profile.", path: "/account", noindex: true });
+    const seo = buildSeoHead({
+      title: "My Study Space | Study2Earn",
+      description:
+        "Your saved articles, bookmarked past exams, downloads, notifications and profile.",
+      path: "/account",
+      noindex: true,
+    });
     return { meta: seo.meta, links: seo.links };
   },
   component: AccountPage,
@@ -79,7 +107,11 @@ function AccountPage() {
             icon={LogIn}
             title={t("account.signInTitle")}
             body={t("account.signInBody")}
-            action={<Button onClick={() => void requestAuth(t("account.signInBody"))}>{t("common.signIn")}</Button>}
+            action={
+              <Button onClick={() => void requestAuth(t("account.signInBody"))}>
+                {t("common.signIn")}
+              </Button>
+            }
           />
         </Container>
       </PageShell>
@@ -94,10 +126,16 @@ function AccountPage() {
           <div className="flex flex-wrap items-center gap-4">
             <Avatar user={user} size={64} />
             <div className="min-w-0">
-              <p className="text-xs font-bold uppercase tracking-wider text-sky-700 dark:text-sky-300">{t("account.title")}</p>
-              <h1 className="truncate font-serif text-2xl font-bold sm:text-3xl">{t("account.hello", { name: user.name.split(/\s+/)[0] ?? user.name })}</h1>
+              <p className="text-xs font-bold uppercase tracking-wider text-sky-700 dark:text-sky-300">
+                {t("account.title")}
+              </p>
+              <h1 className="truncate font-serif text-2xl font-bold sm:text-3xl">
+                {t("account.hello", { name: user.name.split(/\s+/)[0] ?? user.name })}
+              </h1>
               <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-sm text-slate-600 dark:text-slate-400">
-                <span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-800 dark:bg-sky-900/40 dark:text-sky-200">{pickLabel(ROLE_LABELS[user.role], lang)}</span>
+                <span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-800 dark:bg-sky-900/40 dark:text-sky-200">
+                  {pickLabel(ROLE_LABELS[user.role], lang)}
+                </span>
                 {user.university && <span>{user.university}</span>}
                 <span className="truncate">{user.email}</span>
               </p>
@@ -107,7 +145,10 @@ function AccountPage() {
       </section>
 
       <Container className="py-6 sm:py-8">
-        <nav aria-label={t("account.title")} className="-mx-4 mb-6 overflow-x-auto overflow-y-hidden px-4 sm:mx-0 sm:px-0">
+        <nav
+          aria-label={t("account.title")}
+          className="-mx-4 mb-6 overflow-x-auto overflow-y-hidden px-4 sm:mx-0 sm:px-0"
+        >
           <ul className="flex min-w-max gap-1 border-b border-slate-200 dark:border-slate-800">
             {tabs.map((x) => {
               const active = tab === x.key;
@@ -118,12 +159,18 @@ function AccountPage() {
                     aria-current={active ? "page" : undefined}
                     className={cn(
                       "-mb-px inline-flex items-center gap-2 border-b-2 px-3.5 py-3 text-sm font-semibold transition",
-                      active ? "border-sky-600 text-sky-700 dark:text-sky-300" : "border-transparent text-slate-600 hover:text-sky-700 dark:text-slate-400",
+                      active
+                        ? "border-sky-600 text-sky-700 dark:text-sky-300"
+                        : "border-transparent text-slate-600 hover:text-sky-700 dark:text-slate-400",
                     )}
                   >
                     <x.icon className="size-4" aria-hidden="true" />
                     {x.label}
-                    {!!x.badge && <span className="rounded-full bg-sky-600 px-1.5 text-xs font-bold text-white">{x.badge}</span>}
+                    {!!x.badge && (
+                      <span className="rounded-full bg-sky-600 px-1.5 text-xs font-bold text-white">
+                        {x.badge}
+                      </span>
+                    )}
                   </AppLink>
                 </li>
               );

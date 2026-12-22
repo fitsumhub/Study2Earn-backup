@@ -104,9 +104,7 @@ async function getWsUrl(port) {
       const tabs = await res.json();
       const pageTarget = tabs.find(
         (t) =>
-          t.type === "page" &&
-          !t.url.startsWith("chrome-extension://") &&
-          t.webSocketDebuggerUrl,
+          t.type === "page" && !t.url.startsWith("chrome-extension://") && t.webSocketDebuggerUrl,
       );
       if (pageTarget) return pageTarget.webSocketDebuggerUrl;
     } catch {}
@@ -147,7 +145,9 @@ async function runMobileE2ETests() {
     } catch {}
   };
 
-  process.on("exit", () => { cleanup(); });
+  process.on("exit", () => {
+    cleanup();
+  });
 
   try {
     // 2. Launch Chrome in mobile emulation
@@ -238,7 +238,11 @@ async function runMobileE2ETests() {
         return meta ? meta.getAttribute('content') : null;
       })()
     `);
-    check("Viewport meta tag configured", Boolean(viewportMeta?.includes("width=device-width")), viewportMeta || "");
+    check(
+      "Viewport meta tag configured",
+      Boolean(viewportMeta?.includes("width=device-width")),
+      viewportMeta || "",
+    );
 
     const pwaManifest = await cdp.eval(`
       (() => {
@@ -251,7 +255,11 @@ async function runMobileE2ETests() {
     const noHorizontalScrollLanding = await cdp.eval(`
       document.documentElement.scrollWidth <= window.innerWidth
     `);
-    check("Landing page has zero horizontal overflow on mobile", noHorizontalScrollLanding, `scrollWidth: ${await cdp.eval('document.documentElement.scrollWidth')}, window: ${MOBILE_WIDTH}`);
+    check(
+      "Landing page has zero horizontal overflow on mobile",
+      noHorizontalScrollLanding,
+      `scrollWidth: ${await cdp.eval("document.documentElement.scrollWidth")}, window: ${MOBILE_WIDTH}`,
+    );
 
     // ─────────────────────────────────────────────────────────────────────────────
     // TEST 2: MOBILE HAMBURGER MENU & DRAWER NAVIGATION
@@ -287,7 +295,11 @@ async function runMobileE2ETests() {
         return navTargets.filter(target => links.some(a => a.getAttribute('href') === target)).length;
       })()
     `);
-    check("Mobile navigation drawer slides open with core student links", openedMenu && menuLinksCount >= 3, `${menuLinksCount} links found`);
+    check(
+      "Mobile navigation drawer slides open with core student links",
+      openedMenu && menuLinksCount >= 3,
+      `${menuLinksCount} links found`,
+    );
 
     // ─────────────────────────────────────────────────────────────────────────────
     // TEST 3: MOBILE LOGIN & AUTHENTICATION FLOW
@@ -296,7 +308,9 @@ async function runMobileE2ETests() {
     await cdp.send("Page.navigate", { url: `${BASE_URL}/login` });
     await wait(2000);
 
-    const loginNoScroll = await cdp.eval(`document.documentElement.scrollWidth <= window.innerWidth`);
+    const loginNoScroll = await cdp.eval(
+      `document.documentElement.scrollWidth <= window.innerWidth`,
+    );
     check("Login screen fits mobile viewport without overflow", loginNoScroll);
 
     // Click demo student login or submit form
@@ -334,7 +348,9 @@ async function runMobileE2ETests() {
     await cdp.send("Page.navigate", { url: `${BASE_URL}/dashboard` });
     await wait(2000);
 
-    const dashNoScroll = await cdp.eval(`document.documentElement.scrollWidth <= window.innerWidth`);
+    const dashNoScroll = await cdp.eval(
+      `document.documentElement.scrollWidth <= window.innerWidth`,
+    );
     check("Dashboard fits mobile viewport without horizontal overflow", dashNoScroll);
 
     const hasXpWalletDisplay = await cdp.eval(`
@@ -352,13 +368,19 @@ async function runMobileE2ETests() {
     await cdp.send("Page.navigate", { url: `${BASE_URL}/library` });
     await wait(2000);
 
-    const libraryNoScroll = await cdp.eval(`document.documentElement.scrollWidth <= window.innerWidth`);
+    const libraryNoScroll = await cdp.eval(
+      `document.documentElement.scrollWidth <= window.innerWidth`,
+    );
     check("Library fits mobile viewport perfectly", libraryNoScroll);
 
     const bookCardsCount = await cdp.eval(`
       document.querySelectorAll('[data-slot="card"], .rounded-xl, .rounded-2xl').length
     `);
-    check("MoE books rendered responsively in mobile list/grid", bookCardsCount >= 5, `${bookCardsCount} card elements`);
+    check(
+      "MoE books rendered responsively in mobile list/grid",
+      bookCardsCount >= 5,
+      `${bookCardsCount} card elements`,
+    );
 
     // Test Search input responsiveness
     const searchWorks = await cdp.eval(`
@@ -382,7 +404,9 @@ async function runMobileE2ETests() {
     await cdp.send("Page.navigate", { url: `${BASE_URL}/exams` });
     await wait(2000);
 
-    const examsNoScroll = await cdp.eval(`document.documentElement.scrollWidth <= window.innerWidth`);
+    const examsNoScroll = await cdp.eval(
+      `document.documentElement.scrollWidth <= window.innerWidth`,
+    );
     check("Exams catalogue fits mobile screen without clipping", examsNoScroll);
 
     // Navigate to a specific course (e.g., General Physics or Emerging Tech)
@@ -440,7 +464,9 @@ async function runMobileE2ETests() {
     await cdp.send("Page.navigate", { url: `${BASE_URL}/ai-study` });
     await wait(3000);
 
-    const aiStudyNoScroll = await cdp.eval(`document.documentElement.scrollWidth <= window.innerWidth`);
+    const aiStudyNoScroll = await cdp.eval(
+      `document.documentElement.scrollWidth <= window.innerWidth`,
+    );
     check("AI Study Hub fits mobile width without horizontal break", aiStudyNoScroll);
 
     // Check Study Set Cards
@@ -485,7 +511,9 @@ async function runMobileE2ETests() {
     await cdp.send("Page.navigate", { url: `${BASE_URL}/rewards` });
     await wait(2500);
 
-    const rewardsNoScroll = await cdp.eval(`document.documentElement.scrollWidth <= window.innerWidth`);
+    const rewardsNoScroll = await cdp.eval(
+      `document.documentElement.scrollWidth <= window.innerWidth`,
+    );
     check("Rewards wallet screen fits mobile viewport", rewardsNoScroll);
 
     const bankLogosRendered = await cdp.eval(`
@@ -503,7 +531,9 @@ async function runMobileE2ETests() {
     await cdp.send("Page.navigate", { url: `${BASE_URL}/leaderboard` });
     await wait(2000);
 
-    const leaderboardNoScroll = await cdp.eval(`document.documentElement.scrollWidth <= window.innerWidth`);
+    const leaderboardNoScroll = await cdp.eval(
+      `document.documentElement.scrollWidth <= window.innerWidth`,
+    );
     check("Leaderboard fits mobile screen without clipping", leaderboardNoScroll);
 
     const hasPodiumOrScholars = await cdp.eval(`
@@ -549,13 +579,23 @@ async function runMobileE2ETests() {
       })()
     `);
     console.log("    [Touch Audit Details]:", JSON.stringify(touchTargetAudit.tooSmallItems));
-    const acceptableTargetRatio = touchTargetAudit.totalChecked > 0 ? (touchTargetAudit.totalChecked - touchTargetAudit.tooSmallCount) / touchTargetAudit.totalChecked : 1;
-    check("Interactive controls meet mobile touch sizing standards", acceptableTargetRatio >= 0.85, `${Math.round(acceptableTargetRatio * 100)}% compliant (${touchTargetAudit.totalChecked} controls)`);
+    const acceptableTargetRatio =
+      touchTargetAudit.totalChecked > 0
+        ? (touchTargetAudit.totalChecked - touchTargetAudit.tooSmallCount) /
+          touchTargetAudit.totalChecked
+        : 1;
+    check(
+      "Interactive controls meet mobile touch sizing standards",
+      acceptableTargetRatio >= 0.85,
+      `${Math.round(acceptableTargetRatio * 100)}% compliant (${touchTargetAudit.totalChecked} controls)`,
+    );
 
     // ─────────────────────────────────────────────────────────────────────────────
     // SUMMARY
     // ─────────────────────────────────────────────────────────────────────────────
-    console.log("\n================================================================================");
+    console.log(
+      "\n================================================================================",
+    );
     console.log("                           MOBILE TEST SUMMARY                                  ");
     console.log("================================================================================");
     const passedCount = results.filter((r) => r.passed).length;
@@ -564,7 +604,9 @@ async function runMobileE2ETests() {
     console.log(`\n  Total Tests Run: ${results.length}`);
     console.log(`  Passed:          ${passedCount} ✅`);
     console.log(`  Failed:          ${failedCount} ❌`);
-    console.log(`  Browser Errors:  ${browserErrors.length} (${browserErrors.length === 0 ? "Clean!" : browserErrors.slice(0, 3).join("; ")})`);
+    console.log(
+      `  Browser Errors:  ${browserErrors.length} (${browserErrors.length === 0 ? "Clean!" : browserErrors.slice(0, 3).join("; ")})`,
+    );
 
     // Cleanup Chrome and Vite
     cdp.close();

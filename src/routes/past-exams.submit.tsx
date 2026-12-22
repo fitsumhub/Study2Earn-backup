@@ -4,14 +4,18 @@ import {
   AlignLeft,
   AlertTriangle,
   CheckCircle2,
+  Eye,
+  Clock,
   Info,
   Loader2,
   Lock,
+  RotateCcw,
+  ShieldCheck,
+  Sparkles,
   UploadCloud,
 } from "lucide-react";
 import {
   useEffect,
-  useId,
   useMemo,
   useRef,
   useState,
@@ -24,9 +28,12 @@ import { toast } from "sonner";
 import {
   getExamForEditFn,
   getExamTaxonomyFn,
+  listAdminExamsFn,
+  listMyExamsFn,
   submitExamFn,
   updateExamFn,
 } from "@/lib/api/exams.functions";
+import { examSubmitClosedFn } from "@/lib/api/writing.functions";
 import { ApiError, errorMessage, unwrap } from "@/lib/api/client";
 import {
   EXAM_LANGUAGES,
@@ -49,6 +56,15 @@ import { requestAuth } from "@/components/platform/auth-dialog";
 import { BlogHero } from "@/components/platform/blog-parts";
 import { yearLabel } from "@/components/platform/cards";
 import { ExamFileSlot, type ExamSlotFile } from "@/components/platform/exam-file-slot";
+import {
+  ExamLivePreviewCard,
+  examPreviewTitle,
+  SubmitChecklistCard,
+  SubmitProgressRail,
+  type ChecklistItem,
+  type StepStatus,
+} from "@/components/platform/exam-submit-preview";
+import { ExamSubmitFullPreview } from "@/components/platform/exam-submit-full-preview";
 import { ExamTextFields } from "@/components/platform/paste-exam-composer";
 import { AppLink, Container, ErrorState, PageShell, Skeleton } from "@/components/platform/ui";
 import { useLang } from "@/hooks/use-lang";
@@ -75,6 +91,7 @@ export const Route = createFileRoute("/past-exams/submit")({
 // ── Form model ──────────────────────────────────────────────────────────────
 
 const OTHER = "__other";
+const DRAFT_KEY = "study2earn-exam-submit-draft-v1";
 
 type FileSlot = ExamSlotFile;
 
@@ -102,6 +119,12 @@ type FormState = {
   rights: boolean;
 };
 
+type SavedDraft = {
+  userId: string;
+  savedAt: number;
+  form: Omit<FormState, "rights">;
+};
+
 const emptyForm = (initialMode: "files" | "text" = "files"): FormState => ({
   inputMode: initialMode,
   paper: null,
@@ -125,6 +148,26 @@ const emptyForm = (initialMode: "files" | "text" = "files"): FormState => ({
   note: "",
   rights: false,
 });
+
+function hasDraftContent(f: FormState, defaultName: string): boolean {
+  return Boolean(
+    f.paper ||
+    f.answer ||
+    f.paperText.trim() ||
+    f.answerText.trim() ||
+    f.university ||
+    f.proposedUniversity.trim() ||
+    f.faculty ||
+    f.department ||
+    f.proposedDepartment.trim() ||
+    f.courseName.trim() ||
+    f.courseCode.trim() ||
+    f.year ||
+    f.description.trim() ||
+    f.note.trim() ||
+    (f.uploaderName.trim() && f.uploaderName.trim() !== defaultName),
+  );
+}
 
 const slotOf = (
   f: ExamEditorDto["file"],
@@ -182,6 +225,7 @@ function Field({
   hint,
   error,
   required,
+  labelRight,
   children,
   className,
 }: {
@@ -190,24 +234,32 @@ function Field({
   hint?: string;
   error?: string;
   required?: boolean;
+  labelRight?: ReactNode;
   children: ReactNode;
   className?: string;
 }) {
   return (
     <div className={cn("space-y-1.5", className)}>
-      <label htmlFor={htmlFor} className="block text-sm font-semibold">
-        {label}
-        {required && (
-          <span className="ml-0.5 text-red-500" aria-hidden="true">
-            {" "}
-            *
-          </span>
-        )}
-      </label>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <label htmlFor={htmlFor} className="block text-sm font-semibold">
+          {label}
+          {required && (
+            <span className="ml-0.5 text-red-500" aria-hidden="true">
+              {" "}
+              *
+            </span>
+          )}
+        </label>
+        {labelRight}
+      </div>
       {children}
-      {hint && !error && <p className="text-xs text-slate-500">{hint}</p>}
+      {hint && !error && <p className="text-xs text-slate-500 dark:text-slate-400">{hint}</p>}
       {error && (
-        <p role="alert" className="text-xs font-medium text-red-600">
+        <p
+          id={htmlFor ? `${htmlFor}-err` : undefined}
+          role="alert"
+          className="text-xs font-medium text-red-600 dark:text-red-400"
+        >
           {error}
         </p>
       )}
@@ -215,15 +267,40 @@ function Field({
   );
 }
 
-function Step({ n, title, children }: { n: number; title: string; children: ReactNode }) {
+function Step({
+  id,
+  n,
+  title,
+  done,
+  badge,
+  children,
+}: {
+  id: string;
+  n: number;
+  title: string;
+  done?: boolean;
+  badge?: ReactNode;
+  children: ReactNode;
+}) {
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
-      <h2 className="mb-4 flex items-center gap-3 font-serif text-lg font-bold">
-        <span className="grid size-7 place-items-center rounded-full bg-sky-600 text-sm text-white">
-          {n}
-        </span>
-        {title}
-      </h2>
+    <section
+      id={id}
+      className="scroll-mt-24 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition-colors dark:border-slate-800 dark:bg-slate-900 sm:p-6"
+    >
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="flex items-center gap-3 font-serif text-lg font-bold">
+          <span
+            className={cn(
+              "grid size-7 place-items-center rounded-full text-sm text-white transition-colors",
+              done ? "bg-emerald-600" : "bg-sky-600",
+            )}
+          >
+            {done ? <CheckCircle2 className="size-4" /> : n}
+          </span>
+          {title}
+        </h2>
+        {badge}
+      </div>
       <div className="space-y-4">{children}</div>
     </section>
   );
@@ -231,7 +308,12 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
 
 // ── Course picker ───────────────────────────────────────────────────────────
 
-type CourseValue = { courseId: string | null; courseName: string; courseCode: string };
+type CourseChoice = {
+  courseId: string | null;
+  courseName: string;
+  courseCode: string;
+  linkedDepartmentId?: string | null;
+};
 
 function CourseField({
   taxonomy,
@@ -242,12 +324,12 @@ function CourseField({
 }: {
   taxonomy: ExamTaxonomyDto;
   departmentId: string;
-  value: CourseValue;
-  onChange: (v: CourseValue) => void;
+  value: { courseId: string | null; courseName: string; courseCode: string };
+  onChange: (v: CourseChoice) => void;
   error?: string;
 }) {
   const { t, text } = useLang();
-  const id = useId();
+  const id = "s-course";
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(0);
 
@@ -264,11 +346,16 @@ function CourseField({
           (c.nameAm ?? "").includes(q),
       )
       .sort((a, b) => inDept(a) - inDept(b) || a.name.localeCompare(b.name))
-      .slice(0, 6);
+      .slice(0, 7);
   }, [taxonomy.courses, value.courseName, departmentId]);
 
   const choose = (c: ExamTaxonomyDto["courses"][number]) => {
-    onChange({ courseId: c.id, courseName: c.name, courseCode: c.code ?? "" });
+    onChange({
+      courseId: c.id,
+      courseName: c.name,
+      courseCode: c.code ?? "",
+      linkedDepartmentId: c.departmentId ?? null,
+    });
     setOpen(false);
   };
 
@@ -292,76 +379,76 @@ function CourseField({
   const exactExisting = !!value.courseId;
 
   return (
-    <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_12rem]">
-      <Field
-        label={t("submit.courseLabel")}
-        htmlFor={id}
-        required
-        error={error}
-        className="relative"
-      >
-        <Input
-          id={id}
-          value={value.courseName}
-          onChange={(e) => {
-            onChange({
-              courseId: null,
-              courseName: e.target.value,
-              courseCode: value.courseId ? "" : value.courseCode,
-            });
-            setHi(0);
-            setOpen(true);
-          }}
-          onFocus={() => setOpen(true)}
-          onBlur={() => setTimeout(() => setOpen(false), 120)}
-          onKeyDown={onKey}
-          placeholder={t("submit.coursePlaceholder")}
-          maxLength={200}
-          autoComplete="off"
-          role="combobox"
-          aria-expanded={open && suggestions.length > 0}
-          aria-controls={`${id}-list`}
-          aria-autocomplete="list"
-          className="h-11 rounded-xl"
-        />
-        {exactExisting && (
-          <span className="absolute right-3 top-[2.35rem] inline-flex items-center gap-1 text-xs font-semibold text-emerald-600">
-            <CheckCircle2 className="size-3.5" /> {value.courseCode || "✓"}
-          </span>
-        )}
-        {open && suggestions.length > 0 && (
-          <ul
-            id={`${id}-list`}
-            role="listbox"
-            className="absolute left-0 right-0 top-full z-20 mt-1 max-h-64 overflow-auto rounded-xl border border-slate-200 bg-white p-1 shadow-lg dark:border-slate-700 dark:bg-slate-900"
-          >
-            {suggestions.map((c, i) => (
-              <li key={c.id} role="option" aria-selected={i === hi}>
-                <button
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => choose(c)}
-                  onMouseEnter={() => setHi(i)}
-                  className={cn(
-                    "flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm",
-                    i === hi ? "bg-sky-50 text-sky-900 dark:bg-sky-950/50 dark:text-sky-100" : "",
-                  )}
+    <div className={cn("grid gap-4", !exactExisting && "sm:grid-cols-[minmax(0,1fr)_12rem]")}>
+      <Field label={t("submit.courseLabel")} htmlFor={id} required error={error}>
+        <div className="relative">
+          <Input
+            id={id}
+            value={value.courseName}
+            onChange={(e) => {
+              onChange({
+                courseId: null,
+                courseName: e.target.value,
+                courseCode: value.courseId ? "" : value.courseCode,
+              });
+              setHi(0);
+              setOpen(true);
+            }}
+            onFocus={() => setOpen(true)}
+            onBlur={() => setTimeout(() => setOpen(false), 120)}
+            onKeyDown={onKey}
+            placeholder={t("submit.coursePlaceholder")}
+            maxLength={200}
+            autoComplete="off"
+            role="combobox"
+            aria-expanded={open && suggestions.length > 0}
+            aria-controls={`${id}-list`}
+            aria-autocomplete="list"
+            aria-invalid={!!error}
+            aria-describedby={error ? `${id}-err` : undefined}
+            className={cn("h-11 rounded-xl", exactExisting && "pr-28")}
+          />
+          {exactExisting && (
+            <span className="pointer-events-none absolute right-3 top-1/2 inline-flex -translate-y-1/2 items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800">
+              <CheckCircle2 className="size-3.5" /> {value.courseCode || "Matched"}
+            </span>
+          )}
+          {open && suggestions.length > 0 && (
+            <ul
+              id={`${id}-list`}
+              role="listbox"
+              className="absolute left-0 right-0 top-full z-20 mt-1 max-h-64 overflow-auto rounded-xl border border-slate-200 bg-white p-1 shadow-lg dark:border-slate-700 dark:bg-slate-900"
+            >
+              {suggestions.map((c, i) => (
+                <li key={c.id} role="option" aria-selected={i === hi}>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => choose(c)}
+                    onMouseEnter={() => setHi(i)}
+                    className={cn(
+                      "flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm",
+                      i === hi ? "bg-sky-50 text-sky-900 dark:bg-sky-950/50 dark:text-sky-100" : "",
+                    )}
+                  >
+                    <span className="truncate">{text(c.name, c.nameAm)}</span>
+                    {c.code && (
+                      <span className="shrink-0 font-mono text-xs text-slate-500">{c.code}</span>
+                    )}
+                  </button>
+                </li>
+              ))}
+              {typed.length > 1 && !exactExisting && (
+                <li
+                  role="presentation"
+                  className="border-t border-slate-100 px-3 py-2 text-xs text-slate-500 dark:border-slate-800"
                 >
-                  <span className="truncate">{text(c.name, c.nameAm)}</span>
-                  {c.code && <span className="shrink-0 text-xs text-slate-500">{c.code}</span>}
-                </button>
-              </li>
-            ))}
-            {typed.length > 1 && !exactExisting && (
-              <li
-                role="presentation"
-                className="border-t border-slate-100 px-3 py-2 text-xs text-slate-500 dark:border-slate-800"
-              >
-                {t("submit.courseNew", { name: typed })}
-              </li>
-            )}
-          </ul>
-        )}
+                  {t("submit.courseNew", { name: typed })}
+                </li>
+              )}
+            </ul>
+          )}
+        </div>
       </Field>
       {!exactExisting && (
         <Field label={t("submit.courseCode")} htmlFor={`${id}-code`}>
@@ -371,7 +458,7 @@ function CourseField({
             onChange={(e) => onChange({ ...value, courseCode: e.target.value })}
             maxLength={60}
             placeholder="MATH 101"
-            className="h-11 rounded-xl"
+            className="h-11 rounded-xl font-mono uppercase placeholder:font-sans placeholder:normal-case"
           />
         </Field>
       )}
@@ -391,6 +478,9 @@ function SubmitPage() {
   }, []);
   const qc = useQueryClient();
   const [form, setForm] = useState<FormState>(() => emptyForm(mode === "text" ? "text" : "files"));
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [draftRestored, setDraftRestored] = useState(false);
+  const [draftSavedAt, setDraftSavedAt] = useState<number | null>(null);
   const [errors, setErrors] = useState<Errors>({});
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -398,8 +488,39 @@ function SubmitPage() {
   const [done, setDone] = useState<{ slug: string; title: string; status: string } | null>(null);
   const hydrated = useRef<string | null>(null);
   const manager = can("exam.manage");
-  const set = <K extends keyof FormState>(k: K, v: FormState[K]) =>
+  // An admin adding a new paper gets their own tools on this page.
+  const adminMode = manager && !edit;
+  const [publishNow, setPublishNow] = useState(true);
+  const waiting = useQuery({
+    queryKey: ["platform", "cms", "exams-waiting"],
+    enabled: mounted && adminMode,
+    queryFn: async () => unwrap(listAdminExamsFn({ data: { status: "pending", pageSize: 1 } })),
+  }).data?.counts.pending;
+  // Say so up front when an admin has paused submissions or blocked this account.
+  const closed = useQuery({
+    queryKey: ["platform", "exam-submit-closed", user?.id ?? null],
+    enabled: mounted && !!user && !manager,
+    queryFn: async () => unwrap(examSubmitClosedFn()),
+  }).data?.reason;
+  const blockedOut = !edit && !!closed;
+  const closedNotice = blockedOut && (
+    <p
+      role="alert"
+      className="rounded-xl bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-800 dark:bg-red-950/40 dark:text-red-200"
+    >
+      {t(closed === "blocked" ? "submit.blocked" : "submit.paused")}
+    </p>
+  );
+  const defaultFirstName = user?.name.split(/\s+/)[0] ?? "";
+
+  const set = <K extends keyof FormState>(k: K, v: FormState[K]) => {
     setForm((f) => ({ ...f, [k]: v }));
+    if (k === "paper" || k === "paperText") setErrors((e) => ({ ...e, paper: undefined }));
+    if (k === "university" || k === "proposedUniversity")
+      setErrors((e) => ({ ...e, university: undefined }));
+    if (k === "year") setErrors((e) => ({ ...e, year: undefined }));
+    if (k === "rights") setErrors((e) => ({ ...e, rights: undefined }));
+  };
 
   const taxonomy = useQuery({
     queryKey: ["platform", "exam-taxonomy"],
@@ -415,20 +536,95 @@ function SubmitPage() {
     queryFn: () => unwrap(getExamForEditFn({ data: { id: edit! } })),
   });
 
-  // Prefill once per paper being edited; for a new paper, default the attribution to the member's first name.
+  const myExams = useQuery({
+    queryKey: ["platform", "my-exams", user?.id ?? null],
+    enabled: mounted && !!user,
+    staleTime: 60_000,
+    queryFn: () => unwrap(listMyExamsFn()),
+  });
+
+  const myCounts = useMemo(() => {
+    const rows = myExams.data ?? [];
+    return {
+      total: rows.length,
+      verified: rows.filter((x) => x.status === "verified").length,
+      pending: rows.filter((x) => x.status === "pending").length,
+      rejected: rows.filter((x) => x.status === "rejected").length,
+    };
+  }, [myExams.data]);
+
+  // Prefill once per paper being edited; for a new paper, restore saved draft or default attribution.
   useEffect(() => {
     if (edit && editing.data && hydrated.current !== editing.data.id) {
       hydrated.current = editing.data.id;
-      setForm(formFromEditor(editing.data));
+      const loaded = formFromEditor(editing.data);
+      setForm(loaded);
     }
   }, [edit, editing.data]);
+
   useEffect(() => {
-    if (!edit && user && !form.uploaderName && hydrated.current !== "new") {
-      hydrated.current = "new";
-      set("uploaderName", user.name.split(/\s+/)[0] ?? "");
+    if (edit || !user || hydrated.current === "new") return;
+    hydrated.current = "new";
+    const first = user.name.split(/\s+/)[0] ?? "";
+    try {
+      const raw = localStorage.getItem(DRAFT_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as SavedDraft;
+        if (parsed && parsed.userId === user.id && parsed.form) {
+          const restored: FormState = {
+            ...emptyForm(mode === "text" ? "text" : "files"),
+            ...parsed.form,
+            inputMode: mode ?? parsed.form.inputMode,
+            rights: false,
+          };
+          setForm(restored);
+          if (hasDraftContent(restored, first)) {
+            setDraftRestored(true);
+            setDraftSavedAt(parsed.savedAt);
+          }
+          return;
+        }
+      }
+    } catch {
+      /* ignore corrupt draft */
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [edit, user]);
+    setForm((f) => ({ ...f, uploaderName: f.uploaderName || first }));
+  }, [edit, user, mode]);
+
+  // Auto-save new drafts locally whenever fields change.
+  useEffect(() => {
+    if (edit || !user || done || hydrated.current !== "new") return;
+    const timer = window.setTimeout(() => {
+      try {
+        if (!hasDraftContent(form, defaultFirstName)) {
+          localStorage.removeItem(DRAFT_KEY);
+          setDraftSavedAt(null);
+          return;
+        }
+        const { rights: _rights, ...persistable } = form;
+        void _rights;
+        const payload: SavedDraft = { userId: user.id, savedAt: Date.now(), form: persistable };
+        localStorage.setItem(DRAFT_KEY, JSON.stringify(payload));
+        setDraftSavedAt(payload.savedAt);
+      } catch {
+        /* storage full or unavailable */
+      }
+    }, 550);
+    return () => window.clearTimeout(timer);
+  }, [edit, user, done, form, defaultFirstName]);
+
+  const clearDraft = () => {
+    try {
+      localStorage.removeItem(DRAFT_KEY);
+    } catch {
+      /* ignore */
+    }
+    setForm({ ...emptyForm(mode === "text" ? "text" : "files"), uploaderName: defaultFirstName });
+    setDraftRestored(false);
+    setDraftSavedAt(null);
+    setErrors({});
+    toast.success(t("submit.clearDraft"));
+  };
 
   const tax = taxonomy.data;
   const departments = useMemo(() => {
@@ -445,6 +641,108 @@ function SubmitPage() {
     return out;
   }, [tax]);
 
+  const matchedProfileUni = useMemo(() => {
+    if (!tax || !user?.university) return null;
+    const needle = user.university.trim().toLowerCase();
+    if (!needle) return null;
+    return (
+      tax.universities.find(
+        (u) =>
+          u.name.toLowerCase() === needle ||
+          (u.shortName ?? "").toLowerCase() === needle ||
+          (u.nameAm ?? "") === user.university?.trim(),
+      ) ?? null
+    );
+  }, [tax, user?.university]);
+
+  const selectedUniLabel = useMemo(() => {
+    if (form.university === OTHER) return form.proposedUniversity.trim();
+    const u = tax?.universities.find((x) => x.id === form.university);
+    return u ? text(u.name, u.nameAm) : "";
+  }, [tax, form.university, form.proposedUniversity, text]);
+
+  const selectedDeptLabel = useMemo(() => {
+    if (form.department === OTHER) return form.proposedDepartment.trim();
+    const d = tax?.departments.find((x) => x.id === form.department);
+    return d ? text(d.name, d.nameAm) : "";
+  }, [tax, form.department, form.proposedDepartment, text]);
+
+  // Live readiness state shared by Step Progress Rail, Sidebar Checklist & Submit bar
+  const paperReady =
+    form.inputMode === "text" ? form.paperText.trim().length >= 40 : Boolean(form.paper);
+  const uniReady =
+    Boolean(form.university) &&
+    (form.university !== OTHER || Boolean(form.proposedUniversity.trim()));
+  const courseReady = Boolean(form.courseName.trim());
+  const yearReady = Boolean(form.year);
+  const rightsReady = form.rights;
+
+  const checklist: ChecklistItem[] = [
+    {
+      key: "paper",
+      label: form.inputMode === "text" ? t("submit.paperTextLabel") : t("submit.paperPdf"),
+      done: paperReady,
+      targetId: "step-1",
+    },
+    {
+      key: "university",
+      label: t("submit.universityLabel"),
+      done: uniReady,
+      targetId: form.university === OTHER ? "s-uni-name" : "s-uni",
+    },
+    {
+      key: "course",
+      label: t("submit.courseLabel"),
+      done: courseReady,
+      targetId: "s-course",
+    },
+    {
+      key: "year",
+      label: t("submit.yearLabel"),
+      done: yearReady,
+      targetId: "s-year",
+    },
+    {
+      key: "rights",
+      label: t("submit.checklistRights"),
+      done: rightsReady,
+      targetId: "s-rights",
+    },
+  ];
+  const missingCount = checklist.filter((x) => !x.done).length;
+  const detailsDone = uniReady && courseReady && yearReady;
+
+  const progressSteps: StepStatus[] = [
+    { id: "step-1", n: 1, label: t("submit.step1Short"), done: paperReady },
+    { id: "step-2", n: 2, label: t("submit.step2Short"), done: detailsDone },
+    { id: "step-3", n: 3, label: t("submit.step3Short"), done: rightsReady, optional: true },
+  ];
+
+  const cardProps = {
+    inputMode: form.inputMode,
+    paper: form.paper,
+    answer: form.answer,
+    paperText: form.paperText,
+    answerText: form.answerText,
+    universityLabel: selectedUniLabel,
+    departmentLabel: selectedDeptLabel,
+    courseName: form.courseName,
+    courseCode: form.courseCode,
+    year: form.year ? Number(form.year) : null,
+    semester: form.semester,
+    examType: form.examType,
+    language: form.language,
+    uploaderName: form.uploaderName,
+  };
+  const previewTitle =
+    examPreviewTitle({ ...cardProps, lang }) ??
+    (form.courseName.trim() || t("submit.previewPaper"));
+
+  const jumpTo = (id: string) => {
+    const el = document.getElementById(id);
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
   const validate = (): Errors => {
     const e: Errors = {};
     if (form.inputMode === "text") {
@@ -460,6 +758,30 @@ function SubmitPage() {
     return e;
   };
 
+  const focusFirstError = (e: Errors) => {
+    const targetId = e.paper
+      ? "step-1"
+      : e.university
+        ? form.university === OTHER
+          ? "s-uni-name"
+          : "s-uni"
+        : e.course
+          ? "s-course"
+          : e.year
+            ? "s-year"
+            : e.rights
+              ? "s-rights"
+              : null;
+    if (!targetId) return;
+    const el = document.getElementById(targetId);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      if ("focus" in el && typeof el.focus === "function") {
+        window.setTimeout(() => el.focus({ preventScroll: true }), 260);
+      }
+    }
+  };
+
   const send = async (ev: FormEvent) => {
     ev.preventDefault();
     if (busy) return;
@@ -469,6 +791,7 @@ function SubmitPage() {
     setErrors(e);
     if (Object.keys(e).length) {
       toast.error(Object.values(e)[0]);
+      focusFirstError(e);
       return;
     }
     const dto: ExamInputDto = {
@@ -478,7 +801,7 @@ function SubmitPage() {
       answerFileId: form.answer?.id ?? null,
       answerExtraFileIds: form.answer?.extraFiles?.map((x) => x.id) ?? [],
       paperText: form.inputMode === "text" ? form.paperText.trim() : null,
-      answerText: form.inputMode === "text" ? form.answerText.trim() || null : null,
+      answerText: form.answer ? null : form.answerText.trim() || null,
       universityId: form.university && form.university !== OTHER ? form.university : null,
       proposedUniversity: form.university === OTHER ? form.proposedUniversity.trim() : null,
       facultyId: form.faculty || null,
@@ -494,12 +817,20 @@ function SubmitPage() {
       description: form.description.trim() || null,
       note: form.note.trim() || null,
       uploaderName: form.uploaderName.trim() || null,
+      ...(adminMode ? { publish: publishNow } : {}),
     };
     setBusy(true);
     try {
       const res = edit
         ? await unwrap(updateExamFn({ data: { id: edit, patch: dto } }))
         : await unwrap(submitExamFn({ data: dto }));
+      try {
+        if (!edit) localStorage.removeItem(DRAFT_KEY);
+      } catch {
+        /* ignore */
+      }
+      setDraftSavedAt(null);
+      setDraftRestored(false);
       setDone({ slug: res.slug, title: res.title, status: res.status });
       void qc.invalidateQueries({
         queryKey: ["platform"],
@@ -519,12 +850,38 @@ function SubmitPage() {
   };
 
   const reset = () => {
-    hydrated.current = null;
-    setForm({ ...emptyForm(), uploaderName: user?.name.split(/\s+/)[0] ?? "" });
+    hydrated.current = "new";
+    try {
+      localStorage.removeItem(DRAFT_KEY);
+    } catch {
+      /* ignore */
+    }
+    setForm({ ...emptyForm(mode === "text" ? "text" : "files"), uploaderName: defaultFirstName });
+    setDraftRestored(false);
+    setDraftSavedAt(null);
     setErrors({});
     setDone(null);
     setDuplicate(null);
     setProblem(null);
+  };
+
+  /** Admins often enter a stack of papers from one sitting: keep what they share. */
+  const nextInBatch = () => {
+    const keep = form;
+    reset();
+    setForm((f) => ({
+      ...f,
+      inputMode: keep.inputMode,
+      university: keep.university,
+      proposedUniversity: keep.proposedUniversity,
+      faculty: keep.faculty,
+      department: keep.department,
+      proposedDepartment: keep.proposedDepartment,
+      year: keep.year,
+      semester: keep.semester,
+      examType: keep.examType,
+      language: keep.language,
+    }));
   };
 
   // ── Page body ──
@@ -532,19 +889,22 @@ function SubmitPage() {
   if (!mounted || loading) {
     body = (
       <div className="space-y-4">
-        <Skeleton className="h-40 w-full rounded-2xl" />
-        <Skeleton className="h-64 w-full rounded-2xl" />
+        <Skeleton className="h-16 w-full rounded-2xl" />
+        <Skeleton className="h-52 w-full rounded-2xl" />
+        <Skeleton className="h-72 w-full rounded-2xl" />
       </div>
     );
   } else if (!user) {
     body = (
-      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm dark:border-slate-800 dark:bg-slate-900">
-        <Lock className="mx-auto mb-3 size-9 text-sky-600" />
-        <h2 className="font-serif text-xl font-bold">{t("submit.signInTitle")}</h2>
-        <p className="mx-auto mt-1 max-w-md text-sm text-slate-600 dark:text-slate-400">
+      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-10">
+        <span className="mx-auto mb-3 grid size-14 place-items-center rounded-2xl bg-sky-50 text-sky-700 ring-1 ring-sky-200/80 dark:bg-sky-950/60 dark:text-sky-300 dark:ring-sky-800">
+          <Lock className="size-7" />
+        </span>
+        <h2 className="font-serif text-xl font-bold sm:text-2xl">{t("submit.signInTitle")}</h2>
+        <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-slate-600 dark:text-slate-400">
           {t("submit.signInBody")}
         </p>
-        <Button className="mt-4" onClick={() => void requestAuth(t("submit.signInBody"))}>
+        <Button size="lg" className="mt-5" onClick={() => void requestAuth(t("submit.signInBody"))}>
           {t("common.signIn")}
         </Button>
       </div>
@@ -552,26 +912,43 @@ function SubmitPage() {
   } else if (done) {
     const live = done.status === "verified";
     body = (
-      <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-8 text-center dark:border-emerald-900/50 dark:bg-emerald-950/20">
-        <CheckCircle2 className="mx-auto mb-3 size-10 text-emerald-600" />
+      <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-8 text-center shadow-sm dark:border-emerald-900/50 dark:bg-emerald-950/20 sm:p-10">
+        <span className="mx-auto mb-3 grid size-14 place-items-center rounded-2xl bg-emerald-600 text-white shadow-sm">
+          <CheckCircle2 className="size-8" />
+        </span>
         <h2 className="font-serif text-2xl font-bold">{t("submit.doneTitle")}</h2>
         <p className="mx-auto mt-2 max-w-md text-sm text-slate-700 dark:text-slate-300">
-          {live ? t("submit.doneStaff") : t("submit.doneBody")}
+          {live ? t("submit.doneStaff") : t(manager ? "submit.adminSaved" : "submit.doneBody")}
         </p>
-        <p className="mx-auto mt-3 max-w-lg truncate text-sm font-semibold">{done.title}</p>
-        <div className="mt-5 flex flex-wrap justify-center gap-2">
+        <p className="mx-auto mt-3 inline-block max-w-lg rounded-xl border border-emerald-200/80 bg-white px-4 py-2 text-sm font-semibold text-slate-900 dark:border-emerald-900/60 dark:bg-slate-900 dark:text-white">
+          {done.title}
+        </p>
+        <div className="mt-6 flex flex-wrap justify-center gap-2.5">
           <AppLink
             href={`/past-exams/${done.slug}`}
-            className="rounded-xl bg-sky-600 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-700"
+            className="rounded-xl bg-sky-600 px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-sky-700"
           >
             {live ? t("exams.viewPaper") : t("exams.preview")}
           </AppLink>
           <AppLink
             href="/past-exams/mine"
-            className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold hover:border-sky-300 dark:border-slate-700 dark:bg-slate-900"
+            className="rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold transition hover:border-sky-300 dark:border-slate-700 dark:bg-slate-900"
           >
             {t("exams.mine")}
           </AppLink>
+          {adminMode && (
+            <>
+              <Button variant="outline" onClick={nextInBatch}>
+                {t("submit.adminNext")}
+              </Button>
+              <AppLink
+                href="/admin?section=pastExams"
+                className="rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold transition hover:border-sky-300 dark:border-slate-700 dark:bg-slate-900"
+              >
+                {t("submit.adminQueue")}
+              </AppLink>
+            </>
+          )}
           {!edit && (
             <Button variant="ghost" onClick={reset}>
               {t("submit.another")}
@@ -597,10 +974,40 @@ function SubmitPage() {
   } else {
     body = (
       <form onSubmit={send} noValidate className="space-y-5">
+        {closedNotice}
+        <SubmitProgressRail steps={progressSteps} onJump={jumpTo} />
+        <Button
+          type="button"
+          variant="outline"
+          className="w-full gap-2 lg:hidden"
+          onClick={() => setPreviewOpen(true)}
+        >
+          <Eye className="size-4" /> {t("submit.openPreview")}
+        </Button>
+
+        {!edit && draftRestored && (
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-sky-200 bg-sky-50/75 px-4 py-2.5 text-xs text-sky-900 dark:border-sky-900/60 dark:bg-sky-950/30 dark:text-sky-100"
+          >
+            <span className="inline-flex items-center gap-2 font-medium">
+              <Info className="size-4 shrink-0 text-sky-600 dark:text-sky-400" />
+              {t("submit.draftRestored")}
+            </span>
+            <button
+              type="button"
+              onClick={clearDraft}
+              className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 ring-1 ring-slate-200 transition hover:text-red-600 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700"
+            >
+              <RotateCcw className="size-3" /> {t("submit.clearDraft")}
+            </button>
+          </div>
+        )}
+
         {edit && editing.data?.rejectReason && (
           <div
             role="status"
-            className="flex items-start gap-2 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-900 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-100"
+            className="flex items-start gap-2.5 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-900 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-100"
           >
             <AlertTriangle className="mt-0.5 size-4 shrink-0" />
             <div>
@@ -609,6 +1016,7 @@ function SubmitPage() {
             </div>
           </div>
         )}
+
         {duplicate && (
           <div
             role="alert"
@@ -629,6 +1037,7 @@ function SubmitPage() {
             </AppLink>
           </div>
         )}
+
         {problem && (
           <p
             role="alert"
@@ -638,11 +1047,24 @@ function SubmitPage() {
           </p>
         )}
 
-        <Step n={1} title={t("submit.stepFile")}>
+        {/* ── STEP 1: The paper ── */}
+        <Step
+          id="step-1"
+          n={1}
+          title={t("submit.stepFile")}
+          done={paperReady}
+          badge={
+            !edit && draftSavedAt ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                <Clock className="size-3" /> {t("submit.draftSaved")}
+              </span>
+            ) : undefined
+          }
+        >
           <div
             role="tablist"
             aria-label={t("submit.modeLabel")}
-            className="inline-flex rounded-xl border border-slate-200 bg-slate-100/80 p-1 text-xs font-semibold dark:border-slate-700 dark:bg-slate-800/80"
+            className="grid gap-2.5 sm:grid-cols-2"
           >
             <button
               type="button"
@@ -653,14 +1075,32 @@ function SubmitPage() {
                 setErrors((err) => ({ ...err, paper: undefined }));
               }}
               className={cn(
-                "inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 transition",
+                "flex items-start gap-3 rounded-xl border p-3.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500",
                 form.inputMode === "files"
-                  ? "bg-sky-600 text-white shadow-xs"
-                  : "text-slate-700 hover:text-slate-900 dark:text-slate-200 dark:hover:text-white",
+                  ? "border-sky-600 bg-sky-50/70 shadow-2xs ring-1 ring-sky-600 dark:border-sky-500 dark:bg-sky-950/35 dark:ring-sky-500"
+                  : "border-slate-200 bg-white hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900/60 dark:hover:border-slate-600",
               )}
             >
-              <UploadCloud className="size-3.5" /> {t("submit.modeFiles")}
+              <span
+                className={cn(
+                  "mt-0.5 grid size-9 shrink-0 place-items-center rounded-lg",
+                  form.inputMode === "files"
+                    ? "bg-sky-600 text-white"
+                    : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
+                )}
+              >
+                <UploadCloud className="size-4.5" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-bold text-slate-900 dark:text-white">
+                  {t("submit.modeFiles")}
+                </span>
+                <span className="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">
+                  {t("submit.modeFilesSub")}
+                </span>
+              </span>
             </button>
+
             <button
               type="button"
               role="tab"
@@ -670,75 +1110,114 @@ function SubmitPage() {
                 setErrors((err) => ({ ...err, paper: undefined }));
               }}
               className={cn(
-                "inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 transition",
+                "flex items-start gap-3 rounded-xl border p-3.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500",
                 form.inputMode === "text"
-                  ? "bg-sky-600 text-white shadow-xs"
-                  : "text-slate-700 hover:text-slate-900 dark:text-slate-200 dark:hover:text-white",
+                  ? "border-sky-600 bg-sky-50/70 shadow-2xs ring-1 ring-sky-600 dark:border-sky-500 dark:bg-sky-950/35 dark:ring-sky-500"
+                  : "border-slate-200 bg-white hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900/60 dark:hover:border-slate-600",
               )}
             >
-              <AlignLeft className="size-3.5" /> {t("submit.modeText")}
+              <span
+                className={cn(
+                  "mt-0.5 grid size-9 shrink-0 place-items-center rounded-lg",
+                  form.inputMode === "text"
+                    ? "bg-sky-600 text-white"
+                    : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
+                )}
+              >
+                <AlignLeft className="size-4.5" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-bold text-slate-900 dark:text-white">
+                  {t("submit.modeText")}
+                </span>
+                <span className="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">
+                  {t("submit.modeTextSub")}
+                </span>
+              </span>
             </button>
           </div>
 
           {form.inputMode === "text" ? (
             <>
               <ExamTextFields
+                showHelpers
                 paperText={form.paperText}
                 onPaperTextChange={(val) => set("paperText", val)}
                 answerText={form.answerText}
                 onAnswerTextChange={(val) => set("answerText", val)}
                 error={errors.paper}
               />
-              {!form.answerText.trim() && (
-                <ExamFileSlot
-                  label={t("submit.answerPdf")}
-                  value={form.answer}
-                  onChange={(f) => set("answer", f)}
-                  suggestedName={
-                    form.courseCode || form.courseName
-                      ? `${form.courseCode || form.courseName}-answers`
-                      : "answer-key"
-                  }
-                />
-              )}
             </>
           ) : (
             <>
               <ExamFileSlot
                 label={t("submit.paperPdf")}
                 required
+                enableClipboardPaste={!form.paper}
                 value={form.paper}
                 onChange={(f) => set("paper", f)}
                 error={errors.paper}
                 suggestedName={form.courseCode || form.courseName || undefined}
               />
-              <ExamFileSlot
-                label={t("submit.answerPdf")}
-                value={form.answer}
-                onChange={(f) => set("answer", f)}
-                suggestedName={
-                  form.courseCode || form.courseName
-                    ? `${form.courseCode || form.courseName}-answers`
-                    : "answer-key"
-                }
-              />
+
+              {form.answer ? (
+                // Only drafts and submissions saved earlier can still carry an answer file.
+                <ExamFileSlot
+                  compact
+                  label={t("exams.answerKey")}
+                  value={form.answer}
+                  onChange={(f) => set("answer", f)}
+                />
+              ) : (
+                <div className="space-y-1.5">
+                  <label htmlFor="s-answer-text" className="block text-sm font-semibold">
+                    {t("submit.answerTextLabel")}
+                  </label>
+                  <Textarea
+                    id="s-answer-text"
+                    value={form.answerText}
+                    onChange={(e) => set("answerText", e.target.value)}
+                    rows={6}
+                    maxLength={60_000}
+                    placeholder={t("submit.answerTextPlaceholder")}
+                    className="rounded-xl font-sans text-sm leading-relaxed"
+                  />
+                </div>
+              )}
             </>
           )}
         </Step>
 
-        <Step n={2} title={t("submit.stepDetails")}>
+        {/* ── STEP 2: Which exam is it? ── */}
+        <Step id="step-2" n={2} title={t("submit.stepDetails")} done={detailsDone}>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field
               label={t("submit.universityLabel")}
               htmlFor="s-uni"
               required
               error={errors.university}
+              labelRight={
+                matchedProfileUni && !form.university ? (
+                  <button
+                    type="button"
+                    onClick={() => set("university", matchedProfileUni.id)}
+                    className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-700 ring-1 ring-sky-200 transition hover:bg-sky-100 dark:bg-sky-950/60 dark:text-sky-300 dark:ring-sky-800"
+                  >
+                    <Sparkles className="size-3" />
+                    {t("submit.useMyUni", {
+                      name: matchedProfileUni.shortName || matchedProfileUni.name,
+                    })}
+                  </button>
+                ) : undefined
+              }
             >
               <select
                 id="s-uni"
                 className={inputCls}
                 value={form.university}
                 onChange={(e) => set("university", e.target.value)}
+                aria-invalid={!!errors.university}
+                aria-describedby={errors.university ? "s-uni-err" : undefined}
               >
                 <option value="">{t("submit.pickUniversity")}</option>
                 {tax.universities.map((u) => (
@@ -756,6 +1235,7 @@ function SubmitPage() {
                   value={form.proposedUniversity}
                   onChange={(e) => set("proposedUniversity", e.target.value)}
                   maxLength={200}
+                  placeholder="e.g. Dire Dawa University"
                   className="h-11 rounded-xl"
                 />
               </Field>
@@ -801,7 +1281,7 @@ function SubmitPage() {
                 <option value={OTHER}>{t("submit.deptNotListed")}</option>
               </select>
             </Field>
-            {form.department === OTHER && (
+            {form.department === OTHER ? (
               <Field label={t("submit.typeDepartment")} htmlFor="s-dept-name">
                 <Input
                   id="s-dept-name"
@@ -810,6 +1290,21 @@ function SubmitPage() {
                   maxLength={200}
                   className="h-11 rounded-xl"
                 />
+              </Field>
+            ) : (
+              <Field label={t("submit.languageLabel")} htmlFor="s-lang">
+                <select
+                  id="s-lang"
+                  className={inputCls}
+                  value={form.language}
+                  onChange={(e) => set("language", e.target.value as ExamLanguage)}
+                >
+                  {EXAM_LANGUAGES.map((x) => (
+                    <option key={x} value={x}>
+                      {pickLabel(EXAM_LANGUAGE_LABELS[x], lang)}
+                    </option>
+                  ))}
+                </select>
               </Field>
             )}
           </div>
@@ -822,17 +1317,38 @@ function SubmitPage() {
               courseName: form.courseName,
               courseCode: form.courseCode,
             }}
-            onChange={(v) => setForm((f) => ({ ...f, ...v }))}
+            onChange={(v) => {
+              setErrors((e) => ({ ...e, course: undefined }));
+              setForm((f) => {
+                const next: FormState = {
+                  ...f,
+                  courseId: v.courseId,
+                  courseName: v.courseName,
+                  courseCode: v.courseCode,
+                };
+                if (v.linkedDepartmentId && !f.department) {
+                  const dept = tax.departments.find((d) => d.id === v.linkedDepartmentId);
+                  if (dept) {
+                    next.department = dept.id;
+                    if (!f.faculty && dept.facultyId) next.faculty = dept.facultyId;
+                    toast.info(t("submit.autoLinkedDept"));
+                  }
+                }
+                return next;
+              });
+            }}
             error={errors.course}
           />
 
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-4 sm:grid-cols-2">
             <Field label={t("submit.yearLabel")} htmlFor="s-year" required error={errors.year}>
               <select
                 id="s-year"
                 className={inputCls}
                 value={form.year}
                 onChange={(e) => set("year", e.target.value)}
+                aria-invalid={!!errors.year}
+                aria-describedby={errors.year ? "s-year-err" : undefined}
               >
                 <option value="">{t("submit.pickYear")}</option>
                 {years.map((y) => (
@@ -841,38 +1357,94 @@ function SubmitPage() {
                   </option>
                 ))}
               </select>
+              {years.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {years.slice(0, 3).map((y) => {
+                    const active = form.year === String(y);
+                    const ec = y - 7;
+                    return (
+                      <button
+                        key={y}
+                        type="button"
+                        onClick={() => set("year", String(y))}
+                        className={cn(
+                          "rounded-full px-2.5 py-1 text-xs font-semibold transition",
+                          active
+                            ? "bg-sky-600 text-white shadow-2xs"
+                            : "bg-slate-100 text-slate-700 hover:bg-sky-50 hover:text-sky-700 dark:bg-slate-800 dark:text-slate-300",
+                        )}
+                      >
+                        {ec} {lang === "am" ? "ዓ.ም." : "E.C."}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </Field>
+
             <Field label={t("submit.semesterLabel")} htmlFor="s-sem">
-              <select
-                id="s-sem"
-                className={inputCls}
-                value={form.semester}
-                onChange={(e) => set("semester", e.target.value as Semester)}
+              <div
+                role="radiogroup"
+                aria-label={t("submit.semesterLabel")}
+                className="grid grid-cols-2 gap-1.5 sm:grid-cols-3"
               >
-                {SEMESTERS.map((s) => (
-                  <option key={s} value={s}>
-                    {pickLabel(SEMESTER_LABELS[s], lang)}
-                  </option>
-                ))}
-              </select>
+                {SEMESTERS.map((s) => {
+                  const active = form.semester === s;
+                  return (
+                    <button
+                      key={s}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => set("semester", s)}
+                      className={cn(
+                        "h-10 rounded-xl border px-2 text-center text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500",
+                        active
+                          ? "border-sky-600 bg-sky-600 text-white shadow-2xs"
+                          : "border-slate-200 bg-white text-slate-700 hover:border-sky-300 hover:text-sky-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200",
+                      )}
+                    >
+                      {pickLabel(SEMESTER_LABELS[s], lang)}
+                    </button>
+                  );
+                })}
+              </div>
             </Field>
-            <Field label={t("submit.typeLabel")} htmlFor="s-type">
-              <select
-                id="s-type"
-                className={inputCls}
-                value={form.examType}
-                onChange={(e) => set("examType", e.target.value as ExamType)}
-              >
-                {EXAM_TYPES.map((x) => (
-                  <option key={x} value={x}>
+          </div>
+
+          <Field label={t("submit.typeLabel")}>
+            <div
+              role="radiogroup"
+              aria-label={t("submit.typeLabel")}
+              className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+            >
+              {EXAM_TYPES.map((x) => {
+                const active = form.examType === x;
+                return (
+                  <button
+                    key={x}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => set("examType", x)}
+                    className={cn(
+                      "rounded-xl border px-3 py-2 text-center text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500",
+                      active
+                        ? "border-sky-600 bg-sky-600 text-white shadow-2xs"
+                        : "border-slate-200 bg-white text-slate-700 hover:border-sky-300 hover:text-sky-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200",
+                    )}
+                  >
                     {pickLabel(EXAM_TYPE_LABELS[x], lang)}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label={t("submit.languageLabel")} htmlFor="s-lang">
+                  </button>
+                );
+              })}
+            </div>
+          </Field>
+
+          {form.department === OTHER && (
+            <Field label={t("submit.languageLabel")} htmlFor="s-lang-extra" className="sm:max-w-xs">
               <select
-                id="s-lang"
+                id="s-lang-extra"
                 className={inputCls}
                 value={form.language}
                 onChange={(e) => set("language", e.target.value as ExamLanguage)}
@@ -884,82 +1456,162 @@ function SubmitPage() {
                 ))}
               </select>
             </Field>
-          </div>
+          )}
         </Step>
 
-        <Step n={3} title={t("submit.stepExtras")}>
+        {/* ── STEP 3: Extras ── */}
+        <Step id="step-3" n={3} title={t("submit.stepExtras")} done={rightsReady}>
           <Field
             label={t("submit.descriptionLabel")}
             htmlFor="s-desc"
             hint={t("submit.descriptionHint")}
+            labelRight={
+              <span className="text-xs tabular-nums text-slate-400">
+                {form.description.length} / 2000
+              </span>
+            }
           >
             <Textarea
               id="s-desc"
               value={form.description}
               onChange={(e) => set("description", e.target.value.slice(0, 2000))}
               rows={3}
+              placeholder="e.g. Covers Chapters 1–4, includes multiple-choice and workout problems."
               className="rounded-xl"
             />
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label={t("submit.sharedAsLabel")} htmlFor="s-by" hint={t("submit.sharedAsHint")}>
+            <Field
+              label={t("submit.sharedAsLabel")}
+              htmlFor="s-by"
+              hint={t("submit.sharedAsHint")}
+              labelRight={
+                <button
+                  type="button"
+                  onClick={() => set("uploaderName", form.uploaderName ? "" : defaultFirstName)}
+                  className="text-xs font-semibold text-sky-700 hover:underline dark:text-sky-300"
+                >
+                  {form.uploaderName ? t("submit.anonymous") : defaultFirstName || "Reset"}
+                </button>
+              }
+            >
               <Input
                 id="s-by"
                 value={form.uploaderName}
                 onChange={(e) => set("uploaderName", e.target.value)}
                 maxLength={120}
+                placeholder="Anonymous"
                 className="h-11 rounded-xl"
               />
             </Field>
-            <Field label={t("submit.reviewerNote")} htmlFor="s-note">
+            <Field
+              label={t("submit.reviewerNote")}
+              htmlFor="s-note"
+              labelRight={
+                <span className="text-xs tabular-nums text-slate-400">
+                  {form.note.length} / 1200
+                </span>
+              }
+            >
               <Textarea
                 id="s-note"
                 value={form.note}
                 onChange={(e) => set("note", e.target.value.slice(0, 1200))}
                 rows={2}
+                placeholder="Optional context only reviewers see"
                 className="rounded-xl"
               />
             </Field>
           </div>
         </Step>
 
-        <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-          <label htmlFor="s-rights" className="flex cursor-pointer items-start gap-3 text-sm">
-            <input
-              id="s-rights"
-              name="rights"
-              type="checkbox"
-              className="mt-0.5 size-4 accent-sky-600"
-              checked={form.rights}
-              onChange={(e) => set("rights", e.target.checked)}
-              aria-invalid={!!errors.rights}
-            />
-            <span>{t("submit.rights")}</span>
-          </label>
-          {errors.rights && (
-            <p role="alert" className="text-xs font-medium text-red-600">
-              {errors.rights}
-            </p>
+        {/* ── Rights & Submit card ── */}
+        <div
+          className={cn(
+            "space-y-4 rounded-2xl border p-5 shadow-sm transition-colors sm:p-6",
+            missingCount === 0
+              ? "border-emerald-200 bg-emerald-50/55 dark:border-emerald-900/60 dark:bg-emerald-950/20"
+              : "border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900",
           )}
-          {manager && !edit && (
-            <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
-              {t("submit.staffNote")}
-            </p>
-          )}
-          <Button type="submit" size="lg" disabled={busy} className="w-full gap-2 sm:w-auto">
-            {busy ? (
-              <Loader2 className="size-4 animate-spin" />
-            ) : (
-              <UploadCloud className="size-4" />
+        >
+          <div className="space-y-2">
+            <label htmlFor="s-rights" className="flex cursor-pointer items-start gap-3 text-sm">
+              <input
+                id="s-rights"
+                name="rights"
+                type="checkbox"
+                className="mt-0.5 size-4 accent-sky-600"
+                checked={form.rights}
+                onChange={(e) => set("rights", e.target.checked)}
+                aria-invalid={!!errors.rights}
+                aria-describedby={errors.rights ? "s-rights-err" : undefined}
+              />
+              <span className="leading-relaxed text-slate-800 dark:text-slate-200">
+                {t("submit.rights")}
+              </span>
+            </label>
+            {errors.rights && (
+              <p
+                id="s-rights-err"
+                role="alert"
+                className="pl-7 text-xs font-medium text-red-600 dark:text-red-400"
+              >
+                {errors.rights}
+              </p>
             )}
-            {busy
-              ? t("submit.saving")
-              : edit
-                ? t("submit.save")
-                : manager
-                  ? t("submit.sendStaff")
-                  : t("submit.send")}
-          </Button>
+          </div>
+
+          {closedNotice}
+
+          {adminMode && (
+            <fieldset className="rounded-xl bg-amber-50 px-3.5 py-3 dark:bg-amber-950/35">
+              <legend className="sr-only">{t("submit.adminWhen")}</legend>
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm font-medium text-amber-950 dark:text-amber-100">
+                <ShieldCheck className="size-4 shrink-0" />
+                {[true, false].map((now) => (
+                  <label key={String(now)} className="flex cursor-pointer items-center gap-2">
+                    <input
+                      type="radio"
+                      name="publish-when"
+                      className="size-4 accent-sky-600"
+                      checked={publishNow === now}
+                      onChange={() => setPublishNow(now)}
+                    />
+                    {t(now ? "submit.sendStaff" : "submit.adminHold")}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
+
+          <div className="flex flex-col gap-3 border-t border-slate-200/70 pt-4 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-xs font-medium text-slate-600 dark:text-slate-400">
+              {missingCount === 0
+                ? adminMode && publishNow
+                  ? t("submit.readyToPublish")
+                  : t("submit.readyToSubmit")
+                : t("submit.fixMissing", { n: missingCount })}
+            </p>
+            <Button
+              type="submit"
+              size="lg"
+              disabled={busy || blockedOut}
+              className="w-full gap-2 sm:w-auto sm:min-w-44"
+            >
+              {busy ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <UploadCloud className="size-4" />
+              )}
+              {busy
+                ? t("submit.saving")
+                : edit
+                  ? t("submit.save")
+                  : manager
+                    ? t(publishNow ? "submit.sendStaff" : "submit.adminHold")
+                    : t("submit.send")}
+            </Button>
+          </div>
         </div>
       </form>
     );
@@ -973,24 +1625,70 @@ function SubmitPage() {
             <UploadCloud className="size-3.5" /> {t("exams.heroEyebrow")}
           </>
         }
-        title={edit ? t("submit.editTitle") : t("exams.submitTitle")}
+        title={
+          edit ? t("submit.editTitle") : t(adminMode ? "submit.adminTitle" : "exams.submitTitle")
+        }
         subtitle={
           edit
             ? t("submit.editBody")
-            : form.inputMode === "text"
-              ? t("exams.submitTextBody")
-              : t("exams.submitBody")
+            : adminMode
+              ? t("submit.adminBody")
+              : form.inputMode === "text"
+                ? t("exams.submitTextBody")
+                : t("exams.submitBody")
+        }
+        stats={
+          <>
+            <span className="inline-flex items-center rounded-full border border-slate-200/80 bg-white/85 px-3 py-1 text-xs font-semibold text-slate-700 shadow-2xs dark:border-slate-700 dark:bg-slate-900/80 dark:text-slate-200">
+              {t("submit.statFormats")}
+            </span>
+            <span className="inline-flex items-center rounded-full border border-slate-200/80 bg-white/85 px-3 py-1 text-xs font-semibold text-slate-700 shadow-2xs dark:border-slate-700 dark:bg-slate-900/80 dark:text-slate-200">
+              {t("submit.statLimits")}
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200/80 bg-emerald-50/90 px-3 py-1 text-xs font-semibold text-emerald-800 shadow-2xs dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+              <ShieldCheck className="size-3.5" />{" "}
+              {t(adminMode ? "submit.adminBadge" : "submit.statReview")}
+            </span>
+          </>
         }
       >
-        <AppLink
-          href="/blog?tab=papers"
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm hover:border-sky-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-        >
-          ← {t("exams.backToAll")}
-        </AppLink>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <AppLink
+            href="/blog?tab=papers"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm hover:border-sky-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          >
+            ← {t("exams.backToAll")}
+          </AppLink>
+          {adminMode && (
+            <AppLink
+              href="/admin?section=pastExams"
+              className="inline-flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-900 shadow-sm hover:border-amber-400 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100"
+            >
+              <span>{t("submit.adminQueue")}</span>
+              {!!waiting && (
+                <span className="rounded-full bg-amber-200 px-2 py-0.5 text-xs font-bold tabular-nums dark:bg-amber-900">
+                  {waiting}
+                </span>
+              )}
+            </AppLink>
+          )}
+          {mounted && user && (
+            <AppLink
+              href="/past-exams/mine"
+              className="inline-flex items-center gap-2 rounded-xl border border-sky-200 bg-white/90 px-4 py-2 text-sm font-semibold text-sky-800 shadow-sm hover:border-sky-300 hover:bg-sky-50 dark:border-sky-800 dark:bg-slate-900 dark:text-sky-200"
+            >
+              <span>{t("exams.mine")}</span>
+              {myCounts.total > 0 && (
+                <span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs font-bold tabular-nums text-sky-800 dark:bg-sky-950/70 dark:text-sky-300">
+                  {myCounts.total}
+                </span>
+              )}
+            </AppLink>
+          )}
+        </div>
       </BlogHero>
-      <Container className="py-8 sm:py-10">
-        <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_19rem]">
+      <Container className="py-8 pb-24 sm:py-10 lg:pb-12">
+        <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_21rem]">
           <div className="min-w-0">{body}</div>
           <aside
             className="space-y-4 lg:sticky lg:top-20 lg:self-start"
@@ -1000,13 +1698,20 @@ function SubmitPage() {
                 : t("submit.guidelinesTitle")
             }
           >
+            {mounted && user && !done && (
+              <>
+                <ExamLivePreviewCard {...cardProps} onOpen={() => setPreviewOpen(true)} />
+                <SubmitChecklistCard items={checklist} />
+              </>
+            )}
+
             <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-              <h2 className="mb-3 font-serif text-lg font-bold">
+              <h2 className="mb-3 font-serif text-base font-bold">
                 {form.inputMode === "text"
                   ? t("submit.guidelinesTextTitle")
                   : t("submit.guidelinesTitle")}
               </h2>
-              <ul className="space-y-2.5 text-sm text-slate-600 dark:text-slate-300">
+              <ul className="space-y-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
                 {(form.inputMode === "text"
                   ? ([
                       "submit.guide1Text",
@@ -1015,25 +1720,52 @@ function SubmitPage() {
                       "submit.guide4",
                     ] as const)
                   : (["submit.guide1", "submit.guide2", "submit.guide3", "submit.guide4"] as const)
-                ).map((k) => (
-                  <li key={k} className="flex gap-2">
-                    <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" />
-                    <span>{t(k)}</span>
-                  </li>
-                ))}
+                )
+                  // Admins publish directly, so the "a reviewer checks first" line is not for them.
+                  .filter((k) => !adminMode || k !== "submit.guide4")
+                  .map((k) => (
+                    <li key={k} className="flex gap-2">
+                      <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" />
+                      <span>{t(k)}</span>
+                    </li>
+                  ))}
               </ul>
             </section>
+
             {mounted && user && (
               <AppLink
                 href="/past-exams/mine"
-                className="block rounded-2xl border border-dashed border-sky-300 bg-sky-50/60 px-4 py-3 text-center text-sm font-semibold text-sky-800 hover:bg-sky-50 dark:border-sky-800 dark:bg-sky-950/20 dark:text-sky-200"
+                className="block rounded-2xl border border-dashed border-sky-300 bg-sky-50/60 px-4 py-3 text-center text-sm font-semibold text-sky-800 transition hover:bg-sky-50 dark:border-sky-800 dark:bg-sky-950/20 dark:text-sky-200"
               >
-                {t("exams.mine")} →
+                <span className="block">{t("exams.mine")} →</span>
+                {myCounts.total > 0 && (
+                  <span className="mt-1 block text-xs font-medium text-sky-700/80 dark:text-sky-300/80">
+                    {[
+                      myCounts.verified > 0 ? `${myCounts.verified} verified` : null,
+                      myCounts.pending > 0 ? `${myCounts.pending} pending` : null,
+                      myCounts.rejected > 0 ? `${myCounts.rejected} needs changes` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                )}
               </AppLink>
             )}
           </aside>
         </div>
       </Container>
+      {previewOpen && (
+        <ExamSubmitFullPreview
+          title={previewTitle}
+          inputMode={form.inputMode}
+          paper={form.paper}
+          answer={form.answer}
+          paperText={form.paperText}
+          answerText={form.answerText}
+          card={<ExamLivePreviewCard {...cardProps} />}
+          onClose={() => setPreviewOpen(false)}
+        />
+      )}
     </PageShell>
   );
 }

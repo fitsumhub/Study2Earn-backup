@@ -11,7 +11,6 @@ import {
   History,
   Languages,
   Newspaper,
-  PenSquare,
   Search,
   Tag,
   TrendingUp,
@@ -325,17 +324,6 @@ export function HeaderTools() {
           )}
         </button>
       )}
-      {showUser && isStaffRole(showUser.role) && (
-        <button
-          type="button"
-          onClick={() => router.history.push("/cms")}
-          className={cn(iconBtn, "hidden lg:inline-flex")}
-          aria-label="Studio"
-          title="Studio — manage articles & past exams"
-        >
-          <PenSquare className="size-[18px] transition-transform duration-200 group-hover/tool:scale-110" />
-        </button>
-      )}
       <SearchDialog open={open} onOpenChange={setOpen} />
     </>
   );
@@ -366,11 +354,6 @@ export function DrawerExtras({ onNavigate }: { onNavigate: () => void }) {
       {showUser && (
         <button type="button" className={row} onClick={() => go("/account")}>
           <BookMarked className="size-4 shrink-0" /> {t("nav.account")}
-        </button>
-      )}
-      {showUser && isStaffRole(showUser.role) && (
-        <button type="button" className={row} onClick={() => go("/cms")}>
-          <PenSquare className="size-4 shrink-0" /> Studio
         </button>
       )}
       <button

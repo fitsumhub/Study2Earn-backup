@@ -30,7 +30,9 @@ export function ReadingRewardCard({
 
   if (!reading.loggedIn) {
     return (
-      <div className={cn("rounded-xl border border-slate-200 bg-white p-5", className)}>
+      <div
+        className={cn("min-w-0 rounded-xl border border-slate-200 bg-white p-4 sm:p-5", className)}
+      >
         <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
           Reading reward
         </p>
@@ -44,26 +46,38 @@ export function ReadingRewardCard({
 
   if (reading.rewardClaimed) {
     return (
-      <div className={cn("rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-5", className)}>
+      <div
+        className={cn(
+          "min-w-0 rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-4 sm:p-5",
+          className,
+        )}
+      >
         <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
           <CheckCircle2 className="size-5 shrink-0" />
           <p className="text-sm font-semibold">{reading.rewardEtb} ETB reading bonus claimed</p>
         </div>
         {reading.claimedAt && (
-          <p className="mt-2 text-xs text-emerald-700/80 dark:text-emerald-400/80">Claimed {reading.claimedAt}</p>
+          <p className="mt-2 text-xs text-emerald-700/80 dark:text-emerald-400/80">
+            Claimed {reading.claimedAt}
+          </p>
         )}
       </div>
     );
   }
 
   return (
-    <div className={cn("rounded-xl border border-brand-gold/40 bg-white p-5", className)}>
+    <div
+      className={cn(
+        "min-w-0 rounded-xl border border-brand-gold/40 bg-white p-4 sm:p-5",
+        className,
+      )}
+    >
       <div className="flex items-start justify-between gap-3">
-        <div>
+        <div className="min-w-0 flex-1">
           <p className="text-xs font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-400">
             {compact ? "10h reading bonus" : "Reading milestone"}
           </p>
-          <h3 className="mt-1 text-lg font-bold text-slate-900">
+          <h3 className="mt-1 text-lg font-bold text-slate-900 break-words">
             {reading.rewardEtb} ETB cash reward
           </h3>
           {!compact && (
@@ -79,11 +93,13 @@ export function ReadingRewardCard({
       </div>
 
       <div className="mt-4">
-        <div className="mb-2 flex items-center justify-between text-xs">
-          <span className="font-medium text-slate-600">
+        <div className="mb-2 flex items-center justify-between gap-2 text-xs">
+          <span className="font-medium text-slate-600 truncate">
             {reading.formatted} / {reading.targetFormatted}
           </span>
-          <span className="font-medium tabular-nums text-slate-500 dark:text-slate-400">{reading.progressPercent}%</span>
+          <span className="shrink-0 font-medium tabular-nums text-slate-500 dark:text-slate-400">
+            {reading.progressPercent}%
+          </span>
         </div>
         <div className="relative overflow-hidden rounded-full">
           <Progress

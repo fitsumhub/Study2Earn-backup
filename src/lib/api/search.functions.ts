@@ -49,7 +49,10 @@ export const clearSearchHistoryFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { apiRun, parse, ctxMod, search, schemas } = await mods();
     return apiRun(async (ctx) => {
-      await search.clearSearchHistory(ctxMod.requireUser(ctx).id, parse(schemas.searchHistoryClearSchema, data ?? {}).query ?? null);
+      await search.clearSearchHistory(
+        ctxMod.requireUser(ctx).id,
+        parse(schemas.searchHistoryClearSchema, data ?? {}).query ?? null,
+      );
       return { ok: true as const };
     });
   });

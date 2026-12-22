@@ -5,16 +5,10 @@
  * Day keys are the same "YYYY-MM-DD" (UTC) keys the reading and exam stores record,
  * so a streak or a daily goal can never disagree with stored data.
  */
+import { calcEtbToXp, calcXpToEtb, readRewardsControl } from "@/lib/rewards-control-store";
 import type { LeaderboardStudent } from "@/lib/leaderboard-store";
 import { readingDayKey } from "@/lib/reading-time-store";
-import {
-  etbToXp,
-  MIN_WITHDRAWAL_ETB,
-  XP_PER_ETB,
-  xpToEtb,
-  type WithdrawalRequest,
-  type WithdrawalStatus,
-} from "@/lib/withdrawal-data";
+import { type WithdrawalRequest, type WithdrawalStatus } from "@/lib/withdrawal-data";
 
 export const DAILY_READING_GOAL_MINUTES = 15;
 
@@ -60,18 +54,18 @@ export function dailyReadingGoal(
 }
 
 /** How close a balance is to the minimum cash-out (MIN_WITHDRAWAL_ETB at XP_PER_ETB). */
-export function cashoutReadiness(balanceXp: number) {
+export function cashoutReadiness(balanceXp: number, cfg = readRewardsControl()) {
   const balance = Math.max(0, balanceXp);
-  const minXp = etbToXp(MIN_WITHDRAWAL_ETB);
+  const minXp = calcEtbToXp(cfg.minWithdrawalEtb, cfg);
   const shortfallXp = Math.max(0, minXp - balance);
   return {
-    balanceEtb: xpToEtb(balance),
-    minEtb: MIN_WITHDRAWAL_ETB,
+    balanceEtb: calcXpToEtb(balance, cfg),
+    minEtb: cfg.minWithdrawalEtb,
     minXp,
     ready: balance >= minXp,
     pct: Math.min(100, Math.round((balance / minXp) * 100)),
     shortfallXp,
-    shortfallEtb: Math.ceil(shortfallXp / XP_PER_ETB),
+    shortfallEtb: Math.ceil(shortfallXp / cfg.xpPerEtb),
   };
 }
 
@@ -113,7 +107,9 @@ export function describePayout(request: PayoutFields): {
   const bank = request.bankName?.trim();
   const account = lastFourDigits(request.accountNumber);
   const destination =
-    bank && account ? `${bank} •••${account}` : bank || (account ? `Account •••${account}` : "Bank account");
+    bank && account
+      ? `${bank} •••${account}`
+      : bank || (account ? `Account •••${account}` : "Bank account");
   return { amount: etb, destination, status };
 }
 

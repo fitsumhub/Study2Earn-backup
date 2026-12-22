@@ -719,11 +719,11 @@ export function CertificateArtwork({
               ...p.heading,
             }}
           >
-            Study2Earn Higher Education Academic Alliance
+            Study2Earn
           </div>
           <div style={{ ...micro, marginTop: cq(0.35), letterSpacing: "0.2em" }}>
-            Federal Democratic Republic of Ethiopia <span style={{ color: p.gold }}>◆</span>{" "}
-            Ministry of Education
+            Practice achievement <span style={{ color: p.gold }}>◆</span> Not an official academic
+            credential
           </div>
         </div>
 

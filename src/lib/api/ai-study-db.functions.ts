@@ -39,7 +39,11 @@ const saveDocSchema = z.object({
   id: idStr.optional(),
   studySetId: z.string().max(120).nullable().optional(),
   fileName: z.string().trim().min(1).max(240),
-  sizeBytes: z.number().int().min(1).max(100 * 1024 * 1024),
+  sizeBytes: z
+    .number()
+    .int()
+    .min(1)
+    .max(100 * 1024 * 1024),
   mimeType: z.string().max(120).optional(),
   sha256: z.string().max(128).optional(),
   extractedText: z.string().min(10).max(1_600_000),
@@ -56,7 +60,11 @@ const upsertJobSchema = z.object({
   documentId: z.string().max(120).nullable().optional(),
   fingerprint: z.string().min(1).max(128),
   fileName: z.string().min(1).max(240),
-  fileSize: z.number().int().min(0).max(100 * 1024 * 1024),
+  fileSize: z
+    .number()
+    .int()
+    .min(0)
+    .max(100 * 1024 * 1024),
   status: z.enum(["running", "done", "partial", "failed", "cancelled"]),
   stage: z.string().min(1).max(40),
   percent: z.number().min(0).max(100),

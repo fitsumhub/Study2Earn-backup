@@ -404,11 +404,31 @@ export function cleanNoteRefs(markdown: string, chunk: Chunk): string {
   );
 }
 
+/** A question exactly as a model returned it: untrusted JSON, so every field is `unknown` until checked. */
+type RawQuestion = {
+  question?: unknown;
+  type?: unknown;
+  difficulty?: unknown;
+  options?: unknown;
+  correctIndex?: unknown;
+  pairs?: unknown;
+  answer?: unknown;
+  acceptable?: unknown;
+  explanation?: unknown;
+  sourceRef?: unknown;
+};
+type RawPair = { left?: unknown; right?: unknown };
+
 /** One question as a model returned it → the shape the app stores (or null if unusable). */
-export function normaliseQuestion(raw: any, chunk: Chunk, n: number): APlusQuestion | null {
+export function normaliseQuestion(input: unknown, chunk: Chunk, n: number): APlusQuestion | null {
+  const raw = input as RawQuestion | null | undefined;
   if (!raw || typeof raw.question !== "string") return null;
-  const type: ExamQType = EXAM_TYPES.includes(raw.type) ? raw.type : "mcq";
-  const difficulty: Difficulty = DIFFS.includes(raw.difficulty) ? raw.difficulty : "medium";
+  const type: ExamQType = EXAM_TYPES.includes(raw.type as ExamQType)
+    ? (raw.type as ExamQType)
+    : "mcq";
+  const difficulty: Difficulty = DIFFS.includes(raw.difficulty as Difficulty)
+    ? (raw.difficulty as Difficulty)
+    : "medium";
   // Models fill every field of the schema, so a fill-in-the-blank often arrives with
   // "options": [] and "correctIndex": 0 — noise that must not look like a multiple-choice key.
   const choice = type === "mcq" || type === "scenario" || type === "true-false";
@@ -421,8 +441,8 @@ export function normaliseQuestion(raw: any, chunk: Chunk, n: number): APlusQuest
   const pairs =
     type === "matching" && Array.isArray(raw.pairs)
       ? raw.pairs
-          .filter((p: any) => p?.left && p?.right)
-          .map((p: any) => ({ left: String(p.left), right: String(p.right) }))
+          .filter((p: RawPair | null): p is RawPair => Boolean(p?.left && p?.right))
+          .map((p) => ({ left: String(p.left), right: String(p.right) }))
       : undefined;
   const q: APlusQuestion = {
     id: `q-${hashText(chunk.key + n + raw.question)}`,

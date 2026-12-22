@@ -46,7 +46,10 @@ export function QuizBankAdmin() {
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
-    if (studySets.length > 0 && (!selectedSetId || !studySets.some((s) => s.id === selectedSetId))) {
+    if (
+      studySets.length > 0 &&
+      (!selectedSetId || !studySets.some((s) => s.id === selectedSetId))
+    ) {
       setSelectedSetId(studySets[0].id);
     }
   }, [studySets, selectedSetId]);
@@ -100,7 +103,8 @@ export function QuizBankAdmin() {
   const handleOpenEdit = (q: StudySetQuizQuestion) => {
     setEditingQuestion(q);
     setEditQuestionText(q.question);
-    const opts = Array.isArray(q.options) && q.options.length >= 4 ? q.options.slice(0, 4) : ["", "", "", ""];
+    const opts =
+      Array.isArray(q.options) && q.options.length >= 4 ? q.options.slice(0, 4) : ["", "", "", ""];
     setEditOptions(opts);
     setEditCorrectIdx(q.correctIndex ?? 0);
     setEditExplanation(q.explanation || "");
@@ -199,7 +203,10 @@ export function QuizBankAdmin() {
     setIsAiGenerating(true);
     try {
       const topicQuery = aiTopicPrompt.trim() || `${currentSet.courseCode}: ${currentSet.title}`;
-      const sourceSnippet = currentSet.sources?.[0]?.contentSnippet || currentSet.notes?.summary || currentSet.description;
+      const sourceSnippet =
+        currentSet.sources?.[0]?.contentSnippet ||
+        currentSet.notes?.summary ||
+        currentSet.description;
 
       const res = await generateMoreQuizQuestionsFn({
         data: {
@@ -211,7 +218,8 @@ export function QuizBankAdmin() {
       });
 
       if (res && "ok" in res && res.ok === false) {
-        const errMsg = "error" in res && typeof res.error === "string" ? res.error : "Failed to generate MCQs.";
+        const errMsg =
+          "error" in res && typeof res.error === "string" ? res.error : "Failed to generate MCQs.";
         toast.error(errMsg);
         return;
       }
@@ -229,7 +237,9 @@ export function QuizBankAdmin() {
 
         const combined = [...quizzes, ...newQuestions];
         if (await persistQuizzes(combined)) {
-          toast.success(`Generated and saved ${newQuestions.length} MCQs to ${currentSet.courseCode}!`);
+          toast.success(
+            `Generated and saved ${newQuestions.length} MCQs to ${currentSet.courseCode}!`,
+          );
           setIsAiBatchOpen(false);
           setAiTopicPrompt("");
         }
@@ -272,7 +282,8 @@ export function QuizBankAdmin() {
               </Badge>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Govern curriculum multiple-choice questions, correct answers, distractor rationales, and exam simulation presets for{" "}
+              Govern curriculum multiple-choice questions, correct answers, distractor rationales,
+              and exam simulation presets for{" "}
               <code className="text-purple-600 font-mono">/ai-study</code>.
             </p>
           </div>
@@ -286,7 +297,9 @@ export function QuizBankAdmin() {
             <SelectContent className="max-h-72">
               {studySets.map((s) => (
                 <SelectItem key={s.id} value={s.id} className="text-xs">
-                  <span className="font-bold text-purple-600 dark:text-purple-400 mr-1.5">{s.courseCode}</span>
+                  <span className="font-bold text-purple-600 dark:text-purple-400 mr-1.5">
+                    {s.courseCode}
+                  </span>
                   {s.title} ({s.quizzes?.length || 0})
                 </SelectItem>
               ))}
@@ -466,7 +479,9 @@ export function QuizBankAdmin() {
             </div>
 
             <div className="space-y-2">
-              <Label className="text-xs font-bold">Four Options (Mark the radio button for the correct answer):</Label>
+              <Label className="text-xs font-bold">
+                Four Options (Mark the radio button for the correct answer):
+              </Label>
               {["A", "B", "C", "D"].map((letter, idx) => (
                 <div key={idx} className="flex items-center gap-2">
                   <input
@@ -516,7 +531,10 @@ export function QuizBankAdmin() {
               </div>
               <div>
                 <Label className="text-xs font-bold">Difficulty</Label>
-                <Select value={newDifficulty} onValueChange={(v) => setNewDifficulty(v as typeof newDifficulty)}>
+                <Select
+                  value={newDifficulty}
+                  onValueChange={(v) => setNewDifficulty(v as typeof newDifficulty)}
+                >
                   <SelectTrigger className="mt-1 h-9 text-xs">
                     <SelectValue />
                   </SelectTrigger>
@@ -533,7 +551,11 @@ export function QuizBankAdmin() {
               <Button type="button" variant="outline" size="sm" onClick={() => setIsAddOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" size="sm" className="bg-purple-600 hover:bg-purple-700 text-white font-bold">
+              <Button
+                type="submit"
+                size="sm"
+                className="bg-purple-600 hover:bg-purple-700 text-white font-bold"
+              >
                 Save MCQ
               </Button>
             </div>
@@ -543,7 +565,10 @@ export function QuizBankAdmin() {
 
       {/* ── MODAL 2: EDIT QUESTION ── */}
       {editingQuestion && (
-        <Dialog open={Boolean(editingQuestion)} onOpenChange={(open) => !open && setEditingQuestion(null)}>
+        <Dialog
+          open={Boolean(editingQuestion)}
+          onOpenChange={(open) => !open && setEditingQuestion(null)}
+        >
           <DialogContent className="max-w-lg">
             <DialogHeader>
               <DialogTitle className="font-serif text-lg font-bold">Edit Quiz Question</DialogTitle>
@@ -561,7 +586,9 @@ export function QuizBankAdmin() {
               </div>
 
               <div className="space-y-2">
-                <Label className="text-xs font-bold">Options (Select radio for correct answer):</Label>
+                <Label className="text-xs font-bold">
+                  Options (Select radio for correct answer):
+                </Label>
                 {["A", "B", "C", "D"].map((letter, idx) => (
                   <div key={idx} className="flex items-center gap-2">
                     <input
@@ -607,7 +634,10 @@ export function QuizBankAdmin() {
                 </div>
                 <div>
                   <Label className="text-xs font-bold">Difficulty</Label>
-                  <Select value={editDifficulty} onValueChange={(v) => setEditDifficulty(v as typeof editDifficulty)}>
+                  <Select
+                    value={editDifficulty}
+                    onValueChange={(v) => setEditDifficulty(v as typeof editDifficulty)}
+                  >
                     <SelectTrigger className="mt-1 h-9 text-xs">
                       <SelectValue />
                     </SelectTrigger>
@@ -621,10 +651,19 @@ export function QuizBankAdmin() {
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
-                <Button type="button" variant="outline" size="sm" onClick={() => setEditingQuestion(null)}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setEditingQuestion(null)}
+                >
                   Cancel
                 </Button>
-                <Button type="submit" size="sm" className="bg-purple-600 hover:bg-purple-700 text-white font-bold">
+                <Button
+                  type="submit"
+                  size="sm"
+                  className="bg-purple-600 hover:bg-purple-700 text-white font-bold"
+                >
                   Save Changes
                 </Button>
               </div>
@@ -674,7 +713,10 @@ export function QuizBankAdmin() {
 
               <div>
                 <Label className="text-xs font-bold">Exam Difficulty</Label>
-                <Select value={aiDifficulty} onValueChange={(v) => setAiDifficulty(v as typeof aiDifficulty)}>
+                <Select
+                  value={aiDifficulty}
+                  onValueChange={(v) => setAiDifficulty(v as typeof aiDifficulty)}
+                >
                   <SelectTrigger className="mt-1 h-9 text-xs">
                     <SelectValue />
                   </SelectTrigger>
@@ -688,7 +730,12 @@ export function QuizBankAdmin() {
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
-              <Button type="button" variant="outline" size="sm" onClick={() => setIsAiBatchOpen(false)}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setIsAiBatchOpen(false)}
+              >
                 Cancel
               </Button>
               <Button
@@ -716,4 +763,3 @@ export function QuizBankAdmin() {
     </div>
   );
 }
-

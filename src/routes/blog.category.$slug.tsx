@@ -25,7 +25,9 @@ export const Route = createFileRoute("/blog/category/$slug")({
     const { category, list, page } = loaderData;
     return buildSeoHead({
       title: `${category.name} — Study2Earn Blog${page > 1 ? ` (page ${page})` : ""}`,
-      description: category.description ?? `Articles about ${category.name.toLowerCase()} for Ethiopian university students.`,
+      description:
+        category.description ??
+        `Articles about ${category.name.toLowerCase()} for Ethiopian university students.`,
       path: `/blog/category/${category.slug}${page > 1 ? `?page=${page}` : ""}`,
       noindex: list.total === 0,
     });
@@ -39,7 +41,11 @@ function CategoryPage() {
   const name = text(category.name, category.nameAm);
   return (
     <BlogListing
-      eyebrow={<><FolderOpen className="size-3.5" /> Topic</>}
+      eyebrow={
+        <>
+          <FolderOpen className="size-3.5" /> Topic
+        </>
+      }
       title={name}
       subtitle={text(category.description, category.descriptionAm) || undefined}
       path={`/blog/category/${category.slug}`}

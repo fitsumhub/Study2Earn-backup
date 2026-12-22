@@ -15,10 +15,7 @@ export interface HighlightToAskPopoverProps {
   onAction: (action: HighlightActionType, selectedText: string) => void;
 }
 
-export function HighlightToAskPopover({
-  containerRef,
-  onAction,
-}: HighlightToAskPopoverProps) {
+export function HighlightToAskPopover({ containerRef, onAction }: HighlightToAskPopoverProps) {
   const [selectedText, setSelectedText] = useState("");
   const [coords, setCoords] = useState<PopoverCoords | null>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -140,10 +137,7 @@ export function HighlightToAskPopover({
       style={{
         left: `${coords.left}px`,
         top: `${coords.top}px`,
-        transform:
-          coords.placement === "above"
-            ? "translate(-50%, -100%)"
-            : "translate(-50%, 0)",
+        transform: coords.placement === "above" ? "translate(-50%, -100%)" : "translate(-50%, 0)",
       }}
       className="fixed z-50 flex items-center gap-1 rounded-xl border border-slate-700/80 bg-slate-900/95 p-1 text-slate-100 shadow-xl backdrop-blur-md transition-opacity duration-150 dark:border-slate-700 dark:bg-slate-800 print:hidden"
     >

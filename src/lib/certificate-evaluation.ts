@@ -141,7 +141,9 @@ export function resolveCertificateCriteria(template: CertificateTemplate): Certi
     baseCriteria.length > 0
   ) {
     return baseCriteria.map((c, idx) =>
-      idx === 0 ? { ...c, target: template.requirement.target, label: template.requirement.label } : c,
+      idx === 0
+        ? { ...c, target: template.requirement.target, label: template.requirement.label }
+        : c,
     );
   }
 
