@@ -38,6 +38,7 @@ import { CourseCover } from "@/components/course-cover";
 import { BackToTop, SiteFooter, SiteHeader } from "@/components/site-chrome";
 import { useAuth } from "@/hooks/use-auth";
 import { useExamProgress } from "@/hooks/use-exam-progress";
+import { useWallet } from "@/hooks/use-wallet";
 import { useExamsCatalog, type EnrichedExamCourse } from "@/hooks/use-exams-catalog";
 import { useMistakes } from "@/hooks/use-mistakes";
 import { STUDY_TRACK_LABELS } from "@/lib/auth-data";
@@ -49,7 +50,7 @@ export const Route = createFileRoute("/exams/")({
     buildSeoHead({
       title: "MoE Exit Exam Practice Arena — Ethiopian University Mock Exams",
       description:
-        "Official Ethiopian University Exit Exam simulations, timed chapter mock exams, and verified cash rewards. Pass exams, earn XP, and withdraw real ETB cash.",
+        "Exit exam practice for Ethiopian university students: timed chapter mock exams with explanations. Pass to earn XP you can withdraw as ETB.",
       path: "/exams",
       keywords:
         "Ethiopian exit exam practice, MoE university exit exam questions, natural science exit exam, social science exit exam, Ethiopian university past questions",
@@ -191,7 +192,7 @@ function formatRelativeAttempt(iso: string): string {
 function ExamsPage() {
   const rates = useLiveRates();
   const { user } = useAuth();
-  const { courses, totalAvailableEtb } = useExamsCatalog();
+  const { courses } = useExamsCatalog();
   const { getCourseStats, getOverallStats, getRecentAttempts, getNextChapter, isChapterCompleted } =
     useExamProgress();
   const { unresolvedCount, mistakes } = useMistakes();
@@ -212,6 +213,8 @@ function ExamsPage() {
   }, []);
 
   const overall = getOverallStats();
+  // Exam XP is what the server's ledger paid, not a count kept in this browser.
+  const wallet = useWallet();
   const recentAttempts = getRecentAttempts(6);
   const nextChapter = getNextChapter();
   const trackCategory = user?.studyTrack ? STUDY_TRACK_LABELS[user.studyTrack] : null;
@@ -398,7 +401,7 @@ function ExamsPage() {
 
     const sorted = [...matches];
     if (sortBy === "etb") {
-      sorted.sort((a, b) => b.maxEtb - a.maxEtb);
+      sorted.sort((a, b) => b.maxXp - a.maxXp);
     } else if (sortBy === "duration") {
       sorted.sort((a, b) => a.durationMinutes - b.durationMinutes);
     } else if (sortBy === "pass-rate") {
@@ -491,11 +494,6 @@ function ExamsPage() {
                   {courses.length} Courses
                 </strong>{" "}
                 · {overall.total} Chapter Exams
-              </span>
-              <span className="text-sky-300 dark:text-slate-600 hidden sm:inline">•</span>
-              <span className="font-bold text-sky-700 dark:text-sky-300 hidden sm:inline-flex items-center gap-1.5">
-                <Coins className="size-3.5 text-amber-500" /> {totalAvailableEtb.toLocaleString()}{" "}
-                ETB Cash Pool
               </span>
             </div>
 
@@ -796,7 +794,7 @@ function ExamsPage() {
                   </div>
 
                   {/* 4-Metric HUD Strip */}
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 pt-2">
+                  <div className="grid grid-cols-3 gap-3 pt-2">
                     <div className="rounded-2xl border border-sky-200/80 dark:border-white/10 bg-white/90 dark:bg-white/[0.06] p-3.5 shadow-2xs backdrop-blur-md">
                       <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-300 text-[11px] font-medium">
                         <Trophy className="size-3.5 text-sky-500 dark:text-sky-400" />
@@ -811,23 +809,13 @@ function ExamsPage() {
                       </p>
                     </div>
 
-                    <div className="rounded-2xl border border-emerald-200/90 dark:border-emerald-400/25 bg-white/90 dark:bg-emerald-500/10 p-3.5 shadow-2xs backdrop-blur-md">
-                      <div className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-300 text-[11px] font-medium">
-                        <Coins className="size-3.5 text-emerald-600 dark:text-emerald-400" />
-                        <span>Cash Pool</span>
-                      </div>
-                      <p className="mt-1 text-xl font-black text-emerald-700 dark:text-emerald-300 tabular-nums">
-                        {totalAvailableEtb.toLocaleString()} <span className="text-xs">ETB</span>
-                      </p>
-                    </div>
-
                     <div className="rounded-2xl border border-sky-200/80 dark:border-white/10 bg-white/90 dark:bg-white/[0.06] p-3.5 shadow-2xs backdrop-blur-md">
                       <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-300 text-[11px] font-medium">
                         <Zap className="size-3.5 text-amber-500 dark:text-amber-400" />
                         <span>XP Earned</span>
                       </div>
                       <p className="mt-1 text-xl font-black text-slate-900 dark:text-white tabular-nums">
-                        {overall.totalXp.toLocaleString()} <span className="text-xs">XP</span>
+                        {wallet.examXp.toLocaleString()} <span className="text-xs">XP</span>
                       </p>
                     </div>
 
@@ -880,20 +868,11 @@ function ExamsPage() {
                       <p className="text-xs text-slate-600 dark:text-slate-300 mt-1.5 leading-relaxed">
                         {sprintTarget ? sprintTarget.course.questionsPerExam : 10} MCQs •{" "}
                         {sprintTarget ? sprintTarget.course.durationMinutes : 15} Minutes • Score
-                        80%+ to claim today&apos;s bonus prize multiplier.
+                        60%+ to pass.
                       </p>
                     </div>
 
                     <div className="relative mt-4 flex items-center justify-between border-t border-slate-100 dark:border-slate-800 pt-3.5">
-                      <div>
-                        <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                          Sprint Bonus Pool
-                        </p>
-                        <p className="text-base sm:text-lg font-black text-sky-600 dark:text-sky-300">
-                          1,000 ETB + 500 XP
-                        </p>
-                      </div>
-
                       {sprintTarget && (
                         <Link
                           to="/exams/$courseId/$chapterId"
@@ -1441,7 +1420,7 @@ function ExamsPage() {
                       <Flame className="size-4 text-orange-500 fill-orange-500" /> Exam Streak
                     </span>
                     <span className="rounded-full bg-orange-50 dark:bg-orange-950/70 border border-orange-200 dark:border-orange-800 px-2.5 py-0.5 text-[10px] font-bold text-orange-700 dark:text-orange-300">
-                      {studyStreakDays >= 3 ? "1.25x Active" : "Up to 1.5x"}
+                      Daily practice
                     </span>
                   </div>
                   <div className="mt-3 flex items-baseline gap-2">
@@ -1453,8 +1432,7 @@ function ExamsPage() {
                     </span>
                   </div>
                   <p className="mt-2 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                    Pass at least one mock exam daily to build your streak multiplier up to{" "}
-                    <strong className="text-slate-900 dark:text-white">1.5x XP &amp; ETB</strong>.
+                    Pass at least one mock exam a day to keep your streak going.
                   </p>
                 </div>
 
@@ -1507,6 +1485,7 @@ function CourseCard({
   isChapterCompleted: (courseId: string, chapterId: string) => boolean;
   recommended?: boolean;
 }) {
+  const rates = useLiveRates();
   const nextIndex = course.chapters.findIndex((ch) => !isChapterCompleted(course.id, ch.id));
   const resolvedIndex = nextIndex >= 0 ? nextIndex : 0;
   const nextChapter = course.chapters[resolvedIndex];
@@ -1606,7 +1585,7 @@ function CourseCard({
         <div className="flex items-center justify-between gap-2 mb-2.5">
           <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/80 dark:border-emerald-800 px-2 py-0.5 text-[11px] font-black text-emerald-700 dark:text-emerald-300">
             <Coins className="size-3 text-emerald-600 dark:text-emerald-400" />
-            Up to {course.maxEtb} ETB
+            Up to {rates.toEtb(course.maxXp)} ETB
           </span>
 
           <span className={cn("text-[10px] font-bold px-2 py-0.5 rounded-md border", statusStyle)}>
@@ -1711,6 +1690,7 @@ function CourseListRow({
   isChapterCompleted: (courseId: string, chapterId: string) => boolean;
   recommended?: boolean;
 }) {
+  const rates = useLiveRates();
   const nextIndex = course.chapters.findIndex((ch) => !isChapterCompleted(course.id, ch.id));
   const resolvedIndex = nextIndex >= 0 ? nextIndex : 0;
   const nextChapter = course.chapters[resolvedIndex];
@@ -1758,7 +1738,8 @@ function CourseListRow({
               </span>
             )}
             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-              <Coins className="size-2.5" /> Up to {course.maxEtb} ETB · +{course.maxXp} XP
+              <Coins className="size-2.5" /> Up to {rates.toEtb(course.maxXp)} ETB · +{course.maxXp}{" "}
+              XP
             </span>
           </div>
 

@@ -66,13 +66,14 @@ export const PDF_ASSETS: PdfAssetEntry[] = [
   },
   {
     bookId: "bk-chemistry",
-    filename: "General_Chemistry_Module.pdf",
-    pdfUrl: "/pdfs/General_Chemistry_Module.pdf",
+    // Smaller copy of General_Chemistry_Module.pdf (images re-compressed, same pages and text).
+    filename: "General_Chemistry_Module_web.pdf",
+    pdfUrl: "/pdfs/General_Chemistry_Module_web.pdf",
     title: "General Chemistry (Chem 1012)",
     courseCode: "CHEM 1012",
     kind: "module",
     pages: 367,
-    bytes: 41_901_627,
+    bytes: 15_991_338,
   },
   {
     bookId: "bk-biology",
@@ -135,10 +136,6 @@ export const PDF_ASSETS: PdfAssetEntry[] = [
     kind: "module",
     pages: 254,
     bytes: 2_753_014,
-    alternateFilenames: [
-      "Logic and Critical Thinking (Final) (1)  FINAL (1).pdf",
-      "Logic and Critical Thinking %28Final%29 %281%29  FINAL.pdf",
-    ],
   },
   {
     bookId: "bk-hurley-logic",

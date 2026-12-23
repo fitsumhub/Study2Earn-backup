@@ -269,7 +269,7 @@ export function FrameDressingRoom({
                       )}
                     </div>
                     <p className="text-xs text-slate-400">
-                      {userUniversity || "Addis Ababa University"}
+                      {userUniversity || "University not set"}
                     </p>
                   </div>
                 </div>
@@ -341,9 +341,7 @@ export function FrameDressingRoom({
                     <p className="text-xs text-amber-300">
                       {activeFrame?.name || "Standard Scholar"}
                     </p>
-                    <p className="mt-0.5 text-[10px] text-slate-400">
-                      Verified MoE Graduate Honor Seal
-                    </p>
+                    <p className="mt-0.5 text-[10px] text-slate-400">Graduate honor seal</p>
                   </div>
                 </div>
               </div>

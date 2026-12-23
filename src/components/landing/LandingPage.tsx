@@ -65,7 +65,7 @@ export function LandingPage({
 }: {
   logo: ReactNode;
   registerSearch: RegisterSearch;
-  onDemoLogin: () => void;
+  onDemoLogin?: () => void;
   legalNote?: ReactNode;
 }) {
   return (

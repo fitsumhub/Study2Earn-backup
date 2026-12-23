@@ -2,7 +2,8 @@
  * Admin control plane for the referral program. Referrals are credited
  * automatically (no approval queue); the admin decides who may refer, how
  * much XP is paid, whether the leaderboard is public, and can hand out
- * rank rewards or one-off bonuses. Client-side demo store (localStorage).
+ * rank rewards or one-off bonuses. These settings live in the admin's browser until published;
+ * the referrals themselves are recorded by the server.
  */
 
 export type ReferralRankReward = { id: string; rank: number; label: string; xp: number };
@@ -78,8 +79,6 @@ export const DEFAULT_REFERRAL_CONTROL: ReferralControl = {
 };
 
 const CONTROL_KEY = "study2earn-referral-control";
-const LEDGER_KEY = "study2earn-referral-ledger";
-const AWARDS_KEY = "study2earn-referral-awards";
 export const REFERRAL_CONTROL_EVENT = "referral-control-change";
 
 function readJson<T>(key: string, fallback: T): { raw: string | null; value: T } {
@@ -155,23 +154,6 @@ export function setUserReferralAccess(userId: string, allowed: boolean) {
   }
 }
 
-// ── Ledger (every credited referral) ──────────────────────────────────
-export function readReferralLedger(): ReferralLedgerEntry[] {
-  // Entries saved before counting existed were always counted.
-  return readJson<ReferralLedgerEntry[]>(LEDGER_KEY, []).value.map((e) => ({
-    ...e,
-    counted: e.counted ?? true,
-  }));
-}
-
-export function updateReferralLedgerEntry(id: string, patch: Partial<ReferralLedgerEntry>) {
-  localStorage.setItem(
-    LEDGER_KEY,
-    JSON.stringify(readReferralLedger().map((e) => (e.id === id ? { ...e, ...patch } : e))),
-  );
-  emit();
-}
-
 export function setUserCountingStopped(userId: string, stopped: boolean) {
   const c = readReferralControl();
   const rest = c.stoppedCountUserIds.filter((id) => id !== userId);
@@ -184,7 +166,7 @@ export function evaluateReferralCounting(
   referredEmail: string | undefined,
   referredId: string,
   control = readReferralControl(),
-  ledger = readReferralLedger(),
+  ledger: ReferralLedgerEntry[] = [],
   now = Date.now(),
 ): { counted: boolean; reason?: string } {
   if (control.countingPaused) return { counted: false, reason: "Counting is paused for everyone" };
@@ -213,26 +195,6 @@ export function evaluateReferralCounting(
       return { counted: false, reason: `Referral cap reached (${control.maxPerUser})` };
   }
   return { counted: true };
-}
-
-export function appendReferralLedger(entry: ReferralLedgerEntry) {
-  localStorage.setItem(LEDGER_KEY, JSON.stringify([entry, ...readReferralLedger()]));
-  emit();
-}
-
-export function removeReferralLedgerEntry(id: string) {
-  localStorage.setItem(LEDGER_KEY, JSON.stringify(readReferralLedger().filter((e) => e.id !== id)));
-  emit();
-}
-
-// ── Awards (admin bonus history) ──────────────────────────────────────
-export function readReferralAwards(): ReferralAward[] {
-  return readJson<ReferralAward[]>(AWARDS_KEY, []).value;
-}
-
-export function appendReferralAward(award: ReferralAward) {
-  localStorage.setItem(AWARDS_KEY, JSON.stringify([award, ...readReferralAwards()]));
-  emit();
 }
 
 // ── Leaderboard ───────────────────────────────────────────────────────

@@ -62,7 +62,8 @@ function ChapterExamPage() {
             </Button>
           </div>
 
-          <MockExamTaker course={course} chapter={chapter} />
+          {/* Keyed so the next chapter starts clean instead of showing this one's result. */}
+          <MockExamTaker key={`${course.id}:${chapter.id}`} course={course} chapter={chapter} />
         </div>
       </main>
       <SiteFooter />

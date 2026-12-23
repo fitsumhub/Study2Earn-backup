@@ -140,7 +140,7 @@ export function CertificateDialog({
     const updated: ManagedCertificate = {
       id: certificate?.id || `cert-custom-${Date.now()}`,
       title: title.trim(),
-      subtitle: subtitle.trim() || "Official Accreditation of Achievement",
+      subtitle: subtitle.trim() || "Certificate of Achievement",
       category,
       categoryLabel: catObj?.label || "Academic Achievement",
       tier,

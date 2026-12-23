@@ -224,7 +224,7 @@ export function CertificatesHero({
         <div className="space-y-5 @3xl:col-span-7">
           <div className="inline-flex items-center gap-2 rounded-full border border-sky-300/80 bg-white/90 px-3.5 py-1 text-[11px] font-bold tracking-wide text-sky-700 backdrop-blur-md dark:border-sky-400/35 dark:bg-sky-400/15 dark:text-sky-300">
             <GraduationCap className="size-3.5" />
-            <span>Ministry Curriculum Alliance · Verified Academic Registry</span>
+            <span>Study2Earn study certificates</span>
           </div>
 
           <div className="space-y-2.5">
@@ -235,9 +235,9 @@ export function CertificatesHero({
               </span>
             </h1>
             <p className="max-w-xl text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-              Each credential is earned through verified reading time, graded mock exams, chapter
-              mastery and consistent study days. Meet every requirement to unlock your official
-              seal, serial ID and bonus XP.
+              Each certificate is earned through reading time, graded mock exams, chapter mastery
+              and consistent study days. Meet every requirement to unlock your seal, serial ID and
+              bonus XP.
             </p>
           </div>
 
@@ -323,10 +323,10 @@ export function CertificatesHero({
               <Input
                 id="verify-cert-code"
                 name="verifyCertCode"
-                aria-label="Verify credential ID"
+                aria-label="Find your certificate by ID"
                 value={verifyValue}
                 onChange={(e) => onVerifyChange(e.target.value)}
-                placeholder="Verify credential ID (e.g. S2E-ETH-...)"
+                placeholder="Find your certificate by ID (e.g. S2E-ETH-...)"
                 className="h-9 rounded-xl border-sky-200 bg-white pl-9 font-mono text-xs text-slate-900 placeholder:text-slate-400 focus-visible:ring-sky-500 dark:border-white/15 dark:bg-white/10 dark:text-white"
               />
             </div>
@@ -335,7 +335,7 @@ export function CertificatesHero({
               size="sm"
               className="h-9 shrink-0 rounded-xl border-0 bg-gradient-to-r from-sky-500 to-blue-600 px-4 text-xs font-bold text-white shadow-xs hover:brightness-110"
             >
-              Verify ID
+              Find
             </Button>
           </form>
         </div>

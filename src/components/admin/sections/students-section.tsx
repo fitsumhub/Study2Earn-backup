@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { Ban, CheckCircle2, Clock, Trash2, UserPlus, Users, X } from "lucide-react";
 
+import { AccountXpCard } from "@/components/admin/account-xp-card";
 import { AdminKpiCard, AdminSectionBanner } from "@/components/admin/admin-ui";
 import { StudentsTable } from "@/components/admin/students-table";
 import {
@@ -209,6 +210,8 @@ export function StudentsSection({ admin, full }: { admin: AdminDashboardState; f
           </Button>
         </div>
       )}
+
+      <AccountXpCard onAdjust={setAdjustPointsUser} />
 
       <Card className="admin-3d-card bg-card rounded-2xl">
         <CardHeader>

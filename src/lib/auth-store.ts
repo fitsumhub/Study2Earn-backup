@@ -1,84 +1,58 @@
 import { readAdminData, writeAdminData } from "@/lib/admin-store";
-import {
-  defaultSession,
-  DEMO_ADMIN_USER,
-  DEMO_DEV_USER,
-  DEMO_USER,
-  type AuthSession,
-  type AuthUser,
-} from "@/lib/auth-data";
+import { defaultSession, type AuthSession, type AuthUser } from "@/lib/auth-data";
 
+/**
+ * What the browser remembers about who is signed in: a display copy of the server account. It holds
+ * no password and no XP. The server session (an HttpOnly cookie) is what actually signs people in,
+ * and balances always come from the server's ledger.
+ */
 const STORAGE_KEY = "study2earn-auth";
 const REGISTERED_USERS_KEY = "study2earn-registered-users";
 const REMEMBER_EMAIL_KEY = "study2earn-remember-email";
 
-function toBase64(str: string): string {
-  try {
-    if (typeof btoa !== "undefined") return btoa(str);
-  } catch {
-    // fallback below
-  }
-  if (typeof Buffer !== "undefined") {
-    return Buffer.from(str).toString("base64");
-  }
-  return str;
+/** Strip anything that must never be kept in the browser (old builds stored both). */
+function clean(user: AuthUser): AuthUser {
+  const { passwordHash: _secret, ...rest } = user as AuthUser & { passwordHash?: string };
+  return { ...rest, xp: 0 };
 }
 
-export const DEFAULT_REGISTERED_USERS: AuthUser[] = [
-  {
-    ...DEMO_USER,
-    passwordHash: toBase64("demo123"),
-  },
-  {
-    ...DEMO_ADMIN_USER,
-    passwordHash: toBase64("admin123"),
-  },
-  {
-    ...DEMO_DEV_USER,
-    passwordHash: toBase64("dev123"),
-  },
-  {
-    id: "STU-8841",
-    name: "Selamawit Tadesse",
-    email: "selamawit@aau.edu.et",
-    university: "Addis Ababa University",
-    department: "Civil Engineering",
-    xp: 4820,
-    studyTrack: "natural",
-    passwordHash: toBase64("student123"),
-  },
-  {
-    id: "STU-8840",
-    name: "Yonas Bekele",
-    email: "yonas@ju.edu.et",
-    university: "Jimma University",
-    department: "Medicine",
-    xp: 4150,
-    studyTrack: "natural",
-    passwordHash: toBase64("student123"),
-  },
-];
+/** Accounts this browser has seen. Test accounts are no longer built into the app. */
+export const DEFAULT_REGISTERED_USERS: AuthUser[] = [];
 
 export function readRegisteredUsers(): AuthUser[] {
   if (typeof window === "undefined") return DEFAULT_REGISTERED_USERS;
   try {
-    const raw = localStorage.getItem(REGISTERED_USERS_KEY);
-    if (!raw) {
-      localStorage.setItem(REGISTERED_USERS_KEY, JSON.stringify(DEFAULT_REGISTERED_USERS));
-      return DEFAULT_REGISTERED_USERS;
-    }
-    const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed) && parsed.length > 0) {
-      return parsed;
-    }
-    return DEFAULT_REGISTERED_USERS;
+    const parsed = JSON.parse(localStorage.getItem(REGISTERED_USERS_KEY) || "[]");
+    return Array.isArray(parsed) ? parsed.map(clean) : DEFAULT_REGISTERED_USERS;
   } catch {
     return DEFAULT_REGISTERED_USERS;
   }
 }
 
-export function saveRegisteredUser(user: AuthUser) {
+/** Rewrite older records without their stored password and XP. Safe to run on every load. */
+export function scrubStoredSecrets() {
   if (typeof window === "undefined") return;
+  try {
+    for (const key of [STORAGE_KEY, REGISTERED_USERS_KEY]) {
+      const raw = localStorage.getItem(key);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw);
+      const next = Array.isArray(parsed)
+        ? parsed.map(clean)
+        : parsed?.user
+          ? { ...parsed, user: clean(parsed.user) }
+          : parsed;
+      const text = JSON.stringify(next);
+      if (text !== raw) localStorage.setItem(key, text);
+    }
+  } catch {
+    // Unreadable records are replaced the next time someone signs in.
+  }
+}
+
+export function saveRegisteredUser(input: AuthUser) {
+  if (typeof window === "undefined") return;
+  const user = clean(input);
   try {
     const users = readRegisteredUsers();
     const index = users.findIndex(
@@ -122,76 +96,8 @@ export function saveRegisteredUser(user: AuthUser) {
 }
 
 export function findRegisteredUser(email: string): AuthUser | undefined {
-  const clean = email.trim().toLowerCase();
-  const users = readRegisteredUsers();
-  return users.find((u) => u.email.toLowerCase() === clean);
-}
-
-export function authenticateUser(
-  email: string,
-  password: string,
-): {
-  success: boolean;
-  user?: AuthUser;
-  error?: string;
-  isNewAccount?: boolean;
-} {
-  const cleanEmail = email.trim().toLowerCase();
-  if (!cleanEmail) {
-    return { success: false, error: "Please enter your email address." };
-  }
-  if (!password || password.length < 6) {
-    return { success: false, error: "Password must be at least 6 characters." };
-  }
-
-  const users = readRegisteredUsers();
-  // Support demo alias
-  const existing = users.find(
-    (u) =>
-      u.email.toLowerCase() === cleanEmail ||
-      (cleanEmail === "demo@study2earn.et" && u.id === DEMO_USER.id),
-  );
-
-  if (existing) {
-    if (existing.passwordHash) {
-      const inputHash = toBase64(password);
-      const isDemo =
-        existing.id === DEMO_USER.id ||
-        existing.email.toLowerCase() === DEMO_USER.email.toLowerCase() ||
-        cleanEmail === "demo@study2earn.et";
-
-      // If user has specific password, verify it. For default demo user allow any 6+ char password as convenience.
-      if (inputHash !== existing.passwordHash && !isDemo) {
-        return {
-          success: false,
-          error: "Email or password is incorrect.",
-        };
-      }
-    }
-    return { success: true, user: existing };
-  }
-
-  // If user doesn't exist yet, automatically provision an account with this email
-  const nameFromEmail = cleanEmail
-    .split("@")[0]
-    .replace(/[._-]/g, " ")
-    .replace(/\b\w/g, (c) => c.toUpperCase());
-  const isEduEt = cleanEmail.endsWith(".edu.et");
-  const guessedUni = isEduEt ? "Addis Ababa University" : "";
-  const passwordHash = toBase64(password);
-
-  const newUser: AuthUser = {
-    id: `STU-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`.toUpperCase(),
-    name: nameFromEmail || "Ethiopian Scholar",
-    email: cleanEmail,
-    university: guessedUni,
-    xp: 50,
-    studyTrack: "natural",
-    passwordHash,
-  };
-
-  saveRegisteredUser(newUser);
-  return { success: true, user: newUser, isNewAccount: true };
+  const wanted = email.trim().toLowerCase();
+  return readRegisteredUsers().find((u) => u.email?.toLowerCase() === wanted);
 }
 
 export function getRememberedEmail(): string {
@@ -222,14 +128,17 @@ export function readAuth(): AuthSession {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return defaultSession;
     const parsed = JSON.parse(raw) as AuthSession;
-    return parsed.loggedIn && parsed.user ? parsed : defaultSession;
+    return parsed.loggedIn && parsed.user
+      ? { loggedIn: true, user: clean(parsed.user) }
+      : defaultSession;
   } catch {
     return defaultSession;
   }
 }
 
 export function writeAuth(session: AuthSession) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
+  const safe = session.user ? { ...session, user: clean(session.user) } : session;
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(safe));
   window.dispatchEvent(new Event("auth-change"));
 }
 
@@ -237,59 +146,9 @@ export function isAuthenticated() {
   return readAuth().loggedIn;
 }
 
-export function signIn(user: AuthUser = DEMO_USER) {
+/** Record who is signed in. Only call this for a user the server has just confirmed. */
+export function signIn(user: AuthUser) {
   writeAuth({ loggedIn: true, user });
-}
-
-export function signInWithGoogle(googleProfile: {
-  email: string;
-  name: string;
-  avatarUrl?: string;
-  googleId?: string;
-  university?: string;
-  referralCode?: string;
-}): { user: AuthUser; isNewAccount: boolean } {
-  const cleanEmail = googleProfile.email.trim().toLowerCase();
-  const users = readRegisteredUsers();
-  const existing = users.find((u) => u.email.toLowerCase() === cleanEmail);
-
-  if (existing) {
-    const updated: AuthUser = {
-      ...existing,
-      name: existing.name || googleProfile.name,
-      avatarUrl: googleProfile.avatarUrl || existing.avatarUrl,
-      authProvider: "google",
-      googleId: googleProfile.googleId || existing.googleId || `g_${Date.now()}`,
-    };
-    saveRegisteredUser(updated);
-    signIn(updated);
-    return { user: updated, isNewAccount: false };
-  }
-
-  // Create new user via Google
-  const startXp = 50;
-  let newId: string;
-  do {
-    newId =
-      `STU-G${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`.toUpperCase();
-  } while (newId === DEMO_USER.id);
-
-  const newUser: AuthUser = {
-    id: newId,
-    name: googleProfile.name || cleanEmail.split("@")[0],
-    email: cleanEmail,
-    university: googleProfile.university || "Addis Ababa University",
-    department: "Freshman Curriculum",
-    xp: startXp,
-    role: "student",
-    authProvider: "google",
-    googleId: googleProfile.googleId || `g_${Date.now()}`,
-    avatarUrl: googleProfile.avatarUrl,
-  };
-
-  saveRegisteredUser(newUser);
-  signIn(newUser);
-  return { user: newUser, isNewAccount: true };
 }
 
 export function signOut() {
@@ -332,6 +191,14 @@ export function updateUser(patch: Partial<AuthUser>) {
 }
 
 export function subscribeAuth(cb: () => void) {
+  // "storage" covers a sign-in or sign-out made in another tab.
+  const other = (e: StorageEvent) => {
+    if (e.key === null || e.key === STORAGE_KEY) cb();
+  };
   window.addEventListener("auth-change", cb);
-  return () => window.removeEventListener("auth-change", cb);
+  window.addEventListener("storage", other);
+  return () => {
+    window.removeEventListener("auth-change", cb);
+    window.removeEventListener("storage", other);
+  };
 }

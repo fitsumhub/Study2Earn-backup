@@ -222,15 +222,11 @@ export function addBookReadingSeconds(userId: string, bookId: string, seconds: n
 
   // 30 seconds = 1% progress
   const newProgress = Math.min(100, book.progress + 1);
-  const progressDiff = newProgress - book.progress;
-  if (progressDiff <= 0) return;
-
-  const xpEarned = progressDiff * 5; // 5 XP per 1% progress
+  if (newProgress <= book.progress) return;
 
   const updated: LibraryBook = {
     ...book,
     progress: newProgress,
-    xpEarned: (book.xpEarned ?? 0) + xpEarned,
     lastRead: new Date().toISOString(),
   };
 

@@ -5,6 +5,7 @@
  */
 import { createHash, randomBytes } from "node:crypto";
 
+import { RULES } from "../../lib/business-rules";
 import {
   ApiError,
   LIMITS,
@@ -21,12 +22,14 @@ import {
   toSessionUser,
   type UserRow,
 } from "../auth/session.server";
-import { q, q1, run } from "../db/client.server";
-import { hashValue } from "../env.server";
+import { getDb, q, q1, run } from "../db/client.server";
+import { hashValue, isProd, siteUrl } from "../env.server";
 import { plainText } from "../html/sanitize.server";
 import { enforceRate } from "../security/ratelimit.server";
 import { audit } from "./audit.server";
+import { credit } from "./ledger.server";
 import { sendMail } from "./mail.server";
+import { creditSignup } from "./referrals.server";
 import { getSetting } from "./settings.server";
 
 /** Shorthand: audit with the request's ip hash and an explicit actor (may be null for anonymous). */
@@ -75,6 +78,7 @@ export async function register(
     department?: string | null;
     locale?: Lang;
     legacyId?: string | null;
+    referralCode?: string | null;
   },
 ): Promise<AuthResult> {
   enforceRate(`register:${ctx.ipHash}`, 8, 3_600_000, "sign-up attempts");
@@ -114,6 +118,8 @@ export async function register(
       input.locale === "am" ? "am" : "en",
     ],
   );
+  await credit(await getDb(), row!.id, RULES.welcomeXp, "welcome", "signup", "Welcome bonus");
+  if (input.referralCode) await creditSignup({ id: row!.id, email }, input.referralCode);
   const res = await startSession(ctx, row!.id);
   await ctxAudit(
     ctx.ipHash,
@@ -280,7 +286,9 @@ export async function requestPasswordReset(
     `insert into password_resets (token_hash, user_id, expires_at) values ($1, $2, now() + interval '1 hour')`,
     [sha256(token), user.id],
   );
-  const link = `${ctx.origin}/reset-password?token=${token}`;
+  // ctx.origin comes from request headers, which a caller can forge to point the emailed link
+  // at their own site, so production uses the configured address.
+  const link = `${isProd() ? siteUrl() : ctx.origin}/reset-password?token=${token}`;
   const mail = await sendMail({
     to: email,
     subject: "Reset your Study2Earn password",

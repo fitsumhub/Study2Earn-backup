@@ -35,6 +35,7 @@ if (typeof window !== "undefined") {
 
 import { Progress } from "@/components/ui/progress";
 import { encodePdfPath, getBookPdfUrl } from "@/lib/book-pdfs";
+import { RULES } from "@/lib/business-rules";
 import { downloadMediaFile, getDocumentFormat } from "@/lib/media-store";
 import { useReadingTimer } from "@/hooks/use-reading-timer";
 import { useReadingPosition } from "@/hooks/use-reading-position";
@@ -145,7 +146,6 @@ export function BookPdfViewer({ book, onClose }: BookPdfViewerProps) {
   const [touchStartX, setTouchStartX] = useState<number | null>(null);
   const [inputVal, setInputVal] = useState("1");
   const [sessionSecs, setSessionSecs] = useState(0);
-  const [xpEarned, setXpEarned] = useState(0);
   const [theme, setTheme] = useState<ReaderTheme>(readStoredTheme);
   const [scrollMode, setScrollMode] = useState<ScrollMode>(readStoredScrollMode);
   const [bookmarksOpen, setBookmarksOpen] = useState(false);
@@ -446,11 +446,7 @@ export function BookPdfViewer({ book, onClose }: BookPdfViewerProps) {
   useEffect(() => {
     const interval = window.setInterval(() => {
       if (document.visibilityState !== "visible") return;
-      setSessionSecs((s) => {
-        const next = s + 1;
-        if (next > 0 && next % 30 === 0) setXpEarned((x) => x + 5);
-        return next;
-      });
+      setSessionSecs((s) => s + 1);
     }, 1000);
     return () => window.clearInterval(interval);
   }, []);
@@ -972,14 +968,12 @@ export function BookPdfViewer({ book, onClose }: BookPdfViewerProps) {
               <div
                 className={cn(
                   "flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-semibold",
-                  xpEarned > 0
-                    ? "border-amber-400/40 bg-amber-400/10 text-amber-500"
-                    : currentTheme.barBorder,
+                  currentTheme.barBorder,
                 )}
               >
                 <span className="flex items-center gap-1.5">
                   <Zap className="size-3.5 fill-amber-400 text-amber-400" />
-                  {xpEarned > 0 ? `+${xpEarned} XP` : "Earning XP…"}
+                  {RULES.readingXpPerBlock} XP / {RULES.readingBlockMinutes} min
                 </span>
                 <span className="font-mono text-[11px] opacity-75">
                   {String(Math.floor(sessionSecs / 60)).padStart(2, "0")}:
@@ -993,14 +987,13 @@ export function BookPdfViewer({ book, onClose }: BookPdfViewerProps) {
         {/* Session XP indicator (md+) */}
         <div
           className={cn(
-            "shrink-0 hidden lg:flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors duration-700",
-            xpEarned > 0
-              ? "border-amber-400/40 bg-amber-400/10 text-amber-500 font-bold"
-              : cn(currentTheme.barBorder, currentTheme.mutedText),
+            "shrink-0 hidden lg:flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold",
+            currentTheme.barBorder,
+            currentTheme.mutedText,
           )}
         >
           <Zap className="size-3.5 fill-amber-400 text-amber-400" />
-          {xpEarned > 0 ? `+${xpEarned} XP` : "Earning XP…"}
+          {RULES.readingXpPerBlock} XP / {RULES.readingBlockMinutes} min
           <span className="ml-1 font-mono text-[10px] opacity-75">
             {String(Math.floor(sessionSecs / 60)).padStart(2, "0")}:
             {String(sessionSecs % 60).padStart(2, "0")}

@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -9,9 +10,11 @@ import type { RewardFormData } from "@/components/admin/forms/reward-form";
 import { formToReward } from "@/components/admin/forms/reward-form";
 import type { StudentFormData } from "@/components/admin/forms/student-form";
 import { formToStudent } from "@/components/admin/forms/student-form";
-import { useAuth } from "@/hooks/use-auth";
 import { useIntegrity } from "@/hooks/use-integrity";
-import { useWithdrawals } from "@/hooks/use-withdrawals";
+import { useAdminWithdrawals } from "@/hooks/use-withdrawals";
+import { errorMessage, unwrap } from "@/lib/api/client";
+import { adminAdjustXpFn } from "@/lib/api/money.functions";
+import { newRequestKey } from "@/lib/request-key";
 import { buildDefaultAdminData, readAdminData, writeAdminData } from "@/lib/admin-store";
 import { useCmsBadges } from "@/components/cms/cms-shell";
 import { mayLeaveStudio } from "@/components/studio/studio-nav";
@@ -23,8 +26,6 @@ import {
   writeLibraryCatalog,
 } from "@/lib/library-store";
 import { cloneLocalFile, deleteLocalFile, isLocalFileUrl } from "@/lib/media-store";
-import { sendBrowserNotification } from "@/lib/notification-store";
-import { addUserNotification } from "@/lib/user-notifications-store";
 import { libraryBooks, type LibraryBook } from "@/lib/mock-data";
 import {
   sectionMeta,
@@ -152,7 +153,7 @@ const defaultNotifications: AdminNotification[] = [
 ];
 
 export function useAdminDashboard() {
-  const { user: authUser, updateProfile } = useAuth();
+  const queryClient = useQueryClient();
   const { events: integrityEvents, resolveAll: resolveAllIntegrityEvents } = useIntegrity();
   const {
     all: withdrawals,
@@ -163,7 +164,7 @@ export function useAdminDashboard() {
     bulkApprove,
     bulkMarkPaid,
     bulkReject,
-  } = useWithdrawals();
+  } = useAdminWithdrawals();
 
   // Lazy: building defaults constructs every course question bank — far too
   // heavy to re-run on every render (it used to run per search keystroke).
@@ -290,10 +291,10 @@ export function useAdminDashboard() {
   }, []);
 
   const handleApproveWithdrawal = useCallback(
-    (id: string) => {
+    async (id: string) => {
       const req = withdrawals.find((w) => w.id === id);
       if (!req) return;
-      const result = approveWithdrawal(id);
+      const result = await approveWithdrawal(id);
       if (!result.ok) {
         toast.error(result.error);
         return;
@@ -314,10 +315,10 @@ export function useAdminDashboard() {
   );
 
   const handleRejectWithdrawal = useCallback(
-    (id: string, note?: string) => {
+    async (id: string, note?: string) => {
       const req = withdrawals.find((w) => w.id === id);
       if (!req) return;
-      const result = rejectWithdrawal(id, note);
+      const result = await rejectWithdrawal(id, note);
       if (!result.ok) {
         toast.error(result.error);
         return;
@@ -334,10 +335,10 @@ export function useAdminDashboard() {
   );
 
   const handleMarkPaid = useCallback(
-    (id: string, transactionReference?: string, note?: string) => {
+    async (id: string, transactionReference?: string, note?: string) => {
       const req = withdrawals.find((w) => w.id === id);
       if (!req) return;
-      const result = markPaid(id, transactionReference, note);
+      const result = await markPaid(id, transactionReference, note);
       if (!result.ok) {
         toast.error(result.error);
         return;
@@ -356,8 +357,8 @@ export function useAdminDashboard() {
   );
 
   const handleBulkApproveWithdrawals = useCallback(
-    (ids: string[]) => {
-      const result = bulkApprove(ids);
+    async (ids: string[]) => {
+      const result = await bulkApprove(ids);
       if (!result.ok) {
         toast.error(result.error);
         return;
@@ -365,17 +366,17 @@ export function useAdminDashboard() {
       pushActivity({
         time: "Just now",
         action: "Bulk withdrawals approved",
-        detail: `Approved ${ids.length} withdrawal requests`,
+        detail: `Approved ${result.count} withdrawal requests`,
         type: "reward",
       });
-      toast.success(`Approved ${ids.length} withdrawal requests`);
+      toast.success(`Approved ${result.count} withdrawal requests`);
     },
     [bulkApprove, pushActivity],
   );
 
   const handleBulkMarkPaidWithdrawals = useCallback(
-    (ids: string[], batchRef?: string) => {
-      const result = bulkMarkPaid(ids, batchRef);
+    async (ids: string[], batchRef?: string) => {
+      const result = await bulkMarkPaid(ids, batchRef);
       if (!result.ok) {
         toast.error(result.error);
         return;
@@ -383,17 +384,17 @@ export function useAdminDashboard() {
       pushActivity({
         time: "Just now",
         action: "Bulk withdrawals paid",
-        detail: `Disbursed ${ids.length} requests${batchRef ? ` (Batch: ${batchRef})` : ""}`,
+        detail: `Disbursed ${result.count} requests${batchRef ? ` (Batch: ${batchRef})` : ""}`,
         type: "reward",
       });
-      toast.success(`Disbursed ${ids.length} withdrawal requests`);
+      toast.success(`Disbursed ${result.count} withdrawal requests`);
     },
     [bulkMarkPaid, pushActivity],
   );
 
   const handleBulkRejectWithdrawals = useCallback(
-    (ids: string[], note?: string) => {
-      const result = bulkReject(ids, note);
+    async (ids: string[], note?: string) => {
+      const result = await bulkReject(ids, note);
       if (!result.ok) {
         toast.error(result.error);
         return;
@@ -401,10 +402,10 @@ export function useAdminDashboard() {
       pushActivity({
         time: "Just now",
         action: "Bulk withdrawals rejected",
-        detail: `Rejected ${ids.length} withdrawal requests`,
+        detail: `Rejected ${result.count} withdrawal requests`,
         type: "reward",
       });
-      toast.success(`Rejected ${ids.length} withdrawal requests`);
+      toast.success(`Rejected ${result.count} withdrawal requests`);
     },
     [bulkReject, pushActivity],
   );
@@ -1198,40 +1199,39 @@ export function useAdminDashboard() {
     [users, pushActivity],
   );
 
+  // XP is the server's ledger: the change is made there, or not at all.
   const adjustUserXp = useCallback(
-    (userId: string, delta: number, reason: string) => {
-      const user = users.find((u) => u.id === userId);
-      if (!user || delta === 0) return;
-
-      const newXp = Math.max(0, user.xp + delta);
-      setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, xp: newXp } : u)));
+    async (userId: string, delta: number, reason: string) => {
+      const name = adjustPointsUser?.name ?? "the student";
       setAdjustPointsUser(null);
-
+      if (delta === 0) return;
       const sign = delta > 0 ? "+" : "";
-      const title = `${sign}${delta} XP ${delta > 0 ? "awarded" : "deducted"}`;
-      const body = reason.trim() || "No reason given by admin.";
-
+      let balance: number;
+      try {
+        const data = {
+          userId,
+          delta,
+          reason: reason.trim() || "Adjusted by an admin",
+          key: newRequestKey(),
+        };
+        balance = (await unwrap(adminAdjustXpFn({ data }))).balance;
+      } catch (e) {
+        // Includes sample records, which have no account behind them.
+        toast.error(`XP not changed for ${name}`, { description: errorMessage(e) });
+        return;
+      }
+      await queryClient.invalidateQueries({ queryKey: ["platform"] });
       pushActivity({
         time: "Just now",
         action: delta > 0 ? "XP awarded" : "XP deducted",
-        detail: `${user.name} (${userId}) — ${sign}${delta} XP${reason.trim() ? `: ${reason.trim()}` : ""}`,
+        detail: `${name} — ${sign}${delta} XP${reason.trim() ? `: ${reason.trim()}` : ""}`,
         type: "user",
       });
-      addUserNotification(userId, { kind: "xp-adjustment", title, body });
-
-      // This is a client-only demo: every account lives in this one browser's
-      // localStorage, so the only way an adjustment can affect a REAL wallet
-      // is when the target happens to be the current signed-in session.
-      const isSelf = authUser?.id === userId;
-      if (isSelf && authUser) {
-        updateProfile({ xp: Math.max(0, authUser.xp + delta) });
-        toast.success(title, { description: body });
-        sendBrowserNotification(`Study2Earn — ${title}`, body);
-      } else {
-        toast.success(`${title} — ${user.name}`, { description: body });
-      }
+      toast.success(`${sign}${delta} XP — ${name}`, {
+        description: `New balance: ${balance.toLocaleString()} XP`,
+      });
     },
-    [users, authUser, updateProfile, pushActivity],
+    [adjustPointsUser, queryClient, pushActivity],
   );
 
   const toggleExamPublished = useCallback(

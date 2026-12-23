@@ -25,6 +25,8 @@ const admin = await import("../src/lib/ai-providers-admin.server.ts");
 const { readAiUsage } = await import("../src/lib/ai-usage.server.ts");
 const gen = await import("../src/lib/ai-study-generation.server.ts");
 const { DEFAULT_AI_SYSTEM_PROMPT } = await import("../src/lib/integrations-store.ts");
+const { buildPolicySystemInstruction, DEFAULT_AI_STUDY_POLICY } =
+  await import("../src/server/services/ai-study.server.ts");
 
 let passed = 0;
 async function test(name, fn) {
@@ -33,6 +35,7 @@ async function test(name, fn) {
   hits.length = 0;
   received.length = 0;
   flakyCalls = 0;
+  followed.length = 0;
   await fn();
   passed++;
   console.log(`  ✓ ${name}`);
@@ -44,6 +47,7 @@ const hits = []; // model of every request that arrived
 const received = []; // the messages of every request
 const closedEarly = []; // models whose connection the client dropped
 let flakyCalls = 0;
+const followed = []; // requests that arrived at the address a redirect pointed to
 const dailyQuota = {
   error: {
     code: 429,
@@ -69,6 +73,11 @@ const server = http.createServer((req, res) => {
     const model = body.model;
     hits.push(model);
     received.push(body.messages);
+    if (req.url.startsWith("/elsewhere")) followed.push(model);
+    else if (model === "moved") {
+      res.writeHead(307, { Location: "/elsewhere/chat/completions" });
+      return res.end();
+    }
     const json = (status, payload) => {
       res.writeHead(status, { "Content-Type": "application/json" });
       res.end(JSON.stringify(payload));
@@ -244,11 +253,38 @@ await test("the admin page's question-writing default prompt is not the tutor's 
   });
   assert.match(tutor, /You are Studley AI/);
   assert.doesNotMatch(tutor, /You write exam-style multiple-choice/);
-  assert.equal(
+  assert.match(
     gen.buildChatSystemInstruction({ systemPrompt: "Answer in one line." }),
-    "Answer in one line.",
+    /Answer in one line\./,
   );
   assert.match(gen.buildChatSystemInstruction({}), /You are Studley AI/);
+});
+await test("the tutor answers directly and treats material as extra context, whatever the admin wrote", () => {
+  const out = gen.buildChatSystemInstruction({
+    systemPrompt: "Ground every explanation strictly in the uploaded source material.",
+    language: "en",
+  });
+  assert.match(out, /Answer general educational questions directly/);
+  assert.match(out, /never ask (them|the student) to (upload|share|paste)/i);
+  assert.ok(
+    out.indexOf("Answer general educational questions directly") >
+      out.indexOf("Ground every explanation strictly"),
+    "the fixed rules come after the admin text so they win",
+  );
+});
+await test("the tutor replies in the language the student selected", () => {
+  assert.match(gen.buildChatSystemInstruction({ language: "en" }), /Reply in English/);
+  assert.match(gen.buildChatSystemInstruction({ language: "am" }), /Reply in Amharic/);
+  assert.match(
+    gen.buildChatSystemInstruction({ language: "en", systemPrompt: "Be brief." }),
+    /Reply in English/,
+  );
+});
+await test("the admin policy never tells the tutor to refuse without uploads or to switch language", () => {
+  const policy = buildPolicySystemInstruction(DEFAULT_AI_STUDY_POLICY, DEFAULT_AI_SYSTEM_PROMPT);
+  assert.doesNotMatch(policy, /strictly/i);
+  assert.doesNotMatch(policy, /multiple-choice study material/);
+  assert.doesNotMatch(policy, /answer naturally in Amharic/);
 });
 await test("a finished reply is counted in the usage log, without the key", async () => {
   setProviders([["groq", "steady"]]);
@@ -569,6 +605,38 @@ await test("with no key the offline grader answers and nothing is requested", as
   const res = await grade({ provider: "custom", model: "steady-json", apiKey: "" });
   assert.equal(typeof res.scorePct, "number");
   assert.deepEqual(hits, []);
+});
+
+console.log("\n[8] A provider address that redirects");
+
+await test("no AI request follows a redirect, so a public address cannot hand on to a private one", async () => {
+  const mine = {
+    provider: "custom",
+    apiKey: "my-own-key-000000",
+    baseUrl: URL_BASE,
+    model: "moved",
+  };
+  const callers = [
+    ["tutor chat", () => run(mine)],
+    ["written-answer grading", () => grade(mine)],
+    [
+      "study pack",
+      () => gen.runOpenAiCompatibleGeneration(mine, { text: "OSI", questionCount: 1 }),
+    ],
+    ["connection test", () => gen.runAiConnectionTest(mine)],
+    ["study set", () => gen.runCompleteStudySetGeneration({ ...mine, text: "The OSI layers." })],
+  ];
+  const followedBy = [];
+  for (const [name, call] of callers) {
+    router.resetRouterState();
+    chat.resetChatStreamState();
+    hits.length = 0;
+    followed.length = 0;
+    await call();
+    assert.ok(hits.length > 0, `${name} reached the provider`);
+    if (followed.length) followedBy.push(name);
+  }
+  assert.deepEqual(followedBy, []);
 });
 
 server.close();

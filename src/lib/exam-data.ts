@@ -1,3 +1,5 @@
+import { RULES } from "./business-rules";
+
 export type ExamChapter = {
   id: string;
   title: string;
@@ -681,4 +683,4 @@ export function getExamQuestions(
   });
 }
 
-export const PASSING_SCORE = 60;
+export const PASSING_SCORE: number = RULES.examPassPercent;

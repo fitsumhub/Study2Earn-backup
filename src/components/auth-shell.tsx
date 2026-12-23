@@ -33,8 +33,6 @@ import loginCampusBg from "@/assets/login-campus-bg.jpg";
 import { HowPayoutsModal } from "@/components/auth/HowPayoutsModal";
 import { SignInHero } from "@/components/auth/sign-in-hero";
 import { LandingPage } from "@/components/landing/LandingPage";
-import { GoogleAuthModal, type GoogleAccountInfo } from "@/components/google-auth-modal";
-import { GoogleLogo } from "@/components/google-logo";
 import { formatLoginText, getLoginCopy } from "@/content/loginI18n";
 import { useAuth } from "@/hooks/use-auth";
 import { useLang } from "@/hooks/use-lang";
@@ -45,15 +43,17 @@ import { forgotPasswordFn } from "@/lib/api/auth.functions";
 import { errorMessage, unwrap } from "@/lib/api/client";
 import type { StudyTrack } from "@/lib/auth-data";
 import { getRedirectContext } from "@/lib/auth-redirect";
-import { getRememberedEmail, setRememberedEmail } from "@/lib/auth-store";
+import { safeRedirect } from "@/lib/platform/session-expiry";
+import { findRegisteredUser, getRememberedEmail, setRememberedEmail } from "@/lib/auth-store";
+import { RULES } from "@/lib/business-rules";
 import { getEthiopianYear } from "@/lib/ethiopian-calendar";
 import { leaderboard } from "@/lib/mock-data";
-import { linkServerLogin } from "@/lib/platform/legacy-bridge";
 import { cn } from "@/lib/utils";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-// Vite / TanStack Start equivalent of NODE_ENV !== "production" || NEXT_PUBLIC_ENABLE_DEMO === "true"
-const ENABLE_DEMO = import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEMO === "true";
+// Demo shortcuts need BOTH a dev server and VITE_ENABLE_DEMO="true". A production build folds this
+// to `false`, so the buttons and the test passwords are not in the bundle at all.
+const ENABLE_DEMO = import.meta.env.DEV && import.meta.env.VITE_ENABLE_DEMO === "true";
 
 const ETHIOPIAN_UNIVERSITIES = [
   "Addis Ababa University (AAU)",
@@ -130,7 +130,7 @@ export function AuthShell({
   const isLogin = mode === "login";
   const navigate = useNavigate();
   const router = useRouter();
-  const { signIn, signInWithGoogle, authenticate } = useAuth();
+  const { authenticate } = useAuth();
   const { lang, setLang } = useLang();
   const { isDark, toggleTheme } = useTheme();
   const redirectContext = getRedirectContext(redirectTo);
@@ -160,8 +160,6 @@ export function AuthShell({
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [authSuccess, setAuthSuccess] = useState(false);
-  const [googleModalOpen, setGoogleModalOpen] = useState(false);
-  const [googleLoading, setGoogleLoading] = useState(false);
 
   const [forgotView, setForgotView] = useState(false);
   const [forgotEmail, setForgotEmail] = useState("");
@@ -209,14 +207,7 @@ export function AuthShell({
   };
 
   const navigateToDestination = () => {
-    const destination =
-      redirectTo &&
-      redirectTo.startsWith("/") &&
-      !redirectTo.startsWith("//") &&
-      !redirectTo.startsWith("/login") &&
-      !redirectTo.startsWith("/register")
-        ? redirectTo
-        : "/dashboard";
+    const destination = safeRedirect(redirectTo) ?? "/dashboard";
 
     setTimeout(() => {
       if (destination === "/dashboard") {
@@ -225,40 +216,6 @@ export function AuthShell({
         router.history.push(destination);
       }
     }, 240);
-  };
-
-  const handleGoogleAccountSelect = (acc: GoogleAccountInfo) => {
-    setGoogleLoading(true);
-    try {
-      const res = signInWithGoogle({
-        email: acc.email,
-        name: acc.name,
-        university: acc.university,
-        avatarUrl: acc.avatarUrl,
-        referralCode,
-      });
-
-      setAuthSuccess(true);
-      if (res.isNewAccount) {
-        toast.success(`Welcome to Study2Earn, ${res.user.name}!`, {
-          description: "Google account connected with +50 welcome XP.",
-          icon: "🎉",
-        });
-      } else {
-        toast.success(
-          redirectContext
-            ? `Welcome back, ${res.user.name} — opening ${redirectContext.label}`
-            : `Welcome back, ${res.user.name}!`,
-          {
-            description: "Signed in with Google.",
-            icon: "✨",
-          },
-        );
-      }
-      navigateToDestination();
-    } finally {
-      setGoogleLoading(false);
-    }
   };
 
   const trimmedEmailVal = email.trim();
@@ -279,19 +236,6 @@ export function AuthShell({
           : undefined
       : undefined;
 
-  const handleDemoLogin = () => {
-    signIn();
-    setAuthSuccess(true);
-    toast.success(
-      redirectContext ? `Welcome back — opening ${redirectContext.label}` : "Welcome back, Abebe!",
-      {
-        description: "Authenticated with student demo account (1,240 XP).",
-        icon: "⚡",
-      },
-    );
-    navigateToDestination();
-  };
-
   const handleQuickLogin = async (demoEmail: string, demoPass: string) => {
     setEmail(demoEmail);
     setPassword(demoPass);
@@ -299,21 +243,20 @@ export function AuthShell({
     setPasswordTouched(false);
     setFormError(null);
 
-    const res = authenticate(demoEmail, demoPass);
-    if (res.success && res.user) {
-      if (ENABLE_DEMO) {
-        await linkServerLogin(demoEmail, demoPass);
-      }
-      if (rememberMe) {
-        setRememberedEmail(demoEmail);
-      }
-      setAuthSuccess(true);
-      toast.success(`Welcome back, ${res.user.name}!`, {
-        description: `Signed in to ${res.user.university || "Study2Earn"}.`,
-        icon: "🎓",
-      });
-      navigateToDestination();
+    const res = await authenticate(demoEmail, demoPass);
+    if (!res.success) {
+      setFormError(res.error);
+      toast.error(res.error);
+      return;
     }
+    if (rememberMe) setRememberedEmail(demoEmail);
+    setAuthSuccess(true);
+    toast.success(`Welcome back, ${res.user.name}!`, { icon: "🎓" });
+    navigateToDestination();
+  };
+
+  const handleDemoLogin = () => {
+    if (ENABLE_DEMO) void handleQuickLogin("selamawit@aau.edu.et", "student123");
   };
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -331,66 +274,31 @@ export function AuthShell({
     }
 
     setSubmitting(true);
+    const res = await authenticate(trimmedEmail, password);
 
-    try {
-      const res = authenticate(trimmedEmail, password);
-
-      if (!res.success) {
-        const serverUser = await linkServerLogin(trimmedEmail, password);
-        if (serverUser) {
-          if (rememberMe) setRememberedEmail(trimmedEmail);
-          else setRememberedEmail("");
-          setAuthSuccess(true);
-          toast.success(`Welcome back, ${serverUser.name}!`, {
-            description: "Ready to study and earn XP.",
-            icon: "✨",
-          });
-          navigateToDestination();
-          return;
-        }
-
-        setSubmitting(false);
-        const msg = c.wrongCredentials;
-        setFormError(msg);
-        toast.error(msg);
-        return;
-      }
-
-      // Also open the real server-side HttpOnly session cookie (powers /blog, /past-exams, /cms).
-      await linkServerLogin(trimmedEmail, password);
-
-      if (rememberMe) {
-        setRememberedEmail(trimmedEmail);
-      } else {
-        setRememberedEmail("");
-      }
-
-      setAuthSuccess(true);
-      const userName = res.user?.name || "Student";
-      if (res.isNewAccount) {
-        toast.success(`Welcome to Study2Earn, ${userName}!`, {
-          description: "Your student profile is active with +50 welcome XP.",
-          icon: "🎉",
-        });
-      } else {
-        toast.success(
-          redirectContext
-            ? `Welcome back, ${userName} — opening ${redirectContext.label}`
-            : `Welcome back, ${userName}!`,
-          {
-            description: "Ready to study and earn XP.",
-            icon: "✨",
-          },
-        );
-      }
-
-      navigateToDestination();
-    } catch {
+    if (!res.success) {
       setSubmitting(false);
-      const msg = c.unexpectedError;
+      const wrong = res.code === "invalid_credentials";
+      // An account made before server accounts exists only in this browser: say how to keep it.
+      const msg = !wrong
+        ? res.error
+        : findRegisteredUser(trimmedEmail)
+          ? `${c.wrongCredentials} ${c.browserOnlyHint}`
+          : c.wrongCredentials;
       setFormError(msg);
       toast.error(msg);
+      return;
     }
+
+    setRememberedEmail(rememberMe ? trimmedEmail : "");
+    setAuthSuccess(true);
+    toast.success(
+      redirectContext
+        ? `Welcome back, ${res.user.name} — opening ${redirectContext.label}`
+        : `Welcome back, ${res.user.name}!`,
+      { description: "Ready to study and earn XP.", icon: "✨" },
+    );
+    navigateToDestination();
   };
 
   const handleForgotSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -437,15 +345,7 @@ export function AuthShell({
   const topThree = leaderboard.slice(0, 3);
   const isLeaderboardRedirect = redirectContext?.path === "/leaderboard";
   const isRewardsRedirect = redirectContext?.path === "/rewards";
-  const safeRedirectTarget =
-    !redirectContext &&
-    redirectTo &&
-    redirectTo.startsWith("/") &&
-    !redirectTo.startsWith("//") &&
-    !redirectTo.startsWith("/login") &&
-    !redirectTo.startsWith("/register")
-      ? redirectTo
-      : null;
+  const safeRedirectTarget = !redirectContext ? safeRedirect(redirectTo) : null;
   const redirectTargetLabel =
     safeRedirectTarget === "/profile"
       ? "your Student Profile"
@@ -886,30 +786,6 @@ export function AuthShell({
                     )
                   )}
 
-                  {/* Google Sign-In */}
-                  <button
-                    type="button"
-                    onClick={() => setGoogleModalOpen(true)}
-                    disabled={submitting || googleLoading || authSuccess}
-                    className="s2e-3d-pill flex min-h-11 w-full cursor-pointer items-center justify-center gap-3 rounded-xl border border-slate-300 bg-white py-2.5 px-4 text-sm font-semibold text-slate-800 shadow-2xs hover:border-sky-400 hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none disabled:opacity-70 dark:border-slate-700 dark:bg-slate-800/95 dark:text-slate-100 dark:hover:border-slate-500 dark:hover:bg-slate-800"
-                  >
-                    {googleLoading ? (
-                      <Loader2 className="size-4.5 animate-spin text-sky-600" />
-                    ) : (
-                      <GoogleLogo className="size-4.5 shrink-0" />
-                    )}
-                    <span>{c.continueGoogle}</span>
-                  </button>
-
-                  {/* Divider */}
-                  <div className="flex items-center gap-3 py-0.5">
-                    <span className="h-px flex-1 bg-slate-300/90 dark:bg-slate-700" />
-                    <span className="text-[11px] font-semibold tracking-[0.1em] text-slate-700 uppercase dark:text-slate-200">
-                      {c.orEmail}
-                    </span>
-                    <span className="h-px flex-1 bg-slate-300/90 dark:bg-slate-700" />
-                  </div>
-
                   {/* Form */}
                   <form className="space-y-3" onSubmit={handleSubmit} noValidate>
                     <AuthField
@@ -1067,22 +943,22 @@ export function AuthShell({
                     <div className="space-y-2 border-t border-slate-200 pt-3 dark:border-slate-800">
                       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-100/90 px-3 py-2 dark:bg-slate-950/60">
                         <span className="text-[11px] font-bold tracking-wider text-slate-700 uppercase dark:text-slate-200">
-                          {c.quickDemoLabel}
+                          Quick demo:
                         </span>
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => handleQuickLogin("aplusethiopia1@gmail.com", "demo123")}
-                            className="s2e-3d-pill inline-flex min-h-11 cursor-pointer items-center rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 hover:border-sky-400 hover:text-sky-700 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                          >
-                            Abebe (1,240 XP)
-                          </button>
                           <button
                             type="button"
                             onClick={() => handleQuickLogin("selamawit@aau.edu.et", "student123")}
                             className="s2e-3d-pill inline-flex min-h-11 cursor-pointer items-center rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 hover:border-sky-400 hover:text-sky-700 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                           >
                             Selamawit (AAU)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleQuickLogin("yonas@ju.edu.et", "student123")}
+                            className="s2e-3d-pill inline-flex min-h-11 cursor-pointer items-center rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 hover:border-sky-400 hover:text-sky-700 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                          >
+                            Yonas (JU)
                           </button>
                         </div>
                       </div>
@@ -1096,18 +972,14 @@ export function AuthShell({
                           aria-hidden="true"
                           className="size-3.5 text-amber-600 dark:text-amber-400"
                         />
-                        <span>{c.demoWorkspaceBtn}</span>
+                        <span>Or enter demo student workspace without an account</span>
                       </button>
                     </div>
                   ) : null}
                 </div>
               ) : (
                 /* ── REGISTRATION FLOW ── */
-                <SimpleRegisterFlow
-                  referralCode={referralCode}
-                  redirectTo={redirectTo}
-                  onGoogleSignUp={() => setGoogleModalOpen(true)}
-                />
+                <SimpleRegisterFlow referralCode={referralCode} redirectTo={redirectTo} />
               )}
             </div>
           </section>
@@ -1119,7 +991,7 @@ export function AuthShell({
         <LandingPage
           logo={<BrandCrest compact />}
           registerSearch={{ redirect: redirectTo, ref: referralCode }}
-          onDemoLogin={handleDemoLogin}
+          onDemoLogin={ENABLE_DEMO ? handleDemoLogin : undefined}
           legalNote={
             <>
               By continuing, you agree to Study2Earn&apos;s{" "}
@@ -1163,13 +1035,6 @@ export function AuthShell({
         </footer>
       )}
 
-      {/* Google Sign-In / OAuth Account Chooser Modal */}
-      <GoogleAuthModal
-        open={googleModalOpen}
-        onOpenChange={setGoogleModalOpen}
-        onSelectAccount={handleGoogleAccountSelect}
-      />
-
       {/* Payout rules, timing, rails & anti-cheat transparency modal */}
       <HowPayoutsModal open={payoutsOpen} onOpenChange={setPayoutsOpen} lang={showLang} />
     </div>
@@ -1181,11 +1046,9 @@ export function AuthShell({
 function SimpleRegisterFlow({
   referralCode,
   redirectTo,
-  onGoogleSignUp,
 }: {
   referralCode?: string;
   redirectTo?: string;
-  onGoogleSignUp?: () => void;
 }) {
   const { config: rewardsConfig } = useRewardsControl();
   const [step, setStep] = useState<1 | 2>(1);
@@ -1213,7 +1076,8 @@ function SimpleRegisterFlow({
   const pwdMatch = confirmPwd.length > 0 && pwd === confirmPwd;
   const referralControl = useReferralControl();
   const bonusXp =
-    50 + (referral.trim() && referralControl.enabled ? referralControl.friendBonusXp : 0);
+    RULES.welcomeXp +
+    (referral.trim() && referralControl.enabled ? referralControl.friendBonusXp : 0);
 
   const handleStep1Submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -1232,7 +1096,7 @@ function SimpleRegisterFlow({
       return;
     }
     if (pwdStrength.level < 2) {
-      const msg = "Password too weak. Use at least 6 characters combining letters and numbers.";
+      const msg = "Password too weak. Use at least 8 characters combining letters and numbers.";
       setStep1Error(msg);
       toast.error(msg);
       return;
@@ -1246,7 +1110,7 @@ function SimpleRegisterFlow({
     setStep(2);
   };
 
-  const handleFinalSubmit = (e: React.FormEvent) => {
+  const handleFinalSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting || createdSuccess) return;
     setStep2Error(null);
@@ -1258,7 +1122,7 @@ function SimpleRegisterFlow({
       return;
     }
     setSubmitting(true);
-    const createdUser = signUp({
+    const res = await signUp({
       name,
       email,
       university,
@@ -1267,9 +1131,15 @@ function SimpleRegisterFlow({
       referralCode: referral.trim(),
       password: pwd,
     });
+    if (!res.success) {
+      setSubmitting(false);
+      setStep2Error(res.error);
+      toast.error(res.error);
+      return;
+    }
     setCreatedSuccess(true);
     toast.success("Account created — Welcome to Study2Earn!", {
-      description: `Starting balance of ${createdUser.xp} XP credited to your profile.`,
+      description: "Your welcome XP is in your wallet.",
       icon: "🎉",
     });
     const dest =
@@ -1369,32 +1239,6 @@ function SimpleRegisterFlow({
           key="register-step-1"
           className="space-y-3.5 animate-in fade-in slide-in-from-left-2 duration-200"
         >
-          {onGoogleSignUp && (
-            <>
-              <button
-                type="button"
-                onClick={onGoogleSignUp}
-                className="s2e-3d-pill flex w-full items-center justify-center gap-3 rounded-xl border border-slate-200/95 bg-white py-2.5 px-4 text-sm font-semibold text-slate-700 shadow-2xs hover:border-sky-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-100 dark:hover:border-slate-600 cursor-pointer"
-              >
-                <GoogleLogo className="size-4.5 shrink-0" />
-                <div className="flex items-center gap-2">
-                  <span>Sign up with Google</span>
-                  <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-800 dark:bg-amber-950/80 dark:text-amber-300">
-                    +50 XP
-                  </span>
-                </div>
-              </button>
-
-              <div className="flex items-center gap-3 py-0.5">
-                <span className="h-px flex-1 bg-slate-200/85 dark:bg-slate-700/75" />
-                <span className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-slate-500 dark:text-slate-400">
-                  or register with email
-                </span>
-                <span className="h-px flex-1 bg-slate-200/85 dark:bg-slate-700/75" />
-              </div>
-            </>
-          )}
-
           <form className="space-y-3" onSubmit={handleStep1Submit} noValidate>
             <AuthField
               label="Full Name"
@@ -2092,7 +1936,7 @@ function getStrength(password: string): { level: 0 | 1 | 2 | 3; label: string; c
   const hasSpecial = /[^A-Za-z0-9]/.test(password);
   const long = password.length >= 8;
 
-  if (password.length < 6) return { level: 1, label: "Weak", color: "bg-rose-400" };
+  if (password.length < 8) return { level: 1, label: "Weak", color: "bg-rose-400" };
   if (hasLetter && hasNumber && hasSpecial && long)
     return { level: 3, label: "Strong", color: "bg-emerald-500" };
   if (hasLetter && hasNumber) return { level: 2, label: "Good", color: "bg-amber-500" };

@@ -1,8 +1,6 @@
 export const READING_REWARD_HOURS = 10;
 export const READING_REWARD_ETB = 100;
 export const READING_REWARD_TARGET_SECONDS = READING_REWARD_HOURS * 60 * 60;
-/** Matches 100 ETB at 8 XP = 1 ETB */
-export const READING_REWARD_XP = 800;
 
 export function formatReadingDuration(totalSeconds: number): string {
   const hours = Math.floor(totalSeconds / 3600);

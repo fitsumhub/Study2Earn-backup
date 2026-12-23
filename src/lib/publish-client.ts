@@ -5,7 +5,12 @@
  */
 import { useSyncExternalStore } from "react";
 
-import { getPublishedFn, publishFn, saveSharedFileFn } from "@/lib/api/published.functions";
+import {
+  finishSharedUploadFn,
+  getPublishedFn,
+  publishFn,
+  startSharedUploadFn,
+} from "@/lib/api/published.functions";
 import { unwrap } from "@/lib/api/client";
 import { untouchedAdminData } from "@/lib/admin-store";
 import { CERTIFICATE_TEMPLATES } from "@/lib/certificate-data";
@@ -116,7 +121,11 @@ export async function pull(admin: boolean) {
   let touched = false;
   for (const slice of PUBLISH_SLICES) {
     const server = remote[slice.id];
-    if (!server) continue;
+    // Never published on this database, whatever the browser remembers from an earlier one.
+    if (!server) {
+      delete synced[slice.id];
+      continue;
+    }
     const known = synced[slice.id];
     if (known?.revision === server.revision) continue;
     const local = read(slice);
@@ -245,7 +254,12 @@ async function upload(pointer: string, done: Map<string, string>): Promise<strin
   const mime = dataUrl.slice(5, dataUrl.indexOf(";"));
   const format = (prefix && FORMAT_OF_PREFIX[prefix]) || formatOfMime(mime);
   const ext = sniffExtension(format, head, mime);
-  const { url } = await unwrap(saveSharedFileFn({ data: { ext, base64 } }));
+  // Straight to storage, not through a server function: Vercel refuses bodies over 4.5 MB.
+  const file = await (await fetch(dataUrl)).blob();
+  const slot = await unwrap(startSharedUploadFn({ data: { ext, size: file.size } }));
+  const sent = await fetch(slot.uploadUrl, { method: "PUT", body: file });
+  if (!sent.ok) throw new Error(`A file didn't upload (error ${sent.status}). Save again.`);
+  const { url } = await unwrap(finishSharedUploadFn({ data: { token: slot.token } }));
   done.set(pointer, url);
   return url;
 }
@@ -308,8 +322,9 @@ export async function saveChanges() {
       // After a clash, remember the newer version so a second save replaces it on purpose.
       remote = await unwrap(getPublishedFn());
       for (const c of changes)
-        if (remote[c.id] && synced[c.id]) synced[c.id].revision = remote[c.id].revision;
-        else if (remote[c.id]) synced[c.id] = { hash: "", revision: remote[c.id].revision };
+        if (!remote[c.id]) delete synced[c.id];
+        else if (synced[c.id]) synced[c.id].revision = remote[c.id].revision;
+        else synced[c.id] = { hash: "", revision: remote[c.id].revision };
       localStorage.setItem(SYNC_KEY, JSON.stringify(synced));
       throw e;
     }

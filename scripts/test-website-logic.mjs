@@ -41,7 +41,6 @@ import {
   xpToUsdt,
   usdtToXp,
   isValidBinanceUid,
-  defaultWithdrawals,
 } from "@/lib/withdrawal-data";
 import { ethiopianBanks, getBankById } from "@/lib/ethiopian-banks";
 import { readWithdrawals, writeWithdrawals } from "@/lib/withdrawal-store";
@@ -76,11 +75,11 @@ import {
 } from "@/lib/mistake-store";
 
 // 4. Reading Time & Library
+import { RULES } from "@/lib/business-rules";
 import {
   READING_REWARD_HOURS,
   READING_REWARD_ETB,
   READING_REWARD_TARGET_SECONDS,
-  READING_REWARD_XP,
   formatReadingDuration,
   readingProgressPercent,
   readingHoursRemaining,
@@ -89,8 +88,6 @@ import {
   readReadingTime,
   addReadingSeconds,
   penalizeReadingSeconds,
-  canClaimReadingReward,
-  claimReadingReward,
   getReadingSecondsOn,
   readingDayKey,
 } from "@/lib/reading-time-store";
@@ -147,19 +144,18 @@ import {
   readAuth,
   writeAuth,
   signIn,
-  signInWithGoogle,
   signOut,
   updateUser,
   isAuthenticated,
   readRegisteredUsers,
   saveRegisteredUser,
   findRegisteredUser,
-  authenticateUser,
   getRememberedEmail,
   setRememberedEmail,
+  scrubStoredSecrets,
   DEFAULT_REGISTERED_USERS,
 } from "@/lib/auth-store";
-import { DEMO_USER, isAdminUser, isProtectedRoute, defaultSession } from "@/lib/auth-data";
+import { isAdminUser, isProtectedRoute, defaultSession } from "@/lib/auth-data";
 
 // 10. Admin Store & Categories
 import {
@@ -196,13 +192,7 @@ import {
 } from "@/lib/frame-data";
 import { readFrames, unlockFrame, equipFrame } from "@/lib/frame-store";
 
-// 13. Dynamic Profile Synchronization & Leaderboard Engine
-import {
-  getEffectiveLeaderboard,
-  getEffectiveUniversityStudents,
-  getEffectiveUniversityRankings,
-  getUserNationalRank,
-} from "@/lib/leaderboard-store";
+// 13. Dynamic Profile Synchronization (the leaderboard is server-side: test-leaderboard.mjs)
 
 // 14. Study Set Store (AI Study Sets, Active Recall, Overall Progress Recalculation)
 import {
@@ -256,7 +246,7 @@ import {
 } from "@/lib/seo-metadata";
 
 // 18. AI Provider Key Protection
-import { resolveAiCallParams } from "@/lib/ai-call-params.server";
+import { callerBaseUrl, resolveAiCallParams } from "@/lib/ai-call-params.server";
 import { resolveBaseUrl, assertAdminApiConfigWritable } from "@/lib/admin-api-config.server";
 import { activeAdsFor, DEFAULT_ADS } from "@/lib/ad-store";
 import { formatCompact } from "@/lib/utils";
@@ -274,7 +264,6 @@ import {
   readRewardsControl,
   resetRewardsControl,
 } from "@/lib/rewards-control-store";
-import { addRedemption, readRedemptions, removeRedemption } from "@/lib/redemption-store";
 
 // ─── Test Harness ───────────────────────────────────────────────────────────
 
@@ -350,16 +339,16 @@ async function runAllTests() {
   });
 
   test("ETB <-> XP conversion rates and edge cases", () => {
-    assert.equal(XP_PER_ETB, 8, "Conversion rate must be 8 XP = 1 ETB");
-    assert.equal(etbToXp(50), 400);
-    assert.equal(etbToXp(100), 800);
-    assert.equal(etbToXp(250), 2000);
+    assert.equal(XP_PER_ETB, 10, "Conversion rate must be 10 XP = 1 ETB");
+    assert.equal(etbToXp(50), 500);
+    assert.equal(etbToXp(100), 1000);
+    assert.equal(etbToXp(250), 2500);
 
     // Rounding down fractional ETB
-    assert.equal(xpToEtb(400), 50);
-    assert.equal(xpToEtb(407), 50, "xpToEtb must floor fractional amounts");
-    assert.equal(xpToEtb(799), 99);
-    assert.equal(xpToEtb(800), 100);
+    assert.equal(xpToEtb(500), 50);
+    assert.equal(xpToEtb(509), 50, "xpToEtb must floor fractional amounts");
+    assert.equal(xpToEtb(999), 99);
+    assert.equal(xpToEtb(1000), 100);
 
     // Min / Max limits
     assert.equal(MIN_WITHDRAWAL_ETB, 50, "Min withdrawal is 50 ETB");
@@ -368,15 +357,15 @@ async function runAllTests() {
 
   test("USDT <-> XP conversion rates and Binance UID validation", () => {
     assert.equal(ETB_PER_USDT, 135, "1 USDT is valued at 135 ETB equivalent");
-    assert.equal(XP_PER_USDT, 1080, "1 USDT must convert to 1080 XP (8 * 135)");
+    assert.equal(XP_PER_USDT, 1350, "1 USDT must convert to 1350 XP (10 * 135)");
 
-    assert.equal(usdtToXp(3), 3240);
-    assert.equal(usdtToXp(5), 5400);
-    assert.equal(usdtToXp(10), 10800);
+    assert.equal(usdtToXp(3), 4050);
+    assert.equal(usdtToXp(5), 6750);
+    assert.equal(usdtToXp(10), 13500);
 
-    assert.equal(xpToUsdt(3240), 3.0);
-    assert.equal(xpToUsdt(5400), 5.0);
-    assert.equal(xpToUsdt(10850), 10.04, "xpToUsdt truncates to 2 decimal places");
+    assert.equal(xpToUsdt(4050), 3.0);
+    assert.equal(xpToUsdt(6750), 5.0);
+    assert.equal(xpToUsdt(13560), 10.04, "xpToUsdt truncates to 2 decimal places");
 
     // Limits
     assert.equal(MIN_WITHDRAWAL_USDT, 3);
@@ -398,28 +387,23 @@ async function runAllTests() {
   // ─── Suite 2: Mock Exam Engine & Scoring ──────────────────────────────────
   suite("Mock Exam Engine & Scoring Calculations");
 
-  test("calculateExamXp: scoring formula and first-completion bonus", () => {
-    // Formula: Math.round(score / 10) * 5 + (firstCompletion && score >= 60 ? 25 : 0)
-
-    // First completion with passing score >= 60%
-    assert.equal(calculateExamXp(100, true), 75, "100% first completion = 50 + 25 = 75 XP");
+  test("calculateExamXp: only the first pass of a chapter is worth XP", () => {
+    // 5 XP per 10% of the score, plus a one-time 25 XP bonus, for a first pass at 60% or more.
+    assert.equal(calculateExamXp(100, true), 75, "100% first pass = 50 + 25 = 75 XP");
     assert.equal(calculateExamXp(95, true), 75, "95% rounds to 10 * 5 + 25 = 75 XP");
     assert.equal(calculateExamXp(94, true), 70, "94% rounds to 9 * 5 + 25 = 70 XP");
     assert.equal(calculateExamXp(80, true), 65, "80% = 40 + 25 = 65 XP");
-    assert.equal(calculateExamXp(60, true), 55, "60% exact passing threshold = 30 + 25 = 55 XP");
+    assert.equal(calculateExamXp(60, true), 55, "60% is the pass mark: 30 + 25 = 55 XP");
 
-    // Below passing threshold (< 60%): NO first-completion bonus
-    assert.equal(calculateExamXp(59, true), 30, "59% first completion = 30 base + 0 bonus");
-    assert.equal(calculateExamXp(50, true), 25, "50% first completion = 25 base + 0 bonus");
-    assert.equal(calculateExamXp(40, true), 20, "40% first completion = 20 base + 0 bonus");
-    assert.equal(calculateExamXp(0, true), 0, "0% first completion = 0 base + 0 bonus");
+    // A fail pays nothing.
+    assert.equal(calculateExamXp(59, true), 0);
+    assert.equal(calculateExamXp(40, true), 0);
+    assert.equal(calculateExamXp(0, true), 0);
 
-    // Retakes (firstCompletion = false): NEVER award the 25 XP bonus
-    assert.equal(calculateExamXp(100, false), 50, "100% retake = 50 XP (no bonus)");
-    assert.equal(calculateExamXp(80, false), 40, "80% retake = 40 XP (no bonus)");
-    assert.equal(calculateExamXp(60, false), 30, "60% retake = 30 XP (no bonus)");
-    assert.equal(calculateExamXp(40, false), 20, "40% retake = 20 XP (no bonus)");
-    assert.equal(calculateExamXp(0, false), 0, "0% retake = 0 XP");
+    // A chapter pays once: retakes pay nothing.
+    assert.equal(calculateExamXp(100, false), 0);
+    assert.equal(calculateExamXp(80, false), 0);
+    assert.equal(calculateExamXp(0, false), 0);
   });
 
   // The exams draw on each chapter's hand-written bank (src/lib/exam-banks), loaded on demand.
@@ -660,7 +644,11 @@ async function runAllTests() {
   test("Reading progress percent and hours remaining", () => {
     assert.equal(READING_REWARD_TARGET_SECONDS, 36000, "10 hours target is 36,000 seconds");
     assert.equal(READING_REWARD_ETB, 100, "100 ETB reward");
-    assert.equal(READING_REWARD_XP, 800, "800 XP reward (100 * 8)");
+    assert.equal(
+      (READING_REWARD_TARGET_SECONDS / 60 / RULES.readingBlockMinutes) * RULES.readingXpPerBlock,
+      READING_REWARD_ETB * RULES.xpPerEtb,
+      "the 10-hour target pays what the shared rules say it pays",
+    );
 
     assert.equal(readingProgressPercent(0), 0);
     assert.equal(readingProgressPercent(9000), 25);
@@ -732,9 +720,6 @@ async function runAllTests() {
     penalizeReadingSeconds(userId, 100000);
     record = readReadingTime(userId);
     assert.equal(record.totalSeconds, 0, "Penalized reading seconds must floor at 0");
-
-    // Eligibility check
-    assert.equal(canClaimReadingReward(userId), false, "Cannot claim reward at 0 seconds");
   });
 
   // ─── Suite 5: Redemptions, Ethiopian Banking & Withdrawals ────────────────
@@ -1082,16 +1067,22 @@ async function runAllTests() {
     assert.deepEqual(readAuth(), defaultSession);
     assert.equal(isAuthenticated(), false);
 
-    // Sign in with demo user
-    signIn(DEMO_USER);
+    // Sign in (the browser keeps only a display copy of the server account)
+    signIn({
+      id: "STU-8842",
+      name: "Abebe Balcha",
+      email: "abebe@example.test",
+      university: "Addis Ababa University",
+      xp: 1240,
+    });
     assert.equal(isAuthenticated(), true);
     assert.equal(readAuth().user?.name, "Abebe Balcha");
-    assert.equal(readAuth().user?.xp, 1240);
+    assert.equal(readAuth().user?.xp, 0, "XP is never kept in the browser");
 
-    // Partial update user profile (e.g. earned XP or changed university)
+    // Partial update user profile (e.g. changed university, or a forged XP)
     updateUser({ xp: 1340, university: "Bahir Dar University" });
     const updated = readAuth();
-    assert.equal(updated.user?.xp, 1340);
+    assert.equal(updated.user?.xp, 0, "a browser write cannot set XP");
     assert.equal(updated.user?.university, "Bahir Dar University");
     assert.equal(updated.user?.name, "Abebe Balcha", "Preserves other user fields");
 
@@ -1132,8 +1123,6 @@ async function runAllTests() {
       role: "admin",
     };
     assert.equal(isAdminUser(explicitAdmin), true, "User with role admin is admin");
-
-    assert.equal(isAdminUser(DEMO_USER), true, "Demo user STU-8842 is admin");
   });
 
   test("Protected route matcher (isProtectedRoute)", () => {
@@ -1158,87 +1147,34 @@ async function runAllTests() {
     assert.equal(isProtectedRoute("/privacy"), false);
   });
 
-  test("Enhanced Login Logic: registered accounts, authentication, remember-me, and password verification", () => {
+  // Sign-in, passwords and XP live on the server now (scripts/test-money.mjs, test-platform-auth).
+  test("The browser keeps no passwords or XP; remember-me stores only the email", () => {
     storage.clear();
 
-    // 1. Pre-seeded registered users exist
-    const initialUsers = readRegisteredUsers();
-    assert.ok(initialUsers.length >= 3, "At least 3 initial registered users exist");
-    assert.ok(findRegisteredUser("aplusethiopia1@gmail.com"), "Demo user is registered");
-    assert.ok(findRegisteredUser("admin@study2earn.et"), "Admin user is registered");
+    // No accounts are built into the app any more.
+    assert.deepEqual(DEFAULT_REGISTERED_USERS, []);
+    assert.deepEqual(readRegisteredUsers(), []);
 
-    // 2. Authenticate existing demo user
-    const demoAuth = authenticateUser("aplusethiopia1@gmail.com", "demo123");
-    assert.equal(demoAuth.success, true);
-    assert.equal(demoAuth.user?.name, "Abebe Balcha");
+    // Records written by older versions are cleaned when read, and rewritten on load.
+    storage.set(
+      "study2earn-registered-users",
+      JSON.stringify([
+        { id: "STU-1", name: "Old", email: "old@example.test", passwordHash: "x", xp: 999999 },
+      ]),
+    );
+    const old = findRegisteredUser("old@example.test");
+    assert.equal(old?.passwordHash, undefined);
+    assert.equal(old?.xp, 0);
+    scrubStoredSecrets();
+    const stored = storage.get("study2earn-registered-users");
+    assert.ok(!stored.includes("passwordHash") && !stored.includes("999999"));
 
-    // 3. Authenticate with alias
-    const aliasAuth = authenticateUser("demo@study2earn.et", "demo123");
-    assert.equal(aliasAuth.success, true);
-    assert.equal(aliasAuth.user?.id, "STU-8842");
-
-    // 4. Authenticate campus scholar
-    const scholarAuth = authenticateUser("selamawit@aau.edu.et", "student123");
-    assert.equal(scholarAuth.success, true);
-    assert.equal(scholarAuth.user?.xp, 4820);
-
-    // 5. Wrong password rejected
-    const failedAuth = authenticateUser("selamawit@aau.edu.et", "wrongpassword123");
-    assert.equal(failedAuth.success, false);
-    // One message for a wrong email or password, so the form does not reveal which accounts exist.
-    assert.equal(failedAuth.error, "Email or password is incorrect.");
-
-    // 6. Validation bounds: short password or empty email
-    assert.equal(authenticateUser("", "pass123").success, false);
-    assert.equal(authenticateUser("user@example.com", "123").success, false);
-
-    // 7. Auto-provisioning new scholar on valid signup credentials
-    const newStudent = authenticateUser("kassahun.bekele@aau.edu.et", "securepass123");
-    assert.equal(newStudent.success, true);
-    assert.equal(newStudent.isNewAccount, true);
-    assert.equal(newStudent.user?.email, "kassahun.bekele@aau.edu.et");
-    assert.equal(newStudent.user?.xp, 50);
-
-    // 8. Remember-me storage
+    // Remember-me storage
     assert.equal(getRememberedEmail(), "");
     setRememberedEmail("kassahun.bekele@aau.edu.et");
     assert.equal(getRememberedEmail(), "kassahun.bekele@aau.edu.et");
     setRememberedEmail("");
     assert.equal(getRememberedEmail(), "");
-  });
-
-  test("Google Sign-In: OAuth profile handling, existing student match, new student creation, and session persistence", () => {
-    storage.clear();
-
-    // 1. Google sign-in with existing user (e.g. Abebe Balcha aplusethiopia1@gmail.com)
-    const existingRes = signInWithGoogle({
-      name: "Abebe Balcha",
-      email: "aplusethiopia1@gmail.com",
-      googleId: "google-uid-12345",
-      avatarUrl: "https://lh3.googleusercontent.com/a/sample-photo",
-    });
-    assert.equal(existingRes.isNewAccount, false);
-    assert.equal(existingRes.user.email, "aplusethiopia1@gmail.com");
-    assert.equal(existingRes.user.authProvider, "google");
-    assert.equal(existingRes.user.googleId, "google-uid-12345");
-    assert.equal(existingRes.user.xp, 1240, "Preserves existing student XP");
-    assert.equal(isAuthenticated(), true);
-
-    // 2. Google sign-in with a brand new student account
-    const newRes = signInWithGoogle({
-      name: "Marta Haile",
-      email: "marta.haile@gmail.com",
-      university: "Hawassa University",
-      googleId: "google-uid-99999",
-    });
-    assert.equal(newRes.isNewAccount, true);
-    assert.equal(newRes.user.name, "Marta Haile");
-    assert.equal(newRes.user.email, "marta.haile@gmail.com");
-    assert.equal(newRes.user.university, "Hawassa University");
-    assert.equal(newRes.user.xp, 50, "Credits +50 XP welcome bonus to new Google student");
-    assert.equal(newRes.user.authProvider, "google");
-    assert.ok(newRes.user.id.startsWith("STU-G"));
-    assert.equal(readAuth().user?.email, "marta.haile@gmail.com");
   });
 
   // ─── Suite 11: Admin Store & Book Category Management ─────────────────────
@@ -1468,95 +1404,7 @@ async function runAllTests() {
   });
 
   // ─── Suite 14: Dynamic Profile Synchronization & Leaderboard Propagation ─
-  suite("Dynamic Profile Synchronization & Leaderboard Propagation");
-
-  test("14.1 User profile updates propagate seamlessly into weekly, monthly, and yearly leaderboards", () => {
-    const studentUser = {
-      id: "STU-8842",
-      name: "Solomon Tadesse",
-      email: "solomon@aau.edu.et",
-      university: "Addis Ababa Science & Technology University",
-      department: "Software Engineering",
-      role: "student",
-      xp: 3200,
-      avatarUrl: "local:img-profile-test-1",
-    };
-
-    // Weekly board check
-    const weekly = getEffectiveLeaderboard("weekly", studentUser, 3200);
-    const myWeekly = weekly.find((s) => s.isYou);
-    assert.ok(myWeekly, "Weekly leaderboard must contain the user with isYou: true");
-    assert.equal(myWeekly.name, "Solomon Tadesse");
-    assert.equal(myWeekly.uni, "Addis Ababa Science & Technology University");
-    assert.equal(myWeekly.department, "Software Engineering");
-    assert.equal(myWeekly.avatarUrl, "local:img-profile-test-1");
-    assert.equal(myWeekly.rank, 7, "User with 3200 XP should be rank 7 (between 3310 and 3120 XP)");
-
-    // Test climbing to #1 with 5000 XP
-    const topBoard = getEffectiveLeaderboard("weekly", studentUser, 5000);
-    const topUser = topBoard.find((s) => s.isYou);
-    assert.equal(topUser.rank, 1, "User with 5000 XP should dynamically climb to rank 1");
-
-    // Monthly board check
-    const monthly = getEffectiveLeaderboard("monthly", studentUser, 3200);
-    const myMonthly = monthly.find((s) => s.isYou);
-    assert.ok(myMonthly, "Monthly leaderboard must contain the user with isYou: true");
-    assert.equal(myMonthly.name, "Solomon Tadesse");
-    assert.equal(myMonthly.uni, "Addis Ababa Science & Technology University");
-    assert.equal(myMonthly.department, "Software Engineering");
-
-    // Yearly board check
-    const yearly = getEffectiveLeaderboard("yearly", studentUser, 3200);
-    const myYearly = yearly.find((s) => s.isYou);
-    assert.ok(myYearly, "Yearly leaderboard must contain the user with isYou: true");
-    assert.equal(myYearly.name, "Solomon Tadesse");
-  });
-
-  test("14.2 University drill-down dynamically reallocates student when university affiliation changes", () => {
-    const updatedUser = {
-      id: "STU-8842",
-      name: "Bethlehem Haile",
-      email: "bethlehem@astu.edu.et",
-      university: "Adama Science and Technology University",
-      department: "Biomedical Engineering",
-      role: "student",
-      xp: 4100,
-      avatarUrl: "local:img-profile-test-2",
-    };
-
-    // User is now under ASTU
-    const astuStudents = getEffectiveUniversityStudents(
-      "Adama Science and Technology University",
-      updatedUser,
-      4100,
-    );
-    const myAstu = astuStudents.find((s) => s.isYou);
-    assert.ok(myAstu, "Student must be present under ASTU drilldown");
-    assert.equal(myAstu.name, "Bethlehem Haile");
-    assert.equal(myAstu.department, "Biomedical Engineering");
-    assert.equal(myAstu.avatarUrl, "local:img-profile-test-2");
-    assert.equal(myAstu.rank, 1, "With 4100 XP, student should be #1 at ASTU");
-
-    // User must NOT remain under old university (AAU)
-    const aauStudents = getEffectiveUniversityStudents("Addis Ababa University", updatedUser, 4100);
-    const oldEntry = aauStudents.find(
-      (s) => s.name === "Bethlehem Haile" || s.id === updatedUser.id,
-    );
-    assert.equal(oldEntry, undefined, "Student must no longer appear under old university list");
-  });
-
-  test("14.3 getUserNationalRank reflects dynamic student rank across the platform", () => {
-    const userHighXp = {
-      id: "STU-8842",
-      name: "Winner Student",
-      university: "Hawassa University",
-      xp: 9999,
-    };
-    const rankInfo = getUserNationalRank(userHighXp, 9999, "weekly");
-    assert.equal(rankInfo.rank, 1, "9999 XP student must hold rank 1 nationally");
-    assert.ok(rankInfo.entry, "rankInfo.entry must be defined");
-    assert.equal(rankInfo.entry.name, "Winner Student");
-  });
+  suite("Dynamic Profile Synchronization");
 
   test("14.4 updateUser persists to auth store, broadcasts profile-updated, and syncs to admin store", () => {
     storage.clear();
@@ -1812,7 +1660,7 @@ async function runAllTests() {
     assert.equal(descMeta?.content, "Practice physics chapter exams and earn cash.");
 
     const ogUrl = head.meta.find((m) => m.property === "og:url");
-    assert.equal(ogUrl?.content, "https://study2earn.et/exams/general-physics");
+    assert.equal(ogUrl?.content, `${SITE_URL}/exams/general-physics`);
     const twitterCard = head.meta.find((m) => m.name === "twitter:card");
     assert.equal(twitterCard?.content, "summary_large_image");
 
@@ -1820,7 +1668,14 @@ async function runAllTests() {
     assert.equal(geoRegion?.content, "ET");
 
     const canonicalLink = head.links.find((l) => l.rel === "canonical");
-    assert.equal(canonicalLink?.href, "https://study2earn.et/exams/general-physics");
+    assert.equal(canonicalLink?.href, `${SITE_URL}/exams/general-physics`);
+  });
+
+  test("16.4b The root head adds no canonical or alternate link to every page", () => {
+    // Root links are added to every route, so they would contradict the canonical each page sets
+    // for itself. The harness can't load JSX, so this reads the source.
+    const root = fs.readFileSync(path.resolve(process.cwd(), "src/routes/__root.tsx"), "utf8");
+    assert.ok(!/rel:\s*"(canonical|alternate)"/.test(root), "page-level links belong to pages");
   });
 
   test("16.5 Schema.org JSON-LD builders return valid structured data", () => {
@@ -1877,7 +1732,7 @@ async function runAllTests() {
     assert.equal(breadcrumb["@type"], "BreadcrumbList");
     assert.equal(breadcrumb.itemListElement.length, 3);
     assert.equal(breadcrumb.itemListElement[2].name, "Physics");
-    assert.equal(breadcrumb.itemListElement[2].item, "https://study2earn.et/exams/general-physics");
+    assert.equal(breadcrumb.itemListElement[2].item, `${SITE_URL}/exams/general-physics`);
   });
 
   // ─── SUITE 17: Multi-Criteria Certificate Requirements & Evaluation ─────────
@@ -2161,6 +2016,34 @@ async function runAllTests() {
     assert.equal(params.baseUrl, "http://localhost:11434/v1");
   });
 
+  test("18.2b On the live site, a caller's own endpoint must be a public https address", () => {
+    const live = { PROD: true };
+    const call = (baseUrl) => callerBaseUrl({ apiKey: "sk-caller-own-key", baseUrl }, live);
+    for (const url of [
+      "http://api.openai.com/v1",
+      "https://localhost/v1",
+      "https://localhost./v1",
+      "https://127.0.0.1/v1",
+      "https://2130706433/v1",
+      "https://10.0.0.5/v1",
+      "https://172.16.3.4/v1",
+      "https://192.168.1.10/v1",
+      "https://100.64.0.1/v1",
+      "https://169.254.169.254/latest",
+      "https://0.0.0.0/v1",
+      "https://[::1]/v1",
+      "https://db.internal/v1",
+      "https://intranet/v1",
+      "not a url",
+    ]) {
+      assert.throws(() => call(url), /public https/, url);
+    }
+    assert.equal(call("https://openrouter.ai/api/v1"), "https://openrouter.ai/api/v1");
+    assert.equal(call("https://172.217.0.1/v1"), "https://172.217.0.1/v1");
+    // Without their own key the caller's address is ignored anyway, so it is not an error.
+    assert.equal(callerBaseUrl({ baseUrl: "http://localhost:11434/v1" }, live), undefined);
+  });
+
   test("18.3 A production build refuses to overwrite the server's AI keys; the dev server may", () => {
     assert.throws(() => assertAdminApiConfigWritable({ PROD: true }), /environment variables/);
     assert.doesNotThrow(() => assertAdminApiConfigWritable({ PROD: false }));
@@ -2187,94 +2070,16 @@ async function runAllTests() {
   // ─── Suite 19: Dashboard data honesty ──────────────────────────────────────
   suite("Dashboard Data Honesty (rank, payouts, ad slots)");
 
-  test("19.1 A new student is ranked on their own XP and never takes over another student's row", () => {
-    const newbie = {
-      id: "STU-NEW001",
-      name: "Hana Mekonnen",
-      university: "Jimma University",
-      xp: 50,
-    };
-    for (const period of ["weekly", "monthly", "yearly"]) {
-      const seeded = getEffectiveLeaderboard(period, null).map((s) => s.name);
-      const board = getEffectiveLeaderboard(period, newbie, 50);
-      const mine = board.filter((s) => s.isYou);
-      assert.equal(mine.length, 1, `${period}: exactly one row is marked as you`);
-      assert.equal(mine[0].xp, 50, `${period}: your row shows your real XP`);
-      assert.equal(mine[0].rank, board.length, `${period}: 50 XP ranks last`);
-      assert.equal(board.length, seeded.length + 1, `${period}: your row is added, not swapped in`);
-      for (const name of seeded) {
-        assert.ok(
-          board.some((s) => s.name === name && !s.isYou),
-          `${period}: ${name} keeps their row`,
-        );
-      }
-    }
-    const rank = getUserNationalRank(newbie, 50, "weekly");
-    assert.equal(
-      rank.rank,
-      rank.total,
-      "the dashboard's national rank for 50 XP is last, not a borrowed #10",
-    );
-  });
-
-  test("19.2 A registered student who is already on the board appears once", () => {
-    const selam = {
-      id: "STU-8841",
-      name: "Selamawit Tadesse",
-      university: "Addis Ababa University",
-      xp: 4820,
-    };
-    const board = getEffectiveLeaderboard("weekly", selam, 4820);
-    assert.equal(board.filter((s) => s.name === "Selamawit Tadesse").length, 1, "no duplicate row");
-    const me = board.find((s) => s.isYou);
-    assert.equal(me?.rank, 1, "4,820 XP is first on the weekly board");
-  });
-
-  test("19.3 Students who aren't on a board get no invented study hours or XP", () => {
-    const zero = {
-      id: "STU-ZERO01",
-      name: "Zero Xp",
-      university: "Jimma University",
-      department: "Law",
-      xp: 0,
-    };
-    for (const period of ["weekly", "monthly", "yearly"]) {
-      const me = getEffectiveLeaderboard(period, zero, 0).find((s) => s.isYou);
-      assert.equal(me.xp, 0, `${period}: 0 XP stays 0 XP`);
-      assert.notEqual(me.hours, "22h 14m", `${period}: no borrowed study time`);
-    }
-    const uni = getEffectiveUniversityStudents("Jimma University", zero, 0).find((s) => s.isYou);
-    assert.equal(uni.xp, 0, "university board: 0 XP stays 0 XP");
-    assert.notEqual(uni.hours, "22h 14m", "university board: no borrowed study time");
-  });
-
-  test("19.4 Seeded payout requests belong to the student named on them", () => {
-    const registered = new Map(DEFAULT_REGISTERED_USERS.map((u) => [u.id, u]));
-    for (const w of defaultWithdrawals) {
-      const owner = registered.get(w.userId);
-      if (!owner) continue;
-      assert.equal(
-        w.userName,
-        owner.name,
-        `${w.id} is filed under ${w.userId}, who is ${owner.name}`,
-      );
-      const pendingXp = defaultWithdrawals
-        .filter((x) => x.userId === owner.id && x.status === "pending")
-        .reduce((sum, x) => sum + x.xpDeducted, 0);
-      assert.ok(
-        pendingXp <= owner.xp,
-        `${owner.name}'s seeded pending payouts can't exceed their ${owner.xp} XP`,
-      );
-    }
-  });
-
   test("19.5 An embed ad with no ad code is never served to students (nothing to show)", () => {
     const served = activeAdsFor("dashboard", DEFAULT_ADS);
     assert.ok(
       served.every((a) => a.format !== "google" || (a.adCode ?? "").trim().length > 0),
       "an empty Google slot would show admin-only placeholder text and count a fake impression",
     );
-    assert.ok(served.length > 0, "the dashboard still has a real sponsor to show");
+    assert.ok(
+      DEFAULT_ADS.every((a) => a.format === "google"),
+      "no offer is shipped in a real company's name",
+    );
     const withCode = {
       ...DEFAULT_ADS.find((a) => a.format === "google"),
       adCode: "<ins class='adsbygoogle'></ins>",
@@ -2344,11 +2149,11 @@ async function runAllTests() {
     assert.deepEqual(calcStreak([], now), { current: 0, activeToday: false });
   });
 
-  test("20.5 Cash-out readiness uses the real minimum (50 ETB = 400 XP)", () => {
+  test("20.5 Cash-out readiness uses the real minimum (50 ETB = 500 XP)", () => {
     assert.deepEqual(cashoutReadiness(1445), {
-      balanceEtb: 180,
+      balanceEtb: 144,
       minEtb: 50,
-      minXp: 400,
+      minXp: 500,
       ready: true,
       pct: 100,
       shortfallXp: 0,
@@ -2356,9 +2161,9 @@ async function runAllTests() {
     });
     const low = cashoutReadiness(50);
     assert.equal(low.ready, false);
-    assert.equal(low.shortfallXp, 350);
-    assert.equal(low.shortfallEtb, 44);
-    assert.equal(low.pct, 13);
+    assert.equal(low.shortfallXp, 450);
+    assert.equal(low.shortfallEtb, 45);
+    assert.equal(low.pct, 10);
     assert.equal(cashoutReadiness(0).pct, 0);
   });
 
@@ -2396,32 +2201,30 @@ async function runAllTests() {
   });
 
   test("20.8 Rank summary gives your real place and the XP needed to pass the next student", () => {
-    const newbie = {
-      id: "STU-NEW001",
-      name: "Hana Mekonnen",
-      university: "Jimma University",
+    const row = (rank, name, xp, isYou = false) => ({
+      id: `STU-${rank}`,
+      rank,
+      name,
+      uni: "Jimma University",
+      hours: "0m",
+      xp,
+      isYou,
+    });
+    const s = rankSummary([
+      row(1, "Top Student", 900),
+      row(2, "Abebe Balcha", 300),
+      row(3, "Hana Mekonnen", 50, true),
+    ]);
+    assert.deepEqual(s, {
+      rank: 3,
+      total: 3,
       xp: 50,
-    };
-    const board = getEffectiveLeaderboard("weekly", newbie, 50);
-    const s = rankSummary(board);
-    assert.equal(s.rank, board.length);
-    assert.equal(s.total, board.length);
-    assert.equal(s.xp, 50);
-    assert.deepEqual(s.next, { name: "Abebe Balcha", xpToPass: 2591 });
-    const top = {
-      id: "STU-TOP001",
-      name: "Ruth Gebremedhin",
-      university: "Mekelle University",
-      xp: 9800,
-    };
-    const topSummary = rankSummary(getEffectiveLeaderboard("weekly", top, 9800));
-    assert.equal(topSummary.rank, 1);
-    assert.equal(topSummary.next, null, "nobody to pass at #1");
-    assert.equal(
-      rankSummary(getEffectiveLeaderboard("weekly", null)),
-      null,
-      "no row is marked as you",
-    );
+      next: { name: "Abebe Balcha", xpToPass: 251 },
+    });
+    const top = rankSummary([row(1, "Ruth Gebremedhin", 9800, true), row(2, "Abebe Balcha", 300)]);
+    assert.equal(top.rank, 1);
+    assert.equal(top.next, null, "nobody to pass at #1");
+    assert.equal(rankSummary([row(1, "Top Student", 900)]), null, "no row is marked as you");
   });
 
   test("20.9 Names of other students are shortened, and the greeting follows local time", () => {
@@ -2451,7 +2254,7 @@ async function runAllTests() {
     storage.clear();
     const initial = readRewardsControl();
     assert.equal(initial.hubEnabled, true);
-    assert.equal(initial.xpPerEtb, 8);
+    assert.equal(initial.xpPerEtb, 10);
     assert.equal(initial.badges.length, DEFAULT_REWARDS_BADGES.length);
 
     patchRewardsControl({
@@ -2496,44 +2299,12 @@ async function runAllTests() {
     assert.equal(calcReadingRewardXp(custom), 750);
   });
 
-  test("21.3 Reading milestone claim respects admin rewards-control overrides", () => {
-    storage.clear();
-    const userId = "STU-READ-CTRL";
-    signIn({
-      id: userId,
-      name: "Admin Controlled Reader",
-      email: "reader@example.com",
-      university: "Addis Ababa University",
-      xp: 100,
-    });
-    addReadingSeconds(userId, 3600); // 1 hour
-    assert.equal(canClaimReadingReward(userId), false, "Default 10h target not reached yet");
-
-    patchRewardsControl({ readingRewardHours: 1, readingRewardEtb: 40, xpPerEtb: 10 });
-    assert.equal(canClaimReadingReward(userId), true, "Custom 1h target unlocks claim");
-
-    const res = claimReadingReward(userId);
-    assert.equal(res.ok, true);
-    assert.equal(res.etb, 40);
-    assert.equal(res.xp, 400);
-    assert.equal(readAuth().user?.xp, 500);
-    resetRewardsControl();
-  });
-
-  test("21.4 Admin default settings include all 16 banks and removeRedemption works", () => {
+  // Reading XP and redemptions are paid and recorded by the server (scripts/test-money.mjs).
+  test("21.3 Admin default settings include all 16 banks", () => {
     storage.clear();
     const defaults = buildDefaultAdminData();
     assert.equal(defaults.settings.enabledBanks.includes("telebirr"), true);
     assert.equal(defaults.settings.enabledBanks.length, ethiopianBanks.length);
-
-    const a = addRedemption({ title: "Emerald Glow", xp: 500, tag: "Theme" }, "STU-1");
-    const b = addRedemption({ title: "1-Week Ad-Free", xp: 300, tag: "AdFree" }, "STU-2");
-    assert.equal(readRedemptions().length, 2);
-
-    removeRedemption(a.id);
-    const remaining = readRedemptions();
-    assert.equal(remaining.length, 1);
-    assert.equal(remaining[0].id, b.id);
   });
 
   // ── Suite 22: Unified Blog & Past Exam Query Helpers ─────────────────────────

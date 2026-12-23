@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import {
   Check,
   Copy,
@@ -17,16 +17,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
-import { useReferral } from "@/hooks/use-referral";
+import { useReferral, useReferralBoard } from "@/hooks/use-referral";
 import { useReferralTiers } from "@/hooks/use-referral-tiers";
-import { useAuth } from "@/hooks/use-auth";
-import { useReferralControl, useReferralLedger } from "@/hooks/use-referral-control";
+import { useReferralControl } from "@/hooks/use-referral-control";
 import { type ReferralRecord } from "@/lib/referral-data";
-import {
-  canUserRefer,
-  computeReferralLeaderboard,
-  type ReferralPeriod,
-} from "@/lib/referral-control-store";
+import type { ReferralPeriod } from "@/lib/referral-control-store";
 import { cn } from "@/lib/utils";
 
 const statusStyles: Record<ReferralRecord["status"], string> = {
@@ -46,23 +41,20 @@ export function ReferralPanel() {
     referrals,
     code,
     referralLink,
+    canRefer,
     completed,
     signedUp,
-    pending,
     totalReferralXp,
     nextTier,
     progressToNext,
     copyToClipboard,
   } = useReferral();
   const { tiers: referralTiers } = useReferralTiers();
-  const { user } = useAuth();
   const control = useReferralControl();
-  const ledger = useReferralLedger();
-  const canRefer = canUserRefer(user?.id ?? "", control);
   const REFERRAL_FRIEND_BONUS = control.friendBonusXp;
   const [period, setPeriod] = useState<ReferralPeriod>("all");
-  const board = useMemo(() => computeReferralLeaderboard(ledger, period), [ledger, period]);
-  const myRow = board.find((r) => r.userId === user?.id);
+  const board = useReferralBoard(period);
+  const myRow = board.find((r) => r.mine);
 
   const copyCode = async () => {
     await copyToClipboard(code);
@@ -308,9 +300,7 @@ export function ReferralPanel() {
                   key={row.userId}
                   className={cn(
                     "flex items-center gap-3 rounded-lg border p-3",
-                    row.userId === user?.id
-                      ? "border-brand-gold/50 bg-brand-gold/10"
-                      : "border-slate-100",
+                    row.mine ? "border-brand-gold/50 bg-brand-gold/10" : "border-slate-100",
                   )}
                 >
                   <span
@@ -329,7 +319,7 @@ export function ReferralPanel() {
                   </span>
                   <p className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-900">
                     {row.name}
-                    {row.userId === user?.id && (
+                    {row.mine && (
                       <span className="ml-2 text-[10px] font-bold uppercase text-brand-gold">
                         You
                       </span>
@@ -341,7 +331,7 @@ export function ReferralPanel() {
                 </div>
               ))
             )}
-            {user && !myRow && board.length > 0 && (
+            {!myRow && board.length > 0 && (
               <p className="pt-1 text-center text-xs text-slate-400">
                 You have no referrals in this period yet.
               </p>
@@ -354,11 +344,7 @@ export function ReferralPanel() {
         {/* Referral history */}
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           <h3 className="text-sm font-semibold text-slate-900">Your referrals</h3>
-          <p className="mt-1 text-sm text-slate-500">
-            {pending > 0
-              ? `${pending} invite${pending !== 1 ? "s" : ""} still pending signup`
-              : "Track friends you've invited"}
-          </p>
+          <p className="mt-1 text-sm text-slate-500">Track friends you&apos;ve invited</p>
           <div className="mt-5 space-y-3">
             {referrals.length === 0 ? (
               <p className="py-8 text-center text-sm text-slate-400">

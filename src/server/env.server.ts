@@ -22,17 +22,27 @@ export function dataDir(): string {
 }
 
 /**
+ * The Vercel–Supabase integration names the connection string POSTGRES_URL. Only the deployed
+ * site takes that name: pulled into a local .env, it must not point a development server at the
+ * live database.
+ */
+export function databaseUrl(): string | undefined {
+  return env("DATABASE_URL") ?? (isProd() ? env("POSTGRES_URL") : undefined);
+}
+
+/**
  * Secret used to hash IPs for privacy-preserving rate limiting/analytics. Production should set
- * APP_SECRET; otherwise it is derived from DATABASE_URL, and in development a random value is
+ * APP_SECRET; otherwise it is derived from the database URL, and in development a random value is
  * kept in .data/ so hashes stay stable across restarts.
  */
 export function appSecret(): string {
   const explicit = env("APP_SECRET");
   if (explicit) return explicit;
-  const dbUrl = env("DATABASE_URL");
+  const dbUrl = databaseUrl();
   if (dbUrl) return createHash("sha256").update(`s2e-secret:${dbUrl}`).digest("hex");
-  const file = join(dataDir(), "app-secret");
   try {
+    // Inside the try: creating .data is what fails first on a read-only disk.
+    const file = join(dataDir(), "app-secret");
     if (existsSync(file)) return readFileSync(file, "utf8").trim();
     const secret = randomBytes(32).toString("hex");
     writeFileSync(file, secret, { mode: 0o600 });
@@ -52,11 +62,14 @@ export function hashValue(value: string, len = 24): string {
 export function siteUrl(request?: Request): string {
   const configured = env("SITE_URL") ?? env("VITE_SITE_URL");
   if (configured) return configured.replace(/\/+$/, "");
+  // Set by Vercel itself, without a scheme.
+  const vercel = env("VERCEL_PROJECT_PRODUCTION_URL");
+  if (vercel) return `https://${vercel}`;
   if (request) {
     const u = new URL(request.url);
     const proto = request.headers.get("x-forwarded-proto") ?? u.protocol.replace(":", "");
     const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? u.host;
     return `${proto}://${host}`;
   }
-  return "https://study2earn.et";
+  return "https://study2earn.vercel.app";
 }

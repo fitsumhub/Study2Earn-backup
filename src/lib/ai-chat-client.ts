@@ -2,6 +2,7 @@
  * Browser side of the streamed tutor chat: POST /api/ai-chat and hand the text to the page as it is
  * generated. Safe to import anywhere in the client — no keys, no server code.
  */
+import { reportSessionExpired } from "@/lib/platform/session-expiry";
 
 export interface ChatRequestBody {
   messages: Array<{ role: "user" | "assistant"; content: string }>;
@@ -63,6 +64,7 @@ export async function streamTutorChat(
     if (opts.signal?.aborted) throw err;
     throw new ChatStreamUnavailableError(err instanceof Error ? err.message : "network error");
   }
+  if (res.status === 401) reportSessionExpired();
   if (!res.ok || !res.body) throw new ChatStreamUnavailableError(`HTTP ${res.status}`);
 
   const reader = res.body.getReader();

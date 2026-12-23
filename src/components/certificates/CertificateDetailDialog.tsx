@@ -221,7 +221,7 @@ export function CertificateDetailDialog({
                 {cert.title}
               </DialogTitle>
               <DialogDescription className="sr-only text-xs leading-relaxed text-slate-500 sm:not-sr-only sm:text-sm dark:text-slate-400">
-                {cert.subtitle} — Verified by the Study2Earn Higher Education Academic Alliance.
+                {cert.subtitle} — Awarded by Study2Earn.
               </DialogDescription>
             </div>
           </div>
@@ -255,7 +255,7 @@ export function CertificateDetailDialog({
                 <span>
                   <span className="sm:hidden">{item.claimed ? "Certificate" : "Diploma"}</span>
                   <span className="hidden sm:inline">
-                    {item.claimed ? "Official Certificate & Print" : "Diploma Specimen"}
+                    {item.claimed ? "Certificate & Print" : "Diploma Specimen"}
                   </span>
                 </span>
               </button>
@@ -290,8 +290,8 @@ export function CertificateDetailDialog({
                         All Requirements Verified &amp; Credential Issued
                       </p>
                       <p className="text-xs text-emerald-800 dark:text-emerald-300/80">
-                        {issueDate ? `Issued ${issueDate}. ` : ""}Open the Official Certificate tab
-                        to personalise your name and print or save a PDF.
+                        {issueDate ? `Issued ${issueDate}. ` : ""}Open the Certificate tab to
+                        personalise your name and print or save a PDF.
                       </p>
                     </div>
                   </div>
@@ -316,8 +316,7 @@ export function CertificateDetailDialog({
                         All {totalCriteria} Requirements Completed!
                       </p>
                       <p className="text-xs text-amber-800 dark:text-amber-300/90">
-                        Claim now to stamp your official verification seal and receive{" "}
-                        <strong>+{cert.rewardXp} XP</strong>.
+                        Claim now to add your seal and receive <strong>+{cert.rewardXp} XP</strong>.
                       </p>
                     </div>
                   </div>
@@ -344,7 +343,7 @@ export function CertificateDetailDialog({
                         {nextMissingCriterion
                           ? `Next best step: ${nextMissingCriterion.actionLabel}. `
                           : ""}
-                        Finish the remaining criteria to unlock your official seal and{" "}
+                        Finish the remaining criteria to unlock your seal and{" "}
                         <strong>+{cert.rewardXp} XP</strong> bonus.
                       </p>
                     </div>

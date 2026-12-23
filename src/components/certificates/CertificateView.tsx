@@ -30,7 +30,7 @@ function todayLong(): string {
 export function CertificateView({
   template,
   studentName,
-  university = "Addis Ababa University",
+  university = "",
   issueDate,
   metricValue,
   userId = "user-s2e-01",
@@ -41,7 +41,7 @@ export function CertificateView({
   const [paperMode, setPaperMode] = useState<CertificatePaper>(
     template.tier === "Obsidian Legendary" ? "obsidian" : "parchment",
   );
-  const [verifyLabel, setVerifyLabel] = useState("Study2Earn registry");
+  const [verifyLabel, setVerifyLabel] = useState("Study2Earn");
   const [printHost, setPrintHost] = useState<HTMLElement | null>(null);
   const isObsidian = paperMode === "obsidian";
   const serialCode = useMemo(
@@ -52,7 +52,7 @@ export function CertificateView({
 
   useEffect(() => {
     void loadCertificateFonts();
-    setVerifyLabel(`${window.location.host}/certificates`);
+    setVerifyLabel(window.location.host);
     setPrintHost(document.body);
   }, []);
 
@@ -64,13 +64,15 @@ export function CertificateView({
   const handleCopyCode = () => {
     navigator.clipboard.writeText(serialCode);
     setCopiedCode(true);
-    toast.success("Verification ID copied!", { description: serialCode });
+    toast.success("Certificate ID copied", { description: serialCode });
     setTimeout(() => setCopiedCode(false), 1800);
   };
 
   const handleCopyCitation = () => {
-    const shareUrl = `${window.location.origin}/certificates?cert=${serialCode}`;
-    const cvText = `${template.title} (${template.tier}) — Issued to ${studentName || "Distinguished Scholar"} (${university}) by Study2Earn Higher Education Academic Alliance | Credential ID: ${serialCode} | Verify: ${shareUrl}`;
+    const who = [studentName || "Distinguished Scholar", university && `(${university})`]
+      .filter(Boolean)
+      .join(" ");
+    const cvText = `${template.title} (${template.tier}) — Issued to ${who} by Study2Earn | Credential ID: ${serialCode}`;
     navigator.clipboard.writeText(cvText);
     toast.success("CV / LinkedIn citation copied!", {
       description: `Includes title, issuer, and ID ${serialCode}`,
@@ -86,9 +88,7 @@ export function CertificateView({
       });
       return;
     }
-    toast.success("Verification link copied to clipboard!", {
-      description: `Registry URL ready · ID: ${serialCode}`,
-    });
+    toast.success("Link copied", { description: `Certificate ID: ${serialCode}` });
   };
 
   const artwork = {
@@ -119,7 +119,7 @@ export function CertificateView({
             {isClaimed ? (
               <>
                 <ShieldCheck className="size-3.5 text-emerald-400" />
-                Verified & Active
+                Claimed
               </>
             ) : (
               <>
@@ -133,7 +133,7 @@ export function CertificateView({
             type="button"
             onClick={handleCopyCode}
             className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 font-mono text-xs font-bold text-amber-300 transition hover:bg-white/10"
-            title="Copy Credential Verification ID"
+            title="Copy certificate ID"
           >
             <span>{serialCode}</span>
             {copiedCode ? (
@@ -199,7 +199,7 @@ export function CertificateView({
             onClick={handleShare}
           >
             <Share2 className="size-3.5" />
-            Registry Link
+            Copy link
           </Button>
 
           <Button

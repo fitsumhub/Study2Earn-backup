@@ -1,11 +1,10 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Printer } from "lucide-react";
-import { useEffect, useState } from "react";
 
 import { PageLoader } from "@/components/page-loader";
 import { SiteFooter, SiteHeader } from "@/components/site-chrome";
 import { Button } from "@/components/ui/button";
-import { getRedemptionById, type RedemptionRecord } from "@/lib/redemption-store";
+import { useAdminRedemptions, useRedemptions } from "@/hooks/use-redemptions";
 import { kindMeta, kindOf } from "@/lib/reward-kind";
 
 export const Route = createFileRoute("/rewards/claim/$redemptionId")({
@@ -17,13 +16,11 @@ export const Route = createFileRoute("/rewards/claim/$redemptionId")({
 
 function RewardClaimPage() {
   const { redemptionId } = Route.useParams();
-  const [record, setRecord] = useState<RedemptionRecord | null>(null);
-  const [ready, setReady] = useState(false);
-
-  useEffect(() => {
-    setRecord(getRedemptionById(redemptionId));
-    setReady(true);
-  }, [redemptionId]);
+  // A student sees their own receipts; an admin can open anyone's.
+  const { records, loading } = useRedemptions();
+  const everyone = useAdminRedemptions();
+  const record = [...records, ...everyone].find((r) => r.id === redemptionId) ?? null;
+  const ready = !loading;
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
@@ -36,7 +33,7 @@ function RewardClaimPage() {
             <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center">
               <h1 className="font-serif text-xl font-bold text-brand-navy">Voucher not found</h1>
               <p className="mt-2 text-sm text-slate-500">
-                This reward may have expired or the link is invalid.
+                Sign in to the account that redeemed it, or check the link.
               </p>
               <Button asChild className="mt-6">
                 <Link to="/rewards">Back to rewards</Link>

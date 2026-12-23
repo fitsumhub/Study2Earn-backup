@@ -10,7 +10,7 @@ export const Route = createFileRoute("/certificates")({
     buildSeoHead({
       title: "Academic Certificates & Exit Exam Honors — Study2Earn",
       description:
-        "Official accredited certificates earned through verified study reading hours, MoE exit exams, and curriculum chapter mastery.",
+        "Study2Earn achievement certificates earned through reading time, mock exams and chapter mastery.",
       path: "/certificates",
       keywords:
         "Ethiopian academic certificate, university exit exam certificate, study verification credentials, student honors Ethiopia",

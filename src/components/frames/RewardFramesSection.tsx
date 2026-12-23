@@ -158,11 +158,12 @@ export function RewardFramesSection({ onEarnXp }: RewardFramesSectionProps) {
     setModalOpen(true);
   };
 
-  const handleUnlock = (frame: ProfileFrame): boolean => {
+  const handleUnlock = async (frame: ProfileFrame): Promise<boolean> => {
     if (!frame.price) return false;
-    const result = redeem({ title: frame.name, xp: frame.price, tag: "frame" }, wallet.balance);
-    if (!result.ok) {
-      toast.error(result.error || "Unlock failed");
+    const result = await redeem({ kind: "frame", itemId: frame.id });
+    // "Already redeemed" means the server has this purchase from another device: unlock it here.
+    if (!result.ok && result.code !== "already_redeemed") {
+      toast.error(result.error);
       return false;
     }
     frames.unlock(frame.id);

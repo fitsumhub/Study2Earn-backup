@@ -163,8 +163,9 @@ import type { AdminDashboardState } from "@/hooks/use-admin-dashboard";
 import { useComingSoon } from "@/hooks/use-coming-soon";
 import { COMING_SOON_PAGES } from "@/lib/coming-soon-store";
 import { readExamAttempts } from "@/hooks/use-exam-progress";
-import { readRedemptions } from "@/lib/redemption-store";
-import { useReferralControl, useReferralLedger } from "@/hooks/use-referral-control";
+import { useAdminRedemptions } from "@/hooks/use-redemptions";
+import { useAdminReferrals } from "@/hooks/use-referral";
+import { useReferralControl } from "@/hooks/use-referral-control";
 import { readAllReadingTime } from "@/lib/reading-time-store";
 import { computeAnalytics, deltaLabel } from "@/lib/admin-analytics";
 import { cn } from "@/lib/utils";
@@ -461,7 +462,7 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
     bulkApproveWithdrawals,
   } = admin;
 
-  const referralLedger = useReferralLedger();
+  const { ledger: referralLedger } = useAdminReferrals();
   const referralControl = useReferralControl();
   const [timeRange, setTimeRange] = useState<"today" | "7d" | "30d" | "all">("7d");
   const [activityFilter, setActivityFilter] = useState<
@@ -472,9 +473,9 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [telemetryNonce, setTelemetryNonce] = useState(0);
 
+  const redemptions = useAdminRedemptions();
   const [realCounts, setRealCounts] = useState(() => ({
     attempts: readExamAttempts(),
-    redemptions: readRedemptions(),
   }));
 
   const [lastUpdated, setLastUpdated] = useState(() => new Date());
@@ -482,7 +483,6 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
   const pullTelemetry = () => {
     setRealCounts({
       attempts: readExamAttempts(),
-      redemptions: readRedemptions(),
     });
     setLastUpdated(new Date());
   };
@@ -543,7 +543,7 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
       return Number.isFinite(ts) && now - ts <= horizonMs;
     });
 
-    const redemptionsInWindow = realCounts.redemptions.filter((r) => {
+    const redemptionsInWindow = redemptions.filter((r) => {
       if (horizonMs === Infinity) return true;
       const ts = new Date(r.redeemedAt).getTime();
       return Number.isFinite(ts) && now - ts <= horizonMs;
@@ -572,13 +572,13 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
       activeRatio,
       avgPassRate,
     };
-  }, [realCounts, exams, users, timeRange]);
+  }, [realCounts, redemptions, exams, users, timeRange]);
 
   // Real 7-day trend series (oldest → newest) for the KPI sparklines.
   const trends = useMemo(() => {
     const joined = users.map((u) => ({ ts: parseAdminTs(u.joined) }));
     const attempts = realCounts.attempts.map((a) => ({ ts: parseAdminTs(a.date) }));
-    const claims = realCounts.redemptions.map((r) => ({ ts: parseAdminTs(r.redeemedAt) }));
+    const claims = redemptions.map((r) => ({ ts: parseAdminTs(r.redeemedAt) }));
     const payouts = withdrawals
       .filter((w) => w.status === "pending")
       .map((w) => ({ ts: parseAdminTs(w.requestedAt), weight: w.amountEtb }));
@@ -589,7 +589,7 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
       claims: pad(dailyBuckets(claims)),
       payouts: pad(dailyBuckets(payouts)),
     };
-  }, [users, realCounts, withdrawals]);
+  }, [users, realCounts, redemptions, withdrawals]);
 
   const horizonLabel =
     timeRange === "today"
@@ -640,7 +640,7 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
       value: horizonMetrics.totalRedemptions.toLocaleString(),
       change: `${rewards.filter((r) => r.active).length} active perks`,
       trend: "up" as const,
-      sub: `${realCounts.redemptions.length} total claims · ${horizonLabel}`,
+      sub: `${redemptions.length} total claims · ${horizonLabel}`,
       accent: "amber" as const,
       sparkline: trends.claims,
       progress: Math.min(
@@ -1422,11 +1422,12 @@ function AnalyticsSection({ admin }: { admin: AdminDashboardState }) {
   const [timeRange, setTimeRange] = useState<"7d" | "30d" | "90d">("7d");
   const { users, withdrawals, exams } = admin;
   const [dataNonce, setDataNonce] = useState(0);
+  const redemptions = useAdminRedemptions();
   const range = timeRange === "90d" ? "all" : timeRange;
 
   const computed = useMemo(() => {
     void dataNonce;
-    const a = computeAnalytics(range, readExamAttempts(), readRedemptions(), readAllReadingTime());
+    const a = computeAnalytics(range, readExamAttempts(), redemptions, readAllReadingTime());
     const paidEtb = withdrawals
       .filter((w) => w.status === "paid" || w.status === "approved")
       .reduce((sum, w) => sum + w.amountEtb, 0);
@@ -1436,7 +1437,7 @@ function AnalyticsSection({ admin }: { admin: AdminDashboardState }) {
       readingSeries: a.rows.map((r) => ({ day: r.label, hours: r.hours })),
       xpSeries: a.rows.map((r) => ({ week: r.label, issued: r.issued, redeemed: r.redeemed })),
     };
-  }, [range, withdrawals, dataNonce]);
+  }, [range, withdrawals, redemptions, dataNonce]);
 
   const exportAnalyticsCsv = () => {
     const lines = [
@@ -1706,13 +1707,9 @@ function AnalyticsCharts({
   onInspectSubject?: (subject: string) => void;
   onInspectAnalytics?: () => void;
 }) {
+  const redemptions = useAdminRedemptions();
   const horizon = useMemo(() => {
-    const a = computeAnalytics(
-      timeRange,
-      readExamAttempts(),
-      readRedemptions(),
-      readAllReadingTime(),
-    );
+    const a = computeAnalytics(timeRange, readExamAttempts(), redemptions, readAllReadingTime());
     const meta = {
       today: [
         "Daily Engagement",
@@ -1742,7 +1739,7 @@ function AnalyticsCharts({
       data: a.rows.map((r) => ({ day: r.label, active: r.active, exams: r.exams })),
       subjects: a.subjects,
     };
-  }, [timeRange]);
+  }, [timeRange, redemptions]);
   const dynamicSubjectData = horizon.subjects;
 
   const engagementStats = useMemo(() => {

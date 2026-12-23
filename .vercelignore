@@ -1,0 +1,36 @@
+# The Vercel CLI does not read .gitignore, and would upload .env without this file.
+.env
+.env.*
+!.env.example
+.dev.vars
+.data
+.admin-api-config.json
+.ai-usage.json
+.claude
+.superpowers
+.agent-cache
+.output
+.tanstack
+.nitro
+.wrangler
+dist
+*.log
+
+# The app only uses these four prize images; the rest of the folder is loose downloads.
+public/prizes/*
+!public/prizes/cash-prize.svg
+!public/prizes/galaxy-tab.jpg
+!public/prizes/iphone-15.jpg
+!public/prizes/wireless-earbuds.svg
+
+# Stay under the Hobby plan's 100 MB upload limit: the chemistry original (the app serves the
+# smaller _web copy) and two byte-identical copies of the Logic module.
+public/pdfs/General_Chemistry_Module.pdf
+public/pdfs/Logic and Critical Thinking (Final) (1)  FINAL (1).pdf
+public/pdfs/Logic and Critical Thinking %28Final%29 %281%29  FINAL.pdf
+
+# Commercial textbooks. Remove a line only if you have the right to publish that book.
+public/pdfs/Patrick_J_Hurley_A_concise_introduction_to_logicBookZZ_org.pdf
+public/pdfs/ANSWER_Patrick_Hurley_A_Concise_Introduction_To_Logic_Exercise_Answers.pdf
+public/pdfs/raymond_a_serway_john_w_jewett_student_solutibookzz_org_1.pdf
+public/pdfs/Physics_for_Scientists_and_Engineers_with_Modern_Physics_Instructor.pdf

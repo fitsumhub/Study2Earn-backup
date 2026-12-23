@@ -49,6 +49,9 @@ import { useAuth } from "@/hooks/use-auth";
 import { useCosmetics } from "@/hooks/use-cosmetics";
 import { useExamProgress } from "@/hooks/use-exam-progress";
 import { useNotificationPrefs } from "@/hooks/use-notification-prefs";
+import { errorMessage, unwrap } from "@/lib/api/client";
+import { changePasswordFn } from "@/lib/api/auth.functions";
+import { LIMITS } from "@/lib/platform/constants";
 import { STUDY_TRACK_LABELS, type StudyTrack } from "@/lib/auth-data";
 import { DEFAULT_AVATAR_RING, GLOW_STYLES } from "@/lib/cosmetics-store";
 import {
@@ -59,7 +62,7 @@ import {
   saveLocalFile,
 } from "@/lib/media-store";
 import { leaderboard } from "@/lib/mock-data";
-import { getUserNationalRank } from "@/lib/leaderboard-store";
+import { useLeaderboard } from "@/hooks/use-leaderboard";
 import { useReadingTime } from "@/hooks/use-reading-time";
 import { useWallet } from "@/hooks/use-wallet";
 import { useFrames } from "@/hooks/use-frames";
@@ -212,17 +215,19 @@ function ProfileContent() {
   const [currentPwd, setCurrentPwd] = useState("");
   const [newPwd, setNewPwd] = useState("");
   const [confirmPwd, setConfirmPwd] = useState("");
+  const [savingPassword, setSavingPassword] = useState(false);
+  const nationalRank = useLeaderboard("weekly").me?.rank ?? null;
 
   if (!user) return null;
 
   const examStats = getOverallStats();
   const recentAttempts = getRecentAttempts(5);
-  const badges = getBadges(examStats, readingTime.totalSeconds);
+  // The XP badge counts what the server paid for exams.
+  const badges = getBadges({ ...examStats, totalXp: wallet.examXp }, readingTime.totalSeconds);
   const earnedBadges = badges.filter((b) => b.earned).length;
   const nextBadge = badges
     .filter((b) => !b.earned)
     .sort((a, b) => b.current / b.target - a.current / a.target)[0];
-  const nationalRank = getUserNationalRank(user, wallet.lifetimeEarned).rank;
   const userClaimedCerts = evaluatedCertificates.filter((c) => c.claimed).map((c) => c.template);
   const userUnlockedCerts = evaluatedCertificates
     .filter((c) => c.unlocked && !c.claimed)
@@ -316,43 +321,35 @@ function ProfileContent() {
     setChangingPassword(true);
   }
 
-  function saveChangePassword() {
-    let currentEncoded: string;
-    let newEncoded: string;
-    try {
-      currentEncoded = btoa(currentPwd);
-      newEncoded = btoa(newPwd);
-    } catch {
-      toast.error("Password contains unsupported characters", {
-        description: "Stick to letters, numbers, and common symbols.",
-      });
-      return;
-    }
-
-    // Existing accounts created without a password (e.g. the demo account)
-    // have no hash yet — skip verification and let them set one.
-    if (user!.passwordHash && currentEncoded !== user!.passwordHash) {
-      toast.error("Current password is incorrect");
-      return;
-    }
-    if (newPwd.length < 6) {
-      toast.error("New password must be at least 6 characters");
+  // The password lives only on the server, which checks the current one and signs out
+  // other devices.
+  async function saveChangePassword() {
+    if (newPwd.length < LIMITS.passwordMin) {
+      toast.error(`New password must be at least ${LIMITS.passwordMin} characters`);
       return;
     }
     if (newPwd !== confirmPwd) {
       toast.error("New passwords don't match");
       return;
     }
-    if (user!.passwordHash && newEncoded === user!.passwordHash) {
+    if (newPwd === currentPwd) {
       toast.error("New password must be different from your current password");
       return;
     }
-    updateProfile({ passwordHash: newEncoded });
+    setSavingPassword(true);
+    try {
+      await unwrap(changePasswordFn({ data: { current: currentPwd, next: newPwd } }));
+    } catch (e) {
+      toast.error("Password not changed", { description: errorMessage(e) });
+      return;
+    } finally {
+      setSavingPassword(false);
+    }
     setChangingPassword(false);
     setCurrentPwd("");
     setNewPwd("");
     setConfirmPwd("");
-    toast.success("Password updated");
+    toast.success("Password updated", { description: "Other devices have been signed out." });
   }
 
   const withdrawableEtb = rates.toEtb(wallet.balance);
@@ -377,7 +374,7 @@ function ProfileContent() {
     {
       label: "Reading time",
       value: readingTime.formatted,
-      sub: `${readingTime.progressPercent}% to ${readingTime.rewardEtb} ETB bonus`,
+      sub: `${readingTime.minutesToNextXp} min to +${readingTime.xpPerBlock} XP`,
       icon: Clock,
       color: "bg-green-50 border-green-200 text-green-700",
       iconColor: "bg-green-100 text-green-600",
@@ -500,7 +497,7 @@ function ProfileContent() {
                   to="/leaderboard"
                   className="inline-flex items-center gap-1.5 px-3 py-1 bg-blue-50 text-blue-700 font-bold rounded-full text-xs border border-blue-200 hover:bg-blue-100 transition"
                 >
-                  <Medal className="size-3" />#{nationalRank} nationally
+                  <Medal className="size-3" />#{nationalRank} this week
                 </Link>
               )}
               <button
@@ -578,14 +575,14 @@ function ProfileContent() {
                   icon: BookOpen,
                   color: "bg-blue-50 border-blue-100 text-blue-700",
                   label: "1. Read a textbook",
-                  sub: "Earn 5 XP every 30 sec",
+                  sub: "50 XP every 30 minutes",
                 },
                 {
                   to: "/exams",
                   icon: Trophy,
                   color: "bg-violet-50 border-violet-100 text-violet-700",
                   label: "2. Take a mock exam",
-                  sub: "Up to 200 XP per chapter",
+                  sub: "Up to 75 XP per chapter",
                 },
                 {
                   to: "/rewards",
@@ -765,15 +762,13 @@ function ProfileContent() {
                   {readingTime.formatted}
                 </p>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  {readingTime.rewardClaimed
-                    ? "Reading reward claimed!"
-                    : `${readingTime.hoursRemaining}h left for ${readingTime.rewardEtb} ETB bonus`}
+                  {readingTime.minutesToNextXp} min to the next +{readingTime.xpPerBlock} XP
                 </p>
               </div>
             </div>
             <Progress value={readingTime.progressPercent} className="h-1.5 [&>div]:bg-brand-gold" />
             <p className="mt-2 text-[11px] text-slate-400 text-center">
-              Read {readingTime.targetFormatted} total to unlock the reward
+              Every {readingTime.blockMinutes} verified minutes earns {readingTime.xpPerBlock} XP
             </p>
             <div className="mt-4 pt-3 border-t border-slate-100">
               <Link
@@ -901,7 +896,7 @@ function ProfileContent() {
                   <p className="text-[11px] text-slate-500 max-w-xs mx-auto">
                     {userUnlockedCerts.length > 0
                       ? `You have ${userUnlockedCerts.length} certificate(s) unlocked and ready to claim!`
-                      : "Complete study reading hours and exit exams to unlock your first accredited certificate."}
+                      : "Complete study reading hours and exit exams to unlock your first certificate."}
                   </p>
                 </div>
                 <Link
@@ -1075,23 +1070,21 @@ function ProfileContent() {
           <Card title="Security" icon={Shield}>
             {changingPassword ? (
               <div className="space-y-3.5 py-3 border-b border-slate-100">
-                {user.passwordHash && (
-                  <div className="space-y-1.5">
-                    <Label
-                      htmlFor="current-password"
-                      className="text-xs font-semibold text-slate-500"
-                    >
-                      Current password
-                    </Label>
-                    <Input
-                      id="current-password"
-                      type="password"
-                      autoComplete="current-password"
-                      value={currentPwd}
-                      onChange={(e) => setCurrentPwd(e.target.value)}
-                    />
-                  </div>
-                )}
+                <div className="space-y-1.5">
+                  <Label
+                    htmlFor="current-password"
+                    className="text-xs font-semibold text-slate-500"
+                  >
+                    Current password
+                  </Label>
+                  <Input
+                    id="current-password"
+                    type="password"
+                    autoComplete="current-password"
+                    value={currentPwd}
+                    onChange={(e) => setCurrentPwd(e.target.value)}
+                  />
+                </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="new-password" className="text-xs font-semibold text-slate-500">
                     New password
@@ -1102,7 +1095,7 @@ function ProfileContent() {
                     autoComplete="new-password"
                     value={newPwd}
                     onChange={(e) => setNewPwd(e.target.value)}
-                    placeholder="At least 6 characters"
+                    placeholder={`At least ${LIMITS.passwordMin} characters`}
                   />
                 </div>
                 <div className="space-y-1.5">
@@ -1121,9 +1114,14 @@ function ProfileContent() {
                   />
                 </div>
                 <div className="flex items-center gap-2 pt-1">
-                  <Button size="sm" onClick={saveChangePassword} className="gap-1.5">
+                  <Button
+                    size="sm"
+                    onClick={() => void saveChangePassword()}
+                    disabled={savingPassword}
+                    className="gap-1.5"
+                  >
                     <Check className="size-3.5" />
-                    Update password
+                    {savingPassword ? "Saving…" : "Update password"}
                   </Button>
                   <Button size="sm" variant="outline" onClick={() => setChangingPassword(false)}>
                     Cancel

@@ -20,9 +20,13 @@ export const Route = createFileRoute("/api/ai-chat")({
           enforceRate(`ai-chat:${user.id}`, 30, 60_000, "AI Tutor messages");
           await consumeUserQuota(user.id, "ai_call");
         } catch (err) {
-          const status = err instanceof ApiError ? err.status : 401;
-          const message = err instanceof Error ? err.message : "Authentication required.";
-          return new Response(JSON.stringify({ error: message }), {
+          // Only our own refusals are shown; anything else is a fault on our side, not a sign-in.
+          const known = err instanceof ApiError;
+          if (!known) console.error("[ai-chat] couldn't check the request:", err);
+          const status = known ? err.status : 500;
+          const code = known ? err.code : "internal";
+          const message = known ? err.message : "The AI Tutor is unavailable. Please try again.";
+          return new Response(JSON.stringify({ error: message, code }), {
             status,
             headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
           });

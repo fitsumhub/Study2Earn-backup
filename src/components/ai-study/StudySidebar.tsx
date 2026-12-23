@@ -367,7 +367,12 @@ export function StudySidebar({
                         </span>
                         <span className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400">
                           <Clock className="size-2.5" aria-hidden />
-                          <span>{formatRelativeTime(session.updatedAt)}</span>
+                          {/* An empty session has no real "last used" moment yet. */}
+                          <span>
+                            {session.messages.length > 0
+                              ? formatRelativeTime(session.updatedAt)
+                              : "Not started"}
+                          </span>
                           {session.messages.length > 0 && (
                             <span className="tabular-nums">· {session.messages.length} msgs</span>
                           )}

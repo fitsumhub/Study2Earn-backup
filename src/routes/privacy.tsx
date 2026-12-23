@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowLeft, Database, Eye, FileText, Lock, Mail, Shield, Trash2 } from "lucide-react";
 
 import { SiteHeader, SiteFooter } from "@/components/site-chrome";
+import { SupportLink } from "@/components/support-link";
 
 export const Route = createFileRoute("/privacy")({
   head: () => ({
@@ -232,13 +233,7 @@ function PrivacyPage() {
                 </div>
                 <p className="mt-4">
                   To exercise any of these rights, email{" "}
-                  <a
-                    href="mailto:support@study2earn.et"
-                    className="font-semibold text-brand-navy hover:underline"
-                  >
-                    support@study2earn.et
-                  </a>
-                  .
+                  <SupportLink className="font-semibold text-brand-navy hover:underline" />.
                 </p>
               </Section>
 
@@ -290,12 +285,7 @@ function PrivacyPage() {
                 <p>Privacy questions or data requests:</p>
                 <div className="mt-4 rounded-xl border border-slate-200 bg-white p-4">
                   <p className="font-semibold text-brand-navy">Study2Earn Data Team</p>
-                  <a
-                    href="mailto:support@study2earn.et"
-                    className="text-brand-gold hover:underline font-medium"
-                  >
-                    support@study2earn.et
-                  </a>
+                  <SupportLink className="text-brand-gold hover:underline font-medium" />
                   <p className="mt-1 text-xs text-slate-400">
                     We respond to data requests within 30 days as required.
                   </p>

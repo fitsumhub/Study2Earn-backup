@@ -168,7 +168,7 @@ export function useSiteContent({ editing = false }: { editing?: boolean } = {}) 
       id: nextEntryId("rev", current.testimonials.items),
       quote: "Add a real, consented student quote here.",
       author: "Student Name",
-      university: "Addis Ababa University",
+      university: "University name",
       department: "Freshman Program",
       rating: 5,
     };

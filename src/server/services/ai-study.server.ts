@@ -50,7 +50,7 @@ export const DEFAULT_AI_STUDY_POLICY: AiStudyPolicy = {
   maxQuestionLimit: 20,
   fallbackMode: "question_bank",
   systemPrompt:
-    "You write exam-style study material and guide Ethiopian university students preparing for National Exit Exams. Ground every explanation strictly in the uploaded source material.",
+    "You tutor Ethiopian university students preparing for National Exit Exams. Answer their questions directly. When study material is provided, use it as additional context.",
   suggestedPrompts: [
     "Explain with an Ethiopian real-world example",
     "Give me a 5-question pop quiz on this topic",
@@ -61,6 +61,12 @@ export const DEFAULT_AI_STUDY_POLICY: AiStudyPolicy = {
   dailyUploadLimit: 60,
   updatedAt: new Date(0).toISOString(),
 };
+
+/** The first default told the tutor to refuse anything outside an upload; saved copies are upgraded. */
+const RETIRED_DEFAULT_PROMPT =
+  "You write exam-style study material and guide Ethiopian university students preparing for National Exit Exams. Ground every explanation strictly in the uploaded source material.";
+/** The question writer's prompt (saved by the admin AI page) is not an instruction for the tutor. */
+const QUESTION_WRITER_PROMPT_START = "You write exam-style multiple-choice study material";
 
 const POLICY_SETTING_KEY = "ai_study.policy";
 type GlobalPolicyCache = typeof globalThis & {
@@ -88,7 +94,9 @@ function normalizePolicy(raw: unknown): AiStudyPolicy {
     maxQuestionLimit: Math.max(3, Math.min(50, Math.round(Number(v.maxQuestionLimit) || 20))),
     fallbackMode: v.fallbackMode === "strict_error" ? "strict_error" : "question_bank",
     systemPrompt:
-      typeof v.systemPrompt === "string" && v.systemPrompt.trim()
+      typeof v.systemPrompt === "string" &&
+      v.systemPrompt.trim() &&
+      v.systemPrompt.trim() !== RETIRED_DEFAULT_PROMPT
         ? v.systemPrompt.trim().slice(0, 4000)
         : DEFAULT_AI_STUDY_POLICY.systemPrompt,
     suggestedPrompts: prompts.length > 0 ? prompts : DEFAULT_AI_STUDY_POLICY.suggestedPrompts,
@@ -156,17 +164,23 @@ export function buildPolicySystemInstruction(policy: AiStudyPolicy, extraPrompt?
       ? "Pedagogical Persona: Strict National Exit Exam Drillmaster — focus on Ethiopian Ministry of Education exit-exam grading rigor, formulas, edge cases, and classic distractor traps."
       : policy.tutorPersona === "friendly_tutor"
         ? "Pedagogical Persona: Encouraging Academic Coach — explain with empathy, approachable analogies, and supportive encouragement."
-        : "Pedagogical Persona: Socratic Mentor — guide the student step-by-step with diagnostic hints before giving away final answers when appropriate.";
+        : "Pedagogical Persona: Socratic Mentor — answer the question, then help the student go further with a short follow-up question or hint.";
   const toneLine =
     policy.tutorTone === "simplified"
       ? "Tone: Clear, intuitive, everyday analogies avoiding unnecessary jargon."
       : policy.tutorTone === "exam_prep"
         ? "Tone: High-yield exam drill style focusing on formulas, scoring criteria, and exam traps."
         : "Tone: University-level academic rigor and exact technical terminology.";
-  const langLine = policy.enableAmharicSupport
-    ? "Language Policy: Bilingual Amharic & English supported — answer naturally in Amharic (with key technical terms clarified) whenever the student writes in Amharic or requests Amharic explanation."
-    : "Language Policy: Respond clearly in academic English.";
-  return [policy.systemPrompt, personaLine, toneLine, langLine, extraPrompt?.trim()]
+  // Which language to use is the student's choice (see the tutor rules); this only limits it.
+  const langLine = policy.enableAmharicSupport ? "" : "Language Policy: English only.";
+  const extra = extraPrompt?.trim();
+  return [
+    policy.systemPrompt,
+    personaLine,
+    toneLine,
+    langLine,
+    extra?.startsWith(QUESTION_WRITER_PROMPT_START) ? "" : extra,
+  ]
     .filter(Boolean)
     .join("\n\n");
 }

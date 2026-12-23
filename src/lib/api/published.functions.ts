@@ -20,9 +20,16 @@ export const publishFn = createServerFn({ method: "POST" })
     return apiRun(async (ctx) => published.publish(ctx, data.changes));
   });
 
-export const saveSharedFileFn = createServerFn({ method: "POST" })
-  .validator(input<{ ext: string; base64: string }>())
+export const startSharedUploadFn = createServerFn({ method: "POST" })
+  .validator(input<{ ext: string; size: number }>())
   .handler(async ({ data }) => {
     const { apiRun, published } = await mods();
-    return apiRun(async (ctx) => published.saveSharedFile(ctx, data));
+    return apiRun(async (ctx) => published.startSharedUpload(ctx, data));
+  });
+
+export const finishSharedUploadFn = createServerFn({ method: "POST" })
+  .validator(input<{ token: string }>())
+  .handler(async ({ data }) => {
+    const { apiRun, published } = await mods();
+    return apiRun(async (ctx) => published.finishSharedUpload(ctx, data));
   });

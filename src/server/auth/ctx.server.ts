@@ -3,7 +3,7 @@
  * server functions and raw server routes (and is trivial to fake in tests).
  */
 import { ApiError, roleCan, type Permission, type SessionUser } from "../../lib/platform/constants";
-import { hashValue, isProd } from "../env.server";
+import { env, hashValue, isProd } from "../env.server";
 import { SESSION_COOKIE, resolveSession } from "./session.server";
 
 export type Ctx = {
@@ -39,6 +39,9 @@ export function parseCookies(header: string | null | undefined): Record<string, 
 export function clientIp(headers: Headers): string {
   // Vercel/Cloudflare/most proxies put the real client first in x-forwarded-for.
   const fwd = headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  // Vercel overwrites its own headers but passes cf-connecting-ip through from anyone, so
+  // trusting it there would let a caller pick a new address for every request.
+  if (env("VERCEL")) return headers.get("x-real-ip") || fwd || "local";
   return (
     headers.get("cf-connecting-ip") ||
     headers.get("x-real-ip") ||

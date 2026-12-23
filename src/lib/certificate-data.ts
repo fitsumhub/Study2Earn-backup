@@ -478,7 +478,7 @@ export const CERTIFICATE_TEMPLATES: CertificateTemplate[] = [
       },
     ],
     skills: ["Economic Principles", "Entrepreneurial Finance", "Quantitative Analysis"],
-    sealText: "FINANCIAL INTELLIGENCE · ACCREDITED",
+    sealText: "FINANCIAL INTELLIGENCE · STUDY2EARN",
     signatory1: {
       name: "Ato Henok Girma",
       title: "Chief Market Strategist, Study2Earn",

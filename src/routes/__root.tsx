@@ -7,6 +7,7 @@ import {
   useRouterState,
   HeadContent,
   Scripts,
+  type ErrorComponentProps,
 } from "@tanstack/react-router";
 import { memo, useEffect, type ReactNode } from "react";
 
@@ -113,8 +114,9 @@ function NotFoundComponent() {
   );
 }
 
-function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
+function ErrorComponent({ error, reset }: ErrorComponentProps) {
   console.error(error);
+  const message = error instanceof Error ? error.message : "";
   const router = useRouter();
   useEffect(() => {
     reportLovableError(error, { boundary: "tanstack_root_error_component" });
@@ -129,9 +131,9 @@ function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
         <p className="mt-2 text-sm text-muted-foreground">
           Something went wrong on our end. You can try refreshing or head back home.
         </p>
-        {error?.message && (
+        {message && (
           <p className="mt-2 font-mono text-xs text-red-500 bg-red-50 rounded p-2 max-w-sm mx-auto overflow-hidden text-ellipsis">
-            {error.message}
+            {message}
           </p>
         )}
         <div className="mt-6 flex flex-wrap justify-center gap-2">
@@ -266,9 +268,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       ],
       scripts: ga4HeadScripts(loaderData?.site),
       links: [
-        { rel: "canonical", href: SITE_URL },
-        { rel: "alternate", href: SITE_URL, hrefLang: "x-default" },
-        { rel: "alternate", href: SITE_URL, hrefLang: "en" },
+        // No canonical or language alternates here: these links would be added to every page.
+        // Each page sets its own through buildSeoHead.
         { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },
         { rel: "apple-touch-icon", href: "/icons/apple-touch-icon.png" },
         { rel: "manifest", href: "/manifest.json" },

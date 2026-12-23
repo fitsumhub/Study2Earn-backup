@@ -44,6 +44,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useIntegrations } from "@/hooks/use-integrations";
 import { summarizeNotesFn } from "@/lib/api/ai-study.functions";
+import { getEthiopianYear } from "@/lib/ethiopian-calendar";
 import { updateStudySet, type StudySet, type StudySetNotes } from "@/lib/study-set-store";
 import { cn } from "@/lib/utils";
 import { MarkdownRenderer } from "./MarkdownRenderer";
@@ -87,7 +88,7 @@ export function buildChatGPTStyleNotesMarkdown(studySet: StudySet): string {
   // 1. GRAND SCHOLARLY HEADER & SYLLABUS METADATA
   // ─────────────────────────────────────────────────────────────
   sections.push(
-    `# ${title}\n\n**Course Code:** ${courseCode} | **Discipline:** ${subject} | **MoE Framework:** Ethiopian National University Exit Exam Blueprint (2016/2017 E.C.) | **Curriculum Standard:** MoE Unified Higher Education Standard | **Syllabus Coverage:** 100% Comprehensive & Verified\n\n> 🇪🇹 **Ministry of Education (MoE) Exit Exam Alignment:** This monograph is meticulously synthesized in strict conformance with the Ethiopian Higher Education Proclamation and the Ministry of Education (MoE) University Exit Exam Blueprint. It delivers comprehensive coverage of foundational theoretical axioms, mathematical derivations, procedural engineering mechanics, and examiner traps required for distinction across Ethiopian public and private universities.`,
+    `# ${title}\n\n**Course Code:** ${courseCode} | **Discipline:** ${subject} | **Academic year:** ${getEthiopianYear()} E.C.\n\n> 🇪🇹 **Study notes:** Made from your material to help you revise for the exit exam. Check them against your course module: they are not an official Ministry of Education document.`,
   );
 
   // ─────────────────────────────────────────────────────────────
@@ -149,7 +150,7 @@ export function buildChatGPTStyleNotesMarkdown(studySet: StudySet): string {
   ].join("\n");
 
   sections.push(
-    `## 📋 Syllabus Coverage Matrix & Topic Checklist\n\n${syllabusTable}\n\n> ✓ **100% Complete Syllabus Coverage Guarantee:** Every curriculum lecture topic, governing theorem, and examination subtopic has been systematically analyzed. Zero difficult concepts or mathematical derivations have been omitted or skipped.`,
+    `## 📋 Syllabus Coverage Matrix & Topic Checklist\n\n${syllabusTable}\n\n> Check this table against your course outline: notes made by software can miss topics.`,
   );
 
   // ─────────────────────────────────────────────────────────────
@@ -1331,8 +1332,7 @@ export function StudySetNotesTab({
                 {studySet.title}
               </h1>
               <p className="mt-0.5 text-xs sm:text-[13px] text-slate-500 dark:text-slate-400 font-normal leading-relaxed max-w-3xl">
-                Comprehensive Academic Study Notes · Ministry of Education (MoE) University Exit
-                Exam Preparation Monograph
+                Study notes for exit exam revision
               </p>
             </div>
 
@@ -1351,10 +1351,6 @@ export function StudySetNotesTab({
                   <strong className="text-indigo-700 dark:text-indigo-300 font-semibold">
                     MoE Exit Blueprint (Levels 4–6)
                   </strong>
-                </span>
-                <span className="text-slate-300 dark:text-slate-700">·</span>
-                <span className="inline-flex items-center gap-1 font-semibold text-emerald-600 dark:text-emerald-400">
-                  <Check className="size-3" /> 100% Comprehensive
                 </span>
               </div>
 
@@ -1378,10 +1374,10 @@ export function StudySetNotesTab({
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
                     <GraduationCap className="size-4 text-indigo-600 dark:text-indigo-400" />
-                    Ethiopian Ministry of Education (MoE) Unified Examination Standards
+                    About the MoE exit exam
                   </span>
                   <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 dark:bg-indigo-900/60 dark:text-indigo-300">
-                    2016/2017 E.C.
+                    {getEthiopianYear()} E.C.
                   </span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[11px]">
@@ -1396,11 +1392,10 @@ export function StudySetNotesTab({
                   </div>
                   <div className="p-2.5 rounded-xl bg-white/80 dark:bg-slate-800/80 border border-slate-200/60 dark:border-slate-700/60 space-y-1">
                     <span className="font-bold text-slate-800 dark:text-slate-200 block">
-                      Participating Universities
+                      Who sits it
                     </span>
                     <p className="text-slate-600 dark:text-slate-400 text-[10px] leading-relaxed">
-                      AAU, Jimma, Hawassa, Bahir Dar, Haramaya, Gondar, Wollo, ASTU, AASTU, and
-                      accredited private institutions.
+                      Graduating students at public and private universities in Ethiopia.
                     </p>
                   </div>
                   <div className="p-2.5 rounded-xl bg-white/80 dark:bg-slate-800/80 border border-slate-200/60 dark:border-slate-700/60 space-y-1">

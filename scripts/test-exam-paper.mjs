@@ -342,40 +342,38 @@ await test("only answers equal to the correct option count; unanswered questions
 
 console.log("\nXP and the attempt history");
 
-await test("XP rule: 5 XP per 10% of score, +25 for the first pass at 60% or more", () => {
+await test("XP rule: a chapter's first pass pays 5 XP per 10% + 25; fails and retakes pay 0", () => {
   assert.equal(calculateExamXp(100, true), 75);
-  assert.equal(calculateExamXp(100, false), 50);
+  assert.equal(calculateExamXp(100, false), 0);
   assert.equal(calculateExamXp(60, true), 55);
-  assert.equal(calculateExamXp(50, true), 25);
+  assert.equal(calculateExamXp(50, true), 0);
   assert.equal(calculateExamXp(0, false), 0);
 });
 
-await test("first pass earns the bonus once; a later pass of the same chapter does not", () => {
+// The server pays the XP (scripts/test-money.mjs); this device's history only records it.
+await test("the history keeps the XP the server paid; a retake it paid 0 for stays 0", () => {
   storage.clear();
-  const first = recordExamAttempt("anthropology", "ch-1", 80, true, "seed-a");
-  assert.deepEqual(first, { xp: 65, firstCompletion: true, duplicate: false });
-  const again = recordExamAttempt("anthropology", "ch-1", 90, true, "seed-b");
-  assert.deepEqual(again, { xp: 45, firstCompletion: false, duplicate: false });
-  assert.deepEqual(readExamTotals(), { xp: 110, attempts: 2 });
-});
-
-await test("the same session submitted twice (e.g. two tabs) is graded once: no duplicate XP", () => {
-  storage.clear();
-  const once = recordExamAttempt("anthropology", "ch-2", 70, true, "same-session");
-  const twice = recordExamAttempt("anthropology", "ch-2", 70, true, "same-session");
-  assert.equal(once.duplicate, false);
-  assert.deepEqual(twice, { xp: 0, firstCompletion: false, duplicate: true });
-  assert.equal(readExamAttempts().length, 1);
-  assert.deepEqual(readExamTotals(), { xp: once.xp, attempts: 1 });
-});
-
-await test("withheld XP (e.g. after anti-cheating flags) records the attempt with 0 XP", () => {
-  storage.clear();
-  const result = recordExamAttempt("anthropology", "ch-3", 100, true, "flagged", {
-    withholdXp: true,
+  assert.deepEqual(recordExamAttempt("anthropology", "ch-1", 80, true, "a-1", 65), {
+    duplicate: false,
   });
-  assert.equal(result.xp, 0);
+  assert.deepEqual(recordExamAttempt("anthropology", "ch-1", 90, true, "a-2", 0), {
+    duplicate: false,
+  });
+  assert.deepEqual(readExamTotals(), { xp: 65, attempts: 2 });
+});
+
+await test("the same attempt shown twice (e.g. two tabs) is recorded once", () => {
+  storage.clear();
+  assert.equal(recordExamAttempt("anthropology", "ch-2", 70, true, "same", 60).duplicate, false);
+  assert.equal(recordExamAttempt("anthropology", "ch-2", 70, true, "same", 60).duplicate, true);
   assert.equal(readExamAttempts().length, 1);
+  assert.deepEqual(readExamTotals(), { xp: 60, attempts: 1 });
+});
+
+await test("an attempt the server paid nothing for is recorded with 0 XP", () => {
+  storage.clear();
+  recordExamAttempt("anthropology", "ch-3", 100, false, "withheld", 0);
+  assert.equal(readExamAttempts()[0].xp, 0);
 });
 
 await test("attempts beyond the 50 kept in the history still count in the XP total", () => {
@@ -383,13 +381,8 @@ await test("attempts beyond the 50 kept in the history still count in the XP tot
   let earned = 0;
   for (let i = 0; i < 55; i += 1) {
     const chapter = `ch-${(i % 6) + 1}`;
-    const { xp } = recordExamAttempt(
-      "anthropology",
-      chapter,
-      40 + (i % 7) * 10,
-      i % 2 === 0,
-      `s${i}`,
-    );
+    const xp = i % 3 === 0 ? 0 : 40 + (i % 7) * 5;
+    recordExamAttempt("anthropology", chapter, 40 + (i % 7) * 10, i % 2 === 0, `s${i}`, xp);
     earned += xp;
   }
   assert.equal(readExamAttempts().length, 50);

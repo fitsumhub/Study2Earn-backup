@@ -20,8 +20,10 @@ import { CourseCover } from "@/components/course-cover";
 import { BackToTop, SiteFooter, SiteHeader } from "@/components/site-chrome";
 import { Button } from "@/components/ui/button";
 import { useExamProgress } from "@/hooks/use-exam-progress";
+import { useLiveRates } from "@/hooks/use-live-rates";
 import { PASSING_SCORE, getCourseById, type ExamChapter } from "@/lib/exam-data";
-import { hasCuratedBank } from "@/lib/exam-banks/loader";
+import { examPassXp } from "@/lib/business-rules";
+import { hasCuratedBank } from "@/lib/exam-banks/curated";
 import { buildBreadcrumbSchema, buildCourseSchema, buildSeoHead, JsonLd } from "@/lib/seo-metadata";
 import { cn } from "@/lib/utils";
 
@@ -33,7 +35,7 @@ export const Route = createFileRoute("/exams/$courseId/")({
         ? `${course.name} (${course.short}) — MoE Exit Exam Practice`
         : "Mock Exams — Study2Earn",
       description: course
-        ? `Official Ethiopian MoE curriculum exit exam preparation for ${course.name} (${course.short}). Take ${course.chapters.length} timed chapter mock exams with instant scoring and cash rewards.`
+        ? `Exit exam practice for ${course.name} (${course.short}): ${course.chapters.length} timed chapter mock exams with instant scoring and explanations.`
         : "Course mock exams",
       path: `/exams/${params.courseId}`,
       keywords: course
@@ -50,6 +52,7 @@ function CourseChaptersPage() {
   const { courseId } = Route.useParams();
   const course = getCourseById(courseId);
   const { getChapterProgress, getCourseStats, isChapterCompleted } = useExamProgress();
+  const rates = useLiveRates();
   const [filter, setFilter] = useState<ChapterFilter>("all");
   const [selectedYear, setSelectedYear] = useState<number | "all">("all");
 
@@ -72,9 +75,9 @@ function CourseChaptersPage() {
   const targetChapter = course.chapters[targetIndex];
   const allCompleted = stats.total > 0 && stats.completed === stats.total;
 
-  const totalCourseXp = course.chapters.length * 75;
-  const earnedCourseXp = stats.completed * 75;
-  const maxEtb = course.chapters.length * 25;
+  const totalCourseXp = course.chapters.length * examPassXp(100);
+  const earnedCourseXp = stats.completed * examPassXp(100);
+  const maxEtb = rates.toEtb(totalCourseXp);
 
   const filteredChapters = useMemo(() => {
     return course.chapters
@@ -185,7 +188,7 @@ function CourseChaptersPage() {
                       <strong className="text-amber-600 dark:text-amber-400">
                         +{totalCourseXp} XP
                       </strong>{" "}
-                      ({maxEtb} ETB pool).
+                      (worth up to {maxEtb} ETB).
                     </p>
                   </div>
 
@@ -205,7 +208,7 @@ function CourseChaptersPage() {
                     </span>
                     <span className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-3 py-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
                       <Coins className="size-3.5 text-emerald-600 dark:text-emerald-400" />
-                      {maxEtb} ETB Value
+                      Up to {maxEtb} ETB
                     </span>
                   </div>
 
@@ -284,7 +287,8 @@ function CourseChaptersPage() {
                       {stats.completed} / {stats.total} Exams
                     </p>
                     <p className="text-xs text-emerald-600 dark:text-emerald-400 font-bold mt-0.5 flex items-center gap-1 tabular-nums">
-                      <Zap className="size-3" />+{earnedCourseXp} XP Earned
+                      <Zap className="size-3" />
+                      Up to +{earnedCourseXp} XP earned
                     </p>
                   </div>
                 </div>
@@ -547,7 +551,9 @@ function ChapterCard({
             {hasCuratedBank(courseId) && (
               <span className="font-semibold text-sky-700 dark:text-sky-300">50 Qs bank</span>
             )}
-            <span className="font-semibold text-emerald-600 dark:text-emerald-400">+75 XP</span>
+            <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+              +{examPassXp(100)} XP
+            </span>
             <span>
               {progress?.attempts
                 ? `${progress.attempts} attempt${progress.attempts !== 1 ? "s" : ""}`

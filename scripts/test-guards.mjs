@@ -1,0 +1,355 @@
+/**
+ * Every server function, called signed out and as a student.
+ *
+ *   public  anyone may call it
+ *   user    signed out → 401; a student gets in
+ *   owner   signed out → 401; inside, only the owner of the object gets further
+ *   staff   signed out → 401, student → 403
+ *
+ * A function that is not listed here fails the test, so a new one cannot ship unclassified.
+ */
+import { register } from "node:module";
+import { pathToFileURL } from "node:url";
+import { join } from "node:path";
+import { readdirSync } from "node:fs";
+
+import { makeHarness } from "./lib/test-kit.mjs";
+
+process.env.S2E_DB = "memory";
+process.env.NODE_ENV = "development";
+const root = process.cwd();
+register(pathToFileURL(join(root, "scripts/lib/stub-start-loader.mjs")).href);
+const load = (p) => import(pathToFileURL(join(root, p)).href);
+
+const t0 = Date.now();
+const h = makeHarness();
+
+const uuid = "00000000-0000-4000-8000-000000000000";
+const key = "guard-test-key";
+const chunk = {
+  key: "k",
+  chapterId: "c",
+  chapterTitle: "t",
+  range: "r",
+  text: "some study text",
+};
+const probe = { id: "x" };
+// Where the needed permission depends on the input, the service rejects an unknown value first
+// (400, nothing runs), so these get a real one.
+const taxonomy = { kind: "university" };
+
+/** name → class, or [class, sample input that passes the validators]. */
+const EXPECT = {
+  "admin-api-config": {
+    getAiProvidersFn: "staff",
+    saveAiProviderFn: ["staff", probe],
+    removeAiProviderFn: ["staff", probe],
+    orderAiProvidersFn: ["staff", { order: ["x"] }],
+    saveAiSettingsFn: "staff",
+    testAiProviderFn: ["staff", probe],
+    listAiModelsFn: ["staff", probe],
+  },
+  "ai-study-db": {
+    listAiStudyStateFn: "user",
+    getAiStudySetDetailFn: "user",
+    saveAiStudySetFn: "user",
+    deleteAiStudySetFn: "user",
+    saveAiStudyDocumentFn: "user",
+    checkDuplicateDocumentFn: "user",
+    upsertAiStudyJobFn: "user",
+    getAiStudyJobDetailFn: "user",
+    deleteAiStudyJobFn: "user",
+    createAiStudyFolderFn: "user",
+    syncFlashcardProgressFn: "user",
+    recordAiStudyQuizAttemptFn: "user",
+    listAiStudyMistakesFn: "user",
+    resolveAiStudyMistakeFn: "user",
+    saveNotesProgressFn: "user",
+    upsertAiStudyChatSessionFn: "user",
+    deleteAiStudyChatSessionFn: "user",
+    getAiStudyAnalyticsFn: "user",
+    getAiStudyPolicyFn: "public",
+    adminGetAiStudyPolicyFn: "staff",
+    adminSaveAiStudyPolicyFn: "staff",
+    adminAiStudyOverviewFn: "staff",
+    adminAiStudySetDetailFn: "staff",
+    adminSaveAiStudySetFn: "staff",
+    adminDeleteAiStudySetFn: "staff",
+    adminDeleteAiStudyJobFn: "staff",
+  },
+  "ai-study": {
+    getAiStudyStatus: "public",
+    testAiConnection: ["user", { provider: "openai" }],
+    generateStudyPack: ["user", { text: "x", questionCount: 1, provider: "openai" }],
+    chatWithAiStudy: ["user", { messages: [] }],
+    generateCompleteStudySetFn: ["user", { text: "x" }],
+    evaluateWrittenAnswerFn: [
+      "user",
+      { prompt: "x", modelAnswer: "x", keyRubricPoints: [], userAnswer: "x" },
+    ],
+    generateMoreFlashcardsFn: ["user", { topic: "x" }],
+    generateMoreQuizQuestionsFn: ["user", { topic: "x" }],
+    generateMoreWrittenTestsFn: ["user", { topic: "x" }],
+    generateMoreFillBlanksFn: ["user", { topic: "x" }],
+    generateOverviewFn: ["user", { title: "x" }],
+    summarizeNotesFn: ["user", { text: "x" }],
+    generateCheatSheetFn: ["user", { title: "x" }],
+    deepLearningToolFn: ["user", { tool: "explain", query: "x" }],
+  },
+  aplus: {
+    aplusStatusFn: "public",
+    aplusNotesFn: ["user", { chunk, courseTitle: "x" }],
+    aplusStudyItemsFn: ["user", { chunk, cardCount: 3, questionCount: 4 }],
+    aplusCardsFn: ["user", { chunk, count: 3 }],
+    aplusExamFn: ["user", { chunk, count: 4 }],
+    aplusVerifyFn: [
+      "user",
+      { sourceText: "x", items: [{ id: "1", question: "q", options: ["a", "b"] }] },
+    ],
+  },
+  auth: {
+    getSessionFn: "public",
+    registerFn: "public",
+    loginFn: "public",
+    logoutFn: "public",
+    updateProfileFn: "user",
+    changePasswordFn: "user",
+    forgotPasswordFn: "public",
+    resetPasswordFn: "public",
+    adminListUsersFn: "staff",
+    adminUpdateUserFn: "staff",
+  },
+  blog: {
+    getBlogHomeFn: "public",
+    listArticlesFn: "public",
+    getBlogTaxonomyFn: "public",
+    getCategoryFn: "public",
+    getTagFn: "public",
+    getAuthorFn: "public",
+    getArticleFn: "public",
+    recordArticleViewFn: "public",
+    saveArticleFn: "user",
+    getArticleForEditFn: "user",
+    listAdminArticlesFn: "user",
+    reviewArticleFn: "staff",
+    reviewArticleEditFn: "staff",
+    deleteArticleFn: "user",
+    restoreArticleFn: "staff",
+    setFeaturedFn: "staff",
+    listRevisionsFn: "user",
+    restoreRevisionFn: "user",
+  },
+  cms: {
+    getDashboardFn: "staff",
+    // Students get { access: false } and no numbers (checked below).
+    getCmsBadgesFn: "user",
+    listAuditFn: "staff",
+    getZeroResultSearchesFn: "staff",
+    listTaxonomyFn: ["staff", taxonomy],
+    saveTaxonomyFn: ["staff", taxonomy],
+    deleteTaxonomyFn: ["staff", taxonomy],
+    mergeTaxonomyFn: ["staff", taxonomy],
+    reindexSearchFn: "staff",
+    listRedirectsFn: "staff",
+    saveRedirectFn: "staff",
+    deleteRedirectFn: "staff",
+    getStudioSettingsFn: "staff",
+    updateSettingsFn: ["staff", { key: "features", patch: {} }],
+    getPublicSiteConfigFn: "public",
+    getHeroCardFn: "public",
+    listPromotionsFn: "staff",
+    savePromotionFn: "staff",
+    deletePromotionFn: "staff",
+    getPromotionsFn: "public",
+    trackPromotionFn: "public",
+    listMediaFn: "staff",
+    updateMediaAltFn: "staff",
+    deleteMediaFn: "staff",
+  },
+  content: {
+    getSiteContentFn: "public",
+    saveSiteContentFn: "staff",
+  },
+  engagement: {
+    listCommentsFn: "public",
+    addCommentFn: "user",
+    editCommentFn: "user",
+    deleteCommentFn: "user",
+    toggleCommentLikeFn: "user",
+    setReactionFn: "user",
+    setBookmarkFn: "user",
+    saveReadingProgressFn: "user",
+    createReportFn: "user",
+    listCommentsAdminFn: "staff",
+    moderateCommentFn: "staff",
+    listReportsFn: "staff",
+    resolveReportFn: "staff",
+  },
+  example: { getGreeting: "public" },
+  exams: {
+    listExamsFn: "public",
+    getExamFacetsFn: "public",
+    getExamTaxonomyFn: "public",
+    getExamFn: "public",
+    recordExamViewFn: "public",
+    getExamLandingFn: "public",
+    submitExamFn: "user",
+    updateExamFn: "user",
+    getExamForEditFn: "user",
+    listMyExamsFn: "user",
+    deleteExamFn: "user",
+    reviewExamFn: "staff",
+    restoreExamFn: "staff",
+    listAdminExamsFn: "staff",
+  },
+  files: { startUploadFn: "user", finalizeUploadFn: "owner" },
+  hub: {
+    getHubSummaryFn: "user",
+    getUnreadCountFn: "public",
+    listNotificationsFn: "user",
+    markNotificationsReadFn: "user",
+    listBookmarksFn: "user",
+    listReadingHistoryFn: "user",
+    clearReadingHistoryFn: "user",
+    listDownloadsFn: "user",
+    listContributionsFn: "user",
+    getSearchHistoryFn: "user",
+  },
+  leaderboard: {
+    leaderboardFn: ["user", { period: "weekly" }],
+    universityBoardFn: ["user", { period: "weekly", university: "Addis Ababa University" }],
+  },
+  money: {
+    getWalletFn: "user",
+    examInfoFn: ["public", { courseId: "none", chapterId: "none" }],
+    // Signed-out practice is allowed (it pays nothing); ownership is checked inside.
+    startExamFn: ["public", { courseId: "none", chapterId: "none" }],
+    openExamFn: ["public", { courseId: "none", chapterId: "none" }],
+    saveExamAnswersFn: ["public", { attemptId: uuid, answers: {} }],
+    submitExamFn: ["public", { attemptId: uuid }],
+    discardExamFn: ["public", { attemptId: uuid }],
+    readingBeatFn: "user",
+    readingSummaryFn: "user",
+    createWithdrawalFn: ["user", { method: "bank", idempotencyKey: key }],
+    myWithdrawalsFn: "user",
+    recentPayoutsFn: "public",
+    adminListWithdrawalsFn: "staff",
+    adminSetWithdrawalStatusFn: "staff",
+    redeemFn: ["user", { kind: "reward", itemId: "x", key }],
+    myRedemptionsFn: "user",
+    adminListRedemptionsFn: "staff",
+    claimCertificateFn: ["user", { certificateId: "x" }],
+    myCertificatesFn: "user",
+    myStudyMetricsFn: "user",
+    myReferralsFn: "user",
+    adminListReferralsFn: "staff",
+    adminSetReferralCountedFn: "staff",
+    adminAdjustXpFn: "staff",
+    adminListBalancesFn: "staff",
+    adminListXpAdjustmentsFn: "staff",
+    referralBoardFn: "user",
+  },
+  published: {
+    getPublishedFn: "public",
+    publishFn: "staff",
+    startSharedUploadFn: "staff",
+    finishSharedUploadFn: "staff",
+  },
+  search: { searchFn: "public", suggestFn: "public", clearSearchHistoryFn: "user" },
+  theme: {
+    getPublicThemeFn: "public",
+    getThemeStudioFn: "staff",
+    activateThemeFn: "staff",
+    resetPlatformThemeFn: "staff",
+    saveThemeFn: "staff",
+    resetThemeCustomisationFn: "staff",
+    duplicateThemeFn: "staff",
+    deleteThemeFn: "staff",
+    setThemeEnabledFn: "staff",
+    setThemeOfferedFn: "staff",
+    setScheduleOverridesFn: "staff",
+    saveScheduleFn: "staff",
+    deleteScheduleFn: "staff",
+  },
+  writing: {
+    getSubmissionControlsFn: "staff",
+    saveSubmissionControlsFn: "staff",
+    canSubmitNowFn: "user",
+    getExamControlsFn: "staff",
+    saveExamControlsFn: "staff",
+    examSubmitClosedFn: "public",
+  },
+};
+
+const users = await load("src/server/services/users.server.ts");
+const { createSession } = await load("src/server/auth/session.server.ts");
+const student = await users.register(
+  {
+    user: null,
+    ipHash: "guards",
+    userAgent: null,
+    token: null,
+    secure: false,
+    origin: "http://x",
+    ip: "1",
+  },
+  { name: "Guard Student", email: "guard-student@example.test", password: "guard-pass-123" },
+);
+
+/** Run one function for one caller: the HTTP-like status it answered with (200 when it ran). */
+async function statusOf(fn, data, token) {
+  globalThis.__testRequest = new Request(
+    "http://localhost/_serverFn/x",
+    token ? { headers: { cookie: `s2e_session=${token}` } } : {},
+  );
+  try {
+    const res = await fn({ data });
+    return res && res.ok === false ? res.error.status : 200;
+  } catch (e) {
+    return e?.status ?? `${e?.name}: ${String(e?.message).slice(0, 80)}`;
+  }
+}
+
+const files = readdirSync(join(root, "src/lib/api")).filter((f) => f.endsWith(".functions.ts"));
+let total = 0;
+for (const file of files) {
+  const group = file.replace(".functions.ts", "");
+  const mod = await load(`src/lib/api/${file}`);
+  const expected = EXPECT[group] ?? {};
+  await h.check(`${group}: every function is classified`, () => {
+    const extra = Object.keys(mod).filter((name) => !expected[name]);
+    const gone = Object.keys(expected).filter((name) => !mod[name]);
+    h.assert(!extra.length, `not classified: ${extra.join(", ")}`);
+    h.assert(!gone.length, `listed but missing: ${gone.join(", ")}`);
+  });
+  await h.check(`${group}: guards hold for signed-out and student callers`, async () => {
+    const problems = [];
+    for (const [name, spec] of Object.entries(expected)) {
+      const [access, data] = Array.isArray(spec) ? spec : [spec, {}];
+      if (access === "public" || !mod[name]) continue;
+      total++;
+      const anon = await statusOf(mod[name], data, null);
+      if (anon !== 401) problems.push(`${name} signed out → ${anon}, want 401`);
+      const { token } = await createSession(student.user.id);
+      const asStudent = await statusOf(mod[name], data, token);
+      if (access === "staff" && asStudent !== 403)
+        problems.push(`${name} as a student → ${asStudent}, want 403`);
+      if (access === "user" && (asStudent === 401 || asStudent === 403))
+        problems.push(`${name} as a signed-in student → ${asStudent}`);
+    }
+    h.assert(!problems.length, problems.join("; "));
+  });
+}
+
+await h.check("a student learns nothing from the studio badges", async () => {
+  const cms = await load("src/lib/api/cms.functions.ts");
+  const { token } = await createSession(student.user.id);
+  globalThis.__testRequest = new Request("http://localhost/_serverFn/x", {
+    headers: { cookie: `s2e_session=${token}` },
+  });
+  const res = await cms.getCmsBadgesFn({});
+  h.eq(JSON.stringify(res), JSON.stringify({ ok: true, data: { access: false } }));
+});
+
+console.log(`(${total} guarded functions called)`);
+h.finish(t0);

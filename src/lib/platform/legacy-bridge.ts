@@ -1,15 +1,9 @@
 /**
- * Keeps the browser-only prototype account (header, wallet, dashboard) and the real server
- * account (blog, past exams, CMS) pointing at the same person.
- *
- *  - server → browser: when a server session exists, the legacy session is created/updated to match
- *    (the server's role always wins — a browser record can never grant itself more).
- *  - browser → server: a legacy email+password sign-in/sign-up also tries to open the server
- *    session. If that isn't possible (e.g. the account only exists in this browser) nothing breaks:
- *    the first feature that needs a real account asks the person to sign in or create one.
+ * The server account is the real one. The browser keeps a display copy of it (name, university,
+ * avatar) that the header, dashboard and study tools read; `mirrorToLegacy` writes that copy.
  */
-import { loginFn, logoutFn, registerFn } from "@/lib/api/auth.functions";
-import { DEMO_ADMIN_USER, DEMO_DEV_USER, DEMO_USER, type AuthUser } from "@/lib/auth-data";
+import { loginFn, logoutFn } from "@/lib/api/auth.functions";
+import type { AuthUser } from "@/lib/auth-data";
 import {
   findRegisteredUser,
   readAuth,
@@ -22,7 +16,8 @@ import type { SessionUser } from "./constants";
 const MIRROR_KEY = "study2earn-session-mirrored";
 export const SERVER_SESSION_EVENT = "study2earn:server-session-changed";
 
-const PRIVILEGED_IDS = new Set([DEMO_USER.id, DEMO_ADMIN_USER.id, DEMO_DEV_USER.id]);
+/** Ids older builds used for built-in admin accounts; a student's record must not carry one. */
+const PRIVILEGED_IDS = new Set(["STU-8842", "ADM-001", "DEV-007"]);
 
 export function notifyServerSessionChanged() {
   if (typeof window !== "undefined") window.dispatchEvent(new Event(SERVER_SESSION_EVENT));
@@ -62,7 +57,7 @@ export function mirrorToLegacy(u: SessionUser) {
   let id = existing?.id ?? u.legacyId ?? freshId();
   if (PRIVILEGED_IDS.has(id) && !serverAdmin) id = freshId();
   const user: AuthUser = {
-    ...(existing ?? { xp: 50, studyTrack: "natural" as const }),
+    ...(existing ?? { xp: 0, studyTrack: "natural" as const }),
     id,
     name: u.name,
     email: u.email,
@@ -100,7 +95,7 @@ export function endMirroredSession() {
   legacySignOut();
 }
 
-/** After a browser sign-in with a password, also open the real session if the credentials match. */
+/** Sign in on the server with a password and mirror the account. Null when it is refused. */
 export async function linkServerLogin(
   email: string,
   password: string,
@@ -113,31 +108,9 @@ export async function linkServerLogin(
       return r.data.user;
     }
   } catch {
-    /* offline etc. — the browser account still works */
+    /* offline etc. */
   }
   return null;
-}
-
-/** After a browser sign-up with a password, create the real account (or sign in if it exists). */
-export async function linkServerSignup(input: {
-  name: string;
-  email: string;
-  password: string;
-  university?: string | null;
-  department?: string | null;
-  legacyId?: string | null;
-}): Promise<boolean> {
-  try {
-    const r = await registerFn({ data: input });
-    if (r.ok) {
-      notifyServerSessionChanged();
-      return true;
-    }
-    if (r.error.status === 409) return Boolean(await linkServerLogin(input.email, input.password));
-  } catch {
-    /* ignore */
-  }
-  return false;
 }
 
 export async function endServerSession() {

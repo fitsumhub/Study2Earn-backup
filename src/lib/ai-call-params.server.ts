@@ -29,9 +29,46 @@ export interface AiCallerInput {
  * server-configured endpoint: otherwise anyone could pass their own URL, leave
  * the key blank, and read our key off the incoming request.
  */
-export function callerBaseUrl(input: { apiKey?: string; baseUrl?: string }): string | undefined {
+export function callerBaseUrl(
+  input: { apiKey?: string; baseUrl?: string },
+  env: { PROD?: boolean } | undefined = import.meta.env,
+): string | undefined {
   if (!input.apiKey?.trim()) return undefined;
-  return input.baseUrl?.trim() || undefined;
+  const url = input.baseUrl?.trim() || undefined;
+  if (url && env?.PROD && !isPublicHttps(url)) {
+    throw new Error("On the live site a custom AI address must be a public https address.");
+  }
+  return url;
+}
+
+/**
+ * The server fetches this address, so on the live site it must not point at the server itself or
+ * a private network. Names that only resolve to private addresses are not caught.
+ */
+function isPublicHttps(url: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "https:") return false;
+  const host = parsed.hostname.replace(/\.+$/, "");
+  if (host.startsWith("[") || !host.includes(".")) return false; // IPv6 literal or bare name
+  if (/\.(localhost|local|internal|home\.arpa)$/.test(host)) return false;
+  // new URL() has already turned every way of writing an IPv4 address into dotted form.
+  const ip = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(host);
+  if (!ip) return true;
+  const [a, b] = [Number(ip[1]), Number(ip[2])];
+  return !(
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168)
+  );
 }
 
 /**

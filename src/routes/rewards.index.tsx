@@ -415,7 +415,11 @@ function RewardsContent() {
   const wdPct = MIN_XP > 0 ? Math.min(100, Math.round((wallet.balance / MIN_XP) * 100)) : 100;
   const xpNeeded = Math.max(0, MIN_XP - wallet.balance);
 
-  const isThemeOwned = (title: string) => ownedGlows.includes(glowFromRewardTitle(title));
+  // Owned if this browser unlocked it, or the server has a purchase for it (made on another device).
+  const bought = (...titles: string[]) =>
+    records.some((r) => titles.some((t) => t.toLowerCase() === r.title.toLowerCase()));
+  const isThemeOwned = (title: string) =>
+    ownedGlows.includes(glowFromRewardTitle(title)) || bought(title);
   const unlockableCount = catalog.filter((r) => {
     const kind = kindOf(r.tag, r.title);
     if (kind === "theme") {
@@ -460,34 +464,33 @@ function RewardsContent() {
     })),
   ].sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0));
 
-  const handleRedeemTheme = (reward: { title: string; xp: number; tag: string }) => {
+  const viewReceipt = (redemptionId: string) => ({
+    label: "View receipt",
+    onClick: () => navigate({ to: "/rewards/claim/$redemptionId", params: { redemptionId } }),
+  });
+
+  const handleRedeemTheme = async (reward: { title: string; xp: number; tag: string }) => {
     const theme = glowFromRewardTitle(reward.title);
     if (isThemeOwned(reward.title)) {
+      unlockGlow(theme);
       setActiveGlow(theme);
       toast.success(`${reward.title} equipped`);
       return;
     }
-    const result = redeem({ title: reward.title, xp: reward.xp, tag: reward.tag }, wallet.balance);
-    if (!result.ok) {
-      toast.error(result.error || "Redemption failed");
+    const result = await redeem({ itemId: reward.title });
+    if (!result.ok && result.code !== "already_redeemed") {
+      toast.error(result.error);
       return;
     }
     unlockGlow(theme);
     setActiveGlow(theme); // Equip immediately upon unlock!
     toast.success(`${reward.title} unlocked & equipped!`, {
       description: "Now glowing on your avatar — check the header or your profile.",
-      action: {
-        label: "View receipt",
-        onClick: () =>
-          navigate({
-            to: "/rewards/claim/$redemptionId",
-            params: { redemptionId: result.record.id },
-          }),
-      },
+      action: result.ok ? viewReceipt(result.record.id) : undefined,
     });
   };
 
-  const handleRedeemFrame = (reward: { title: string; xp: number; tag: string }) => {
+  const handleRedeemFrame = async (reward: { title: string; xp: number; tag: string }) => {
     const matchedFrame = activeFrames.find(
       (f) =>
         reward.title.toLowerCase().includes(f.name.toLowerCase()) ||
@@ -495,15 +498,19 @@ function RewardsContent() {
         reward.title.toLowerCase().includes(f.id.toLowerCase()),
     );
 
-    if (matchedFrame && frames.isOwned(matchedFrame.id)) {
+    if (
+      matchedFrame &&
+      (frames.isOwned(matchedFrame.id) || bought(reward.title, matchedFrame.name))
+    ) {
+      frames.unlock(matchedFrame.id);
       frames.equip(matchedFrame.id);
       toast.success(`${matchedFrame.name} equipped!`);
       return;
     }
 
-    const result = redeem({ title: reward.title, xp: reward.xp, tag: reward.tag }, wallet.balance);
-    if (!result.ok) {
-      toast.error(result.error || "Redemption failed");
+    const result = await redeem({ itemId: reward.title });
+    if (!result.ok && result.code !== "already_redeemed") {
+      toast.error(result.error);
       return;
     }
 
@@ -514,14 +521,7 @@ function RewardsContent() {
 
     toast.success(`${reward.title} unlocked & equipped!`, {
       description: "Now active on your avatar across the platform.",
-      action: {
-        label: "View receipt",
-        onClick: () =>
-          navigate({
-            to: "/rewards/claim/$redemptionId",
-            params: { redemptionId: result.record.id },
-          }),
-      },
+      action: result.ok ? viewReceipt(result.record.id) : undefined,
     });
   };
 
@@ -542,11 +542,11 @@ function RewardsContent() {
     setSection("withdraw");
   };
 
-  const handleRedeemPerk = (reward: { title: string; xp: number; tag: string }) => {
+  const handleRedeemPerk = async (reward: { title: string; xp: number; tag: string }) => {
     const wasActive = adFreeActive;
-    const result = redeem({ title: reward.title, xp: reward.xp, tag: reward.tag }, wallet.balance);
+    const result = await redeem({ itemId: reward.title });
     if (!result.ok) {
-      toast.error(result.error || "Redemption failed");
+      toast.error(result.error);
       return;
     }
     const days = adFreeDaysFromTitle(reward.title);
@@ -555,14 +555,7 @@ function RewardsContent() {
       description: wasActive
         ? `+${days} days stacked on top of your remaining time.`
         : `Ads are off across the site for the next ${days} days.`,
-      action: {
-        label: "View receipt",
-        onClick: () =>
-          navigate({
-            to: "/rewards/claim/$redemptionId",
-            params: { redemptionId: result.record.id },
-          }),
-      },
+      action: viewReceipt(result.record.id),
     });
   };
 
@@ -577,7 +570,7 @@ function RewardsContent() {
       }
 
       if (isThemeOwned(reward.title)) {
-        handleRedeemTheme(reward);
+        void handleRedeemTheme(reward);
         return;
       }
       setConfirmReward({ ...reward, kind: "theme" });
@@ -589,7 +582,11 @@ function RewardsContent() {
           reward.title.toLowerCase().includes(f.id.toLowerCase()),
       );
 
-      if (matchedFrame && frames.isOwned(matchedFrame.id)) {
+      if (
+        matchedFrame &&
+        (frames.isOwned(matchedFrame.id) || bought(reward.title, matchedFrame.name))
+      ) {
+        frames.unlock(matchedFrame.id);
         frames.equip(matchedFrame.id);
         toast.success(`${matchedFrame.name} equipped!`);
         return;
@@ -604,9 +601,9 @@ function RewardsContent() {
 
   const confirmSpend = () => {
     if (!confirmReward) return;
-    if (confirmReward.kind === "theme") handleRedeemTheme(confirmReward);
-    else if (confirmReward.kind === "frame") handleRedeemFrame(confirmReward);
-    else handleRedeemPerk(confirmReward);
+    if (confirmReward.kind === "theme") void handleRedeemTheme(confirmReward);
+    else if (confirmReward.kind === "frame") void handleRedeemFrame(confirmReward);
+    else void handleRedeemPerk(confirmReward);
     setConfirmReward(null);
   };
 
@@ -700,7 +697,7 @@ function RewardsContent() {
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200/90 dark:border-emerald-800/70 bg-emerald-50/80 dark:bg-emerald-950/60 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
                 <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                Verified Peg: {xpPerEtb} XP = 1.00 ETB
+                Rate: {xpPerEtb} XP = 1.00 ETB
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200/90 dark:border-blue-800/70 bg-blue-50/80 dark:bg-blue-950/60 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700 dark:text-blue-300">
                 <span className="size-1.5 rounded-full bg-blue-500" />
@@ -941,7 +938,7 @@ function RewardsContent() {
                         type="button"
                         onClick={() => setSection("certificates")}
                         className="flex items-center gap-2 rounded-xl border border-sky-200 dark:border-white/20 bg-white dark:bg-white/10 px-3.5 py-2.5 text-xs font-bold text-sky-900 dark:text-white backdrop-blur-xs hover:bg-sky-50 dark:hover:bg-white/20 transition-all active:scale-[0.98] cursor-pointer"
-                        title="Official Academic Certificates"
+                        title="Study certificates"
                       >
                         <GraduationCap className="size-4 text-emerald-600 dark:text-emerald-300" />
                         Certificates
@@ -1184,7 +1181,7 @@ function RewardsContent() {
                         },
                         {
                           label: "Exit Mock Exams",
-                          reward: "+100–200 XP",
+                          reward: "Up to +75 XP",
                           badgeColor: "bg-amber-50 text-amber-700 border-amber-200",
                           icon: ClipboardList,
                           desc: "Simulate exit exams under real timed pressure",
@@ -1509,10 +1506,7 @@ function RewardsContent() {
             {/* ─────────── WITHDRAW ─────────── */}
             {isSectionEnabled && section === "withdraw" && (
               <div className="animate-in fade-in-0 duration-300">
-                <WithdrawalPanel
-                  availableXp={wallet.balance + wallet.pendingXp}
-                  prefill={withdrawPrefill}
-                />
+                <WithdrawalPanel availableXp={wallet.balance} prefill={withdrawPrefill} />
               </div>
             )}
 
@@ -1918,13 +1912,10 @@ function RewardsContent() {
                 toast.success(`${label} equipped`);
                 setVipDialogReward(null);
               }}
-              onUnlock={(themeId, label) => {
-                const result = redeem(
-                  { title: label, xp: vipDialogReward.xp, tag: "Theme" },
-                  wallet.balance,
-                );
-                if (!result.ok) {
-                  toast.error(result.error || "Redemption failed");
+              onUnlock={async (themeId, label) => {
+                const result = await redeem({ itemId: vipDialogReward.title, label });
+                if (!result.ok && result.code !== "already_redeemed") {
+                  toast.error(result.error);
                   return;
                 }
                 unlockGlow(themeId);

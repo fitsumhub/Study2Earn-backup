@@ -15,7 +15,7 @@ import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "
 import { join } from "node:path";
 import process from "node:process";
 
-import { dataDir, env, isProd } from "../env.server";
+import { dataDir, databaseUrl, env, isProd } from "../env.server";
 import { MIGRATIONS } from "./migrations";
 
 /**
@@ -151,6 +151,25 @@ async function openPglite(): Promise<{ db: Db; location: string }> {
 
 // ── node-postgres (production) ──────────────────────────────────────────────
 
+/**
+ * Supabase's pooler presents a certificate signed by Supabase's own authority, and node-postgres
+ * reads `sslmode=require` as "verify it". libpq (and Supabase's instructions) mean "encrypt" by it,
+ * so ask for that meaning, on Supabase hosts only.
+ */
+export function pgConnectionString(url: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return url;
+  }
+  if (!/\.supabase\.(co|com)$/.test(parsed.hostname)) return url;
+  if (parsed.searchParams.get("sslmode") !== "require") return url;
+  if (parsed.searchParams.has("uselibpqcompat")) return url;
+  // Appended rather than re-serialised, so the password is passed on byte for byte.
+  return `${url}&uselibpqcompat=true`;
+}
+
 async function openPostgres(url: string): Promise<{ db: Db; location: string }> {
   const mod = await import("pg");
   const pgm = (mod as unknown as { default?: typeof mod }).default ?? mod;
@@ -159,7 +178,7 @@ async function openPostgres(url: string): Promise<{ db: Db; location: string }> 
   types.setTypeParser(20, (v: string) => Number(v));
   types.setTypeParser(1082, (v: string) => v); // date → "YYYY-MM-DD" (no timezone shifting)
   const pool = new Pool({
-    connectionString: url,
+    connectionString: pgConnectionString(url),
     max: Number(env("DATABASE_POOL_MAX") ?? 5),
     idleTimeoutMillis: 10_000,
     connectionTimeoutMillis: 10_000,
@@ -240,7 +259,7 @@ async function migrate(db: Db) {
 }
 
 async function init(): Promise<Db> {
-  const url = env("DATABASE_URL");
+  const url = databaseUrl();
   if (!url && isProd() && env("S2E_DB") !== "memory") throw new DbNotConfiguredError();
 
   const { db, location } = url ? await openPostgres(url) : await openPglite();

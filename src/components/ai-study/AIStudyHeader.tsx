@@ -342,7 +342,7 @@ export function AIStudyHeader({
             {loggedIn && user && (
               <span className="hidden lg:inline-flex items-center gap-1.5 rounded-full border border-amber-200/80 bg-amber-50/80 px-2.5 py-1 text-xs font-bold text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-300">
                 <Sparkles className="size-3 text-amber-500" />
-                <span>{(xpBalance || user.xp || 1240).toLocaleString()} XP</span>
+                <span>{xpBalance.toLocaleString()} XP</span>
               </span>
             )}
 

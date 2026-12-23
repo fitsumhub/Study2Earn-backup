@@ -21,7 +21,7 @@ export const loginCopy = {
     step1Title: "Read MoE books",
     step1Detail: "50 XP per 30 min",
     step2Title: "Take mock exams",
-    step2Detail: "Up to 200 XP each",
+    step2Detail: "Up to 75 XP each",
     step3Title: "Withdraw as Birr",
     step3Detail: "{rate} XP = 1 ETB",
     howPayoutsWork: "How payouts work",
@@ -46,6 +46,8 @@ export const loginCopy = {
     passwordPlaceholder: "Enter your password",
     passwordEmptyError: "Please enter your password.",
     passwordShortError: "Password must be at least 6 characters.",
+    browserOnlyHint:
+      "If you made this account on this device before, create it again with the same email: your study sets stay here.",
     showPassword: "Show password",
     hidePassword: "Hide password",
     capsLockOn: "Caps Lock is turned on",
@@ -63,8 +65,6 @@ export const loginCopy = {
     termsLink: "Terms",
     andWord: "and",
     privacyLink: "Privacy Policy",
-    quickDemoLabel: "Quick demo:",
-    demoWorkspaceBtn: "Or enter demo student workspace without an account",
     payoutsModal: {
       title: "How payouts work",
       subtitle: "Clear rules for turning active study XP into Ethiopian Birr or USDT.",
@@ -102,7 +102,7 @@ export const loginCopy = {
     step1Title: "መጻሕፍትን ያንብቡ", // TODO: confirm wording
     step1Detail: "50 XP በ30 ደቂቃ", // TODO: confirm wording
     step2Title: "የልምምድ ፈተና ይውሰዱ", // TODO: confirm wording
-    step2Detail: "እስከ 200 XP", // TODO: confirm wording
+    step2Detail: "እስከ 75 XP", // TODO: confirm wording
     step3Title: "በብር ወጪ ያድርጉ", // TODO: confirm wording
     step3Detail: "{rate} XP = 1 ብር", // TODO: confirm wording
     howPayoutsWork: "ክፍያ እንዴት እንደሚሰራ", // TODO: confirm wording
@@ -127,6 +127,8 @@ export const loginCopy = {
     passwordPlaceholder: "የይለፍ ቃልዎን ያስገቡ", // TODO: confirm wording
     passwordEmptyError: "እባክዎ የይለፍ ቃልዎን ያስገቡ።", // TODO: confirm wording
     passwordShortError: "የይለፍ ቃል ቢያንስ 6 ፊደላት መሆን አለበት።", // TODO: confirm wording
+    browserOnlyHint:
+      "ይህን መለያ ከዚህ በፊት በዚህ መሣሪያ ላይ ከፍተው ከነበረ፣ በዚያው ኢሜይል እንደገና ይፍጠሩ፤ የጥናት ስብስቦችዎ እዚሁ ይቆያሉ።", // TODO: confirm wording
     showPassword: "የይለፍ ቃል አሳይ", // TODO: confirm wording
     hidePassword: "የይለፍ ቃል ደብቅ", // TODO: confirm wording
     capsLockOn: "Caps Lock በርቷል", // TODO: confirm wording
@@ -144,8 +146,6 @@ export const loginCopy = {
     termsLink: "ውሎች", // TODO: confirm wording
     andWord: "እና", // TODO: confirm wording
     privacyLink: "የግላዊነት ፖሊሲ", // TODO: confirm wording
-    quickDemoLabel: "ፈጣን ናሙና:", // TODO: confirm wording
-    demoWorkspaceBtn: "ወይም ያለ መለያ በናሙና የተማሪ ገጽ ይግቡ", // TODO: confirm wording
     payoutsModal: {
       title: "ክፍያ እንዴት እንደሚሰራ", // TODO: confirm wording
       subtitle: "የጥናት XP ን ወደ ብር ወይም USDT ለመቀየር ግልጽ ህጎች።", // TODO: confirm wording

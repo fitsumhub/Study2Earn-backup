@@ -18,8 +18,6 @@ import {
 import { type CertificateTemplate, generateCertificateCode } from "@/lib/certificate-data";
 import { type EvaluatedCertificate } from "@/lib/certificate-evaluation";
 import { useEvaluatedCertificates } from "@/hooks/use-certificates-catalog";
-import { getCertificateIssueDate } from "@/lib/certificate-store";
-import { useAuth } from "@/hooks/use-auth";
 
 export function CertificatesSection({
   onNavigateToExams,
@@ -28,13 +26,13 @@ export function CertificatesSection({
   onNavigateToExams?: () => void;
   initialCertCode?: string;
 }) {
-  const { updateProfile } = useAuth();
   const {
     user,
     globalEnabled,
     evaluatedCertificates,
     claim,
     isClaimed,
+    issueDates: claimDates,
     metrics,
     summary,
     streakInfo,
@@ -52,16 +50,14 @@ export function CertificatesSection({
   const [modalTab, setModalTab] = useState<ModalTab>("requirements");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [customName, setCustomName] = useState(user?.name || "Distinguished Scholar");
-  const [customUniversity, setCustomUniversity] = useState(
-    user?.university || "Addis Ababa University",
-  );
+  const [customUniversity, setCustomUniversity] = useState(user?.university || "");
 
   // Sync default name/university when auth loads
   useEffect(() => {
     if (user?.name && customName === "Distinguished Scholar") {
       setCustomName(user.name);
     }
-    if (user?.university && customUniversity === "Addis Ababa University") {
+    if (user?.university && !customUniversity) {
       setCustomUniversity(user.university);
     }
   }, [user?.name, user?.university]);
@@ -120,18 +116,16 @@ export function CertificatesSection({
 
   const inProgressCount = Math.max(0, total - claimedCount - readyToClaimCount);
 
-  // Claim dates are only stored for credentials claimed after dates were tracked.
+  // The server records when each certificate was claimed, so the printed date never moves.
   const issueDates = useMemo(() => {
     const map: Record<string, string | undefined> = {};
     for (const item of evaluatedCertificates) {
       if (item.claimed) {
-        map[item.template.id] = formatIssueDate(
-          getCertificateIssueDate(item.template.id, user?.id),
-        );
+        map[item.template.id] = formatIssueDate(claimDates.get(item.template.id));
       }
     }
     return map;
-  }, [evaluatedCertificates, user?.id]);
+  }, [evaluatedCertificates, claimDates]);
 
   const serialFor = (certId: string) => generateCertificateCode(certId, user?.id || "user-s2e-01");
 
@@ -191,7 +185,7 @@ export function CertificatesSection({
     }
   };
 
-  const handleClaim = (e: MouseEvent, cert: CertificateTemplate, unlocked: boolean) => {
+  const handleClaim = async (e: MouseEvent, cert: CertificateTemplate, unlocked: boolean) => {
     e.stopPropagation();
     if (!unlocked) {
       toast.error("Requirements not complete yet", {
@@ -205,16 +199,15 @@ export function CertificatesSection({
       });
       return;
     }
-    const bonusXp = cert.rewardXp || 150;
-    const success = claim(cert.id);
-    if (success) {
-      if (user) {
-        updateProfile({ xp: (user.xp || 0) + bonusXp });
-      }
-      toast.success(`Certificate Claimed! +${bonusXp} XP Added!`, {
-        description: `Accreditation Code: ${serialFor(cert.id)}`,
-      });
+    const result = await claim(cert.id);
+    if (!result.ok) {
+      toast.error(result.error);
+      return;
     }
+    toast.success(
+      result.granted ? `Certificate claimed! +${result.xp} XP added` : "Certificate claimed",
+      { description: `Certificate code: ${serialFor(cert.id)}` },
+    );
   };
 
   const handleCopyCode = (e: MouseEvent, certId: string) => {
@@ -235,18 +228,16 @@ export function CertificatesSection({
       return code.toLowerCase() === raw || item.template.id.toLowerCase() === raw;
     });
     if (!match) {
-      toast.error("Credential code not found", {
+      toast.error("That ID is not one of your certificates", {
         description: "Double-check the S2E-ETH-XXXX-XXXX code on your certificate.",
       });
       return;
     }
     openModal(match, "diploma");
     if (match.claimed) {
-      toast.success("Verified Credential Found", {
-        description: `${match.template.title} is active and verified.`,
-      });
+      toast.success("Found your certificate", { description: match.template.title });
     } else {
-      toast.info("Credential Matched (Unclaimed Specimen)", {
+      toast.info("Not claimed yet", {
         description: `${match.metCount}/${match.totalCriteria} requirements met.`,
       });
     }
@@ -362,7 +353,7 @@ export function CertificatesSection({
               verifyLabel={verifyLabel}
               copied={copiedId === item.template.id}
               onOpen={(tab) => openModal(item, tab)}
-              onClaim={(e) => handleClaim(e, item.template, item.unlocked)}
+              onClaim={(e) => void handleClaim(e, item.template, item.unlocked)}
               onCopy={(e) => handleCopyCode(e, item.template.id)}
             />
           ))}
@@ -375,7 +366,7 @@ export function CertificatesSection({
         onTabChange={setModalTab}
         onClose={() => setSelectedCertId(null)}
         onClaim={(e) => {
-          if (selectedEval) handleClaim(e, selectedEval.template, selectedEval.unlocked);
+          if (selectedEval) void handleClaim(e, selectedEval.template, selectedEval.unlocked);
         }}
         studentName={customName}
         university={customUniversity}

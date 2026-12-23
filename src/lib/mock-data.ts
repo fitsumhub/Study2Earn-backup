@@ -133,7 +133,7 @@ export const libraryBooks: LibraryBook[] = [
     rating: 4.9,
     pdfUrl: "/pdfs/General Physics Phys 1011 Module.pdf",
     description:
-      "Official Ministry of Science and Higher Education (MoSHE) module covering measurement, kinematics, fluid mechanics, thermodynamics, waves, electromagnetism, and applied physics.",
+      "Ministry of Science and Higher Education (MoSHE) module covering measurement, kinematics, fluid mechanics, thermodynamics, waves, electromagnetism, and applied physics.",
   },
   {
     id: "bk-chemistry",
@@ -148,7 +148,7 @@ export const libraryBooks: LibraryBook[] = [
     xpEarned: 0,
     pages: 367,
     rating: 4.8,
-    pdfUrl: "/pdfs/General_Chemistry_Module.pdf",
+    pdfUrl: "/pdfs/General_Chemistry_Module_web.pdf",
     description:
       "Complete official Ethiopian MoSHE General Chemistry module — atomic structure, stoichiometry, chemical bonding, molecular geometry, equilibrium, acid-base theory, and organic chemistry.",
   },
@@ -169,7 +169,7 @@ export const libraryBooks: LibraryBook[] = [
     rating: 4.8,
     pdfUrl: "/pdfs/Mathematics for Natural Science.pdf",
     description:
-      "Official MoSHE Freshman Mathematics textbook for Natural Sciences — propositional logic, set theory, real & complex numbers, functions, and analytic geometry.",
+      "MoSHE Freshman Mathematics textbook for Natural Sciences — propositional logic, set theory, real & complex numbers, functions, and analytic geometry.",
   },
   {
     id: "bk-maths-guide",
@@ -205,7 +205,7 @@ export const libraryBooks: LibraryBook[] = [
     rating: 4.8,
     pdfUrl: "/pdfs/biology.pdf",
     description:
-      "Official MoSHE General Biology module covering biomolecules, cell structure, metabolism, genetics, infectious diseases, taxonomy, ecology, botany, zoology, and applied biology.",
+      "MoSHE General Biology module covering biomolecules, cell structure, metabolism, genetics, infectious diseases, taxonomy, ecology, botany, zoology, and applied biology.",
   },
   {
     id: "bk-logic",
@@ -224,7 +224,7 @@ export const libraryBooks: LibraryBook[] = [
     rating: 4.9,
     pdfUrl: "/pdfs/Logic and Critical Thinking (Final) (1)  FINAL.pdf",
     description:
-      "Official MoSHE module on philosophy, deductive and inductive argument evaluation, language & definitions, critical thinking standards, informal fallacies, and categorical propositions.",
+      "MoSHE module on philosophy, deductive and inductive argument evaluation, language & definitions, critical thinking standards, informal fallacies, and categorical propositions.",
   },
   {
     id: "bk-hurley-logic",
@@ -260,7 +260,7 @@ export const libraryBooks: LibraryBook[] = [
     rating: 4.8,
     pdfUrl: "/pdfs/ANSWER_Patrick_Hurley_A_Concise_Introduction_To_Logic_Exercise_Answers.pdf",
     description:
-      "Official exercise answers key for Patrick J. Hurley's A Concise Introduction to Logic — covering exercises from Chapter 1 through Chapter 5.",
+      "Exercise answers for Patrick J. Hurley's A Concise Introduction to Logic — covering exercises from Chapter 1 through Chapter 5.",
   },
   {
     id: "bk-english",
@@ -279,7 +279,7 @@ export const libraryBooks: LibraryBook[] = [
     rating: 4.7,
     pdfUrl: "/pdfs/Communicative English Language Skills I.pdf",
     description:
-      "Official MoSHE first-semester freshman English module integrating academic reading, note-taking, grammar essentials, vocabulary, and speaking skills.",
+      "MoSHE first-semester freshman English module integrating academic reading, note-taking, grammar essentials, vocabulary, and speaking skills.",
   },
   {
     id: "bk-english-ii",
@@ -314,7 +314,7 @@ export const libraryBooks: LibraryBook[] = [
     rating: 4.6,
     pdfUrl: "/pdfs/Physical Fitness Module final - FINAL.pdf",
     description:
-      "Official freshman Physical Fitness course module — concepts of fitness, health benefits of physical activity, nutrition choices, exercise prescription, and fitness assessment.",
+      "Freshman Physical Fitness course module — concepts of fitness, health benefits of physical activity, nutrition choices, exercise prescription, and fitness assessment.",
   },
   {
     id: "bk-civics",
@@ -333,7 +333,7 @@ export const libraryBooks: LibraryBook[] = [
     rating: 4.8,
     pdfUrl: "/pdfs/Moral and Civics Module.pdf",
     description:
-      "Official MoSHE teaching module on Ethiopian moral philosophy, normative & meta-ethics, ethical decision making, state, government, citizenship, constitution, democracy, and human rights.",
+      "MoSHE teaching module on Ethiopian moral philosophy, normative & meta-ethics, ethical decision making, state, government, citizenship, constitution, democracy, and human rights.",
   },
   {
     id: "bk-civics-midexam",
@@ -369,7 +369,7 @@ export const libraryBooks: LibraryBook[] = [
     rating: 4.7,
     pdfUrl: "/pdfs/Pysychology Module (2).pdf",
     description:
-      "Official MoSHE General Psychology module — sensation, perception, learning theories, memory, motivation, personality, psychological disorders, life skills, academic & social skills.",
+      "MoSHE General Psychology module — sensation, perception, learning theories, memory, motivation, personality, psychological disorders, life skills, academic & social skills.",
   },
   {
     id: "bk-geo",
@@ -386,7 +386,7 @@ export const libraryBooks: LibraryBook[] = [
     rating: 4.6,
     pdfUrl: "/pdfs/Geography Module Final.pdf",
     description:
-      "Official MoSHE module covering Ethiopia and the Horn's location, geology, topography, drainage systems, climate, soils & vegetation, population dynamics, and economic activities.",
+      "MoSHE module covering Ethiopia and the Horn's location, geology, topography, drainage systems, climate, soils & vegetation, population dynamics, and economic activities.",
   },
   {
     id: "bk-anthro",
@@ -404,7 +404,7 @@ export const libraryBooks: LibraryBook[] = [
     rating: 4.5,
     pdfUrl: "/pdfs/Anthropology Module Final  Version_yet_to_be_Approved.pdf",
     description:
-      "Official MoSHE Anthropology module — sub-fields of anthropology, culture & kinship, human diversity in Ethiopia, marginalized groups, multiculturalism, customary governance, and indigenous knowledge.",
+      "Draft MoSHE Anthropology module (not yet approved) — sub-fields of anthropology, culture & kinship, human diversity in Ethiopia, marginalized groups, multiculturalism, customary governance, and indigenous knowledge.",
   },
   {
     id: "bk-serway-student",

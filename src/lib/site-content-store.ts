@@ -1,3 +1,7 @@
+import { examPassXp, RULES } from "@/lib/business-rules";
+import { getEthiopianYear } from "@/lib/ethiopian-calendar";
+import { dropRetired } from "@/lib/retired-copy";
+
 export type FaqEntry = { id: string; q: string; a: string };
 
 export type CohortEntry = { id: string; name: string; short: string; students: string };
@@ -76,7 +80,7 @@ export type SiteContent = {
 // Default homepage copy matching the actual user-side homepage (/). /login reads the same FAQ.
 export const DEFAULT_SITE_CONTENT: SiteContent = {
   hero: {
-    eyebrow: "2017 E.C. Exit Exam prep",
+    eyebrow: `${getEthiopianYear()} E.C. Exit Exam prep`,
     eyebrowFlash: "Based on the MoE freshman curriculum",
     headline: "Master Your Exit Exams.",
     headlineAccent: "Earn Real Ethiopian Birr.",
@@ -96,7 +100,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
   ],
   announcement: {
     enabled: false,
-    message: "New: withdraw straight to USDT via Binance — no minimum wait.",
+    message: "New: you can also withdraw to USDT via Binance.",
     linkLabel: "Learn more",
     linkUrl: "/rewards",
   },
@@ -127,19 +131,17 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
     subtitle: "Three simple steps from opening your first book to receiving your bank transfer.",
     steps: [
       {
-        title: "Study Verified MoE Books",
+        title: "Read Your Course Books",
         description:
           "Read course books based on the MoE freshman curriculum, organized by chapter. Earn 50 XP for every 30 minutes of study time.",
       },
       {
         title: "Take Timed Mock Exams",
-        description:
-          "Simulate authentic Exit Exam pressure with chapter MCQs, instant explanations, and mistake tracking. Earn up to 200 XP per test.",
+        description: `Practise with timed chapter questions, instant explanations and mistake tracking. Your first pass of a chapter earns up to ${examPassXp(100)} XP.`,
       },
       {
         title: "Withdraw Cash to Your Bank",
-        description:
-          "Exchange your XP for Ethiopian Birr (8 XP = 1 ETB) and withdraw it to a bank, Telebirr or Binance USDT.",
+        description: `Exchange your XP for Ethiopian Birr (${RULES.xpPerEtb} XP = 1 ETB) and withdraw it to a bank, Telebirr or Binance USDT.`,
       },
     ],
   },
@@ -165,7 +167,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
       {
         id: "rev-1",
         quote:
-          "The timed chapter mock exams showed me which topics I still needed to revise. Practicing here boosted my confidence, and I withdrew my first 250 ETB to my CBE account within minutes!",
+          "The timed chapter mock exams showed me which topics I still needed to revise. Practising here built my confidence.",
         author: "Kidus Yohannes",
         university: "Addis Ababa University",
         department: "Pre-Engineering / Freshman",
@@ -174,7 +176,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
       {
         id: "rev-2",
         quote:
-          "Reading verified MoE textbooks while earning XP makes studying addictive in the best way. My study group at ASTU uses Study2Earn daily for Calculus and Physics exam prep.",
+          "Earning XP while I read keeps me coming back. My study group uses Study2Earn for Calculus and Physics revision.",
         author: "Bethlehem Haile",
         university: "Adama Science and Technology University",
         department: "Software Engineering",
@@ -183,7 +185,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
       {
         id: "rev-3",
         quote:
-          "The AI Study Sets feature is a game-changer! I upload lecture summaries and get instant 3D flashcards and mock questions. Plus, withdrawing 10 USDT to Binance was seamless.",
+          "I upload my lecture summaries and get flashcards and practice questions. It makes revising much easier.",
         author: "Abinet Tadesse",
         university: "Hawassa University",
         department: "Medicine & Health Sciences",
@@ -207,12 +209,12 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
     {
       id: "faq-1",
       q: "What is the Ethiopian freshman Exit Exam?",
-      a: "The Exit Exam (formerly Matric Exam) is a national standardized test that all first-year university students in Ethiopia must pass to continue their studies. It covers core subjects including Math, English, Physics, Biology, Chemistry, History, and more.",
+      a: "The Exit Exam is a national exam set by the Ministry of Education for students finishing an undergraduate degree. It is not the school-leaving (matric) exam. Study2Earn offers practice for freshman courses and exit exam practice sets for selected degree programmes.",
     },
     {
       id: "faq-2",
       q: "How do I earn XP and ETB on Study2Earn?",
-      a: "You earn XP in two ways: verified reading time (every 30 minutes of PDF reading earns XP) and mock exam performance (up to 200 XP per chapter, with bonus XP for first-time passes). 8 XP = 1 ETB, withdrawable to any major Ethiopian bank.",
+      a: `You earn XP by reading and by passing mock exams: ${RULES.readingXpPerBlock} XP for every ${RULES.readingBlockMinutes} minutes of reading, and up to ${examPassXp(100)} XP the first time you pass a chapter. ${RULES.xpPerEtb} XP = 1 ETB, withdrawable to a major Ethiopian bank or Telebirr.`,
     },
     {
       id: "faq-3",
@@ -232,7 +234,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
     {
       id: "faq-6",
       q: "How does the referral program work?",
-      a: "Share your unique referral link with a classmate. When they register and complete their first exam, you both earn bonus XP. There's no limit on how many friends you can refer.",
+      a: "Share your unique referral link with a classmate. When they create an account with it, you both earn bonus XP.",
     },
   ],
 };
@@ -273,6 +275,13 @@ function isTestimonialEntry(x: unknown): x is TestimonialEntry {
 }
 
 /** Merges stored data over the defaults so a partially-old shape (after an app update) never crashes the page. */
+/** Saved copies of an earlier year's built-in eyebrow move on to this year's. */
+function currentYearHero(hero: SiteContent["hero"]): SiteContent["hero"] {
+  return /^20\d\d E\.C\. Exit Exam prep$/.test(hero.eyebrow)
+    ? { ...hero, eyebrow: DEFAULT_SITE_CONTENT.hero.eyebrow }
+    : hero;
+}
+
 export function normalizeSiteContent(raw: Partial<SiteContent> | null | undefined): SiteContent {
   if (!raw) return DEFAULT_SITE_CONTENT;
   const rawHighlights = raw.exitExam?.highlights;
@@ -282,8 +291,8 @@ export function normalizeSiteContent(raw: Partial<SiteContent> | null | undefine
           typeof h === "string" ? h : DEFAULT_SITE_CONTENT.exitExam.highlights[i],
         ) as [string, string, string, string])
       : DEFAULT_SITE_CONTENT.exitExam.highlights;
-  return {
-    hero: { ...DEFAULT_SITE_CONTENT.hero, ...raw.hero },
+  const content: SiteContent = {
+    hero: currentYearHero({ ...DEFAULT_SITE_CONTENT.hero, ...raw.hero }),
     trustStrip:
       Array.isArray(raw.trustStrip) && raw.trustStrip.length === 3
         ? (raw.trustStrip.map((t, i) =>
@@ -333,6 +342,7 @@ export function normalizeSiteContent(raw: Partial<SiteContent> | null | undefine
     faqs:
       Array.isArray(raw.faqs) && raw.faqs.every(isFaqEntry) ? raw.faqs : DEFAULT_SITE_CONTENT.faqs,
   };
+  return dropRetired(content, DEFAULT_SITE_CONTENT);
 }
 
 /**

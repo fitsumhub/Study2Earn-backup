@@ -5,7 +5,7 @@ import { useCallback, useEffect } from "react";
 import { getSessionFn, loginFn, logoutFn, registerFn } from "@/lib/api/auth.functions";
 import { unwrap } from "@/lib/api/client";
 import { isStaffRole, roleCan, type Permission, type SessionUser } from "@/lib/platform/constants";
-import { SERVER_SESSION_EVENT } from "@/lib/platform/legacy-bridge";
+import { SERVER_SESSION_EVENT, endMirroredSession } from "@/lib/platform/legacy-bridge";
 
 /**
  * The signed-in member of the real (server-side) account system that powers the blog, the
@@ -14,17 +14,19 @@ import { SERVER_SESSION_EVENT } from "@/lib/platform/legacy-bridge";
  */
 export const SESSION_KEY = ["platform", "session"] as const;
 
+export const sessionQueryOptions = {
+  queryKey: SESSION_KEY,
+  queryFn: async () => (await unwrap(getSessionFn())).user,
+  staleTime: 5 * 60_000,
+  refetchOnWindowFocus: true,
+  retry: false,
+} as const;
+
 export function usePlatformSession() {
   const qc = useQueryClient();
   const router = useRouter();
 
-  const query = useQuery({
-    queryKey: SESSION_KEY,
-    queryFn: async () => (await unwrap(getSessionFn())).user,
-    staleTime: 5 * 60_000,
-    refetchOnWindowFocus: true,
-    retry: false,
-  });
+  const query = useQuery(sessionQueryOptions);
 
   // Stay in sync when /login or /admin/login opens or closes the server session via legacy-bridge.
   useEffect(() => {
@@ -78,6 +80,8 @@ export function usePlatformSession() {
 
   const signOut = useCallback(async () => {
     await unwrap(logoutFn());
+    // A deliberate sign-out: clear the browser's copy now, so it isn't taken for an expired session.
+    endMirroredSession();
     await afterChange(null);
   }, [afterChange]);
 
@@ -87,6 +91,8 @@ export function usePlatformSession() {
     user,
     /** True until the first answer arrives (so pages don't flash a "sign in" prompt). */
     loading: !hydrated || query.isPending,
+    /** True once the server has actually answered (not merely failed to). */
+    checked: hydrated && query.isSuccess,
     isStaff: isStaffRole(user?.role),
     can,
     signIn,

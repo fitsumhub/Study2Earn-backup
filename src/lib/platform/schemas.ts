@@ -43,6 +43,7 @@ export const registerSchema = z.object({
   department: z.string().trim().max(120).nullish(),
   locale: z.enum(["en", "am"]).optional(),
   legacyId: z.string().trim().max(40).nullish(),
+  referralCode: z.string().trim().max(40).nullish(),
 });
 
 export const profileSchema = z.object({
@@ -370,3 +371,59 @@ export const bookmarkListSchema = z.object({
 });
 export const historyClearSchema = z.object({ type: z.enum(["article", "exam"]).nullish() });
 export const pagedSchema = z.object({ page, pageSize });
+
+// ── Money: exams, reading, withdrawals, redemptions, certificates, referrals ─────────────────
+const idText = z.string().trim().min(1).max(120);
+const requestKey = z.string().trim().min(8).max(80);
+const answerMap = z.record(z.string().max(160), z.number().int().min(0).max(9));
+
+export const examRefSchema = z.object({ courseId: idText, chapterId: idText });
+export const startExamSchema = examRefSchema.extend({
+  questionCount: z.number().int().min(1).max(500).optional(),
+  restart: z.boolean().optional(),
+  practice: z.boolean().optional(),
+});
+export const discardExamSchema = z.object({ attemptId: z.string().max(60) });
+export const openExamSchema = examRefSchema.extend({ attemptId: z.string().max(60).nullish() });
+export const saveExamSchema = z.object({ attemptId: z.string().max(60), answers: answerMap });
+export const submitExamSchema = z.object({
+  attemptId: z.string().max(60),
+  answers: answerMap.optional(),
+  tabSwitches: z.number().int().min(0).max(10_000).optional(),
+});
+export const readingBeatSchema = z.object({ start: z.boolean().optional() });
+export const withdrawalSchema = z.object({
+  method: z.enum(["bank", "usdt"]),
+  bankId: z.string().max(40).optional(),
+  accountNumber: z.string().max(40).optional(),
+  accountName: z.string().max(120).optional(),
+  amountEtb: z.number().finite().optional(),
+  binanceUid: z.string().max(40).optional(),
+  amountUsdt: z.number().finite().optional(),
+  idempotencyKey: requestKey,
+});
+export const withdrawalStatusSchema = z.object({
+  ids: z.array(z.string().max(60)).min(1).max(200),
+  status: z.enum(["approved", "paid", "rejected"]),
+  note: z.string().max(500).nullish(),
+  transactionReference: z.string().max(120).nullish(),
+});
+export const redeemSchema = z.object({
+  kind: z.enum(["reward", "frame"]),
+  itemId: idText,
+  label: z.string().max(80).optional(),
+  key: requestKey,
+});
+export const certificateSchema = z.object({ certificateId: idText });
+export const adjustXpSchema = z.object({
+  userId: idText,
+  delta: z.number().int(),
+  reason: z.string().max(200),
+  key: requestKey,
+});
+export const referralCountSchema = z.object({ id: z.string().uuid(), counted: z.boolean() });
+export const referralBoardSchema = z.object({ period: z.enum(["week", "month", "all"]) });
+export const leaderboardSchema = z.object({ period: z.enum(["weekly", "monthly", "yearly"]) });
+export const universityBoardSchema = leaderboardSchema.extend({
+  university: z.string().trim().min(1).max(200),
+});

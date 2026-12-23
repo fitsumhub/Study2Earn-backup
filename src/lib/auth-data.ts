@@ -15,7 +15,6 @@ export type AuthUser = {
   xp: number;
   studyTrack?: StudyTrack;
   role?: "admin" | "developer" | "student";
-  passwordHash?: string;
   /** Either a `local:<id>` pointer into the media store, or a direct URL. */
   avatarUrl?: string;
   authProvider?: "email" | "google";
@@ -27,48 +26,13 @@ export type AuthSession = {
   user: AuthUser | null;
 };
 
-export const DEMO_USER: AuthUser = {
-  id: "STU-8842",
-  name: "Abebe Balcha",
-  email: "aplusethiopia1@gmail.com",
-  university: "Addis Ababa University",
-  department: "Computer Science",
-  xp: 1240,
-  studyTrack: "natural",
-  role: "admin",
-};
-
-export const DEMO_ADMIN_USER: AuthUser = {
-  id: "ADM-001",
-  name: "Abebe Balcha (Admin)",
-  email: "admin@study2earn.et",
-  university: "Addis Ababa University",
-  department: "Information Systems",
-  xp: 5000,
-  studyTrack: "natural",
-  role: "admin",
-};
-
-export const DEMO_DEV_USER: AuthUser = {
-  id: "DEV-007",
-  name: "Fitsum (Lead Developer)",
-  email: "developer@study2earn.et",
-  university: "AASTU (Software Engineering)",
-  department: "Software Engineering",
-  xp: 99999,
-  studyTrack: "natural",
-  role: "developer",
-};
-
+/** A browser record's role only changes what is shown. Every staff action is checked on the server. */
 export function isAdminUser(user: AuthUser | null | undefined) {
-  if (!user) return false;
-  if (user.role === "admin" || user.role === "developer") return true;
-  return user.id === DEMO_USER.id || user.id === DEMO_ADMIN_USER.id || user.id === DEMO_DEV_USER.id;
+  return user?.role === "admin" || user?.role === "developer";
 }
 
 export function isDeveloperUser(user: AuthUser | null | undefined) {
-  if (!user) return false;
-  return user.role === "developer" || user.id === DEMO_DEV_USER.id;
+  return user?.role === "developer";
 }
 
 export const defaultSession: AuthSession = {

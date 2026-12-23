@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/dialog";
 import { useAuth } from "@/hooks/use-auth";
 import { useIntegrations } from "@/hooks/use-integrations";
+import { useLang } from "@/hooks/use-lang";
 import {
   deleteAiStudyChatSessionFn,
   getAiStudyPolicyFn,
@@ -264,7 +265,8 @@ export function AIStudyWorkspace({
   initialSetId = null,
   initialTab = null,
 }: AIStudyWorkspaceProps) {
-  const { loggedIn, user } = useAuth();
+  const { lang } = useLang();
+  const { loggedIn, user, ready: authReady } = useAuth();
   const { config: integrations } = useIntegrations();
 
   const initialSessionState = useMemo(
@@ -820,7 +822,7 @@ export function AIStudyWorkspace({
           course:
             activeStudySet?.title || activeSession.pastedNote?.title || "General University Course",
           tool: "general",
-          language: "en",
+          language: lang,
           provider: creds.provider,
           apiKey: creds.apiKey,
           model: creds.model,
@@ -898,6 +900,7 @@ export function AIStudyWorkspace({
       setActiveMode,
       streamAssistantReply,
       updateActiveSession,
+      lang,
     ],
   );
 
@@ -980,7 +983,7 @@ export function AIStudyWorkspace({
       const effectiveLanguage =
         aiPolicy && !aiPolicy.enableAmharicSupport && options?.language === "am"
           ? "en"
-          : (options?.language ?? "en");
+          : (options?.language ?? lang);
       if (aiPolicy && !aiPolicy.enableAmharicSupport && options?.language === "am") {
         toast.info(
           "Amharic bilingual mode is disabled by administrator policy; generating in English.",
@@ -1043,7 +1046,14 @@ export function AIStudyWorkspace({
         setIsGeneratingNotes(false);
       }
     },
-    [activeSession.pastedNote, activeStudySet, aiPolicy, getAiCredentials, updateActiveSession],
+    [
+      activeSession.pastedNote,
+      activeStudySet,
+      aiPolicy,
+      getAiCredentials,
+      updateActiveSession,
+      lang,
+    ],
   );
 
   const handleLoadPastedNotes = useCallback(
@@ -1344,7 +1354,7 @@ export function AIStudyWorkspace({
               titleHint: activeStudySet?.title || activeSession.pastedNote?.title,
               subjectHint: activeStudySet?.subject || activeSession.pastedNote?.subject,
               level: "simple",
-              language: "en",
+              language: lang,
               provider: creds.provider,
               apiKey: creds.apiKey,
               baseUrl: creds.baseUrl,
@@ -1374,6 +1384,7 @@ export function AIStudyWorkspace({
       setActiveMode,
       streamAssistantReply,
       updateActiveSession,
+      lang,
     ],
   );
 
@@ -1866,7 +1877,7 @@ export function AIStudyWorkspace({
               <AIStudyHome
                 studySets={mounted ? studySets : []}
                 isDragging={isDragging}
-                loggedIn={loggedIn}
+                loggedIn={loggedIn || !authReady}
                 onChooseFile={chooseFile}
                 onOpenSet={(setId, mode) => handleSelectStudySet(setId, mode)}
                 onPasteNotes={() => {

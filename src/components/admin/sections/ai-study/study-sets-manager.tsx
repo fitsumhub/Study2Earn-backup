@@ -230,7 +230,7 @@ export function StudySetsManager() {
     const now = new Date().toISOString();
     const titleTrim = newTitle.trim();
     const codeTrim = newCourseCode.trim() || "GEN 1000";
-    const descTrim = newDescription.trim() || "Official University Study Set created by Admin.";
+    const descTrim = newDescription.trim() || "Study set added by the Study2Earn team.";
     const notes: StudySet["notes"] = {
       summary: descTrim,
       keyConcepts: [
@@ -242,7 +242,7 @@ export function StudySetsManager() {
       definitions: [
         {
           term: titleTrim,
-          definition: `Official curriculum domain in ${newSubject}.`,
+          definition: `Key topic in ${newSubject}.`,
         },
       ],
       formulasAndRules: [],
@@ -641,7 +641,7 @@ export function StudySetsManager() {
             className="gap-1.5 bg-brand-navy text-white hover:bg-brand-navy/90 text-xs font-semibold shadow-sm"
           >
             <Plus className="size-4" />
-            New Official Study Set
+            New Team Study Set
           </Button>
 
           <Button
@@ -1278,7 +1278,7 @@ export function StudySetsManager() {
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle className="font-serif text-lg font-bold text-brand-navy">
-              Create New Official Study Set
+              Create New Team Study Set
             </DialogTitle>
             <DialogDescription className="text-xs">
               Add a new course curriculum to the public /ai-study library.
@@ -1450,7 +1450,7 @@ export function StudySetsManager() {
           <DialogHeader>
             <DialogTitle className="font-serif text-lg font-bold text-brand-navy flex items-center gap-2">
               <RotateCcw className="size-5 text-brand-gold" />
-              Seed Official MoE Curricula?
+              Seed MoE curriculum sets?
             </DialogTitle>
             <DialogDescription className="text-xs">
               Upserts the official Ethiopian MoE seed courses into Postgres so students and curators

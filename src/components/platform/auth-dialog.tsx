@@ -46,16 +46,18 @@ function settle(user: SessionUser | null) {
   p?.resolve(user);
 }
 
-// Seeded development accounts. Folded to an empty list in production builds.
-const DEV_ACCOUNTS: Array<{ label: string; email: string; password: string }> = import.meta.env.DEV
-  ? [
-      { label: "Student", email: "selamawit@aau.edu.et", password: "student123" },
-      { label: "Contributor", email: "contributor@study2earn.et", password: "contributor123" },
-      { label: "Author", email: "author@study2earn.et", password: "author123" },
-      { label: "Editor", email: "editor@study2earn.et", password: "editor123" },
-      { label: "Admin", email: "admin@study2earn.et", password: "admin123" },
-    ]
-  : [];
+// Seeded test accounts: a dev server with VITE_ENABLE_DEMO="true" only. A production build folds
+// this to an empty list, so the passwords are not in the bundle.
+const DEV_ACCOUNTS: Array<{ label: string; email: string; password: string }> =
+  import.meta.env.DEV && import.meta.env.VITE_ENABLE_DEMO === "true"
+    ? [
+        { label: "Student", email: "selamawit@aau.edu.et", password: "student123" },
+        { label: "Contributor", email: "contributor@study2earn.et", password: "contributor123" },
+        { label: "Author", email: "author@study2earn.et", password: "author123" },
+        { label: "Editor", email: "editor@study2earn.et", password: "editor123" },
+        { label: "Admin", email: "admin@study2earn.et", password: "admin123" },
+      ]
+    : [];
 
 export function AuthDialogHost() {
   const req = useSyncExternalStore(

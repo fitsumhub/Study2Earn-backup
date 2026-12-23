@@ -196,7 +196,7 @@ export const sectionMeta: Record<AdminSection, { title: string; description: str
       "Review student-uploaded past exam papers published directly into /blog?tab=papers",
   },
   certificates: {
-    title: "Certificates & Accreditation Controller",
+    title: "Certificates Controller",
     description:
       "Control global certificate issuance, toggle specific credentials ON/OFF, and edit milestone requirements",
   },

@@ -30,6 +30,7 @@ export const registerFn = createServerFn({ method: "POST" })
       department?: string | null;
       locale?: Lang;
       legacyId?: string | null;
+      referralCode?: string | null;
     }>(),
   )
   .handler(async ({ data }) => {

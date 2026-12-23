@@ -27,6 +27,7 @@ import { Breadcrumbs } from "@/components/breadcrumbs";
 import { ComingSoonGate } from "@/components/coming-soon-gate";
 import { LibraryReader } from "@/components/library-reader";
 import { ReadingRewardCard } from "@/components/reading-reward-card";
+import { RULES } from "@/lib/business-rules";
 import { SponsorAd } from "@/components/sponsor-ad";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -68,11 +69,6 @@ export const Route = createFileRoute("/library/")({
 });
 
 type SortKey = "popular" | "progress" | "name" | "recent";
-
-function parseStudents(value: string) {
-  if (value.endsWith("k")) return parseFloat(value) * 1000;
-  return parseFloat(value) || 0;
-}
 
 /** Rough estimate so students know what they're signing up for before they start. */
 function estimateReadMinutes(pages: number, fmt: DocumentFormat = "pdf") {
@@ -167,7 +163,6 @@ function LibraryPage() {
   );
   const completed = useMemo(() => books.filter((b) => b.progress === 100), [books]);
   const availableCount = useMemo(() => books.filter(isBookAvailable).length, [books]);
-  const totalXp = useMemo(() => books.reduce((sum, b) => sum + b.xpEarned, 0), [books]);
 
   const filtered = useMemo(() => {
     let result = [...books];
@@ -202,7 +197,8 @@ function LibraryPage() {
       if (sort === "recent") {
         return lastReadRank(b.lastRead) - lastReadRank(a.lastRead) || b.progress - a.progress;
       }
-      return parseStudents(b.students) - parseStudents(a.students);
+      // "Featured": the catalogue's own order, which the admin controls.
+      return 0;
     });
 
     return result;
@@ -301,9 +297,11 @@ function LibraryPage() {
                   All courseware
                 </h1>
                 <p className="mt-3 max-w-2xl text-slate-600">
-                  Official Ministry of Education PDFs and past exam papers, organized by track. Read
-                  for <strong className="text-brand-navy">10 hours</strong> to earn a{" "}
-                  <strong className="text-brand-gold">100 ETB</strong> cash bonus.
+                  Course modules, study files and extra reading, organised by track. Earn{" "}
+                  <strong className="text-brand-gold">{RULES.readingXpPerBlock} XP</strong> for
+                  every{" "}
+                  <strong className="text-brand-navy">{RULES.readingBlockMinutes} minutes</strong>{" "}
+                  of reading.
                 </p>
               </header>
 
@@ -324,7 +322,7 @@ function LibraryPage() {
                   { label: "Completed", value: completed.length, icon: CheckCircle2 },
                   {
                     label: "Reading time",
-                    value: `${reading.formatted} / ${reading.targetFormatted}`,
+                    value: reading.formatted,
                     icon: Clock,
                   },
                 ].map((stat) => (
@@ -440,7 +438,7 @@ function LibraryPage() {
                       <SelectValue placeholder="Sort by" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="popular">Most popular</SelectItem>
+                      <SelectItem value="popular">Featured</SelectItem>
                       <SelectItem value="progress">My progress</SelectItem>
                       <SelectItem value="recent">Recently read</SelectItem>
                       <SelectItem value="name">A → Z</SelectItem>
@@ -658,7 +656,6 @@ function LibraryPage() {
                         </div>
                         <p className="mt-1 text-xs text-slate-500">
                           {lengthLabel(getDocumentFormat(book.pdfUrl), book.pages)} •{" "}
-                          {book.students} students • ★ {book.rating} •{" "}
                           <span className="inline-flex items-center gap-0.5">
                             <Timer className="size-3" /> {timeLabel(book)}
                           </span>
@@ -963,7 +960,7 @@ function BookCard({
         </div>
         <h3 className="text-sm font-bold leading-tight group-hover:text-brand-navy">{book.name}</h3>
         <p className="mt-1 text-xs text-slate-500">
-          {shortLength(getDocumentFormat(book.pdfUrl), book.pages)} · ★ {book.rating}
+          {shortLength(getDocumentFormat(book.pdfUrl), book.pages)}
         </p>
         <p className="mt-0.5 flex items-center gap-1 text-[11px] text-slate-400">
           <Timer className="size-3" /> {timeLabel(book)}
@@ -978,11 +975,6 @@ function BookCard({
           />
           <span className="text-[10px] font-mono text-slate-400">{book.progress}%</span>
         </div>
-        {book.xpEarned > 0 && (
-          <p className="mt-1.5 text-[10px] font-bold uppercase tracking-wider text-brand-gold">
-            +{book.xpEarned} XP earned
-          </p>
-        )}
       </button>
       <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
         <button
@@ -1098,7 +1090,6 @@ function BookDetailPanel({
       <div className="mt-6 space-y-6">
         <div className="grid grid-cols-2 gap-3 text-sm">
           <Meta label="Category" value={book.category} />
-          <Meta label="Rating" value={`★ ${book.rating}`} />
           <Meta
             label={
               unitOf(getDocumentFormat(book.pdfUrl)) === "minutes"
@@ -1119,7 +1110,6 @@ function BookDetailPanel({
           />
           {asset && <Meta label="PDF File Size" value={formatPdfBytes(asset.bytes)} />}
           {book.courseCode && <Meta label="Course Code" value={book.courseCode} />}
-          <Meta label="XP earned" value={book.xpEarned.toLocaleString()} />
         </div>
 
         <div>
@@ -1329,9 +1319,14 @@ function FeaturedBookBanner({ book, onRead }: { book: LibraryBook; onRead: () =>
             <div className="flex items-center gap-2 rounded-xl border border-sky-200 dark:border-sky-500/30 bg-white/90 dark:bg-sky-500/10 px-3 py-2">
               <Zap className="size-4 shrink-0 text-sky-600 dark:text-sky-400" />
               <span className="text-xs font-semibold text-slate-700 dark:text-white">
-                Read <strong className="text-sky-700 dark:text-sky-300">10 hours</strong> across any
-                books → earn{" "}
-                <strong className="text-emerald-600 dark:text-emerald-400">100 ETB</strong> cash
+                Read for{" "}
+                <strong className="text-sky-700 dark:text-sky-300">
+                  {RULES.readingBlockMinutes} minutes
+                </strong>{" "}
+                across any books → earn{" "}
+                <strong className="text-emerald-600 dark:text-emerald-400">
+                  {RULES.readingXpPerBlock} XP
+                </strong>
               </span>
             </div>
           </div>

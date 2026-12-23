@@ -55,7 +55,7 @@ function BankPartnerTile({
         ref={ref}
         {...surfaceHandlers}
         tabIndex={0}
-        aria-label={`${bank.name} — 0% fee instant payout`}
+        aria-label={`${bank.name} — 0% platform fee`}
         onFocus={() => onHoverChange(bank)}
         onBlur={() => onHoverChange(null)}
         className="s2e-bank-card relative flex cursor-pointer flex-col items-center justify-between gap-2 overflow-hidden rounded-2xl border border-slate-200/90 bg-white/95 p-2.5 sm:p-3 backdrop-blur-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-gold dark:border-slate-700/80 dark:bg-slate-900/90"
@@ -88,7 +88,7 @@ function BankPartnerTile({
           />
         </div>
 
-        {/* Crisp bottom label + instant fee spark */}
+        {/* Crisp bottom label + fee spark */}
         <div className="relative z-10 flex w-full items-center justify-between gap-1 px-0.5">
           <span className="truncate text-[11px] font-bold tracking-tight text-slate-700 transition-colors duration-200 group-hover:text-slate-950 dark:text-slate-200 dark:group-hover:text-white">
             {bank.short}
@@ -132,7 +132,7 @@ export function BankPartnerShowcase({ banks }: { banks: EthiopianBank[] }) {
             )}
             style={activeBank ? { backgroundColor: activeBank.color } : undefined}
           />
-          <span>{activeBank ? `${activeBank.name} · 0% Fee` : "Instant 0% Fee Payouts"}</span>
+          <span>{activeBank ? `${activeBank.name} · 0% Fee` : "0% Platform Fee"}</span>
         </div>
       </div>
 

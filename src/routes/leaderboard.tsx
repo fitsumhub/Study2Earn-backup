@@ -7,7 +7,6 @@ import {
   Building2,
   Calendar,
   CalendarDays,
-  Check,
   ChevronDown,
   ChevronRight,
   ChevronUp,
@@ -24,7 +23,6 @@ import {
   Shield,
   Sparkles,
   Target,
-  ThumbsUp,
   TrendingUp,
   Trophy,
   Users,
@@ -58,10 +56,11 @@ import {
 } from "@/components/ui/select";
 import { useAuth } from "@/hooks/use-auth";
 import { useFrames } from "@/hooks/use-frames";
-import { useLeaderboard } from "@/hooks/use-leaderboard";
+import { useLeaderboard, useUniversityBoard } from "@/hooks/use-leaderboard";
 import { useLeaderboardPrizes } from "@/hooks/use-leaderboard-prizes";
-import { useWallet } from "@/hooks/use-wallet";
-import { PRIZE_ICON_MAP, PRIZE_TINT_MAP } from "@/lib/leaderboard-prizes-store";
+import { PRIZE_ICON_MAP, PRIZE_TINT_MAP, isExamplePrizes } from "@/lib/leaderboard-prizes-store";
+import { getEthiopianYear } from "@/lib/ethiopian-calendar";
+import { periodBounds } from "@/lib/leaderboard-period";
 import type { LeaderboardStudent, UniversityStudent } from "@/lib/leaderboard-store";
 import { getUniversityLogo } from "@/lib/platform/university-logo";
 import { resolveMediaUrl } from "@/lib/media-store";
@@ -73,7 +72,7 @@ export const Route = createFileRoute("/leaderboard")({
     buildSeoHead({
       title: "National Leaderboard & University Rankings — Study2Earn",
       description:
-        "Official national ranking of Ethiopian university scholars by verified reading time, study progression, and XP. Addis Ababa University, ASTU, Jimma University, and 12+ public universities.",
+        "Rankings of Study2Earn students by XP and reading time, overall and by university.",
       path: "/leaderboard",
       keywords:
         "Ethiopian university leaderboard, national scholar ranking ethiopia, AAU ranking, ASTU ranking, Jimma University student leaderboard",
@@ -95,28 +94,28 @@ const TABS: {
     label: "Weekly Sprint",
     icon: Clock3,
     description: "Current week's highest study hours & XP",
-    cadence: "Resets every Sunday at midnight",
+    cadence: "Resets Sunday at midnight",
   },
   {
     id: "monthly",
     label: "Monthly Season",
     icon: CalendarDays,
     description: "Monthly academic championship standings",
-    cadence: "Season ends on the 30th",
+    cadence: "Resets at the end of the month",
   },
   {
     id: "yearly",
     label: "Annual Scholars",
     icon: Calendar,
     description: "National annual scholarship & grand prize race",
-    cadence: "Academic Year 2026 Season",
+    cadence: `Academic year ${getEthiopianYear()} E.C.`,
   },
   {
     id: "university",
     label: "By University",
     icon: Building2,
     description: "Inter-university competition across Ethiopia",
-    cadence: "Real-time campus aggregates",
+    cadence: "This academic year, by university",
   },
 ];
 
@@ -140,14 +139,6 @@ function initials(name: string) {
     .join("")
     .slice(0, 2)
     .toUpperCase();
-}
-
-function trendColor(trend: string) {
-  if (trend.startsWith("▲"))
-    return "text-emerald-700 bg-emerald-50 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800";
-  if (trend.startsWith("▼"))
-    return "text-rose-600 bg-rose-50 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800";
-  return "text-slate-500 bg-slate-100 border border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700";
 }
 
 type RankTier = "diamond" | "platinum" | "gold" | "silver";
@@ -211,26 +202,8 @@ function useCadenceCountdown(cadence: Tab) {
   useEffect(() => {
     function updateCountdown() {
       const now = new Date();
-      let target = new Date();
-      if (cadence === "weekly") {
-        const day = now.getDay();
-        const daysUntilSunday = (7 - day) % 7 || 7;
-        target = new Date(
-          now.getFullYear(),
-          now.getMonth(),
-          now.getDate() + daysUntilSunday,
-          23,
-          59,
-          59,
-        );
-      } else if (cadence === "monthly") {
-        target = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59);
-      } else {
-        const currentYear = now.getFullYear();
-        const endYear = now.getMonth() >= 6 ? currentYear + 1 : currentYear;
-        target = new Date(endYear, 6, 7, 23, 59, 59);
-      }
-      const diff = Math.max(0, target.getTime() - now.getTime());
+      const period = cadence === "university" ? "yearly" : cadence;
+      const diff = Math.max(0, periodBounds(period, now).end.getTime() - now.getTime());
       const days = Math.floor(diff / (1000 * 60 * 60 * 24));
       const hours = Math.floor((diff / (1000 * 60 * 60)) % 24);
       const minutes = Math.floor((diff / (1000 * 60)) % 60);
@@ -325,10 +298,8 @@ function LeaderboardPage() {
 function LeaderboardContent() {
   const rates = useLiveRates();
   const { user } = useAuth();
-  const wallet = useWallet();
   const { equipped: equippedFrame } = useFrames();
   const { config: prizesConfig } = useLeaderboardPrizes();
-  const { getBoard, uniRankings, getUniStudents } = useLeaderboard();
 
   const [activeTab, setActiveTab] = useState<Tab>("weekly");
   const [selectedUniversity, setSelectedUniversity] = useState<string | null>(null);
@@ -342,7 +313,6 @@ function LeaderboardContent() {
   const [inspectedStudent, setInspectedStudent] = useState<
     LeaderboardStudent | UniversityStudent | null
   >(null);
-  const [kudosSent, setKudosSent] = useState(false);
 
   const countdown = useCadenceCountdown(activeTab);
 
@@ -352,10 +322,15 @@ function LeaderboardContent() {
   }
 
   const isUniversity = activeTab === "university";
-  const rawStudentData = isUniversity ? [] : getBoard(activeTab as "weekly" | "monthly" | "yearly");
-  const uniData = isUniversity ? uniRankings : [];
+  const period = activeTab === "university" ? "yearly" : activeTab;
+  const board = useLeaderboard(period);
+  const rawStudentData = useMemo(
+    () => (isUniversity ? [] : board.students),
+    [isUniversity, board.students],
+  );
+  const uniData = isUniversity ? board.universities : [];
 
-  const uniStudents = selectedUniversity ? getUniStudents(selectedUniversity) : [];
+  const { students: uniStudents } = useUniversityBoard(period, selectedUniversity);
   const uniInfo = uniData.find((u) => u.name === selectedUniversity);
 
   // Filter student dataset based on search, university dropdown, quick filter, and track
@@ -402,10 +377,12 @@ function LeaderboardContent() {
     });
   }, [rawStudentData, filterUniversity, filterTrack, quickFilter, user?.university, isUniversity]);
 
-  const [first, second, third, ...rest] = studentData;
-  const [firstUni, secondUni, thirdUni, ...restUnis] = uniData;
-  const myEntry = rawStudentData.find((s) => s.isYou || s.id === user?.id || s.name === user?.name);
-  const myXp = wallet.lifetimeEarned;
+  // The podium needs three students; with fewer, everyone is listed in the table instead.
+  const [first, second, third] = studentData;
+  const rest = third ? studentData.slice(3) : studentData;
+  const [firstUni, secondUni, thirdUni] = uniData;
+  const myEntry = board.me;
+  const myXp = board.me?.xp ?? 0;
 
   const tabInfo = TABS.find((t) => t.id === activeTab)!;
 
@@ -425,7 +402,9 @@ function LeaderboardContent() {
     : uniData;
   const filteredUniStudents = query
     ? uniStudents.filter(
-        (s) => s.name.toLowerCase().includes(query) || s.department.toLowerCase().includes(query),
+        (s) =>
+          s.name.toLowerCase().includes(query) ||
+          (s.department ?? "").toLowerCase().includes(query),
       )
     : uniStudents;
 
@@ -476,19 +455,13 @@ function LeaderboardContent() {
   };
 
   const handleShareRank = () => {
-    const text = `I'm ranked #${myEntry?.rank ?? "12"} nationally on Study2Earn with ${myXp.toLocaleString()} XP! Check out the Ethiopian student leaderboard: ${window.location.href}`;
+    const text = myEntry
+      ? `I'm ranked #${myEntry.rank} on Study2Earn with ${myXp.toLocaleString()} XP! See the student leaderboard: ${window.location.href}`
+      : `Join me on the Study2Earn student leaderboard: ${window.location.href}`;
     navigator.clipboard.writeText(text);
     toast.success("Leaderboard link & your rank copied to clipboard!", {
       description: "Share on Telegram or WhatsApp with your classmates.",
     });
-  };
-
-  const handleSendKudos = (studentName: string) => {
-    setKudosSent(true);
-    toast.success(`Sent high-five kudos to ${studentName}! 🎉`, {
-      description: "Recognizing academic excellence inspires Ethiopian scholars.",
-    });
-    setTimeout(() => setKudosSent(false), 2500);
   };
 
   return (
@@ -503,13 +476,7 @@ function LeaderboardContent() {
         <div className="absolute -top-16 left-1/4 w-80 h-80 bg-sky-300/20 dark:bg-sky-400/15 blur-[120px] pointer-events-none" />
         <div className="absolute -top-16 right-1/4 w-80 h-80 bg-blue-300/20 dark:bg-cyan-400/10 blur-[120px] pointer-events-none" />
 
-        {/* Ambient floating decorative badges (Desktop flanks) */}
-        <div className="hidden xl:flex absolute top-12 left-8 items-center gap-2.5 rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white/80 dark:bg-white/5 px-4 py-2 text-xs backdrop-blur-md shadow-xs pointer-events-none text-slate-700 dark:text-slate-300">
-          <span className="flex size-2 rounded-full bg-emerald-400 animate-ping" />
-          <span>
-            🇪🇹 <strong>15</strong> MoE Public Campuses
-          </span>
-        </div>
+        {/* Ambient floating decorative badge */}
         <div className="hidden xl:flex absolute top-12 right-8 items-center gap-2.5 rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white/80 dark:bg-white/5 px-4 py-2 text-xs backdrop-blur-md shadow-xs pointer-events-none text-slate-700 dark:text-slate-300">
           <Sparkles className="size-3.5 text-amber-500 dark:text-amber-400" />
           <span>Ranked by XP from exams and reading</span>
@@ -524,7 +491,7 @@ function LeaderboardContent() {
             </span>
             <Trophy className="size-3.5 text-amber-500 dark:text-amber-400 animate-pulse" />
             <span className="uppercase tracking-widest text-[11px] font-black text-amber-800 dark:text-amber-200">
-              MoE Exit-Exam National League · Season 2026
+              Study2Earn league · {getEthiopianYear()} E.C.
             </span>
             <Sparkles className="size-3 text-amber-500 dark:text-yellow-300" />
           </div>
@@ -538,9 +505,8 @@ function LeaderboardContent() {
           </h1>
 
           <p className="mt-3.5 text-sm sm:text-base text-slate-600 dark:text-slate-300/90 max-w-2xl mx-auto leading-relaxed font-normal">
-            Official national ranking of university scholars across Ethiopia verified by exit exam
-            reading hours, syllabus mastery, and earned XP. Compete nationally to claim real
-            scholarship rewards.
+            See how exam practice, reading hours and earned XP add up, and where you stand as you
+            study.
           </p>
 
           {/* Tournament Live Countdown HUD */}
@@ -592,48 +558,13 @@ function LeaderboardContent() {
             </div>
           )}
 
-          {/* Quick Stats Metric Cards */}
-          <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5 sm:gap-3 text-xs">
-            <div className="flex items-center gap-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white/90 dark:bg-white/5 hover:bg-white dark:hover:bg-white/10 hover:border-amber-400/30 px-3.5 py-1.5 text-slate-700 dark:text-slate-200 backdrop-blur-md transition-all shadow-xs">
-              <div className="flex size-5 items-center justify-center rounded-lg bg-amber-400/20 text-amber-600 dark:text-amber-400">
-                <Flame className="size-3 text-amber-500 dark:text-amber-400" />
-              </div>
-              <span>
-                <strong className="text-slate-900 dark:text-white font-bold">50,000 ETB</strong>{" "}
-                Prize Pool
-              </span>
-            </div>
-
-            <div className="flex items-center gap-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white/90 dark:bg-white/5 hover:bg-white dark:hover:bg-white/10 hover:border-sky-400/30 px-3.5 py-1.5 text-slate-700 dark:text-slate-200 backdrop-blur-md transition-all shadow-xs">
-              <div className="flex size-5 items-center justify-center rounded-lg bg-sky-400/20 text-sky-600 dark:text-sky-400">
-                <Users className="size-3 text-sky-500 dark:text-sky-400" />
-              </div>
-              <span>
-                <strong className="text-slate-900 dark:text-white font-bold">1,420</strong> Active
-                Scholars
-              </span>
-            </div>
-
-            <div className="flex items-center gap-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white/90 dark:bg-white/5 hover:bg-white dark:hover:bg-white/10 hover:border-emerald-400/30 px-3.5 py-1.5 text-slate-700 dark:text-slate-200 backdrop-blur-md transition-all shadow-xs">
-              <div className="flex size-5 items-center justify-center rounded-lg bg-emerald-400/20 text-emerald-600 dark:text-emerald-400">
-                <Building2 className="size-3 text-emerald-500 dark:text-emerald-400" />
-              </div>
-              <span>
-                <strong className="text-slate-900 dark:text-white font-bold">15</strong> Public
-                Campuses
-              </span>
-            </div>
-
-            <div className="hidden sm:flex items-center gap-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white/90 dark:bg-white/5 hover:bg-white dark:hover:bg-white/10 hover:border-purple-400/30 px-3.5 py-1.5 text-slate-700 dark:text-slate-200 backdrop-blur-md transition-all shadow-xs">
-              <div className="flex size-5 items-center justify-center rounded-lg bg-purple-400/20 text-purple-600 dark:text-purple-400">
-                <Shield className="size-3 text-purple-500 dark:text-purple-400" />
-              </div>
-              <span>
-                <strong className="text-slate-900 dark:text-white font-bold">CBE / Telebirr</strong>{" "}
-                Instant Payout
-              </span>
-            </div>
-          </div>
+          <p className="mt-4 text-xs font-semibold text-slate-500 dark:text-slate-400">
+            {board.loading
+              ? "Loading the rankings…"
+              : board.failed
+                ? "Couldn't load the rankings. Please try again."
+                : "Ranked by XP earned in this period. Spending XP never lowers your rank."}
+          </p>
 
           {/* ── Modern Segmented Tab Switcher ── */}
           <div className="mt-8 flex overflow-x-auto scrollbar-none touch-scroll gap-1.5 sm:gap-2 p-1.5 rounded-2xl bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-white/15 backdrop-blur-2xl max-w-full sm:max-w-fit mx-auto shadow-sm dark:shadow-2xl">
@@ -836,10 +767,10 @@ function LeaderboardContent() {
                     {secondUni.name.replace(" University", "")}
                   </p>
                   <p className="text-[10px] text-slate-500 dark:text-slate-400 text-center truncate w-full">
-                    {secondUni.students.toLocaleString()} scholars
+                    {secondUni.students.toLocaleString()} ranked
                   </p>
                   <div className="font-mono text-[10px] sm:text-xs font-bold text-slate-700 dark:text-slate-300">
-                    {(secondUni.totalXp / 1000).toFixed(0)}k XP
+                    {secondUni.totalXp.toLocaleString()} XP
                   </div>
 
                   {/* 2nd Pedestal */}
@@ -873,10 +804,10 @@ function LeaderboardContent() {
                     {firstUni.name.replace(" University", "")}
                   </p>
                   <p className="text-[10px] sm:text-xs font-semibold text-amber-800 dark:text-amber-200/90 text-center truncate w-full">
-                    🇪🇹 {firstUni.students.toLocaleString()} active scholars
+                    🇪🇹 {firstUni.students.toLocaleString()} ranked
                   </p>
                   <div className="font-mono text-xs font-black text-amber-600 dark:text-amber-400">
-                    {(firstUni.totalXp / 1000).toFixed(0)}k XP
+                    {firstUni.totalXp.toLocaleString()} XP
                   </div>
 
                   {/* 1st Pedestal */}
@@ -910,10 +841,10 @@ function LeaderboardContent() {
                     {thirdUni.name.replace(" University", "")}
                   </p>
                   <p className="text-[10px] text-slate-500 dark:text-slate-400 text-center truncate w-full">
-                    {thirdUni.students.toLocaleString()} scholars
+                    {thirdUni.students.toLocaleString()} ranked
                   </p>
                   <div className="font-mono text-[10px] sm:text-xs font-bold text-amber-700 dark:text-amber-400/90">
-                    {(thirdUni.totalXp / 1000).toFixed(0)}k XP
+                    {thirdUni.totalXp.toLocaleString()} XP
                   </div>
 
                   {/* 3rd Pedestal */}
@@ -949,20 +880,24 @@ function LeaderboardContent() {
                 </span>
               </div>
               <h2 className="font-serif text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
-                {prizesConfig.tagline}
+                {isExamplePrizes(prizesConfig) ? "Season prizes" : prizesConfig.tagline}
               </h2>
               <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 max-w-lg mt-0.5">
-                {prizesConfig.description}
+                {isExamplePrizes(prizesConfig)
+                  ? "Examples only: this season's prizes haven't been announced yet."
+                  : prizesConfig.description}
               </p>
             </div>
 
             <div className="flex items-center gap-2.5">
-              <Badge
-                variant="outline"
-                className="bg-amber-500/10 border-amber-400/30 text-amber-800 dark:text-amber-300 text-xs px-3 py-1 font-mono"
-              >
-                Verified Payout Cycle
-              </Badge>
+              {isExamplePrizes(prizesConfig) && (
+                <Badge
+                  variant="outline"
+                  className="bg-amber-500/10 border-amber-400/30 text-amber-800 dark:text-amber-300 text-xs px-3 py-1 font-mono"
+                >
+                  Example prizes
+                </Badge>
+              )}
               <button
                 type="button"
                 onClick={() => setShowPrizes((prev) => !prev)}
@@ -1039,15 +974,6 @@ function LeaderboardContent() {
               })}
             </div>
           )}
-
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 dark:border-white/10 pt-4 text-[11px] text-slate-500 dark:text-slate-400">
-            <span>
-              Official university student leaderboard verified by MoE syllabus performance.
-            </span>
-            <span className="font-mono text-amber-600 dark:text-amber-300">
-              SLA: Guaranteed Payout via CBE / Telebirr
-            </span>
-          </div>
         </div>
 
         {/* ── Active Student Standing & Rank Overtake Target ── */}
@@ -1076,7 +1002,7 @@ function LeaderboardContent() {
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     {user.department ? `${user.department} · ` : ""}
-                    Verified Ethiopian Scholar
+                    Study2Earn student
                   </p>
                 </div>
               </div>
@@ -1084,7 +1010,7 @@ function LeaderboardContent() {
               <div className="flex flex-col sm:flex-row items-end sm:items-center gap-4">
                 <div className="text-right">
                   <p className="font-serif text-3xl font-bold text-slate-900 dark:text-white leading-tight">
-                    {myEntry ? `#${myEntry.rank}` : "#12"}
+                    {myEntry ? `#${myEntry.rank}` : "—"}
                   </p>
                   <p className="text-xs font-semibold text-amber-600 dark:text-amber-400">
                     {myXp.toLocaleString()}{" "}
@@ -1346,7 +1272,7 @@ function LeaderboardContent() {
                     National Roster Standings
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Click any student to inspect their full academic dossier & study habits.
+                    Click a student to see their details.
                   </p>
                 </div>
                 <span className="text-xs font-mono text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-white/5 px-3 py-1 rounded-full border border-slate-200 dark:border-white/10">
@@ -1360,10 +1286,9 @@ function LeaderboardContent() {
               <div className="hidden sm:grid grid-cols-12 px-6 py-3 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-950/60 border-b border-slate-200 dark:border-white/10">
                 <span className="col-span-1"># Rank</span>
                 <span className="col-span-5">Scholar & Campus</span>
-                <span className="col-span-2 text-center">Verified Reading</span>
-                <span className="col-span-2 text-center">Total XP Volume</span>
-                <span className="col-span-1 text-center">Trend</span>
-                <span className="col-span-1 text-right">Dossier</span>
+                <span className="col-span-2 text-center">Reading time</span>
+                <span className="col-span-3 text-center">XP</span>
+                <span className="col-span-1 text-right">Details</span>
               </div>
 
               <div className="divide-y divide-slate-100 dark:divide-white/5">
@@ -1391,7 +1316,7 @@ function LeaderboardContent() {
                   </div>
                 ) : (
                   filteredRest.map((s) => {
-                    const isYou = s.isYou || s.id === user?.id || s.name === user?.name;
+                    const isYou = !!s.isYou;
                     return (
                       <div
                         id={`scholar-row-${s.rank}`}
@@ -1442,10 +1367,9 @@ function LeaderboardContent() {
                               <BookOpen className="size-3 text-slate-400" />
                               {s.hours}
                             </span>
-                            <p className="text-[10px] text-slate-400">exit-exam tracking</p>
                           </div>
 
-                          <div className="col-span-2 text-center">
+                          <div className="col-span-3 text-center">
                             <p className="font-bold text-xs sm:text-sm text-slate-900 dark:text-white font-mono">
                               {s.xp.toLocaleString()}{" "}
                               <span className="text-[10px] text-amber-600 dark:text-amber-400 font-bold">
@@ -1455,17 +1379,6 @@ function LeaderboardContent() {
                             <p className="text-[10px] text-slate-400 font-mono">
                               ≈ {rates.toEtb(s.xp)} ETB
                             </p>
-                          </div>
-
-                          <div className="col-span-1 text-center">
-                            <span
-                              className={cn(
-                                "text-[10px] font-bold px-1.5 py-0.5 rounded inline-block",
-                                trendColor(s.trend),
-                              )}
-                            >
-                              {s.trend}
-                            </span>
                           </div>
 
                           <div className="col-span-1 flex items-center justify-end text-slate-400 group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors">
@@ -1502,14 +1415,6 @@ function LeaderboardContent() {
                             <p className="font-bold text-xs text-slate-900 dark:text-white font-mono">
                               {s.xp.toLocaleString()} XP
                             </p>
-                            <span
-                              className={cn(
-                                "text-[9px] font-bold px-1.5 py-0.2 rounded mt-0.5 inline-block",
-                                trendColor(s.trend),
-                              )}
-                            >
-                              {s.trend}
-                            </span>
                           </div>
                         </div>
                       </div>
@@ -1533,7 +1438,7 @@ function LeaderboardContent() {
                     University Leaderboard Standings
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Aggregated exit-exam preparation performance across Ethiopian public campuses.
+                    XP earned this academic year, added up by university.
                   </p>
                 </div>
                 <span className="text-xs text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-400/10 px-3 py-1 rounded-full border border-amber-300 dark:border-amber-400/30">
@@ -1545,10 +1450,10 @@ function LeaderboardContent() {
               <div className="grid grid-cols-12 px-6 py-3 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-950/60 border-b border-slate-200 dark:border-white/10">
                 <span className="col-span-1">#</span>
                 <span className="col-span-5">University Campus</span>
-                <span className="col-span-2 text-center">Active Scholars</span>
-                <span className="col-span-2 text-center">Total XP Volume</span>
+                <span className="col-span-2 text-center">Students ranked</span>
+                <span className="col-span-2 text-center">Total XP</span>
                 <span className="col-span-1 text-center">Avg XP</span>
-                <span className="col-span-1 text-right">Trend</span>
+                <span className="col-span-1" />
               </div>
 
               <div className="divide-y divide-slate-100 dark:divide-white/5">
@@ -1612,7 +1517,7 @@ function LeaderboardContent() {
 
                         <div className="col-span-2 text-center">
                           <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white font-mono">
-                            {(u.totalXp / 1000).toFixed(0)}k{" "}
+                            {u.totalXp.toLocaleString()}{" "}
                             <span className="text-[10px] text-amber-600 dark:text-amber-400 font-bold">
                               XP
                             </span>
@@ -1626,14 +1531,6 @@ function LeaderboardContent() {
                         </div>
 
                         <div className="col-span-1 flex items-center justify-end gap-1">
-                          <span
-                            className={cn(
-                              "text-[10px] font-bold px-1.5 py-0.5 rounded",
-                              trendColor(u.trend),
-                            )}
-                          >
-                            {u.trend}
-                          </span>
                           <ChevronRight className="size-4 text-slate-400 group-hover:text-amber-600 dark:group-hover:text-amber-400 group-hover:translate-x-1 transition-transform duration-200" />
                         </div>
                       </button>
@@ -1673,7 +1570,8 @@ function LeaderboardContent() {
                     {selectedUniversity}
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    {uniInfo?.city} · {uniInfo?.students.toLocaleString()} active students enrolled
+                    {uniInfo?.city ? `${uniInfo.city} · ` : ""}
+                    {uniInfo?.students.toLocaleString() ?? 0} students ranked
                   </p>
                 </div>
               </div>
@@ -1681,7 +1579,7 @@ function LeaderboardContent() {
               <div className="flex items-center gap-6 border-t sm:border-t-0 sm:border-l border-slate-200 dark:border-white/10 pt-3 sm:pt-0 sm:pl-6 text-center">
                 <div>
                   <p className="font-serif text-2xl font-bold text-slate-900 dark:text-white font-mono">
-                    {uniInfo ? (uniInfo.totalXp / 1000).toFixed(0) : "—"}k
+                    {uniInfo ? uniInfo.totalXp.toLocaleString() : "—"}
                   </p>
                   <p className="text-[10px] text-amber-600 dark:text-amber-400 font-bold uppercase">
                     Total XP
@@ -1717,7 +1615,7 @@ function LeaderboardContent() {
                   </div>
                 ) : (
                   filteredUniStudents.map((s) => {
-                    const isYou = s.isYou || s.id === user?.id || s.name === user?.name;
+                    const isYou = !!s.isYou;
                     return (
                       <div
                         key={`${s.id || s.name}-${s.rank}`}
@@ -1759,14 +1657,6 @@ function LeaderboardContent() {
                               XP
                             </span>
                           </p>
-                          <span
-                            className={cn(
-                              "text-[10px] font-bold px-1.5 py-0.5 rounded mt-0.5 inline-block",
-                              trendColor(s.trend),
-                            )}
-                          >
-                            {s.trend}
-                          </span>
                         </div>
                       </div>
                     );
@@ -1798,14 +1688,11 @@ function LeaderboardContent() {
                   <div>
                     <DialogTitle className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
                       {inspectedStudent.name}
-                      <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 dark:bg-blue-950/50 dark:text-blue-300 dark:border-blue-800">
-                        <Check className="size-2.5" /> Verified
-                      </span>
                     </DialogTitle>
                     <DialogDescription className="text-xs text-slate-500">
                       {(inspectedStudent as LeaderboardStudent).uni ||
                         selectedUniversity ||
-                        "Ethiopian University Scholar"}
+                        "University not set"}
                     </DialogDescription>
                   </div>
                 </div>
@@ -1816,7 +1703,7 @@ function LeaderboardContent() {
                 <div className="grid grid-cols-2 gap-2 text-xs">
                   <div className="rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 p-3">
                     <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                      National Rank
+                      Rank
                     </p>
                     <p className="font-serif text-xl font-bold text-slate-900 dark:text-white mt-0.5">
                       #{inspectedStudent.rank}
@@ -1828,12 +1715,12 @@ function LeaderboardContent() {
 
                   <div className="rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 p-3">
                     <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                      Verified Study Time
+                      Reading time
                     </p>
                     <p className="font-serif text-xl font-bold text-indigo-600 dark:text-indigo-400 mt-0.5">
                       {inspectedStudent.hours}
                     </p>
-                    <span className="text-[10px] text-slate-400">Exit exam textbook tracking</span>
+                    <span className="text-[10px] text-slate-400">Counted by the server</span>
                   </div>
 
                   <div className="rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 p-3">
@@ -1853,59 +1740,9 @@ function LeaderboardContent() {
                       Academic Department
                     </p>
                     <p className="font-semibold text-xs text-slate-800 dark:text-slate-200 mt-0.5 truncate">
-                      {inspectedStudent.department || "Natural Science Track"}
+                      {inspectedStudent.department || "Not set"}
                     </p>
-                    <span className="text-[10px] text-slate-400">Freshman MoE Curriculum</span>
                   </div>
-                </div>
-
-                <div className="rounded-2xl border border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 p-3.5 space-y-2">
-                  <div className="flex items-center justify-between text-xs font-semibold">
-                    <span>Exit Exam Competency Index</span>
-                    <span className="text-emerald-600 font-bold">96% Syllabus Mastery</span>
-                  </div>
-                  <Progress
-                    value={96}
-                    className="h-2 bg-slate-200 dark:bg-slate-800 [&>div]:bg-emerald-500"
-                  />
-                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                    <span className="text-[10px] text-slate-500 font-medium">Top Strengths:</span>
-                    <Badge variant="secondary" className="text-[10px] py-0 px-2 font-mono">
-                      General Physics
-                    </Badge>
-                    <Badge variant="secondary" className="text-[10px] py-0 px-2 font-mono">
-                      Calculus I
-                    </Badge>
-                    <Badge variant="secondary" className="text-[10px] py-0 px-2 font-mono">
-                      MoE Civics
-                    </Badge>
-                  </div>
-                </div>
-
-                {/* Actions */}
-                <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-slate-800">
-                  <span className="text-[11px] text-slate-400">
-                    Trend:{" "}
-                    <strong className="text-slate-700 dark:text-slate-300">
-                      {inspectedStudent.trend} this week
-                    </strong>
-                  </span>
-
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={() => handleSendKudos(inspectedStudent.name)}
-                    disabled={kudosSent}
-                    className="h-8 text-xs font-bold rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 cursor-pointer transition-all duration-200 active:scale-95 shadow-sm"
-                  >
-                    <ThumbsUp
-                      className={cn(
-                        "size-3.5 mr-1 transition-transform duration-200",
-                        kudosSent && "scale-125",
-                      )}
-                    />
-                    {kudosSent ? "High-Five Sent!" : "Send High-Five"}
-                  </Button>
                 </div>
               </div>
             </>

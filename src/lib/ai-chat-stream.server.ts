@@ -14,6 +14,7 @@ import { z } from "zod";
 import { AiCallError, streamModel } from "./ai-call.server";
 import { resolveAiRoutes } from "./ai-call-params.server";
 import { AI_PROVIDERS_META, isAiProviderId } from "./ai-providers";
+import { isOversizedInput } from "./input-bounds";
 import {
   blockFor,
   classifyAiFailure,
@@ -51,6 +52,7 @@ const LAST_CHANCE_FIRST_WORD_MS = 30_000;
 const SLOW_PENALTY_MS = 30_000;
 const SLOW_PENALTY_MAX_MS = 5 * 60_000;
 const MAX_REPLY_TOKENS = 3500;
+const MAX_BODY_CHARS = 400_000;
 /** When every attempt failed only because of overload, pause this long and try once more... */
 const SECOND_PASS_PAUSE_MS = 1_200;
 /** ...but only if the answer has not already taken this long. */
@@ -420,14 +422,17 @@ const jsonError = (message: string, status: number) =>
   });
 
 export async function handleChatStreamRequest(request: Request): Promise<Response> {
-  if (Number(request.headers.get("content-length") ?? 0) > 300_000)
-    return jsonError("Request too large.", 413);
+  // Measured, not read from content-length: the route rewrites the body and drops that header.
+  // The largest request the schema allows is about 330,000 characters.
+  const body = await request.text();
+  if (body.length > MAX_BODY_CHARS) return jsonError("Request too large.", 413);
   let raw: unknown;
   try {
-    raw = await request.json();
+    raw = JSON.parse(body);
   } catch {
     return jsonError("Send a JSON body.", 400);
   }
+  if (isOversizedInput(raw)) return jsonError("Request too large.", 413);
   const parsed = bodySchema.safeParse(raw);
   if (!parsed.success) return jsonError("The chat request is not valid.", 400);
 

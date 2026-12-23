@@ -1,5 +1,6 @@
 import { useCallback, useSyncExternalStore } from "react";
 
+import { RULES, examPassXp } from "@/lib/business-rules";
 import { examCourses, getChapter, getCourseById } from "@/lib/exam-data";
 
 /** Highest XP a single attempt can legitimately earn (perfect score, first pass). */
@@ -230,35 +231,31 @@ function getServerAttemptsSnapshot(): AttemptsStore {
   return EMPTY_ATTEMPTS;
 }
 
-/** XP scales with score; bonus for first-time chapter completion. */
-export function calculateExamXp(score: number, firstCompletion: boolean) {
-  const base = Math.round(score / 10) * 5;
-  return base + (firstCompletion && score >= 60 ? 25 : 0);
+/** The XP an attempt is worth under the rules: only a chapter's first pass pays (examPassXp). */
+export function calculateExamXp(score: number, firstPass: boolean) {
+  return firstPass && score >= RULES.examPassPercent ? examPassXp(score) : 0;
 }
 
 /**
- * Records one graded attempt: updates the chapter's progress and adds the attempt (with its XP) to
- * the history. A session seed is graded once only, so the same resumed session submitted again,
- * or in a second tab, earns no XP and records nothing. Plain function (the hook calls it), so the
- * rules can be tested without React.
+ * Keeps this device's study history of a graded attempt (the server holds the XP): the chapter's
+ * progress and the attempt with the XP the server paid. One attempt is recorded once, even when
+ * two tabs show its result. Plain function (the hook calls it), so it can be tested without React.
  */
 export function recordExamAttempt(
   courseId: string,
   chapterId: string,
   score: number,
   passed: boolean,
-  sessionSeed: string,
-  options?: { withholdXp?: boolean },
+  attemptId: string,
+  xpPaid: number,
 ) {
-  if (!claimSessionSeed(`${courseId}:${chapterId}:${sessionSeed}`)) {
-    // Same resumed session already graded in another tab — don't double-award.
-    return { xp: 0, firstCompletion: false, duplicate: true as const };
+  if (!claimSessionSeed(`${courseId}:${chapterId}:${attemptId}`)) {
+    return { duplicate: true as const };
   }
 
   const key = progressKey(courseId, chapterId);
   const current = readStore()[key];
-  const firstCompletion = passed && !(current?.completed ?? false);
-  const xp = options?.withholdXp ? 0 : calculateExamXp(score, firstCompletion);
+  const xp = Math.min(MAX_XP_PER_ATTEMPT, Math.max(0, Math.floor(xpPaid) || 0));
 
   const next: ChapterProgress = {
     completed: passed || (current?.completed ?? false),
@@ -284,7 +281,7 @@ export function recordExamAttempt(
   };
   writeAttempts([record, ...readAttempts()]);
 
-  return { xp, firstCompletion, duplicate: false as const };
+  return { duplicate: false as const };
 }
 
 /** Exam XP and attempt totals: the history plus the archived (trimmed) attempts. Non-hook. */
@@ -370,9 +367,9 @@ export function useExamProgress() {
       chapterId: string,
       score: number,
       passed: boolean,
-      sessionSeed: string,
-      options?: { withholdXp?: boolean },
-    ) => recordExamAttempt(courseId, chapterId, score, passed, sessionSeed, options),
+      attemptId: string,
+      xpPaid: number,
+    ) => recordExamAttempt(courseId, chapterId, score, passed, attemptId, xpPaid),
     [],
   );
 

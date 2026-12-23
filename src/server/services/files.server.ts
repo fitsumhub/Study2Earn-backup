@@ -121,6 +121,8 @@ type Slot = {
   uid: string;
   name: string;
   size: number;
+  /** Set by uploads with their own limit (published admin files); otherwise the kind's limit. */
+  maxBytes?: number;
 };
 
 // ── 1. start ────────────────────────────────────────────────────────────────
@@ -208,7 +210,7 @@ export async function receiveLocalUpload(
     throw new ApiError(400, "not_local", "Uploads go directly to storage.");
   }
   if (!body) throw new ApiError(400, "empty_file", "No file was sent.");
-  const max = slot.kind === "pdf" ? LIMITS.pdfMaxBytes : LIMITS.imageMaxBytes;
+  const max = slot.maxBytes ?? (slot.kind === "pdf" ? LIMITS.pdfMaxBytes : LIMITS.imageMaxBytes);
   if (declaredLength != null && Number.isFinite(declaredLength) && declaredLength > max) {
     throw new ApiError(
       413,

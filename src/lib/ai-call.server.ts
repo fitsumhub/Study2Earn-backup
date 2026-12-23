@@ -37,6 +37,14 @@ export interface StreamModelOptions {
 }
 
 /**
+ * AI APIs do not redirect. Following one would let a public address send the server on to a
+ * private one, past the check in ai-call-params.server.ts. ("manual", not "error": Workers only
+ * accepts "follow" and "manual".)
+ */
+export const noRedirectFetch: typeof fetch = (input, init) =>
+  fetch(input, { ...init, redirect: "manual" });
+
+/**
  * One streaming request to one provider/model: yields the answer's text as it is generated, so the
  * first words can reach the student in about a second instead of after the whole reply. Like
  * `callModel` it makes no hidden retries and throws `AiCallError`; unlike it, a request that is
@@ -67,7 +75,7 @@ export async function* streamModel(
   let body: string | undefined;
   let retryAfter: string | null = null;
   const capture: typeof fetch = async (input, init) => {
-    const res = await fetch(input, init);
+    const res = await noRedirectFetch(input, init);
     if (!res.ok) {
       retryAfter = res.headers.get("retry-after");
       body = await res
@@ -189,7 +197,7 @@ export async function callModel(
   let body: string | undefined;
   let retryAfter: string | null = null;
   const capture: typeof fetch = async (input, init) => {
-    const res = await fetch(input, init);
+    const res = await noRedirectFetch(input, init);
     if (!res.ok) {
       retryAfter = res.headers.get("retry-after");
       body = await res

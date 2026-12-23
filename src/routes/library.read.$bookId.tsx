@@ -15,8 +15,7 @@ export const Route = createFileRoute("/library/read/$bookId")({
     return buildSeoHead({
       title: book ? `${book.name} — MoE Textbook Reader` : "Reading — Study2Earn",
       description: book
-        ? book.description ||
-          `Read ${book.name} online (${book.pages} pages). Official Ethiopian university curriculum textbook.`
+        ? book.description || `Read ${book.name} online (${book.pages} pages) on Study2Earn.`
         : "Ethiopian freshman textbook reader.",
       path: `/library/read/${params.bookId}`,
       ogType: "book",

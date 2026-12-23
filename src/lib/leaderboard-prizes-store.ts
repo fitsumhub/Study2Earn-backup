@@ -154,6 +154,13 @@ export const DEFAULT_LEADERBOARD_REWARDS: LeaderboardRewardsConfig = {
   ],
 };
 
+/** True while the built-in example prizes are shown, not a list an admin has set. */
+export function isExamplePrizes(config: LeaderboardRewardsConfig): boolean {
+  const names = (c: LeaderboardRewardsConfig) =>
+    JSON.stringify(c.prizes.map((p) => [p.rankLabel, p.title]));
+  return names(config) === names(DEFAULT_LEADERBOARD_REWARDS);
+}
+
 const STORAGE_KEY = "study2earn-leaderboard-prizes";
 export const LEADERBOARD_PRIZES_CHANGE_EVENT = "leaderboard-prizes-change";
 

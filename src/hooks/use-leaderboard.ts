@@ -1,73 +1,50 @@
+/** The leaderboard as the server ranks it. Only signed-in students can see it. */
+import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 
-import { useAuth } from "@/hooks/use-auth";
-import { useWallet } from "@/hooks/use-wallet";
+import { useServerUser } from "@/hooks/use-server-account";
+import { unwrap } from "@/lib/api/client";
+import { leaderboardFn, universityBoardFn } from "@/lib/api/leaderboard.functions";
+import type { LeaderboardCadence } from "@/lib/leaderboard-period";
 import {
-  getEffectiveLeaderboard,
-  getEffectiveUniversityRankings,
-  getEffectiveUniversityStudents,
-  getUserNationalRank,
-  type LeaderboardPeriod,
+  toLeaderboardRow,
   type LeaderboardStudent,
   type UniversityRanking,
-  type UniversityStudent,
 } from "@/lib/leaderboard-store";
 
-export function useLeaderboard() {
-  const { user } = useAuth();
-  const wallet = useWallet();
-  const currentXp = wallet.lifetimeEarned;
-
-  const weeklyBoard = useMemo(
-    () => getEffectiveLeaderboard("weekly", user, currentXp),
-    [user, currentXp],
+export function useLeaderboard(period: LeaderboardCadence) {
+  const { user, loading } = useServerUser();
+  const query = useQuery({
+    queryKey: ["platform", "leaderboard", period, user?.id ?? "nobody"],
+    queryFn: () => unwrap(leaderboardFn({ data: { period } })),
+    enabled: !!user,
+    staleTime: 60_000,
+  });
+  const data = user ? query.data : undefined;
+  const students: LeaderboardStudent[] = useMemo(
+    () => (data?.students ?? []).map(toLeaderboardRow),
+    [data],
   );
-
-  const monthlyBoard = useMemo(
-    () => getEffectiveLeaderboard("monthly", user, currentXp),
-    [user, currentXp],
-  );
-
-  const yearlyBoard = useMemo(
-    () => getEffectiveLeaderboard("yearly", user, currentXp),
-    [user, currentXp],
-  );
-
-  const uniRankings = useMemo(
-    () => getEffectiveUniversityRankings(user, currentXp),
-    [user, currentXp],
-  );
-
-  const nationalRankInfo = useMemo(
-    () => getUserNationalRank(user, currentXp, "weekly"),
-    [user, currentXp],
-  );
-
-  const getBoard = (period: "weekly" | "monthly" | "yearly"): LeaderboardStudent[] => {
-    switch (period) {
-      case "weekly":
-        return weeklyBoard;
-      case "monthly":
-        return monthlyBoard;
-      case "yearly":
-        return yearlyBoard;
-    }
-  };
-
-  const getUniStudents = (uniName: string): UniversityStudent[] => {
-    return getEffectiveUniversityStudents(uniName, user, currentXp);
-  };
-
+  const universities: UniversityRanking[] = data?.universities ?? [];
   return {
-    user,
-    currentXp,
-    weeklyBoard,
-    monthlyBoard,
-    yearlyBoard,
-    uniRankings,
-    nationalRank: nationalRankInfo.rank,
-    myWeeklyEntry: nationalRankInfo.entry,
-    getBoard,
-    getUniStudents,
+    students,
+    me: data?.me ? toLeaderboardRow(data.me) : null,
+    universities,
+    loading: loading || (!!user && query.isPending),
+    failed: !!user && query.isError,
+  };
+}
+
+export function useUniversityBoard(period: LeaderboardCadence, university: string | null) {
+  const { user } = useServerUser();
+  const query = useQuery({
+    queryKey: ["platform", "leaderboard", period, "university", university, user?.id ?? "nobody"],
+    queryFn: () => unwrap(universityBoardFn({ data: { period, university: university! } })),
+    enabled: !!user && !!university,
+    staleTime: 60_000,
+  });
+  return {
+    students: (user && university ? (query.data ?? []) : []).map(toLeaderboardRow),
+    loading: !!university && query.isPending,
   };
 }

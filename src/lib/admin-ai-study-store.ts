@@ -132,7 +132,7 @@ const DEFAULT_POLICY: AdminAiStudyPolicy = {
   maxQuestionLimit: 20,
   fallbackMode: "question_bank",
   systemPrompt:
-    "You write exam-style study material and guide Ethiopian university students preparing for National Exit Exams. Ground every explanation strictly in the uploaded source material.",
+    "You tutor Ethiopian university students preparing for National Exit Exams. Answer their questions directly. When study material is provided, use it as additional context.",
   suggestedPrompts: [
     "Explain with an Ethiopian real-world example",
     "Give me a 5-question pop quiz on this topic",

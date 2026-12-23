@@ -928,7 +928,7 @@ export function CertificateArtwork({
           <Signatory p={p} name={template.signatory2.name} title={template.signatory2.title} />
         </div>
 
-        {/* verification strip */}
+        {/* ID and issue date strip */}
         <div
           style={{
             marginTop: cq(1),
@@ -948,7 +948,7 @@ export function CertificateArtwork({
             Issued <b style={{ color: p.ink, fontWeight: 700 }}>{issueDate}</b>
           </span>
           <span style={{ ...micro, overflow: "hidden", textOverflow: "ellipsis" }}>
-            Verify{" "}
+            Issued at{" "}
             <b
               style={{
                 color: p.ink,

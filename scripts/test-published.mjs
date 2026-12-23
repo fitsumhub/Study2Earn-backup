@@ -13,6 +13,7 @@ const t0 = Date.now();
 const { check, assert, eq, rejects, finish } = makeHarness();
 
 const P = await import("@/server/services/published.server");
+const files = await import("@/server/services/files.server");
 const users = await import("@/server/services/users.server");
 const { resetRateLimits } = await import("@/server/security/ratelimit.server");
 
@@ -58,12 +59,41 @@ await check("one stale section cancels the whole save", async () => {
   eq((await P.getPublished()).ads, undefined);
 });
 
-await check("shared files: admin only, safe types only, served with ranges", async () => {
-  const base64 = Buffer.from("%PDF-1.4 hello world").toString("base64");
-  await rejects(() => P.saveSharedFile(ctx(student), { ext: "pdf", base64 }), "forbidden", 403);
+/** What the browser does: get a slot, PUT the bytes to it, then ask the server to register them. */
+const share = async (ext, bytes) => {
+  const slot = await P.startSharedUpload(ctx(admin), { ext, size: bytes.length });
+  await files.receiveLocalUpload(ctx(admin), slot.token, new Response(bytes).body);
+  return P.finishSharedUpload(ctx(admin), { token: slot.token });
+};
+
+await check("shared files: admin only, safe types and sizes only", async () => {
+  const start = (who, ext, size = 20) => P.startSharedUpload(ctx(who), { ext, size });
+  await rejects(() => start(student, "pdf"), "forbidden", 403);
+  await rejects(() => start(null, "pdf"), undefined, 401);
   for (const ext of ["svg", "html", "exe", ""])
-    await rejects(() => P.saveSharedFile(ctx(admin), { ext, base64 }), "bad_type", 400);
-  const { url } = await P.saveSharedFile(ctx(admin), { ext: "pdf", base64 });
+    await rejects(() => start(admin, ext), "bad_type", 400);
+  await rejects(() => start(admin, "pdf", 0), "empty", 400);
+  await rejects(() => start(admin, "pdf", 51 * 1024 * 1024), "too_large", 413);
+});
+
+await check("only the admin's own uploaded slot can be registered", async () => {
+  const slot = await P.startSharedUpload(ctx(admin), { ext: "pdf", size: 20 });
+  await rejects(() => P.finishSharedUpload(ctx(admin), slot), "upload_missing", 400);
+  await rejects(() => P.finishSharedUpload(ctx(student), slot), "forbidden", 403);
+  await rejects(() => P.finishSharedUpload(ctx(admin), { token: "x.y" }), "bad_token", 403);
+  await rejects(() => files.finalizeUpload(ctx(admin), admin.user, slot), "invalid_purpose", 400);
+});
+
+await check("a file over Vercel's 4.5 MB request limit is stored whole", async () => {
+  const video = Buffer.alloc(6 * 1024 * 1024, 7);
+  const { url } = await share("mp4", video);
+  const res = await P.serveSharedFile(new Request("http://x" + url), url.split("/").pop());
+  eq(res.headers.get("content-type"), "video/mp4");
+  assert(Buffer.from(await res.arrayBuffer()).equals(video));
+});
+
+await check("a shared file is served with ranges", async () => {
+  const { url } = await share("pdf", Buffer.from("%PDF-1.4 hello world"));
   const name = url.split("/").pop();
   const full = await P.serveSharedFile(new Request("http://x" + url), name);
   eq(full.status, 200);

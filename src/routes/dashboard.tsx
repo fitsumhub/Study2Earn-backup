@@ -43,6 +43,7 @@ import { SiteHeader, SiteFooter, BookCover } from "@/components/site-chrome";
 import { BankLogo } from "@/components/bank-logo";
 import { useLibraryProgress } from "@/hooks/use-library-progress";
 import type { LibraryBook } from "@/lib/mock-data";
+import { getEthiopianYear } from "@/lib/ethiopian-calendar";
 import { useReadingTime } from "@/hooks/use-reading-time";
 import { getReadingActiveDays } from "@/lib/reading-time-store";
 import { useAuth } from "@/hooks/use-auth";
@@ -53,7 +54,7 @@ import { useMistakes } from "@/hooks/use-mistakes";
 import { useWithdrawals } from "@/hooks/use-withdrawals";
 import { ProfileFrameAvatar } from "@/components/frames/ProfileFrameAvatar";
 import { resolveMediaUrl } from "@/lib/media-store";
-import { getEffectiveLeaderboard, getUserNationalRank } from "@/lib/leaderboard-store";
+import { useLeaderboard } from "@/hooks/use-leaderboard";
 import { getStudySets } from "@/lib/study-set-store";
 import { ethiopianBanks } from "@/lib/ethiopian-banks";
 import { useEvaluatedCertificates } from "@/hooks/use-certificates-catalog";
@@ -128,9 +129,10 @@ function DashboardContent() {
     useEvaluatedCertificates();
 
   const firstName = user?.name.split(" ")[0] ?? "Student";
-  const rankInfo = getUserNationalRank(user, wallet.lifetimeEarned, "weekly");
-  const myRank = rankInfo.entry;
-  const boardTop3 = getEffectiveLeaderboard("weekly", user, wallet.lifetimeEarned).slice(0, 3);
+  const weekly = useLeaderboard("weekly");
+  const myRank = weekly.me;
+  const rankInfo = { rank: myRank?.rank ?? null };
+  const boardTop3 = weekly.students.slice(0, 3);
   const { getNextChapter, getRecentAttempts, isChapterCompleted } = useExamProgress();
   const next = getNextChapter();
   const recentAttempts = getRecentAttempts(50);
@@ -177,9 +179,7 @@ function DashboardContent() {
   }));
 
   const rankDisplay = rankInfo.rank ? `#${rankInfo.rank}` : "—";
-  const rankSub = myRank
-    ? `${totalXp.toLocaleString()} XP on leaderboard`
-    : "Complete a mock to rank";
+  const rankSub = myRank ? `${myRank.xp.toLocaleString()} XP this week` : "Complete a mock to rank";
 
   const studySets = getStudySets();
 
@@ -243,9 +243,7 @@ function DashboardContent() {
         const m = mins % 60;
         return h > 0 ? { primary: `${h}h ${m}`, unit: "m" } : { primary: `${m}`, unit: "m" };
       },
-      sub: reading.rewardClaimed
-        ? "Milestone claimed"
-        : `${reading.progressPercent}% to ${reading.rewardEtb} ETB bonus`,
+      sub: `${reading.minutesToNextXp} min to +${reading.xpPerBlock} XP`,
       pill: readingGoalMet
         ? "15m Daily Goal Met"
         : `${Math.max(0, targetReadingMins - currentReadingMins)}m to 15m goal`,
@@ -254,7 +252,7 @@ function DashboardContent() {
         : "border-slate-200/90 bg-slate-100/90 text-slate-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300",
       actionLabel: "Read",
       progressPct: reading.progressPercent,
-      progressLabel: `${reading.rewardEtb} ETB milestone`,
+      progressLabel: `Next +${reading.xpPerBlock} XP`,
       progressValueLabel: `${reading.progressPercent}%`,
       progressTrackClass: "bg-emerald-100/80 dark:bg-emerald-950/45",
       progressFillClass: "bg-gradient-to-r from-emerald-400 via-teal-400 to-emerald-500",
@@ -493,7 +491,7 @@ function DashboardContent() {
                   </span>
                   <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 border border-emerald-200">
                     <ShieldCheck className="size-3 text-emerald-600" />
-                    2017 E.C. Freshman Track
+                    {getEthiopianYear()} E.C. Freshman Track
                   </span>
                   {rankInfo.rank && (
                     <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-800 border border-amber-300">
@@ -720,7 +718,7 @@ function DashboardContent() {
                 <p className="text-xs text-orange-900/80 mt-0.5">
                   {studiedToday
                     ? "Great momentum! Complete both daily goals to claim your +50 Bonus XP daily reward."
-                    : "Study verified MoE curriculum or complete a chapter test today to keep your streak intact!"}
+                    : "Read a course book or complete a chapter test today to keep your streak intact!"}
                 </p>
               </div>
             </div>
@@ -931,8 +929,8 @@ function DashboardContent() {
                     Academic Certificates & Honors
                   </h3>
                   <p className="text-xs text-slate-600 dark:text-slate-300 max-w-xl break-words">
-                    Earn verified Ministry of Education & Study2Earn accredited certificates for
-                    your study hours, chapter mastery, and question milestones.
+                    Earn Study2Earn achievement certificates for your study hours, chapter mastery,
+                    and question milestones.
                   </p>
                 </div>
 
@@ -1054,6 +1052,13 @@ function DashboardContent() {
               </Link>
             </div>
             <div className="space-y-3">
+              {boardTop3.length === 0 && (
+                <p className="text-xs text-slate-500">
+                  {weekly.loading
+                    ? "Loading the rankings…"
+                    : "Nobody is ranked yet this week. Finish a mock exam or read to join."}
+                </p>
+              )}
               {boardTop3.map((s) => (
                 <div
                   key={`${s.id || s.name}-${s.rank}`}
@@ -1081,7 +1086,8 @@ function DashboardContent() {
                       equipped={s.isYou && !!equippedFrame}
                     />
                     <span className="font-medium text-xs truncate">
-                      {s.name.split(" ")[0]} {s.name.split(" ")[1]?.[0]}.
+                      {s.name.split(" ")[0]}
+                      {s.name.split(" ")[1] ? ` ${s.name.split(" ")[1][0]}.` : ""}
                       {s.isYou && (
                         <span className="ml-1 text-[9px] font-bold text-brand-gold bg-brand-gold/10 px-1 py-0.5 rounded">
                           You
@@ -1119,7 +1125,7 @@ function DashboardContent() {
                     <span className="font-bold text-brand-navy text-xs truncate">You</span>
                   </div>
                   <span className="text-xs font-mono text-brand-navy font-bold shrink-0">
-                    {totalXp.toLocaleString()}{" "}
+                    {myRank.xp.toLocaleString()}{" "}
                     <span className="text-[10px] text-brand-gold">XP</span>
                   </span>
                 </div>

@@ -4,6 +4,7 @@
  * route (dev) or a presigned bucket URL (production).
  */
 import { ApiError } from "../platform/constants";
+import { reportSessionExpired } from "../platform/session-expiry";
 import type { UploadPurposeName } from "../platform/schemas";
 import { finalizeUploadFn, startUploadFn } from "./files.functions";
 import { unwrap } from "./client";
@@ -44,6 +45,7 @@ function putWithProgress(
       } catch {
         /* storage providers answer with XML; keep the generic message */
       }
+      if (xhr.status === 401 && code === "unauthenticated") reportSessionExpired();
       reject(new ApiError(xhr.status, code, message));
     };
     xhr.onerror = () =>

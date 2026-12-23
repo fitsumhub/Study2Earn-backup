@@ -198,7 +198,7 @@ export function StudyProgress({ onStartStudy, onOpenStudySet, className }: Study
               </div>
               <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/15 border border-amber-400/30 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">
                 <Sparkles className="size-3" />
-                {(xpBalance || user?.xp || 1240).toLocaleString()} XP
+                {xpBalance.toLocaleString()} XP
               </span>
               <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold text-slate-300">
                 <Clock className="size-3 text-cyan-300" />

@@ -45,27 +45,31 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { AdminDashboardState } from "@/hooks/use-admin-dashboard";
-import {
-  useReferralAwards,
-  useReferralControl,
-  useReferralLedger,
-} from "@/hooks/use-referral-control";
+import { useAdminReferrals } from "@/hooks/use-referral";
+import { useReferralControl } from "@/hooks/use-referral-control";
 import { useReferralTiers } from "@/hooks/use-referral-tiers";
-import { readRegisteredUsers } from "@/lib/auth-store";
 import {
   canUserRefer,
   computeReferralLeaderboard,
   patchReferralControl,
   setUserCountingStopped,
   setUserReferralAccess,
-  updateReferralLedgerEntry,
   type ReferralLedgerEntry,
   type ReferralPeriod,
   type ReferralRankReward,
 } from "@/lib/referral-control-store";
-import { grantReferralBonus, revokeReferral, setReferralCounted } from "@/lib/referral-store";
 import type { ReferralTierConfig } from "@/lib/referral-tiers-store";
 import { cn } from "@/lib/utils";
+
+/** Private notes the admin writes about a referral. Kept in the admin's own browser. */
+const NOTES_KEY = "study2earn-referral-notes";
+function readNotes(): Record<string, string> {
+  try {
+    return JSON.parse(localStorage.getItem(NOTES_KEY) ?? "{}") as Record<string, string>;
+  } catch {
+    return {};
+  }
+}
 
 const fmtDate = (ts: number) =>
   new Date(ts).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
@@ -107,12 +111,12 @@ function NumberField({
 export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
   const { searchQuery } = admin;
   const control = useReferralControl();
-  const ledger = useReferralLedger();
-  const awards = useReferralAwards();
+  const { ledger, awards, students, error, grant, setCounted } = useAdminReferrals();
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  useEffect(() => setNotes(readNotes()), []);
 
   const [period, setPeriod] = useState<ReferralPeriod>("all");
   const [userFilter, setUserFilter] = useState("");
-  const [students, setStudents] = useState(() => readRegisteredUsers());
   const [grantTarget, setGrantTarget] = useState<{ id: string; name: string } | null>(null);
   const [grantXp, setGrantXp] = useState("100");
   const [grantReason, setGrantReason] = useState("Admin bonus");
@@ -122,17 +126,6 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
   const [detail, setDetail] = useState<ReferralLedgerEntry | null>(null);
   const [noteDraft, setNoteDraft] = useState("");
   const liveDetail = detail ? (ledger.find((e) => e.id === detail.id) ?? null) : null;
-
-  // Registered accounts can change (new signups) — refresh on focus & storage.
-  useEffect(() => {
-    const refresh = () => setStudents(readRegisteredUsers());
-    window.addEventListener("storage", refresh);
-    window.addEventListener("focus", refresh);
-    return () => {
-      window.removeEventListener("storage", refresh);
-      window.removeEventListener("focus", refresh);
-    };
-  }, []);
 
   const board = useMemo(() => computeReferralLeaderboard(ledger, period), [ledger, period]);
   const totalXpPaid = ledger.reduce((s, e) => s + e.xp, 0) + awards.reduce((s, a) => s + a.xp, 0);
@@ -182,7 +175,7 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
         e.counted ? "yes" : "no",
         e.xp,
         e.reason ?? "",
-        e.note ?? "",
+        notes[e.id] ?? "",
       ]),
     ];
     const url = URL.createObjectURL(
@@ -204,32 +197,44 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
   const periodLabel =
     period === "all" ? "all time" : period === "month" ? "last 30 days" : "last 7 days";
 
-  const awardRankRewards = () => {
+  const awardRankRewards = async () => {
+    setConfirmAward(false);
     let given = 0;
+    const failed: string[] = [];
     for (const reward of sortedRewards) {
       const winner = board.find((r) => r.rank === reward.rank);
       if (!winner || reward.xp <= 0) continue;
-      grantReferralBonus(
+      const result = await grant(
         winner.userId,
         reward.xp,
         `${reward.label} — #${reward.rank} referrer (${periodLabel})`,
       );
-      given += 1;
+      if (result.ok) given += 1;
+      else failed.push(`${winner.name}: ${result.error}`);
     }
-    setConfirmAward(false);
-    if (given === 0) toast.info("No ranked referrers to reward yet");
-    else toast.success(`Rank rewards paid to ${given} student${given !== 1 ? "s" : ""}`);
+    if (failed.length) toast.error("Some rewards were not paid", { description: failed.join(" ") });
+    if (given > 0) toast.success(`Rank rewards paid to ${given} student${given !== 1 ? "s" : ""}`);
+    else if (!failed.length) toast.info("No ranked referrers to reward yet");
   };
 
-  const submitGrant = () => {
+  const submitGrant = async () => {
     const xp = Math.round(Number(grantXp));
     if (!grantTarget || !Number.isFinite(xp) || xp === 0) {
       toast.error("Enter a non-zero XP amount");
       return;
     }
-    grantReferralBonus(grantTarget.id, xp, grantReason.trim() || "Admin bonus");
-    toast.success(`${xp > 0 ? "+" : ""}${xp} XP applied to ${grantTarget.name}`);
+    const target = grantTarget;
     setGrantTarget(null);
+    const result = await grant(target.id, xp, grantReason.trim() || "Admin bonus");
+    if (result.ok) toast.success(`${xp > 0 ? "+" : ""}${xp} XP applied to ${target.name}`);
+    else toast.error(result.error);
+  };
+
+  const toggleCounted = async (entry: ReferralLedgerEntry) => {
+    const result = await setCounted(entry.id, !entry.counted);
+    if (!result.ok) toast.error(result.error);
+    else
+      toast.success(entry.counted ? "Stopped counting — XP removed" : "Now counted — XP credited");
   };
 
   const exportCsv = () => {
@@ -284,6 +289,12 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
           </div>
         }
       />
+
+      {error && (
+        <p role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-sm">
+          Couldn&apos;t load referrals: {error}
+        </p>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <AdminKpiCard
@@ -667,7 +678,7 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
                   Referral activity
                 </CardTitle>
                 <CardDescription>
-                  Every referral, counted or not. Stop counting one, open details, or remove it.
+                  Every referral, counted or not. Stop counting one or open its details.
                 </CardDescription>
               </div>
               <Button
@@ -731,7 +742,7 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
                     aria-label="View details"
                     onClick={() => {
                       setDetail(e);
-                      setNoteDraft(e.note ?? "");
+                      setNoteDraft(notes[e.id] ?? "");
                     }}
                   >
                     <Eye className="size-4" />
@@ -741,29 +752,13 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
                     size="icon"
                     aria-label={e.counted ? "Stop counting" : "Resume counting"}
                     title={e.counted ? "Stop counting this referral" : "Count this referral"}
-                    onClick={() => {
-                      setReferralCounted(e, !e.counted);
-                      toast.success(
-                        e.counted ? "Stopped counting — XP removed" : "Now counted — XP credited",
-                      );
-                    }}
+                    onClick={() => void toggleCounted(e)}
                   >
                     {e.counted ? (
                       <PauseCircle className="size-4 text-amber-500" />
                     ) : (
                       <PlayCircle className="size-4 text-emerald-500" />
                     )}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label="Revoke referral"
-                    onClick={() => {
-                      revokeReferral(e);
-                      toast.success("Referral removed");
-                    }}
-                  >
-                    <Trash2 className="size-4 text-rose-500" />
                   </Button>
                 </div>
               ))
@@ -829,7 +824,6 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
               {(
                 [
                   ["Referrer", liveDetail.referrerName],
-                  ["Referral code", liveDetail.referrerCode ?? "—"],
                   ["New student", liveDetail.referredName],
                   ["Email", liveDetail.referredEmail ?? "—"],
                   ["University", liveDetail.university],
@@ -862,8 +856,11 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
             </Button>
             <Button
               onClick={() => {
-                if (liveDetail)
-                  updateReferralLedgerEntry(liveDetail.id, { note: noteDraft.trim() });
+                if (liveDetail) {
+                  const next = { ...notes, [liveDetail.id]: noteDraft.trim() };
+                  localStorage.setItem(NOTES_KEY, JSON.stringify(next));
+                  setNotes(next);
+                }
                 toast.success("Note saved");
                 setDetail(null);
               }}
@@ -896,7 +893,7 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
             <Button variant="outline" onClick={() => setGrantTarget(null)}>
               Cancel
             </Button>
-            <Button onClick={submitGrant}>Apply</Button>
+            <Button onClick={() => void submitGrant()}>Apply</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -927,7 +924,7 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
             <Button variant="outline" onClick={() => setConfirmAward(false)}>
               Cancel
             </Button>
-            <Button onClick={awardRankRewards}>Pay rewards</Button>
+            <Button onClick={() => void awardRankRewards()}>Pay rewards</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

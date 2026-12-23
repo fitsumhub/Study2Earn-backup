@@ -253,11 +253,14 @@ function pageHelpers() {
         hero: !!$('[data-hero="root"]'),
       };
     },
-    clickDemo() {
-      const btn = $$("button").find((b) => b.innerText.trim().startsWith("Abebe"));
-      if (!btn) throw new Error("no Abebe demo button");
-      btn.click();
-      return true;
+    /** Demo or one-click sign-in left on the page (none is expected without VITE_ENABLE_DEMO). */
+    demoSignIn() {
+      return {
+        buttons: $$("button")
+          .map((b) => b.innerText.trim())
+          .filter((label) => /demo|^(Abebe|Selamawit|Yonas)\b/i.test(label)),
+        wording: /quick demo|demo workspace|demo student/i.test(document.body.innerText),
+      };
     },
   };
 }
@@ -598,11 +601,11 @@ async function run() {
       t.assert(await h(cdp, "hero()"), "no hero on /register");
     });
 
-    // Last: this signs the throwaway headless profile in.
     await open(cdp, SIGN_IN, OWNER_WINDOW);
-    await t.check("demo sign-in still lands on /profile", async () => {
-      await h(cdp, "clickDemo()");
-      await waitFor(cdp, `location.pathname === "/profile"`, 5000, "/profile after demo sign-in");
+    await t.check("no demo sign-in is offered", async () => {
+      const r = await h(cdp, "demoSignIn()");
+      t.assert(r.buttons.length === 0, `demo buttons: ${r.buttons.join(", ")}`);
+      t.assert(!r.wording, "demo wording is on the page");
     });
   } finally {
     await close();

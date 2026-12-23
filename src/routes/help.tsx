@@ -1,4 +1,5 @@
 import { useLiveRates } from "@/hooks/use-live-rates";
+import { useReferralControl } from "@/hooks/use-referral-control";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   Award,
@@ -17,6 +18,7 @@ import {
 import { useMemo, useState } from "react";
 
 import { SiteHeader, SiteFooter } from "@/components/site-chrome";
+import { SupportLink } from "@/components/support-link";
 import {
   Accordion,
   AccordionContent,
@@ -24,6 +26,8 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import { Input } from "@/components/ui/input";
+import { examPassXp, RULES } from "@/lib/business-rules";
+import { referralTiers } from "@/lib/referral-data";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/help")({
@@ -44,16 +48,19 @@ interface Faq {
   category: FaqCategory;
 }
 
-const faqs: Faq[] = [
+const milestones = referralTiers.filter((t) => t.xpBonus > 0).map((t) => t.count);
+
+/** Amounts come from the shared rules; referral XP follows what the admin has set. */
+const faqList = (referral: { referrerXp: number; friendBonusXp: number }): Faq[] => [
   {
     category: "Earning XP",
     q: "How do I earn XP?",
-    a: "You earn XP in three ways: reading books in the Library (5 XP per 30 seconds of verified reading time), passing mock exams (5 XP per 10% score, plus a 25 XP first-completion bonus), and referring friends who sign up and complete an exam.",
+    a: `You earn XP in three ways: reading in the Library (${RULES.readingXpPerBlock} XP for every ${RULES.readingBlockMinutes} minutes), passing a chapter mock exam (${RULES.examXpPerTenPercent} XP per 10% score, plus a ${RULES.firstPassBonusXp} XP first-pass bonus), and inviting friends who create an account with your code.`,
   },
   {
     category: "Rewards",
     q: "How does XP convert to ETB?",
-    a: "8 XP = 1 ETB. You can redeem XP for catalog items (airtime, vouchers, badges) on the Rewards page, or request a direct bank withdrawal with a minimum of 50 ETB. Withdrawals are processed within 3–5 business days.",
+    a: `${RULES.xpPerEtb} XP = 1 ETB. On the Rewards page you can swap XP for profile themes and other items, or ask for a withdrawal to a bank, Telebirr or Binance USDT with a minimum of ${RULES.minWithdrawalEtb} ETB. Payouts take ${RULES.payoutTime}.`,
   },
   {
     category: "Account",
@@ -63,22 +70,22 @@ const faqs: Faq[] = [
   {
     category: "Library",
     q: "How does the reading timer work?",
-    a: "The timer runs automatically whenever you have a PDF open and the tab is visible. It ticks every 30 seconds of verified reading time and awards 5 XP per tick. If you switch tabs or minimize the browser, the timer pauses — we only count real attention time.",
+    a: `The timer runs while a book is open and the tab is visible. Every ${RULES.readingBlockMinutes} minutes of reading earns ${RULES.readingXpPerBlock} XP, with a daily limit on reading XP (500 XP by default). If you switch tabs or minimise the browser, the timer pauses.`,
   },
   {
     category: "Earning XP",
     q: "How do referrals work?",
-    a: "Go to the Rewards page to copy your unique referral code. Share it with a friend — when they sign up using your code, you both earn bonus XP immediately. Hitting 3, 5, and 10 referrals unlocks additional milestone bonuses.",
+    a: `Copy your referral code on the Rewards page and share it. When a friend creates an account with it, you get ${referral.referrerXp} XP and they get ${referral.friendBonusXp} XP. Reaching ${milestones.join(", ")} referrals adds milestone bonuses.`,
   },
   {
     category: "Rewards",
     q: "When are withdrawal requests processed?",
-    a: "Bank withdrawals require a minimum of 50 ETB (400 XP). Once submitted, an admin reviews and approves the request within 3–5 business days. You'll see the status change from 'Pending' to 'Approved' to 'Paid' on the Rewards page.",
+    a: `Withdrawals need at least ${RULES.minWithdrawalEtb} ETB (${RULES.minWithdrawalEtb * RULES.xpPerEtb} XP). The XP leaves your balance when you submit, and comes back if the request is rejected. Payouts take ${RULES.payoutTime}; the status on the Rewards page moves from 'Pending' to 'Approved' to 'Paid'.`,
   },
   {
     category: "Exams",
     q: "What score do I need to pass a mock exam?",
-    a: "You need at least 60% to mark a chapter as complete. Passing for the first time gives you a bonus XP reward on top of your score-based XP. You can retake exams as many times as you like — each attempt generates a fresh set of questions.",
+    a: `You need at least ${RULES.examPassPercent}% to pass. Your first pass of a chapter earns XP for the score plus a ${RULES.firstPassBonusXp} XP bonus (${examPassXp(100)} XP at most). Retakes pay nothing, and a paper sent in under a minute is marked but pays nothing. Each attempt draws a new paper from the chapter's question pool.`,
   },
   {
     category: "Exams",
@@ -93,7 +100,7 @@ const faqs: Faq[] = [
   {
     category: "Earning XP",
     q: "Is there a daily XP cap?",
-    a: "There is no hard daily cap, but the reading timer awards XP only for verified attention time (tab must be active). Exam XP is capped per attempt. Referral XP has a lifetime milestone structure.",
+    a: "Reading XP is capped each day (500 XP by default), and each chapter exam pays only once. Time in a hidden tab does not count.",
   },
   {
     category: "Account",
@@ -165,8 +172,10 @@ const quickLinks = [
 
 function HelpPage() {
   const rates = useLiveRates();
+  const referral = useReferralControl();
   const [query, setQuery] = useState("");
   const [activeCategory, setActiveCategory] = useState<FaqCategory>("All");
+  const faqs = useMemo(() => faqList(referral), [referral]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -175,7 +184,7 @@ function HelpPage() {
       const matchQ = !q || f.q.toLowerCase().includes(q) || f.a.toLowerCase().includes(q);
       return matchCat && matchQ;
     });
-  }, [query, activeCategory]);
+  }, [query, activeCategory, faqs]);
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
@@ -315,20 +324,20 @@ function HelpPage() {
                 {
                   icon: BookOpen,
                   label: "Read PDFs",
-                  value: "5 XP / 30 sec",
+                  value: `${RULES.readingXpPerBlock} XP / ${RULES.readingBlockMinutes} min`,
                   desc: "Verified tab-active reading time",
                 },
                 {
                   icon: ClipboardList,
                   label: "Mock exams",
-                  value: "Up to 200 XP",
-                  desc: "5 XP per 10% score + first-pass bonus",
+                  value: `Up to ${examPassXp(100)} XP`,
+                  desc: "Your first pass of each chapter",
                 },
                 {
                   icon: Users,
                   label: "Refer friends",
-                  value: "500 XP each",
-                  desc: "When they complete their first exam",
+                  value: `${referral.referrerXp} XP each`,
+                  desc: "When a friend signs up with your code",
                 },
               ].map((e) => (
                 <div
@@ -358,13 +367,8 @@ function HelpPage() {
                 </p>
                 <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-300">
                   Email us at{" "}
-                  <a
-                    href="mailto:support@study2earn.et"
-                    className="font-semibold text-sky-600 dark:text-sky-400 hover:underline"
-                  >
-                    support@study2earn.et
-                  </a>{" "}
-                  — we respond within 24 hours.
+                  <SupportLink className="font-semibold text-sky-600 dark:text-sky-400 hover:underline" />
+                  .
                 </p>
               </div>
             </div>

@@ -470,7 +470,7 @@ function pushStudySetSnapshot(studySet: StudySet) {
 }
 
 /* ── Initial Seed Study Sets (Ethiopian MoE Common Courses) ── */
-export const SEED_STUDY_SETS: StudySet[] = [
+const SEED_CONTENT: StudySet[] = [
   {
     id: "set-net-3021",
     title: "Network Design Requirements",
@@ -6788,6 +6788,25 @@ export const SEED_STUDY_SETS: StudySet[] = [
     lastStudiedAt: new Date(Date.now() - 3600000 * 20).toISOString(),
   },
 ];
+
+/** The samples ship as study material only: nobody has progress on a card they never opened. */
+export const SEED_STUDY_SETS: StudySet[] = SEED_CONTENT.map((set) => ({
+  ...set,
+  flashcards: set.flashcards.map((card) => ({
+    ...card,
+    mastery: "unfamiliar" as const,
+    reviewCount: 0,
+    starred: false,
+  })),
+  progress: {
+    ...set.progress,
+    overallPct: 0,
+    flashcardsMastered: 0,
+    quizAccuracyPct: 0,
+    writtenTestsCompleted: 0,
+    fillBlanksCompleted: 0,
+  },
+}));
 
 /* ── Initial Folders ── */
 const SEED_FOLDERS: StudySetFolder[] = [

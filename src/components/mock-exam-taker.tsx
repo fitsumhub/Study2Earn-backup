@@ -29,6 +29,7 @@ import {
   XCircle,
   Zap,
 } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -51,29 +52,27 @@ import {
   getUniversityById,
   type ExamChapter,
   type ExamCourse,
-  type MCQuestion,
 } from "@/lib/exam-data";
 import { getExamThumbnail } from "@/lib/exam-thumbnails";
-import { getCachedChapterQuestions, loadCourseExamBank } from "@/lib/exam-banks/loader";
-import {
-  drawPaper,
-  examMinutesFor,
-  paperLengths,
-  poolFingerprint,
-  restorePaper,
-  scorePaper,
-  type PaperQuestion,
-} from "@/lib/exam-paper";
-import {
-  combineQuestionPool,
-  getCachedGeneratedChapter,
-  hasGeneratedCourse,
-  isIndependentlyChecked,
-  loadGeneratedChapter,
-  type GeneratedQuestion,
-} from "@/lib/question-gen";
+import { examMinutesFor, type PaperQuestion } from "@/lib/exam-paper";
 import { useAuth } from "@/hooks/use-auth";
-import { calculateExamXp, useExamProgress } from "@/hooks/use-exam-progress";
+import { useExamProgress } from "@/hooks/use-exam-progress";
+import { useRefreshWallet } from "@/hooks/use-server-account";
+import { ApiError, errorMessage, unwrap } from "@/lib/api/client";
+import {
+  discardExamFn,
+  examInfoFn,
+  openExamFn,
+  saveExamAnswersFn,
+  startExamFn,
+  submitExamFn,
+} from "@/lib/api/money.functions";
+import { RULES, examPassXp } from "@/lib/business-rules";
+import type {
+  GradedAttempt,
+  PublicAttempt,
+  PublicQuestion,
+} from "@/server/services/mock-exams.server";
 import { getChapterMeta } from "@/lib/chapter-meta";
 import {
   clearExamSession,
@@ -125,19 +124,40 @@ function ScoreRing({ score, passed }: { score: number; passed: boolean }) {
   );
 }
 
+/** Why an attempt did or did not earn XP, in words. The server decides; this only explains. */
+function xpNote(result: GradedAttempt, minSeconds: number): string {
+  if (result.xpAwarded > 0)
+    return `+${result.xpAwarded} XP earned · includes the ${RULES.firstPassBonusXp} XP first-pass bonus`;
+  switch (result.xpReason) {
+    case "too_fast":
+      return `No XP: submitted in under ${minSeconds} seconds. It doesn't count, so your next pass can still earn XP.`;
+    case "tab_switches":
+      return "No XP: too many tab switches. It doesn't count, so your next pass can still earn XP.";
+    case "already_paid":
+      return "No XP: this chapter already paid its XP. Retakes are practice.";
+    case "signed_out":
+      return "No XP: sign in before you start an exam to earn XP.";
+    case "abandoned":
+      return "No XP: this attempt had already been closed.";
+    default:
+      return `No XP: you need ${RULES.examPassPercent}% to earn XP.`;
+  }
+}
+
 export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter: ExamChapter }) {
   const rates = useLiveRates();
   const { user } = useAuth();
   const { recordAttempt, getChapterProgress } = useExamProgress();
+  const refreshWallet = useRefreshWallet();
+  const queryClient = useQueryClient();
   const chapterIndex = course.chapters.findIndex((ch) => ch.id === chapter.id);
   const meta = getChapterMeta(course, chapter, chapterIndex >= 0 ? chapterIndex : 0);
   const chapterProgress = getChapterProgress(course.id, chapter.id);
-  const recordedRef = useRef(false);
-  const [lastResult, setLastResult] = useState<{ xp: number; firstCompletion: boolean } | null>(
-    null,
-  );
   const [phase, setPhase] = useState<Phase>("intro");
-  const [attemptSeed, setAttemptSeed] = useState(() => Date.now());
+  // The server draws the paper and keeps the answers; this copy has none.
+  const [attempt, setAttempt] = useState<PublicAttempt | null>(null);
+  // The server's grading of the submitted attempt.
+  const [result, setResult] = useState<GradedAttempt | null>(null);
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const [flagged, setFlagged] = useState<Set<string>>(() => new Set());
   const [submitDialogOpen, setSubmitDialogOpen] = useState(false);
@@ -146,52 +166,52 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
   const [currentIndex, setCurrentIndex] = useState(0);
   const [eliminated, setEliminated] = useState<Record<string, number[]>>({});
   const [questionCount, setQuestionCount] = useState<number>(course.questionsPerExam);
-  const [curatedPool, setCuratedPool] = useState<MCQuestion[] | null>(() =>
-    getCachedChapterQuestions(course.id, chapter.id),
-  );
-  // Generated questions that fill each freshman chapter's pool up to 1,000 (src/lib/question-gen).
-  const [generatedPool, setGeneratedPool] = useState<GeneratedQuestion[] | null>(() =>
-    getCachedGeneratedChapter(course.id, chapter.id),
-  );
-  // The paper is drawn from the pool, so starting or resuming waits until the pool has loaded.
-  const [poolReady, setPoolReady] = useState(false);
-  // Bumped by "Try again" after a failed load.
-  const [loadAttempt, setLoadAttempt] = useState(0);
-  // The exact questions of the attempt in progress (fixed when it starts or is resumed).
-  const [paper, setPaper] = useState<PaperQuestion[] | null>(null);
-  // Fingerprint of the pool the current paper came from (saved with the attempt).
-  const [paperPoolVersion, setPaperPoolVersion] = useState<string | undefined>(undefined);
-  // A saved attempt whose questions can no longer be restored faithfully.
-  const [resumeBlocked, setResumeBlocked] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(course.durationMinutes * 60);
   const [endsAt, setEndsAt] = useState<number | null>(null);
-  const [savedSession, setSavedSession] = useState<ActiveExamSession | null>(null);
+  const [busy, setBusy] = useState<"starting" | "submitting" | null>(null);
+  const [submitError, setSubmitError] = useState<{ message: string; signedOut: boolean } | null>(
+    null,
+  );
+  const [notSaved, setNotSaved] = useState(false);
+  // This device's note of an unfinished attempt: answers and flags, never the paper.
+  const [localSession, setLocalSession] = useState<ActiveExamSession | null>(null);
+  const [sessionRead, setSessionRead] = useState(false);
+  const [droppedOldSession, setDroppedOldSession] = useState(false);
+  const submittingRef = useRef(false);
+  const expiredRef = useRef(false);
+  const saveVersionRef = useRef(0);
   const questionRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const reviewRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
-  useEffect(() => {
-    let active = true;
-    setCuratedPool(getCachedChapterQuestions(course.id, chapter.id));
-    setGeneratedPool(getCachedGeneratedChapter(course.id, chapter.id));
-    setPoolReady(false);
-    void Promise.allSettled([
-      loadCourseExamBank(course.id),
-      hasGeneratedCourse(course.id) ? loadGeneratedChapter(course.id, chapter.id) : null,
-    ]).then(() => {
-      if (!active) return;
-      setCuratedPool(getCachedChapterQuestions(course.id, chapter.id));
-      setGeneratedPool(getCachedGeneratedChapter(course.id, chapter.id));
-      setPoolReady(true);
-    });
-    return () => {
-      active = false;
-    };
-  }, [course.id, chapter.id, loadAttempt]);
+  const info = useQuery({
+    queryKey: ["platform", "exam-info", course.id, chapter.id],
+    queryFn: () => unwrap(examInfoFn({ data: { courseId: course.id, chapterId: chapter.id } })),
+    retry: 1,
+  });
+  const openQuery = useQuery({
+    queryKey: ["platform", "exam-open", course.id, chapter.id, localSession?.attemptId ?? "none"],
+    queryFn: async () => {
+      const data = {
+        courseId: course.id,
+        chapterId: chapter.id,
+        attemptId: localSession?.attemptId ?? null,
+      };
+      return (await unwrap(openExamFn({ data }))).attempt;
+    },
+    enabled: sessionRead && phase === "intro",
+    staleTime: 0,
+    gcTime: 0,
+    retry: 1,
+  });
+  const unfinished = phase === "intro" ? (openQuery.data ?? null) : null;
+  // Answers this device could not send yet are newer than the server's copy.
+  const unfinishedLocal =
+    unfinished && localSession?.attemptId === unfinished.attemptId ? localSession : null;
+  const unfinishedAnswers = unfinishedLocal?.unsynced
+    ? unfinishedLocal.answers
+    : (unfinished?.answers ?? {});
 
   const userUniMatch = user?.university ? getUniversityById(user.university) : undefined;
-  const [selectedUniversity, setSelectedUniversity] = useState<string>(
-    userUniMatch?.id || "moe-national",
-  );
   const [tabSwitches, setTabSwitches] = useState(0);
   const copyAttemptsRef = useRef(0);
 
@@ -247,245 +267,246 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
     };
   }, [phase, chapter.title, user?.name]);
 
-  useEffect(() => {
-    if (user?.university) {
-      const match = getUniversityById(user.university);
-      if (match) setSelectedUniversity(match.id);
-    }
-  }, [user?.university]);
-
-  // Look for an autosaved attempt for this chapter (client-only, after mount)
+  // Look for this device's note of an unfinished attempt (client-only, after mount).
   useEffect(() => {
     const saved = readExamSession();
-    if (saved && saved.courseId === course.id && saved.chapterId === chapter.id) {
-      setSavedSession(saved);
-      if (saved.universityId) setSelectedUniversity(saved.universityId);
-      if (saved.questionCount) setQuestionCount(saved.questionCount);
+    const mine = saved?.courseId === course.id && saved.chapterId === chapter.id ? saved : null;
+    if (mine && !mine.attemptId) {
+      // Saved by an older version, which drew the paper in the browser: it cannot be graded.
+      clearExamSession();
+      setDroppedOldSession(true);
+    } else {
+      setLocalSession(mine);
+      if (mine?.questionCount) setQuestionCount(mine.questionCount);
     }
+    setSessionRead(true);
   }, [course.id, chapter.id]);
 
-  // Hand-written questions first, then generated ones, up to 1,000 per chapter.
-  const pool = useMemo<MCQuestion[]>(() => {
-    const handWritten = curatedPool ?? [];
-    if (generatedPool && generatedPool.length > 0) {
-      return combineQuestionPool(handWritten, generatedPool);
-    }
-    return handWritten;
-  }, [curatedPool, generatedPool]);
-  const handWrittenCount = Math.min(curatedPool?.length ?? 0, pool.length);
-  const generatedCount = pool.length - handWrittenCount;
-  const poolVersion = useMemo(() => poolFingerprint(pool), [pool]);
-  // Calculations whose answer the independent checker recomputed from the question text.
-  const checkedCount = useMemo(
-    () => pool.reduce((n, q) => n + (isIndependentlyChecked(q) ? 1 : 0), 0),
-    [pool],
-  );
-  // Loaded, but nothing to sit: the question files failed to load or the chapter has none.
-  const poolEmpty = poolReady && pool.length === 0;
+  const poolSize = info.data?.poolSize ?? 0;
+  const handWrittenCount = info.data?.handWritten ?? 0;
+  const generatedCount = info.data?.generated ?? 0;
+  const checkedCount = info.data?.checked ?? 0;
+  const poolReady = !!info.data;
+  // Nothing to sit: the server could not be asked, or the chapter has no questions.
+  const poolEmpty = info.isError || (poolReady && poolSize === 0);
+  const minSeconds = info.data?.minSeconds ?? RULES.examMinSeconds;
 
   // One sitting has at most 50 questions, however large the pool is.
-  const lengthOptions = useMemo(() => paperLengths(course, pool.length), [course, pool.length]);
+  const lengthOptions = info.data?.lengths ?? [];
   const longestPaper = lengthOptions[lengthOptions.length - 1] ?? 0;
   // A paper never asks for more questions than the pool holds.
-  const paperSize = Math.min(questionCount, pool.length || questionCount);
+  const paperSize = Math.min(questionCount, poolSize || questionCount);
 
   // The questions on screen: the attempt's fixed paper (empty before an attempt starts).
-  const questions: PaperQuestion[] = useMemo(() => paper ?? [], [paper]);
+  const questions: PublicQuestion[] = useMemo(() => attempt?.questions ?? [], [attempt]);
+  const totalSeconds = attempt?.durationSeconds ?? examMinutesFor(course, paperSize) * 60;
+  // No more changes once time is up or while the paper is being sent.
+  const locked = busy === "submitting" || (phase === "active" && secondsLeft <= 0);
 
-  const totalSeconds = examMinutesFor(course, paper?.length ?? paperSize) * 60;
-
-  const submitExam = useCallback(() => {
+  const submitExam = useCallback(async () => {
+    if (!attempt || submittingRef.current) return;
+    submittingRef.current = true;
+    setBusy("submitting");
+    setSubmitError(null);
+    setSubmitDialogOpen(false);
+    let graded: GradedAttempt;
+    try {
+      graded = await unwrap(
+        submitExamFn({ data: { attemptId: attempt.attemptId, answers, tabSwitches } }),
+      );
+    } catch (e) {
+      // Nothing was graded. The answers stay here (and saved) until a submission gets through.
+      setSubmitError({
+        message: errorMessage(e),
+        signedOut: e instanceof ApiError && e.status === 401,
+      });
+      return;
+    } finally {
+      submittingRef.current = false;
+      setBusy(null);
+    }
+    saveVersionRef.current += 1;
     clearExamSession();
+    setLocalSession(null);
+    setResult(graded);
+    setAnswers(graded.answers);
     setPhase("results");
-  }, []);
+    void queryClient.invalidateQueries({
+      queryKey: ["platform", "exam-info", course.id, chapter.id],
+    });
+    // A theme preview may be clicked through, but must not count as a real attempt.
+    if (isThemePreview()) return;
 
-  // Wall-clock countdown derived from the deadline — stays correct across
-  // refreshes, resumes, and background-tab timer throttling.
+    const withheld = graded.xpReason === "too_fast" || graded.xpReason === "tab_switches";
+    // A withheld attempt is not a first pass, so it must not mark the chapter completed.
+    const recorded = recordAttempt(
+      course.id,
+      chapter.id,
+      graded.score,
+      graded.passed && !withheld,
+      graded.attemptId,
+      graded.xpAwarded,
+    );
+    if (recorded.duplicate) return; // another tab already handled this attempt
+    recordExamMistakes(course, chapter, graded.questions, graded.answers);
+    if (graded.xpAwarded > 0) void refreshWallet();
+
+    if (graded.xpReason === "too_fast") {
+      recordIntegrityEvent({
+        rule: "examRush",
+        student: user?.name || "A student",
+        detail: `Submitted "${chapter.title}" (${graded.total} questions) in under ${minSeconds}s — XP withheld`,
+        penalty: examPassXp(graded.score),
+        severity: "high",
+      });
+    } else if (graded.xpReason === "tab_switches") {
+      recordIntegrityEvent({
+        rule: "tabSwitchProctor",
+        student: user?.name || "A student",
+        detail: `Switched tabs ${tabSwitches} times during "${chapter.title}" — XP withheld`,
+        penalty: readIntegrityRules().tabSwitchProctor.penalty,
+        severity: "high",
+      });
+    }
+
+    const note = xpNote(graded, minSeconds);
+    if (graded.xpAwarded > 0) toast.success("Chapter complete!", { description: note });
+    else if (withheld) toast.warning("XP withheld", { description: note });
+    else
+      toast.info(
+        graded.passed
+          ? "Exam passed"
+          : `Score: ${graded.score}% — you need ${PASSING_SCORE}% to pass`,
+        { description: note },
+      );
+  }, [
+    attempt,
+    answers,
+    tabSwitches,
+    course,
+    chapter,
+    user,
+    minSeconds,
+    recordAttempt,
+    refreshWallet,
+    queryClient,
+  ]);
+
+  // Countdown from the server's remaining time. It submits once when it reaches zero.
   useEffect(() => {
     if (phase !== "active" || endsAt === null) return;
     const tick = () => {
       const remaining = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
       setSecondsLeft(remaining);
-      if (remaining <= 0) submitExam();
+      if (remaining <= 0 && !expiredRef.current) {
+        expiredRef.current = true;
+        void submitExam();
+      }
     };
     tick();
     const id = window.setInterval(tick, 1000);
     return () => window.clearInterval(id);
   }, [phase, endsAt, submitExam]);
 
-  // Autosave the in-progress attempt so a refresh or crash never loses answers. The paper itself
-  // is saved too, so a question-bank update can never change the questions of this attempt.
+  // Note the attempt on this device at once, and send the answers to the server shortly after.
   useEffect(() => {
-    if (phase !== "active" || endsAt === null || !paper) return;
-    writeExamSession({
+    if (phase !== "active" || !attempt || endsAt === null) return;
+    const version = ++saveVersionRef.current;
+    const session: ActiveExamSession = {
       courseId: course.id,
       chapterId: chapter.id,
-      attemptSeed,
+      attemptId: attempt.attemptId,
       answers,
       flagged: [...flagged],
       endsAt,
-      universityId: selectedUniversity,
-      questionCount: paper.length,
-      paper,
-      poolVersion: paperPoolVersion,
-    });
-  }, [
-    phase,
-    endsAt,
-    attemptSeed,
-    answers,
-    flagged,
-    course.id,
-    chapter.id,
-    selectedUniversity,
-    paper,
-    paperPoolVersion,
-  ]);
-
-  const score = useMemo(
-    () => (phase === "results" ? scorePaper(questions, answers).percent : 0),
-    [phase, questions, answers],
-  );
-
-  useEffect(() => {
-    // A theme preview may be clicked through, but must not count as a real attempt.
-    // An attempt with no questions (nothing loaded) is never recorded.
-    if (phase === "results" && !recordedRef.current && !isThemePreview() && questions.length > 0) {
-      recordedRef.current = true;
-      clearExamSession();
-
-      const rules = readIntegrityRules();
-      const rush = rules.examRush;
-      const tabProctor = rules.tabSwitchProctor;
-      const elapsedSeconds = Math.max(0, Math.round((Date.now() - attemptSeed) / 1000));
-      const rushed = Boolean(rush?.enabled && elapsedSeconds < rush.threshold);
-      const tabSwitchedTooMuch = Boolean(
-        tabProctor?.enabled && tabSwitches >= tabProctor.threshold,
-      );
-      const shouldWithhold = rushed || tabSwitchedTooMuch;
-
-      const result = recordAttempt(
-        course.id,
-        chapter.id,
-        score,
-        score >= PASSING_SCORE,
-        String(attemptSeed),
-        { withholdXp: shouldWithhold },
-      );
-      recordExamMistakes(course, chapter, questions, answers);
-      setLastResult(result);
-
-      if (rushed && !result.duplicate) {
-        recordIntegrityEvent({
-          rule: "examRush",
-          student: user?.name || "A student",
-          detail: `Submitted "${chapter.title}" (${questions.length} questions) in ${elapsedSeconds}s — XP withheld`,
-          penalty: result.firstCompletion
-            ? calculateExamXp(score, true)
-            : calculateExamXp(score, false),
-          severity: "high",
+      questionCount: attempt.questions.length,
+    };
+    writeExamSession({ ...session, unsynced: true });
+    const timer = window.setTimeout(() => {
+      void unwrap(saveExamAnswersFn({ data: { attemptId: attempt.attemptId, answers } }))
+        .then(({ saved }) => {
+          if (version !== saveVersionRef.current) return; // changed again since
+          setNotSaved(!saved);
+          if (saved) writeExamSession({ ...session, unsynced: false });
+        })
+        .catch(() => {
+          if (version === saveVersionRef.current) setNotSaved(true);
         });
-      }
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [phase, attempt, endsAt, answers, flagged, course.id, chapter.id]);
 
-      if (tabSwitchedTooMuch && !result.duplicate) {
-        recordIntegrityEvent({
-          rule: "tabSwitchProctor",
-          student: user?.name || "A student",
-          detail: `Switched tabs ${tabSwitches} times (max allowed: ${tabProctor.threshold}) during "${chapter.title}" — XP withheld`,
-          penalty: tabProctor.penalty,
-          severity: "high",
-        });
-      }
-
-      if (result.duplicate) {
-        toast.info("This attempt was already recorded (e.g. in another tab).");
-      } else if (tabSwitchedTooMuch) {
-        toast.warning("Excessive tab switching detected — XP withheld for integrity review", {
-          description: `${tabSwitches} window switches recorded during exam.`,
-        });
-      } else if (rushed) {
-        toast.warning("Submitted too quickly to review — XP withheld", {
-          description: `Take at least ${rush.threshold}s so the attempt counts toward XP.`,
-        });
-      } else if (score >= PASSING_SCORE) {
-        toast.success(
-          result.firstCompletion
-            ? `Chapter complete! +${result.xp} XP (includes first-pass bonus)`
-            : `Exam passed! +${result.xp} XP`,
-        );
-      } else {
-        toast.info(
-          `Score: ${score}% — need ${PASSING_SCORE}% to complete. +${result.xp} XP earned.`,
-        );
-      }
-    }
-    if (phase !== "results") {
-      recordedRef.current = false;
-      setLastResult(null);
-    }
-  }, [phase, score, course, chapter, questions, answers, recordAttempt, attemptSeed, user]);
-
-  /** Draw a fresh paper for a new attempt and start the clock. */
-  const beginAttempt = (seed: number) => {
-    if (!poolReady || pool.length === 0) return;
-    const fresh = drawPaper(pool, paperSize, seed, isIndependentlyChecked);
-    if (fresh.length === 0) return;
-    const seconds = examMinutesFor(course, fresh.length) * 60;
-    setPaper(fresh);
-    setPaperPoolVersion(poolVersion);
-    setAttemptSeed(seed);
-    setAnswers({});
+  const enterAttempt = (
+    next: PublicAttempt,
+    savedAnswers: Record<string, number>,
+    savedFlags: string[],
+    receivedAt: number,
+  ) => {
+    expiredRef.current = false;
+    copyAttemptsRef.current = 0;
+    setAttempt(next);
+    setResult(null);
+    setAnswers(savedAnswers);
+    setFlagged(new Set(savedFlags));
     setEliminated({});
     setReviewFilter("all");
     setCurrentIndex(0);
-    setFlagged(new Set());
-    setSecondsLeft(seconds);
-    setEndsAt(Date.now() + seconds * 1000);
-    setSavedSession(null);
-    setResumeBlocked(false);
+    setTabSwitches(0);
+    setSubmitError(null);
+    setNotSaved(false);
+    setDroppedOldSession(false);
+    const deadline = receivedAt + next.secondsLeft * 1000;
+    setSecondsLeft(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
+    setEndsAt(deadline);
     setPhase("active");
   };
 
-  const startExam = () => beginAttempt(Date.now());
-
-  // A retake gets a new seed even when started in the same millisecond as the last attempt.
-  const retakeExam = () => beginAttempt(Date.now() + Math.floor(Math.random() * 1000) + 1);
-
-  const resumeExam = () => {
-    if (!savedSession) return;
-    const restored = restorePaper(
-      savedSession,
-      pool,
-      course.questionsPerExam,
-      isIndependentlyChecked,
-    );
-    if (!restored.ok) {
-      // The question bank changed since this attempt was saved and it has no snapshot of its
-      // questions: say so instead of silently showing different questions.
-      setResumeBlocked(true);
-      return;
+  /** Ask the server for a paper. `restart` closes an unfinished attempt instead of reopening it. */
+  const beginAttempt = async (restart: boolean) => {
+    if (busy || !poolReady || poolSize === 0) return;
+    setBusy("starting");
+    try {
+      const fresh = await unwrap(
+        startExamFn({
+          data: {
+            courseId: course.id,
+            chapterId: chapter.id,
+            questionCount: paperSize,
+            restart,
+            practice: isThemePreview(),
+          },
+        }),
+      );
+      enterAttempt(fresh, fresh.answers, [], Date.now());
+    } catch (e) {
+      toast.error("Couldn't start the exam", { description: errorMessage(e) });
+    } finally {
+      setBusy(null);
     }
-    const remaining = Math.max(0, Math.ceil((savedSession.endsAt - Date.now()) / 1000));
-    setPaper(restored.paper);
-    setPaperPoolVersion(savedSession.poolVersion ?? poolVersion);
-    setAttemptSeed(savedSession.attemptSeed);
-    setAnswers(savedSession.answers);
-    setEliminated({});
-    setCurrentIndex(0);
-    setFlagged(new Set(savedSession.flagged));
-    setEndsAt(savedSession.endsAt);
-    setSecondsLeft(remaining);
-    if (savedSession.universityId) setSelectedUniversity(savedSession.universityId);
-    setSavedSession(null);
-    setResumeBlocked(false);
-    // Clock ran out while away → grade the saved answers directly
-    setPhase(remaining > 0 ? "active" : "results");
   };
 
-  const discardSavedSession = () => {
+  const startExam = () => void beginAttempt(!!unfinished);
+  const retakeExam = () => void beginAttempt(false);
+
+  const resumeExam = () => {
+    if (!unfinished) return;
+    const flags = unfinishedLocal?.flagged ?? [];
+    enterAttempt(unfinished, unfinishedAnswers, flags, openQuery.dataUpdatedAt);
+  };
+
+  const discardSavedSession = async () => {
+    if (!unfinished) return;
+    try {
+      await unwrap(discardExamFn({ data: { attemptId: unfinished.attemptId } }));
+    } catch (e) {
+      toast.error("Couldn't discard the attempt", { description: errorMessage(e) });
+      return;
+    }
     clearExamSession();
-    setSavedSession(null);
-    setResumeBlocked(false);
+    setLocalSession(null);
+    await queryClient.resetQueries({
+      queryKey: ["platform", "exam-open", course.id, chapter.id],
+    });
   };
 
   const toggleFlag = useCallback((questionId: string) => {
@@ -507,7 +528,16 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
     });
   };
 
+  const choose = useCallback(
+    (questionId: string, optionIndex: number) => {
+      if (locked) return;
+      setAnswers((prev) => ({ ...prev, [questionId]: optionIndex }));
+    },
+    [locked],
+  );
+
   const clearAnswer = (questionId: string) => {
+    if (locked) return;
     setAnswers((prev) => {
       const next = { ...prev };
       delete next[questionId];
@@ -559,13 +589,13 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
         const chosen = idxMap[key];
         if (chosen !== undefined && chosen < q.options.length) {
           e.preventDefault();
-          setAnswers((prev) => ({ ...prev, [q.id]: chosen }));
+          choose(q.id, chosen);
         }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [phase, viewMode, submitDialogOpen, currentIndex, questions, toggleFlag]);
+  }, [phase, viewMode, submitDialogOpen, currentIndex, questions, toggleFlag, choose]);
 
   const answeredCount = Object.keys(answers).length;
 
@@ -575,7 +605,7 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
       setSubmitDialogOpen(true);
       return;
     }
-    submitExam();
+    void submitExam();
   };
 
   const progressPct = questions.length ? (answeredCount / questions.length) * 100 : 0;
@@ -588,10 +618,17 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
     const isExit = course.level === "exit";
     const coverStyle = getExamThumbnail(course.id);
     const CoverIcon = coverStyle.icon;
-    const maxXpPotential = chapterProgress?.completed ? 100 : 200;
-    const approxEtb = (maxXpPotential / rates.rate).toFixed(
-      maxXpPotential % rates.rate === 0 ? 0 : 1,
-    );
+    // A chapter pays once, and only to a signed-in student; the server says what it has paid.
+    const xpPaid = info.data?.xpPaid ?? null;
+    const alreadyPaid = (xpPaid ?? 0) > 0;
+    const maxXp = info.data?.maxXp ?? examPassXp(100);
+    const approxEtb = (maxXp / rates.rate).toFixed(maxXp % rates.rate === 0 ? 0 : 1);
+    const unfinishedSecondsLeft = unfinished
+      ? Math.max(
+          0,
+          Math.ceil((openQuery.dataUpdatedAt + unfinished.secondsLeft * 1000 - Date.now()) / 1000),
+        )
+      : 0;
     const minutesSelected = examMinutesFor(course, paperSize);
     const backLabel = isExit ? "Back to exam years" : "Back to chapters";
     // Exit "years" are practice sets written for that year's topics, not the real papers.
@@ -653,9 +690,9 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
                 )}
                 {sessionTag}
               </span>
-              {pool.length > 0 && (
+              {poolSize > 0 && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/25 px-2.5 py-1 text-[11px] font-bold text-emerald-100 ring-1 ring-emerald-300/35 backdrop-blur-md">
-                  <Sparkles className="size-3" /> {pool.length.toLocaleString()} Qs in pool
+                  <Sparkles className="size-3" /> {poolSize.toLocaleString()} Qs in pool
                 </span>
               )}
             </div>
@@ -703,34 +740,41 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
               </div>
             )}
 
-            {/* Autosaved attempt found */}
-            {savedSession &&
-              (savedSession.endsAt > Date.now() ? (
+            {droppedOldSession && (
+              <p
+                role="status"
+                className="rounded-2xl border border-amber-200 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/40 p-4 text-xs text-amber-900 dark:text-amber-200"
+              >
+                An unfinished attempt saved before this update can&apos;t be graded, so it was
+                cleared. Nothing was recorded for it.
+              </p>
+            )}
+
+            {/* An unfinished attempt, kept by the server */}
+            {unfinished &&
+              (unfinishedSecondsLeft > 0 ? (
                 <div className="rounded-2xl border border-blue-200 dark:border-blue-800 bg-blue-50/80 dark:bg-blue-950/40 p-4 sm:p-5 animate-in fade-in-0 duration-300">
                   <p className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
                     <PlayCircle className="size-4 text-blue-600 dark:text-blue-400" />
                     Unfinished attempt found
                   </p>
                   <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
-                    {Object.keys(savedSession.answers).length} of{" "}
-                    {savedSession.questionCount ?? course.questionsPerExam} answered ·{" "}
-                    {formatTime(Math.max(0, Math.ceil((savedSession.endsAt - Date.now()) / 1000)))}{" "}
-                    left — the exam clock keeps running until you submit.
+                    {Object.keys(unfinishedAnswers).length} of {unfinished.questions.length}{" "}
+                    answered · {formatTime(unfinishedSecondsLeft)} left — the exam clock keeps
+                    running until you submit.
                   </p>
                   <div className="mt-3 flex flex-wrap gap-2">
                     <Button
                       size="sm"
                       onClick={resumeExam}
-                      disabled={!poolReady}
                       className="bg-brand-navy hover:bg-brand-navy/90 dark:bg-blue-600 dark:hover:bg-blue-500 text-white"
                     >
-                      {poolReady ? "Resume exam" : "Loading questions…"}
+                      Resume exam
                     </Button>
-                    <Button size="sm" variant="outline" onClick={discardSavedSession}>
+                    <Button size="sm" variant="outline" onClick={() => void discardSavedSession()}>
                       Discard attempt
                     </Button>
                   </div>
-                  {resumeBlocked && <ResumeBlockedNote />}
                 </div>
               ) : (
                 <div className="rounded-2xl border border-amber-200 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/40 p-4 sm:p-5 animate-in fade-in-0 duration-300">
@@ -739,28 +783,25 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
                     Time expired on your unfinished attempt
                   </p>
                   <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
-                    The clock ran out while you were away. Your{" "}
-                    {Object.keys(savedSession.answers).length} saved answer
-                    {Object.keys(savedSession.answers).length !== 1 ? "s" : ""} can still be graded.
+                    The clock ran out while you were away. The answers saved before the deadline can
+                    still be graded.
                   </p>
                   <div className="mt-3 flex flex-wrap gap-2">
                     <Button
                       size="sm"
                       onClick={resumeExam}
-                      disabled={!poolReady}
                       className="bg-brand-navy hover:bg-brand-navy/90 dark:bg-blue-600 dark:hover:bg-blue-500 text-white"
                     >
-                      {poolReady ? "Grade saved answers" : "Loading questions…"}
+                      Grade saved answers
                     </Button>
-                    <Button size="sm" variant="outline" onClick={discardSavedSession}>
+                    <Button size="sm" variant="outline" onClick={() => void discardSavedSession()}>
                       Discard attempt
                     </Button>
                   </div>
-                  {resumeBlocked && <ResumeBlockedNote />}
                 </div>
               ))}
 
-            {/* The question files did not load, or the chapter has no questions yet */}
+            {/* The server could not be asked, or the chapter has no questions yet */}
             {poolEmpty && (
               <div
                 role="alert"
@@ -768,20 +809,23 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
               >
                 <p className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
                   <AlertCircle className="size-4 text-red-600 dark:text-red-400" />
-                  Questions could not be loaded
+                  {info.isError ? "Questions could not be loaded" : "No questions yet"}
                 </p>
                 <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
-                  This chapter&apos;s questions did not load. Check your connection and try again.
-                  Saved attempts are kept.
+                  {info.isError
+                    ? `${errorMessage(info.error)} Saved attempts are kept.`
+                    : "This chapter has no questions yet."}
                 </p>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="mt-3"
-                  onClick={() => setLoadAttempt((n) => n + 1)}
-                >
-                  <RotateCcw className="size-3.5" /> Try again
-                </Button>
+                {info.isError && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="mt-3"
+                    onClick={() => void info.refetch()}
+                  >
+                    <RotateCcw className="size-3.5" /> Try again
+                  </Button>
+                )}
               </div>
             )}
 
@@ -833,7 +877,7 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
             </div>
 
             {/* Paper / Question Bank Length Selector */}
-            {pool.length > course.questionsPerExam && (
+            {poolSize > course.questionsPerExam && (
               <section className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-5 shadow-xs space-y-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -842,10 +886,10 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
                     </h3>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
                       {isExit
-                        ? `${pool.length} hand-written practice questions with explanations (not official exam questions)`
+                        ? `${poolSize} hand-written practice questions with explanations (not official exam questions)`
                         : generatedCount > 0
-                          ? `${pool.length.toLocaleString()} different practice questions with explanations: ${handWrittenCount} hand-written, ${generatedCount.toLocaleString()} generated from the chapter's key facts and calculations`
-                          : `${pool.length} hand-written practice questions with explanations`}
+                          ? `${poolSize.toLocaleString()} different practice questions with explanations: ${handWrittenCount} hand-written, ${generatedCount.toLocaleString()} generated from the chapter's key facts and calculations`
+                          : `${poolSize} hand-written practice questions with explanations`}
                     </p>
                   </div>
                   <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
@@ -866,7 +910,7 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
                     const tag =
                       count === course.questionsPerExam
                         ? "Fast warmup"
-                        : count === pool.length
+                        : count === poolSize
                           ? "Whole pool"
                           : count === longestPaper
                             ? "Longest paper"
@@ -876,10 +920,7 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
                         key={count}
                         type="button"
                         aria-pressed={active}
-                        onClick={() => {
-                          setQuestionCount(count);
-                          setSecondsLeft(dur * 60);
-                        }}
+                        onClick={() => setQuestionCount(count)}
                         className={cn(
                           "cursor-pointer rounded-2xl border p-3.5 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500",
                           active
@@ -991,9 +1032,9 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
                   <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-xs font-semibold self-start sm:self-auto">
                     <Sparkles className="size-3.5 text-emerald-600 dark:text-emerald-400" />
                     <span>
-                      {pool.length > 0
-                        ? `${pool.length.toLocaleString()} different questions in this chapter's pool`
-                        : poolReady
+                      {poolSize > 0
+                        ? `${poolSize.toLocaleString()} different questions in this chapter's pool`
+                        : poolReady || info.isError
                           ? "No questions loaded"
                           : "Loading questions…"}
                     </span>
@@ -1075,18 +1116,26 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
                         Pass reward
                       </p>
                       <p className="text-sm font-black text-amber-900 dark:text-amber-200">
-                        Up to {maxXpPotential} XP{" "}
-                        <span className="text-xs font-semibold text-amber-700/80 dark:text-amber-300/80">
-                          ≈ {approxEtb} ETB
-                        </span>
+                        {alreadyPaid ? (
+                          <>Earned: +{xpPaid} XP</>
+                        ) : (
+                          <>
+                            Up to {maxXp} XP{" "}
+                            <span className="text-xs font-semibold text-amber-700/80 dark:text-amber-300/80">
+                              ≈ {approxEtb} ETB
+                            </span>
+                          </>
+                        )}
                       </p>
                     </div>
                   </div>
-                  {!chapterProgress?.completed && (
-                    <p className="mt-2 text-[11px] font-medium text-amber-800/90 dark:text-amber-300/90">
-                      Includes first-pass bonus ({rates.rate} XP = 1 ETB on Rewards).
-                    </p>
-                  )}
+                  <p className="mt-2 text-[11px] font-medium text-amber-800/90 dark:text-amber-300/90">
+                    {alreadyPaid
+                      ? "A chapter pays XP once, so retakes are practice (0 XP)."
+                      : poolReady && xpPaid === null
+                        ? "Sign in before you start: signed-out attempts earn no XP."
+                        : `Your first pass pays ${RULES.examXpPerTenPercent} XP per 10% plus a ${RULES.firstPassBonusXp} XP bonus, once per chapter. Submissions under ${minSeconds} seconds pay nothing. ${rates.rate} XP = 1 ETB.`}
+                  </p>
                 </div>
 
                 {/* Primary & secondary CTAs */}
@@ -1094,18 +1143,20 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
                   <Button
                     size="lg"
                     onClick={startExam}
-                    disabled={!poolReady || pool.length === 0}
+                    disabled={!poolReady || poolSize === 0 || busy !== null}
                     className="w-full gap-2 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 text-white font-bold shadow-md shadow-sky-500/20 transition-all cursor-pointer"
                   >
                     <Play className="size-4 fill-current" />
                     <span>
-                      {!poolReady
-                        ? "Loading questions…"
-                        : pool.length === 0
+                      {busy === "starting"
+                        ? "Starting…"
+                        : poolEmpty
                           ? "No questions available"
-                          : savedSession
-                            ? "Start Fresh Exam"
-                            : "Start Mock Exam"}
+                          : !poolReady
+                            ? "Loading questions…"
+                            : unfinished
+                              ? "Start Fresh Exam"
+                              : "Start Mock Exam"}
                     </span>
                     <ArrowRight className="size-4" />
                   </Button>
@@ -1182,13 +1233,10 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
   }
 
   /* ── RESULTS ────────────────────────────────────────── */
-  if (phase === "results") {
-    const passed = score >= PASSING_SCORE;
+  if (phase === "results" && result) {
+    // The graded paper, with the answers and explanations, as the server returned it.
+    const { score, passed, questions, correct: correctCount } = result;
     const grade = gradeLabel(score);
-    let correctCount = 0;
-    for (const q of questions) {
-      if (answers[q.id] === q.correctIndex) correctCount++;
-    }
     const wrongCount = questions.length - correctCount;
     const nextChapter =
       chapterIndex >= 0 && chapterIndex < course.chapters.length - 1
@@ -1263,10 +1311,10 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
               {questions.filter((q) => q.origin === "hand-written").length} hand-written ·{" "}
               {questions.filter((q) => q.origin === "generated").length} generated practice
             </span>
-            {pool.length > 0 && (
+            {poolSize > 0 && (
               <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-3 py-1 text-xs text-emerald-700 dark:text-emerald-300 font-medium">
                 <Sparkles className="size-3.5 text-emerald-600 dark:text-emerald-400" />
-                Drawn from a {pool.length.toLocaleString()}-question chapter pool
+                Drawn from a {poolSize.toLocaleString()}-question chapter pool
               </span>
             )}
           </div>
@@ -1277,11 +1325,11 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
             </p>
           )}
 
-          {lastResult && (
-            <div className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 px-3.5 py-1 text-sm font-bold text-amber-700 dark:text-amber-300 animate-in zoom-in-75 duration-500">
-              +{lastResult.xp} XP earned{lastResult.firstCompletion ? " · first-pass bonus!" : ""}
-            </div>
-          )}
+          <div className="mx-auto mt-3 w-fit max-w-xl rounded-2xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 px-3.5 py-1.5 text-sm font-bold text-amber-700 dark:text-amber-300 animate-in zoom-in-75 duration-500">
+            {isThemePreview()
+              ? "Theme preview — this attempt is not counted."
+              : xpNote(result, minSeconds)}
+          </div>
 
           {/* Action buttons */}
           <div className="mt-6 flex flex-wrap justify-center gap-3">
@@ -1304,6 +1352,7 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
             )}
             <Button
               onClick={retakeExam}
+              disabled={busy !== null}
               variant={passed ? "outline" : "default"}
               className={cn(
                 "gap-2 cursor-pointer",
@@ -1371,7 +1420,7 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
             },
             {
               label: "XP earned",
-              value: lastResult ? `+${lastResult.xp}` : "—",
+              value: `+${result.xpAwarded}`,
               color: "text-amber-600 dark:text-amber-400",
               bg: "bg-amber-50/70 dark:bg-amber-950/40 border-amber-200/80 dark:border-amber-800/70",
             },
@@ -1505,7 +1554,7 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
             <AlertDialogAction
               onClick={() => {
                 setSubmitDialogOpen(false);
-                submitExam();
+                void submitExam();
               }}
             >
               Submit now
@@ -1573,6 +1622,34 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
         </div>
       </div>
 
+      {submitError && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 p-4 text-sm text-red-800 dark:text-red-200"
+        >
+          <span>
+            {secondsLeft <= 0
+              ? "Time is up, but your paper is not graded yet. "
+              : "Your paper was not submitted. "}
+            {submitError.message}
+          </span>
+          {submitError.signedOut ? (
+            <Button size="sm" asChild>
+              <Link
+                to="/login"
+                search={{ redirect: `/exams/${course.id}/${chapter.id}`, ref: undefined }}
+              >
+                Sign in
+              </Link>
+            </Button>
+          ) : (
+            <Button size="sm" onClick={() => void submitExam()} disabled={busy !== null}>
+              Try again
+            </Button>
+          )}
+        </div>
+      )}
+
       {/* 2-Column CBT Cockpit */}
       <div className="grid gap-6 lg:grid-cols-12 lg:items-start">
         {/* Left Question Area (8 Cols) */}
@@ -1589,9 +1666,7 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
                 onToggleEliminate={(idx) => toggleEliminate(activeQuestion.id, idx)}
                 onClearAnswer={() => clearAnswer(activeQuestion.id)}
                 onToggleFlag={() => toggleFlag(activeQuestion.id)}
-                onSelect={(optionIndex) =>
-                  setAnswers((prev) => ({ ...prev, [activeQuestion.id]: optionIndex }))
-                }
+                onSelect={(optionIndex) => choose(activeQuestion.id, optionIndex)}
               />
 
               {/* Focus Mode Prev / Next Navigation Footer */}
@@ -1624,10 +1699,10 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
                   <Button
                     type="button"
                     onClick={requestSubmit}
-                    disabled={answeredCount === 0}
+                    disabled={answeredCount === 0 || busy !== null}
                     className="gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer"
                   >
-                    Finish &amp; Submit Exam
+                    {busy === "submitting" ? "Submitting…" : "Finish & Submit Exam"}
                   </Button>
                 )}
               </div>
@@ -1659,7 +1734,7 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
                     onToggleFlag={() => toggleFlag(q.id)}
                     onSelect={(optionIndex) => {
                       setCurrentIndex(idx);
-                      setAnswers((prev) => ({ ...prev, [q.id]: optionIndex }));
+                      choose(q.id, optionIndex);
                     }}
                   />
                 </div>
@@ -1793,10 +1868,12 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
             <div className="border-t border-slate-100 dark:border-slate-800 pt-4 space-y-2">
               <Button
                 onClick={requestSubmit}
-                disabled={answeredCount === 0}
+                disabled={answeredCount === 0 || busy !== null}
                 className="w-full bg-gradient-to-r from-sky-500 to-blue-600 hover:brightness-110 text-white font-bold shadow-md shadow-sky-500/20 cursor-pointer"
               >
-                Submit Exam ({answeredCount}/{questions.length})
+                {busy === "submitting"
+                  ? "Submitting…"
+                  : `Submit Exam (${answeredCount}/${questions.length})`}
               </Button>
               <Button variant="outline" className="w-full" asChild>
                 <Link to="/exams/$courseId" params={{ courseId: course.id }}>
@@ -1804,7 +1881,9 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
                 </Link>
               </Button>
               <p className="text-[10px] text-center text-slate-400 leading-snug">
-                Autosaved continuously — timer keeps running if you leave.
+                {notSaved
+                  ? "The server hasn't got your latest answers. They're kept on this device and sent when you submit."
+                  : "Autosaved continuously — timer keeps running if you leave."}
               </p>
             </div>
           </div>
@@ -1814,22 +1893,12 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
   );
 }
 
-/** Shown when a saved attempt cannot be resumed with its original questions. */
-function ResumeBlockedNote() {
-  return (
-    <p
-      role="status"
-      className="mt-3 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 px-3 py-2 text-xs text-amber-900 dark:text-amber-200"
-    >
-      This attempt was saved before the chapter&apos;s questions were updated, so its exact
-      questions can&apos;t be restored. Discard it and start a fresh exam; nothing has been recorded
-      for it.
-    </p>
-  );
-}
-
 /** Small label saying where a question comes from (and whether its calculation was rechecked). */
-function QuestionOriginBadge({ question }: { question: PaperQuestion }) {
+function QuestionOriginBadge({
+  question,
+}: {
+  question: Pick<PublicQuestion, "origin" | "checked">;
+}) {
   if (!question.origin) return null;
   return (
     <span className="inline-flex flex-wrap items-center gap-1">
@@ -1874,7 +1943,7 @@ function QuestionCard({
 }: {
   index: number;
   totalCount?: number;
-  question: PaperQuestion;
+  question: PublicQuestion;
   selected?: number;
   flagged?: boolean;
   eliminatedOptions?: number[];

@@ -1,30 +1,25 @@
 import { useEffect, useState, useMemo } from "react";
 import { readAdminData, subscribeAdminData } from "@/lib/admin-store";
 import type { AdminExam } from "@/lib/admin-types";
+import { examPassXp } from "@/lib/business-rules";
 import { examCourses as baseCourses, type ExamCourse } from "@/lib/exam-data";
 
 export interface EnrichedExamCourse extends ExamCourse {
-  etbReward?: number;
   badge?: string;
   passRate?: number;
   totalChapters: number;
   publishedChapters: number;
-  maxEtb: number;
+  /** The most a course can pay: each chapter once, at the server's rate for a full score. */
   maxXp: number;
 }
 
 /**
  * Reactively subscribes to the admin exam data store, merging admin CRUD changes
- * (new courses, custom questions, updated ETB/XP bounties, published state) with base courses.
+ * (new courses, custom questions, published state) with base courses.
  */
 export function useExamsCatalog() {
-  const [adminExams, setAdminExams] = useState<AdminExam[]>(() => {
-    try {
-      return readAdminData().exams;
-    } catch {
-      return [];
-    }
-  });
+  // Empty until mounted, so the server and the browser draw the same first page.
+  const [adminExams, setAdminExams] = useState<AdminExam[]>([]);
 
   useEffect(() => {
     const sync = () => {
@@ -58,11 +53,7 @@ export function useExamsCatalog() {
       const courseExams = examsByCourse.get(base.id) ?? [];
       const publishedExams = courseExams.filter((e) => e.published);
 
-      // Compute total ETB and XP for this course
-      const maxEtb =
-        courseExams.reduce((sum, e) => sum + (e.etbReward ?? 25), 0) || base.chapters.length * 25;
-      const maxXp =
-        courseExams.reduce((sum, e) => sum + (e.xpReward ?? 100), 0) || base.chapters.length * 75;
+      const maxXp = base.chapters.length * examPassXp(100);
 
       // Real or calculated pass rate
       const passRate = 55 + ((base.name.length * 7) % 35); // realistic simulated variance between 55% - 90%
@@ -72,10 +63,8 @@ export function useExamsCatalog() {
         level: base.level ?? "freshman",
         totalChapters: base.chapters.length,
         publishedChapters: publishedExams.length > 0 ? publishedExams.length : base.chapters.length,
-        maxEtb,
         maxXp,
         passRate,
-        etbReward: Math.round(maxEtb / (base.chapters.length || 1)),
       });
     }
 
@@ -87,8 +76,7 @@ export function useExamsCatalog() {
         id: e.chapterId || e.id,
         title: e.chapterTitle || e.title,
       }));
-      const maxEtb = exams.reduce((sum, e) => sum + (e.etbReward ?? 25), 0);
-      const maxXp = exams.reduce((sum, e) => sum + (e.xpReward ?? 100), 0);
+      const maxXp = chapters.length * examPassXp(100);
 
       result.push({
         id: courseId,
@@ -101,24 +89,19 @@ export function useExamsCatalog() {
         chapters,
         totalChapters: chapters.length,
         publishedChapters: exams.filter((e) => e.published).length,
-        maxEtb,
         maxXp,
         passRate: 68,
-        etbReward: Math.round(maxEtb / (chapters.length || 1)),
       });
     }
 
     return result;
   }, [adminExams]);
 
-  const totalAvailableEtb = useMemo(() => courses.reduce((sum, c) => sum + c.maxEtb, 0), [courses]);
-
   const totalAvailableXp = useMemo(() => courses.reduce((sum, c) => sum + c.maxXp, 0), [courses]);
 
   return {
     courses,
     adminExams,
-    totalAvailableEtb,
     totalAvailableXp,
   };
 }

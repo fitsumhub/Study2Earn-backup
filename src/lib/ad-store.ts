@@ -178,71 +178,11 @@ export function rotateLabel(ad: Pick<SponsorAd, "rotateEvery" | "rotateUnit">): 
   return `${ad.rotateEvery}${unit.short}`;
 }
 
+/**
+ * Only the empty Google slot is built in. Real campaigns are added in Admin → Sponsor Ads; the site
+ * never shows an offer in a company's name that the company did not give.
+ */
 export const DEFAULT_ADS: SponsorAd[] = [
-  {
-    id: "ad-cbe-savings",
-    sponsor: "Commercial Bank of Ethiopia",
-    title: "Open a free student savings account",
-    body: "No minimum balance for students. Withdraw your Study2Earn rewards straight to CBE.",
-    format: "banner",
-    ctaLabel: "Learn more",
-    ctaUrl: "https://www.combanketh.et/",
-    placement: "library",
-    active: true,
-    rotateEvery: 12,
-    rotateUnit: "seconds",
-    impressions: 0,
-    clicks: 0,
-  },
-  {
-    id: "ad-safaricom-image",
-    sponsor: "Safaricom Ethiopia",
-    title: "M-PESA is here",
-    body: "Send money, buy airtime, and pay fees from your phone.",
-    format: "image",
-    imageUrl: "https://picsum.photos/seed/s2e-safaricom/1000/320",
-    ctaLabel: "Discover M-PESA",
-    ctaUrl: "https://www.safaricom.et/",
-    placement: "library",
-    active: true,
-    rotateEvery: 12,
-    rotateUnit: "seconds",
-    impressions: 0,
-    clicks: 0,
-  },
-  {
-    id: "ad-ethiotel-bundle",
-    sponsor: "Ethio Telecom",
-    title: "Study data bundle — 2GB for 25 ETB",
-    body: "Zero-rated access to Study2Earn textbooks and mock exams. Made for students.",
-    format: "banner",
-    ctaLabel: "Get the bundle",
-    ctaUrl: "https://www.ethiotelecom.et/",
-    placement: "home",
-    active: true,
-    rotateEvery: 10,
-    rotateUnit: "seconds",
-    impressions: 0,
-    clicks: 0,
-  },
-  {
-    id: "ad-moti-video",
-    sponsor: "Moti Engineering",
-    title: "Build Ethiopia's future in tech",
-    body: "Internships and graduate roles for top-performing science students.",
-    format: "video",
-    videoUrl:
-      "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoyrides.mp4",
-    imageUrl: "https://picsum.photos/seed/s2e-moti/1000/560",
-    ctaLabel: "See open roles",
-    ctaUrl: "https://example.com/",
-    placement: "home",
-    active: true,
-    rotateEvery: 20,
-    rotateUnit: "seconds",
-    impressions: 0,
-    clicks: 0,
-  },
   {
     id: "ad-google-slot",
     sponsor: "Google Ads",
@@ -259,38 +199,17 @@ export const DEFAULT_ADS: SponsorAd[] = [
     impressions: 0,
     clicks: 0,
   },
-  {
-    id: "ad-ride-campus",
-    sponsor: "RIDE",
-    title: "Get to campus for less",
-    body: "20% off your first 3 rides with code STUDY20. Safe, tracked trips across Addis.",
-    format: "banner",
-    ctaLabel: "Ride now",
-    ctaUrl: "https://www.ride.com.et/",
-    placement: "dashboard",
-    active: true,
-    rotateEvery: 30,
-    rotateUnit: "seconds",
-    impressions: 0,
-    clicks: 0,
-  },
-  {
-    id: "ad-dashen-amole",
-    sponsor: "Dashen Bank",
-    title: "Amole wallet — pay campus fees in seconds",
-    body: "Link your Amole wallet and cash out your Study2Earn rewards instantly.",
-    format: "banner",
-    imageUrl: "https://picsum.photos/seed/s2e-dashen/400/300",
-    ctaLabel: "Open Amole",
-    ctaUrl: "https://dashenbanksc.com/",
-    placement: "home",
-    active: true,
-    rotateEvery: 15,
-    rotateUnit: "seconds",
-    impressions: 0,
-    clicks: 0,
-  },
 ];
+
+/** Demo campaigns an earlier version shipped. Saved copies are dropped unless the admin reworded them. */
+const RETIRED_DEMO_ADS = new Map([
+  ["ad-cbe-savings", "Open a free student savings account"],
+  ["ad-safaricom-image", "M-PESA is here"],
+  ["ad-ethiotel-bundle", "Study data bundle — 2GB for 25 ETB"],
+  ["ad-moti-video", "Build Ethiopia's future in tech"],
+  ["ad-ride-campus", "Get to campus for less"],
+  ["ad-dashen-amole", "Amole wallet — pay campus fees in seconds"],
+]);
 
 const STORAGE_KEY = "study2earn-ads";
 export const AD_CHANGE_EVENT = "ad-change";
@@ -334,7 +253,10 @@ export function readAds(): SponsorAd[] {
     if (!raw) return DEFAULT_ADS;
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return DEFAULT_ADS;
-    return parsed.filter(isAd).map(normalize);
+    return parsed
+      .filter(isAd)
+      .filter((ad) => RETIRED_DEMO_ADS.get(ad.id) !== ad.title)
+      .map(normalize);
   } catch {
     return DEFAULT_ADS;
   }

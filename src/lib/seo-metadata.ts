@@ -8,7 +8,10 @@
 
 import React from "react";
 
-export const SITE_URL = "https://study2earn.et";
+// A Vercel build fills VITE_SITE_URL with the project's production domain (see vite.config.ts).
+export const SITE_URL = (
+  (import.meta.env?.VITE_SITE_URL as string | undefined) || "https://study2earn.vercel.app"
+).replace(/\/+$/, "");
 export const SITE_NAME = "Study2Earn";
 export const SITE_TAGLINE = "Master your exams. Earn your future.";
 export const DEFAULT_OG_IMAGE = "/og-image.jpg";
@@ -271,7 +274,6 @@ export function buildCourseSchema(course: {
   category: string;
   durationMinutes?: number;
   chapters?: Array<{ id: string; title: string }>;
-  maxEtb?: number;
   maxXp?: number;
   passRate?: number;
 }) {
@@ -279,11 +281,11 @@ export function buildCourseSchema(course: {
     "@context": "https://schema.org",
     "@type": "Course",
     "@id": `${SITE_URL}/exams/${course.id}#course`,
-    name: `${course.name} — MoE Exit Exam Prep`,
+    name: `${course.name} — Exit Exam practice`,
     courseCode: course.id,
-    description: `Official Ethiopian Ministry of Education Exit Exam preparation for ${course.name} (${course.short}). Features ${
+    description: `Exit exam practice for ${course.name} (${course.short}): ${
       course.chapters?.length || 6
-    } chapters, timed MCQ simulations, instant scoring, and ${course.maxEtb || 50} ETB bounty rewards.`,
+    } chapters of timed multiple-choice mock exams with instant scoring and explanations.`,
     provider: {
       "@type": "EducationalOrganization",
       name: SITE_NAME,
@@ -327,7 +329,7 @@ export function buildBookSchema(book: {
     numberOfPages: book.pages,
     description:
       book.description ||
-      `Official Ethiopian Ministry of Education curriculum textbook for ${book.name}. Free online reading with XP rewards.`,
+      `Read ${book.name} online on Study2Earn and earn XP for your reading time.`,
     inLanguage: "en",
     isAccessibleForFree: true,
     educationalUse: "Ethiopian Higher Education MoE Curriculum",

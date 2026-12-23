@@ -22,11 +22,12 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 
 import { BankLogo } from "@/components/bank-logo";
 import { BinanceLogo, UsdtTokenGlyph } from "@/components/binance-logo";
+import { RecentPayouts } from "@/components/recent-payouts";
 import { UsdtLogo } from "@/components/usdt-logo";
 import {
   AlertDialog,
@@ -56,11 +57,15 @@ import {
   calcXpToUsdt,
 } from "@/lib/rewards-control-store";
 import {
+  amountProblem,
   isValidBinanceUid,
+  processedLabel,
   type WithdrawalMethod,
   type WithdrawalRequest,
   type WithdrawalStatus,
 } from "@/lib/withdrawal-data";
+import { RULES } from "@/lib/business-rules";
+import { newRequestKey } from "@/lib/request-key";
 import { cn } from "@/lib/utils";
 
 // Distinct channel tabs for seamless Ethiopian student UX
@@ -86,174 +91,6 @@ const statusLabels: Record<WithdrawalRequest["status"], string> = {
 // Preset quick amounts
 const ETB_PRESETS = [50, 100, 250, 500, 1000];
 const USDT_PRESETS = [3, 5, 10, 25];
-
-// Verified student payout notifications matching verified NBE & Binance disbursements
-const VERIFIED_SETTLEMENTS = [
-  {
-    id: "vs-1",
-    channel: "bank" as const,
-    bankId: "awash",
-    student: "Kidus Yohannes",
-    campus: "Jimma University (Technology)",
-    amount: "350 ETB",
-    destination: "Awash Bank Ac...",
-    timeAgo: "3M AGO",
-    feeLabel: "0% Fee",
-    feeSub: "Instant Switch",
-    network: "NBE REAL-TIME NETWORK",
-  },
-  {
-    id: "vs-2",
-    channel: "usdt" as const,
-    bankId: "binance",
-    student: "Meron Tadesse",
-    campus: "Addis Ababa University (Health Sciences)",
-    amount: "30 USDT",
-    destination: "Binance UID (1342454674)",
-    timeAgo: "11M AGO",
-    feeLabel: "Zero Gas",
-    feeSub: "Binance Pay",
-    network: "BINANCE PAY INTERNAL NETWORK",
-  },
-  {
-    id: "vs-3",
-    channel: "telebirr" as const,
-    bankId: "telebirr",
-    student: "Abel Bekele",
-    campus: "Hawassa University (Economics)",
-    amount: "500 ETB",
-    destination: "Telebirr Mobile (0911••••89)",
-    timeAgo: "24M AGO",
-    feeLabel: "0% Fee",
-    feeSub: "Instant Switch",
-    network: "ETHIO TELECOM MOBILE MONEY",
-  },
-  {
-    id: "vs-4",
-    channel: "bank" as const,
-    bankId: "cbe",
-    student: "Selamawit Desta",
-    campus: "Bahir Dar University (Engineering)",
-    amount: "1,000 ETB",
-    destination: "Commercial Bank of Ethiopia (1000••••345)",
-    timeAgo: "48M AGO",
-    feeLabel: "0% Fee",
-    feeSub: "Instant Switch",
-    network: "NBE REAL-TIME NETWORK",
-  },
-  {
-    id: "vs-5",
-    channel: "bank" as const,
-    bankId: "dashen",
-    student: "Yared Haile",
-    campus: "Mekelle University (Informatics)",
-    amount: "250 ETB",
-    destination: "Dashen Bank Ac...",
-    timeAgo: "1H AGO",
-    feeLabel: "0% Fee",
-    feeSub: "Instant Switch",
-    network: "NBE REAL-TIME NETWORK",
-  },
-];
-
-function VerifiedSettlementTicker() {
-  const [index, setIndex] = useState(0);
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setIndex((prev) => (prev + 1) % VERIFIED_SETTLEMENTS.length);
-    }, 4500);
-    return () => clearInterval(timer);
-  }, []);
-
-  const current = VERIFIED_SETTLEMENTS[index];
-  const bankObj =
-    current.bankId && current.bankId !== "binance" ? getBankById(current.bankId) : null;
-
-  return (
-    <div className="relative overflow-hidden rounded-3xl border border-slate-200/90 dark:border-slate-800 bg-gradient-to-r from-slate-50/90 via-white to-slate-50/90 dark:from-slate-900/90 dark:via-slate-950 dark:to-slate-900/90 p-4 sm:p-5 shadow-xs transition-all duration-300">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        {/* Left Side: Real-time Settlement Notification */}
-        <div className="flex items-center gap-3.5 min-w-0">
-          <div className="size-12 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 grid place-items-center shadow-xs shrink-0 overflow-hidden">
-            {current.channel === "usdt" ? (
-              <BinanceLogo size="md" />
-            ) : bankObj ? (
-              <BankLogo bank={bankObj} size="md" />
-            ) : (
-              <Building2 className="size-5 text-slate-500" />
-            )}
-          </div>
-
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">
-                <span className="size-2 rounded-full bg-emerald-500 animate-pulse" />
-                {current.channel === "usdt"
-                  ? "VERIFIED USDT SETTLEMENT"
-                  : "VERIFIED BANK SETTLEMENT"}
-              </span>
-              <span className="text-slate-300 dark:text-slate-700">·</span>
-              <span className="text-[11px] font-medium text-slate-400 uppercase tracking-wider">
-                {current.timeAgo}
-              </span>
-            </div>
-
-            <p className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate mt-0.5">
-              <strong className="text-emerald-600 dark:text-emerald-400 font-extrabold">
-                {current.amount}
-              </strong>{" "}
-              transferred to {current.destination}
-            </p>
-
-            <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
-              <span className="font-semibold text-slate-700 dark:text-slate-300">
-                {current.student}
-              </span>{" "}
-              • {current.campus}
-            </p>
-          </div>
-        </div>
-
-        {/* Right Side: Fee Badge & Network Pagination */}
-        <div className="flex items-center sm:flex-col sm:items-end justify-between shrink-0 gap-2 sm:gap-1.5 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100 dark:border-slate-800">
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-bold text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-              <CheckCircle2 className="size-3.5" />
-              {current.feeLabel}
-            </span>
-            <span className="text-[11px] text-slate-400 hidden sm:inline">{current.feeSub}</span>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <span className="text-[10px] font-mono font-medium text-slate-400 uppercase tracking-wider flex items-center gap-1">
-              <Building2 className="size-3" />
-              {current.network}
-            </span>
-
-            {/* Pagination Dots */}
-            <div className="flex items-center gap-1">
-              {VERIFIED_SETTLEMENTS.map((s, idx) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => setIndex(idx)}
-                  title={`View settlement ${idx + 1}`}
-                  className={cn(
-                    "h-1.5 rounded-full transition-all duration-300",
-                    index === idx
-                      ? "w-5 bg-emerald-500 dark:bg-emerald-400"
-                      : "w-1.5 bg-slate-300 dark:bg-slate-700 hover:bg-slate-400",
-                  )}
-                />
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
 
 export type WithdrawalPrefill = {
   method: WithdrawalMethod;
@@ -402,12 +239,30 @@ export function WithdrawalPanel({
   }, [prefill, usdtEnabled, bankTransferEnabled, telebirrEnabled, minEtb, minUsdt]);
 
   // Balance calculations
-  const spendableXp = Math.max(0, availableXp - pendingXp);
+  const spendableXp = Math.max(0, availableXp);
   const maxEtb = Math.max(0, Math.min(maxCapEtb, calcXpToEtb(spendableXp, rewardsControl)));
   const maxUsdt = Math.max(0, Math.min(maxCapUsdt, calcXpToUsdt(spendableXp, rewardsControl)));
 
   const xpCostBank = calcEtbToXp(amountEtb, rewardsControl);
   const xpCostUsdt = calcUsdtToXp(amountUsdt, rewardsControl);
+
+  const problem = amountProblem(
+    channel === "usdt"
+      ? {
+          amount: amountUsdt,
+          unit: "USDT",
+          min: minUsdt,
+          cap: maxCapUsdt,
+          affordable: calcXpToUsdt(spendableXp, rewardsControl),
+        }
+      : {
+          amount: amountEtb,
+          unit: "ETB",
+          min: minEtb,
+          cap: maxCapEtb,
+          affordable: calcXpToEtb(spendableXp, rewardsControl),
+        },
+  );
 
   // Active bank object
   const activeBank = useMemo(() => {
@@ -468,65 +323,57 @@ export function WithdrawalPanel({
     }
   };
 
-  const handleConfirmedSubmit = () => {
-    let result;
+  // One key per intended request: a retry or double click reuses it, a changed form gets a new one.
+  const requestKey = useRef<string | null>(null);
+  useEffect(() => {
+    requestKey.current = null;
+  }, [
+    channel,
+    selectedBankId,
+    accountNumber,
+    accountName,
+    amountEtb,
+    telebirrPhone,
+    binanceUid,
+    amountUsdt,
+  ]);
+  const [submitting, setSubmitting] = useState(false);
 
-    if (channel === "telebirr") {
-      result = submitWithdrawal(
-        {
-          method: "bank",
-          bankId: "telebirr",
-          accountNumber: telebirrPhone.trim(),
-          accountName: accountName.trim(),
-          amountEtb,
-        },
-        spendableXp,
-      );
-    } else if (channel === "bank") {
-      result = submitWithdrawal(
-        {
-          method: "bank",
-          bankId: selectedBankId,
-          accountNumber: accountNumber.trim(),
-          accountName: accountName.trim(),
-          amountEtb,
-        },
-        spendableXp,
-      );
-    } else {
-      result = submitWithdrawal(
-        {
-          method: "usdt",
-          binanceUid: binanceUid.trim(),
-          amountUsdt,
-        },
-        spendableXp,
-      );
-    }
-
+  const handleConfirmedSubmit = async () => {
+    if (submitting) return;
     setConfirmOpen(false);
+    setSubmitting(true);
+    requestKey.current ??= newRequestKey();
+    const result = await submitWithdrawal(
+      channel === "usdt"
+        ? { method: "usdt", binanceUid: binanceUid.trim(), amountUsdt }
+        : {
+            method: "bank",
+            bankId: channel === "telebirr" ? "telebirr" : selectedBankId,
+            accountNumber: channel === "telebirr" ? telebirrPhone.trim() : accountNumber.trim(),
+            accountName: accountName.trim(),
+            amountEtb,
+          },
+      requestKey.current,
+    );
+    setSubmitting(false);
 
     if (!result.ok) {
       toast.error(result.error);
       return;
     }
 
+    const amount = channel === "usdt" ? `${amountUsdt} USDT` : `${amountEtb} ETB`;
+    toast.success("Withdrawal request sent for review", {
+      description: `${amount} · ${result.request.id} · paid ${RULES.payoutTime}.`,
+    });
     if (channel === "telebirr") {
-      toast.success("Telebirr payout request submitted!", {
-        description: `${amountEtb} ETB to Telebirr (${telebirrPhone.trim()}) · Estimated 15–30 min.`,
-      });
       setTelebirrPhone("");
       setAmountEtb(minEtb);
     } else if (channel === "bank") {
-      toast.success("Bank withdrawal submitted!", {
-        description: `${amountEtb} ETB to ${activeBank.name} · Pending admin verification.`,
-      });
       setAccountNumber("");
       setAmountEtb(minEtb);
     } else {
-      toast.success("USDT Binance request submitted!", {
-        description: `${amountUsdt} USDT to Binance UID ${binanceUid.trim()}.`,
-      });
       setBinanceUid("");
       setAmountUsdt(minUsdt);
     }
@@ -571,7 +418,7 @@ export function WithdrawalPanel({
           <div className="flex items-center gap-2 mb-1.5">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
               <ShieldCheck className="size-3.5" />
-              Verified NBE Payout Settlement
+              Reviewed by an admin
             </span>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700 dark:text-blue-400 border border-blue-500/20">
               <Zap className="size-3" />
@@ -583,7 +430,7 @@ export function WithdrawalPanel({
           </h2>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400 max-w-xl">
             Convert your earned XP into real Ethiopian Birr via Telebirr and Commercial Banks, or
-            Binance USDT. Guaranteed {xpPerEtb} XP = 1.00 ETB.
+            Binance USDT. {xpPerEtb} XP = 1.00 ETB.
           </p>
         </div>
 
@@ -678,21 +525,21 @@ export function WithdrawalPanel({
         <div className="rounded-2xl border border-slate-200/80 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 shadow-xs">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              Settlement Speed
+              Payout time
             </span>
             <Zap className="size-4 text-blue-500" />
           </div>
-          <p className="mt-2 text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-            15m – 24h
+          <p className="mt-2 text-base font-bold tracking-tight text-slate-900 dark:text-white">
+            {RULES.payoutTime}
           </p>
           <p className="mt-1 text-xs text-blue-600 dark:text-blue-400 font-medium">
-            Telebirr (Instant) · CBE (Daily) · Binance (Instant)
+            Telebirr · bank · Binance
           </p>
         </div>
       </div>
 
-      {/* ─── Verified Student Settlement Proof Ticker ──────────────────── */}
-      <VerifiedSettlementTicker />
+      {/* Real payouts only, anonymised. Nothing is shown until there is one. */}
+      <RecentPayouts />
 
       {/* ─── Primary Channel Switcher ─────────────────────────────────── */}
       <div className="space-y-3">
@@ -728,7 +575,7 @@ export function WithdrawalPanel({
                       : "bg-slate-200 dark:bg-slate-800 text-slate-500",
                   )}
                 >
-                  {telebirrEnabled ? "⚡ 15–30m" : "Paused"}
+                  {telebirrEnabled ? "Open" : "Paused"}
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
@@ -827,7 +674,7 @@ export function WithdrawalPanel({
                 <div>
                   <div className="flex items-center gap-2">
                     <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                      Telebirr Instant Mobile Money
+                      Telebirr Mobile Money
                     </h3>
                     <Badge
                       variant="outline"
@@ -837,7 +684,7 @@ export function WithdrawalPanel({
                     </Badge>
                   </div>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Funds land directly in your Telebirr wallet within 15–30 minutes after review.
+                    Sent to your Telebirr wallet {RULES.payoutTime}.
                   </p>
                 </div>
               </div>
@@ -969,7 +816,7 @@ export function WithdrawalPanel({
                     {activeBank.name}
                   </p>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Cleared through NBE Real-Time Gross Settlement (RTGS)
+                    Sent after an admin reviews your request
                   </p>
                 </div>
               </div>
@@ -1028,12 +875,11 @@ export function WithdrawalPanel({
                       </h3>
                       <span className="inline-flex items-center gap-1 rounded-full bg-[#F0B90B]/15 px-2.5 py-0.5 text-[10px] font-bold text-[#F0B90B] border border-[#F0B90B]/30 shadow-xs">
                         <Zap className="size-3 fill-[#F0B90B]" />
-                        Instant Internal Transfer
+                        Internal Transfer
                       </span>
                     </div>
                     <p className="text-xs text-slate-300 mt-1">
-                      Disbursed directly to your numeric Binance User ID (UID). Safe, private, and
-                      instant.
+                      Sent to your numeric Binance User ID (UID) {RULES.payoutTime}.
                     </p>
                   </div>
                 </div>
@@ -1122,12 +968,6 @@ export function WithdrawalPanel({
                           <div className="flex items-center gap-1.5">
                             <span className="font-bold text-sm text-white">
                               {user?.name ?? "Binance Scholar"}
-                            </span>
-                            <span
-                              className="size-4 rounded-full bg-[#F0B90B] text-[#1E2329] grid place-items-center text-[10px] font-black"
-                              title="Verified Account"
-                            >
-                              ✓
                             </span>
                           </div>
                           <div className="flex items-center gap-2 mt-0.5">
@@ -1383,6 +1223,8 @@ export function WithdrawalPanel({
                     if (channel === "usdt") setAmountUsdt(val);
                     else setAmountEtb(val);
                   }}
+                  aria-invalid={!!problem}
+                  aria-describedby={problem ? "amount-problem" : undefined}
                   className="pl-10 text-lg font-bold font-mono pr-24 bg-white dark:bg-slate-950 dark:border-slate-800 dark:text-white"
                 />
                 {channel === "usdt" ? (
@@ -1398,6 +1240,15 @@ export function WithdrawalPanel({
                   </span>
                 )}
               </div>
+              {problem && (
+                <p
+                  id="amount-problem"
+                  role="alert"
+                  className="mt-1.5 text-xs font-semibold text-red-600 dark:text-red-400"
+                >
+                  {problem}
+                </p>
+              )}
               {channel === "usdt" && (
                 <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
                   <span>≈ {(amountUsdt * etbPerUsdt).toLocaleString()} ETB equivalent</span>
@@ -1435,11 +1286,7 @@ export function WithdrawalPanel({
                   <span>Estimated Turnaround</span>
                 </span>
                 <span className="font-semibold text-slate-800 dark:text-slate-200">
-                  {channel === "telebirr"
-                    ? "15–30 Minutes"
-                    : channel === "bank"
-                      ? "24–48 Hours"
-                      : "Instant (<1h)"}
+                  {RULES.payoutTime}
                 </span>
               </div>
               <div className="border-t border-slate-200 dark:border-slate-800 pt-2.5 flex items-center justify-between">
@@ -1472,14 +1319,14 @@ export function WithdrawalPanel({
               type="button"
               size="lg"
               className="w-full font-bold bg-brand-navy hover:bg-brand-navy/90 dark:bg-indigo-600 dark:hover:bg-indigo-500 shadow-md group transition-all"
-              disabled={!canSubmit}
+              disabled={!canSubmit || submitting}
               onClick={() => setConfirmOpen(true)}
             >
-              <span>Request Withdrawal</span>
+              <span>{submitting ? "Sending…" : "Request Withdrawal"}</span>
               <ArrowRight className="size-4 ml-2 transition-transform duration-200 group-hover:translate-x-1" />
             </Button>
             <p className="text-center text-[10px] text-slate-400">
-              Encrypted transaction review · Powered by Study2Earn Treasury
+              An admin reviews each request before it is paid.
             </p>
           </div>
         </div>
@@ -1575,7 +1422,7 @@ export function WithdrawalPanel({
                 Withdrawal History & Live Status
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Track pending reviews and verified bank disbursements
+                Track reviews and payouts
               </p>
             </div>
           </div>
@@ -1594,7 +1441,7 @@ export function WithdrawalPanel({
             </p>
             <p className="text-xs text-slate-400 max-w-sm mx-auto">
               Once you reach {minEtb} ETB ({minEtb * xpPerEtb} XP) by reading curriculum modules and
-              passing mock exams, you can request an instant Telebirr or bank payout.
+              passing mock exams, you can request a Telebirr, bank or Binance payout.
             </p>
           </div>
         ) : (
@@ -1756,7 +1603,10 @@ function StatusTracker({ req }: { req: WithdrawalRequest }) {
       <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
         {TRACKER_HINTS[req.status]}
         {req.processedAt && req.status !== "pending" && (
-          <span className="text-slate-400"> · {req.processedAt}</span>
+          <span className="text-slate-400">
+            {" "}
+            · {processedLabel(req.status)} {req.processedAt}
+          </span>
         )}
       </p>
       {req.adminNote && (

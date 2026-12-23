@@ -296,7 +296,7 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
         `This format does not expose its length — enter the real number of ${info.pagesKind}.`,
       );
     }
-    setStagedDescription(`Official courseware & syllabus material for ${title}.`);
+    setStagedDescription(`Course material for ${title}.`);
     setStagedPublish(true);
 
     // Auto-generate thumbnail from file

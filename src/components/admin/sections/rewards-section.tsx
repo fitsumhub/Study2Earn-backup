@@ -73,7 +73,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import type { AdminDashboardState } from "@/hooks/use-admin-dashboard";
 import { useLeaderboardPrizes } from "@/hooks/use-leaderboard-prizes";
-import { useRedemptions } from "@/hooks/use-redemptions";
+import { useAdminRedemptions } from "@/hooks/use-redemptions";
 import { useRewardsControl } from "@/hooks/use-rewards-control";
 import { getBankById } from "@/lib/ethiopian-banks";
 import {
@@ -83,8 +83,8 @@ import {
   PRIZE_TINT_OPTIONS,
 } from "@/lib/leaderboard-prizes-store";
 import { resolveMediaUrl } from "@/lib/media-store";
+import { RULES } from "@/lib/business-rules";
 import {
-  calcReadingRewardXp,
   calcXpPerUsdt,
   calcXpToEtb,
   calcXpToUsdt,
@@ -95,7 +95,7 @@ import {
   type RewardSectionKey,
 } from "@/lib/rewards-control-store";
 import { cn } from "@/lib/utils";
-import type { WithdrawalRequest } from "@/lib/withdrawal-data";
+import { processedLabel, type WithdrawalRequest } from "@/lib/withdrawal-data";
 
 type AdminRewardsTab = "hub" | "catalog" | "badges" | "claims" | "prizes";
 type CatalogFilter = "all" | "etb" | "usdt" | "theme" | "frame" | "adfree" | "paused";
@@ -206,7 +206,7 @@ export function RewardsSection({ admin }: { admin: AdminDashboardState }) {
   } = admin;
 
   const { config: control, patch: patchControl, reset: resetControl } = useRewardsControl();
-  const { allRecords: redemptions, remove: removeRedemption } = useRedemptions();
+  const redemptions = useAdminRedemptions();
 
   const [activeTab, setActiveTab] = useState<AdminRewardsTab>("hub");
   const [withdrawalFilter, setWithdrawalFilter] = useState<"all" | "pending" | "approved">(
@@ -257,6 +257,7 @@ export function RewardsSection({ admin }: { admin: AdminDashboardState }) {
         r.title.toLowerCase().includes(q) ||
         r.voucherCode.toLowerCase().includes(q) ||
         r.userId.toLowerCase().includes(q) ||
+        (r.userName ?? "").toLowerCase().includes(q) ||
         r.tag.toLowerCase().includes(q),
     );
   }, [redemptions, claimsSearch]);
@@ -301,7 +302,6 @@ export function RewardsSection({ admin }: { admin: AdminDashboardState }) {
     toast.success("Badge removed");
   };
 
-  const readingRewardXp = calcReadingRewardXp(control);
   const xpPerUsdt = calcXpPerUsdt(control);
 
   return (
@@ -732,49 +732,17 @@ export function RewardsSection({ admin }: { admin: AdminDashboardState }) {
               <CardHeader>
                 <CardTitle className="font-serif text-slate-900 dark:text-white flex items-center gap-2">
                   <BookOpen className="size-5 text-blue-500" />
-                  10h Reading Milestone &amp; Overview Widgets
+                  Reading Reward &amp; Overview Widgets
                 </CardTitle>
                 <CardDescription>
-                  Adjust verified reading reward targets and toggle widgets on the Overview tab.
+                  Reading XP follows one shared rule. Toggle widgets on the Overview tab.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="grid gap-1.5">
-                    <Label htmlFor="reading-hours">Target Reading Hours</Label>
-                    <Input
-                      id="reading-hours"
-                      type="number"
-                      min={1}
-                      value={control.readingRewardHours}
-                      onChange={(e) =>
-                        patchControl({
-                          readingRewardHours: Math.max(1, Number(e.target.value) || 1),
-                        })
-                      }
-                    />
-                  </div>
-                  <div className="grid gap-1.5">
-                    <Label htmlFor="reading-etb">Milestone Payout (ETB)</Label>
-                    <Input
-                      id="reading-etb"
-                      type="number"
-                      min={1}
-                      value={control.readingRewardEtb}
-                      onChange={(e) =>
-                        patchControl({
-                          readingRewardEtb: Math.max(1, Number(e.target.value) || 1),
-                        })
-                      }
-                    />
-                  </div>
-                </div>
                 <div className="rounded-xl bg-muted/40 border border-border px-3.5 py-2.5 text-xs flex items-center justify-between">
-                  <span className="text-muted-foreground">
-                    XP granted when student claims milestone:
-                  </span>
+                  <span className="text-muted-foreground">Paid by the server for reading:</span>
                   <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                    +{readingRewardXp.toLocaleString()} XP ({control.readingRewardEtb} ETB)
+                    +{RULES.readingXpPerBlock} XP every {RULES.readingBlockMinutes} minutes
                   </span>
                 </div>
 
@@ -1314,7 +1282,7 @@ export function RewardsSection({ admin }: { admin: AdminDashboardState }) {
                       <TableRow>
                         <TableHead>Voucher</TableHead>
                         <TableHead>Reward Item</TableHead>
-                        <TableHead>Student ID</TableHead>
+                        <TableHead>Student</TableHead>
                         <TableHead>XP Cost</TableHead>
                         <TableHead>Claimed At</TableHead>
                         <TableHead className="text-right">Actions</TableHead>
@@ -1337,7 +1305,7 @@ export function RewardsSection({ admin }: { admin: AdminDashboardState }) {
                             </div>
                           </TableCell>
                           <TableCell className="font-mono text-xs text-muted-foreground">
-                            {rec.userId || "legacy"}
+                            {rec.userName ?? rec.userId}
                           </TableCell>
                           <TableCell className="font-mono text-xs font-semibold tabular-nums">
                             -{rec.xp.toLocaleString()} XP
@@ -1360,18 +1328,6 @@ export function RewardsSection({ admin }: { admin: AdminDashboardState }) {
                                   Receipt
                                   <ArrowUpRight className="size-3" />
                                 </Link>
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="size-7 text-rose-500 hover:bg-rose-500/10 hover:text-rose-600 cursor-pointer"
-                                aria-label={`Remove claim ${rec.voucherCode}`}
-                                onClick={() => {
-                                  removeRedemption(rec.id);
-                                  toast.success(`Removed claim ${rec.voucherCode}`);
-                                }}
-                              >
-                                <Trash2 className="size-3.5" />
                               </Button>
                             </div>
                           </TableCell>
@@ -1733,7 +1689,9 @@ function WithdrawalRow({
           </Button>
         )}
         {(request.status === "paid" || request.status === "rejected") && (
-          <span className="text-[10px] text-slate-400">{request.processedAt ?? "—"}</span>
+          <span className="text-[10px] text-slate-400">
+            {request.processedAt ? `${processedLabel(request.status)} ${request.processedAt}` : "—"}
+          </span>
         )}
       </TableCell>
     </TableRow>

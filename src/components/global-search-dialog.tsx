@@ -37,6 +37,8 @@ interface SearchResultItem {
   title: string;
   subtitle: string;
   badge?: string;
+  /** A cash reward's price is worked out from today's rate, not written here. */
+  costs?: { etb: number } | { usdt: number };
   badgeColor?: string;
   icon: React.ElementType;
   url: string;
@@ -162,8 +164,8 @@ const REWARD_ITEMS: SearchResultItem[] = [
     id: "rew-telebirr",
     category: "rewards",
     title: "Telebirr Cash Withdrawal (100 ETB)",
-    subtitle: "Instant mobile money transfer to any Ethio Telecom Telebirr account",
-    badge: "800 XP",
+    subtitle: "Withdraw to any Ethio Telecom Telebirr account",
+    costs: { etb: 100 },
     badgeColor: "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300",
     icon: Coins,
     url: "/rewards",
@@ -174,7 +176,7 @@ const REWARD_ITEMS: SearchResultItem[] = [
     category: "rewards",
     title: "Commercial Bank of Ethiopia (CBE Birr)",
     subtitle: "Direct bank transfer to your CBE account across Ethiopia",
-    badge: "1,600 XP",
+    costs: { etb: 200 },
     badgeColor: "bg-purple-100 text-purple-800 dark:bg-purple-950/60 dark:text-purple-300",
     icon: Coins,
     url: "/rewards",
@@ -184,8 +186,8 @@ const REWARD_ITEMS: SearchResultItem[] = [
     id: "rew-usdt",
     category: "rewards",
     title: "Binance USDT Crypto Cashout",
-    subtitle: "Direct zero-fee cryptocurrency transfer to your verified Binance UID",
-    badge: "1,080 XP",
+    subtitle: "USDT sent to your Binance UID",
+    costs: { usdt: 1 },
     badgeColor: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300",
     icon: Coins,
     url: "/rewards",
@@ -217,6 +219,12 @@ const RECENT_SEARCHES_KEY = "study2earn_recent_searches";
 interface GlobalSearchDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+}
+
+function badgeOf(item: SearchResultItem, rates: ReturnType<typeof useLiveRates>) {
+  if (!item.costs) return rates.text(item.badge ?? "");
+  const xp = "etb" in item.costs ? rates.toXp(item.costs.etb) : rates.usdtXp * item.costs.usdt;
+  return `${xp.toLocaleString("en-US")} XP`;
 }
 
 export function GlobalSearchDialog({ open, onOpenChange }: GlobalSearchDialogProps) {
@@ -613,7 +621,7 @@ export function GlobalSearchDialog({ open, onOpenChange }: GlobalSearchDialogPro
                                         "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
                                 )}
                               >
-                                {rates.text(item.badge)}
+                                {badgeOf(item, rates)}
                               </span>
                             )}
                           </div>

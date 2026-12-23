@@ -361,7 +361,7 @@ function AdjustPointsDialog({
               />
             </div>
             <div className="grid gap-1.5">
-              <Label htmlFor="adjust-reason">Reason (sent to the student)</Label>
+              <Label htmlFor="adjust-reason">Reason (saved in the XP record)</Label>
               <Textarea
                 id="adjust-reason"
                 placeholder="e.g. Bonus for helping report a bug"

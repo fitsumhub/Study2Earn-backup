@@ -60,12 +60,12 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import type { AdminDashboardState } from "@/hooks/use-admin-dashboard";
 import { ethiopianBanks, getBankById } from "@/lib/ethiopian-banks";
-import type { WithdrawalRequest, WithdrawalStatus } from "@/lib/withdrawal-data";
 import {
-  downloadBankBatchFile,
-  downloadWithdrawalsCsv,
-  generateDemoTxReference,
-} from "@/lib/withdrawal-export";
+  processedLabel,
+  type WithdrawalRequest,
+  type WithdrawalStatus,
+} from "@/lib/withdrawal-data";
+import { downloadBankBatchFile, downloadWithdrawalsCsv } from "@/lib/withdrawal-export";
 import { cn } from "@/lib/utils";
 
 type Filter = WithdrawalStatus | "all";
@@ -284,8 +284,8 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
     return list.sort((a, b) => {
       if (sortBy === "amount-desc") return b.amountEtb - a.amountEtb;
       if (sortBy === "amount-asc") return a.amountEtb - b.amountEtb;
-      if (sortBy === "oldest") return a.id.localeCompare(b.id);
-      return b.id.localeCompare(a.id); // newest by default
+      if (sortBy === "oldest") return a.id.localeCompare(b.id, undefined, { numeric: true });
+      return b.id.localeCompare(a.id, undefined, { numeric: true }); // newest by default
     });
   }, [withdrawals, filter, methodFilter, bankFilter, search, sortBy]);
 
@@ -344,7 +344,8 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
   const handleOpenSinglePayout = (req: WithdrawalRequest) => {
     setPayoutTarget(req);
     setIsBulkPayoutOpen(false);
-    setPayoutTxRef(generateDemoTxReference(req.method));
+    // The real reference from your bank or Binance: the student sees what is typed here.
+    setPayoutTxRef("");
     setPayoutNotes(req.adminNote ?? "");
   };
 
@@ -1061,20 +1062,7 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
 
           <div className="space-y-3 pt-1">
             <div className="space-y-1">
-              <div className="flex items-center justify-between">
-                <Label className="text-xs font-semibold">Bank FT / Transaction Reference</Label>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setPayoutTxRef(
-                      generateDemoTxReference(payoutTarget?.method === "usdt" ? "usdt" : "bank"),
-                    )
-                  }
-                  className="text-[11px] text-indigo-600 hover:underline cursor-pointer"
-                >
-                  ⚡ Auto-generate FT Ref
-                </button>
-              </div>
+              <Label className="text-xs font-semibold">Bank FT / Transaction Reference</Label>
               <Input
                 value={payoutTxRef}
                 onChange={(e) => setPayoutTxRef(e.target.value)}
@@ -1339,7 +1327,9 @@ function WithdrawalCard({
           </Badge>
           <p className="text-[10px] text-slate-400 leading-tight">{request.requestedAt}</p>
           {request.processedAt && (
-            <p className="text-[10px] text-slate-400 mt-0.5">Disbursed: {request.processedAt}</p>
+            <p className="text-[10px] text-slate-400 mt-0.5">
+              {processedLabel(request.status)} {request.processedAt}
+            </p>
           )}
         </div>
 
@@ -1433,7 +1423,7 @@ function WithdrawalCard({
 
             <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-2.5">
               <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                Processed Timestamp
+                {processedLabel(request.status)}
               </p>
               <p className="mt-0.5 text-xs font-semibold text-slate-800 dark:text-slate-200">
                 {request.processedAt || "—"}

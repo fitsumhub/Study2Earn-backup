@@ -48,6 +48,7 @@ import { ProfileFrameAvatar } from "@/components/frames/ProfileFrameAvatar";
 import { InsigniaCarousel } from "@/components/frames/InsigniaCarousel";
 import { Education3DIcon } from "@/components/frames/Education3DIcon";
 import { ethiopianBanks, getBankById } from "@/lib/ethiopian-banks";
+import { getEthiopianYear } from "@/lib/ethiopian-calendar";
 import { useLibraryProgress } from "@/hooks/use-library-progress";
 import { useSiteContent } from "@/hooks/use-site-content";
 import { getBookIdByShort } from "@/lib/book-lookup";
@@ -90,13 +91,7 @@ const LIVE_CAMPUS_FEED = [
     student: "Kidus Y.",
     uni: "Addis Ababa University",
     action: "Scored 92% on Phys 1011 Mock Exam",
-    reward: "+185 XP",
-  },
-  {
-    student: "Bethlehem H.",
-    uni: "ASTU (Adama)",
-    action: "Withdrew 575 ETB via Awash Bank",
-    reward: "575 ETB Paid",
+    reward: "+70 XP",
   },
   {
     student: "Yonas B.",
@@ -111,22 +106,16 @@ const LIVE_CAMPUS_FEED = [
     reward: "+200 XP",
   },
   {
-    student: "Dawit H.",
-    uni: "Mekelle University",
-    action: "Withdrew 10 USDT via Binance Pay",
-    reward: "10 USDT Paid",
-  },
-  {
     student: "Abinet T.",
     uni: "Hawassa University",
-    action: "Generated 24 AI Study Flashcards for Chemistry",
-    reward: "+50 XP",
+    action: "Generated 24 AI Study flashcards for Chemistry",
+    reward: "24 cards",
   },
   {
     student: "Selamawit T.",
     uni: "Addis Ababa University",
-    action: "Hit 7-Day National Study Streak",
-    reward: "+250 XP",
+    action: "Studied seven days in a row",
+    reward: "7-day streak",
   },
 ];
 
@@ -146,7 +135,7 @@ const TRACK_MAPPING: Record<string, "natural" | "social" | "common"> = {
   Anthro: "social",
 };
 
-// Interactive Exit Exam sample questions from the 2017 E.C. MoE Blueprint
+// Interactive Exit Exam sample questions from the MoE blueprint
 const EXIT_EXAM_CHALLENGE_QUESTIONS = [
   {
     course: "General Physics (Phys 1011)",
@@ -224,7 +213,7 @@ function StudyEarningsCard({
             <span className="relative inline-flex rounded-full size-2 bg-emerald-500" />
           </span>
           <span className="text-[11px] font-mono uppercase tracking-wider text-slate-300">
-            {currency === "etb" ? "NBE Real-Time Settlement Protocol" : "Binance Zero-Gas Network"}
+            {currency === "etb" ? "Birr payouts after admin review" : "Binance USDT payouts"}
           </span>
         </div>
         <span className="text-[11px] font-mono text-brand-gold font-bold bg-amber-500/10 px-2.5 py-0.5 rounded-md border border-amber-500/25">
@@ -272,7 +261,7 @@ function StudyEarningsCard({
       <div className="rounded-xl bg-gradient-to-r from-amber-500/15 via-amber-500/5 to-transparent p-4 border border-amber-500/30 flex items-center justify-between">
         <div>
           <p className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
-            {currency === "etb" ? "Direct Bank Withdrawable" : "Instant Crypto Payout"}
+            {currency === "etb" ? "Bank withdrawal" : "USDT withdrawal"}
           </p>
           <p className="font-serif text-2xl sm:text-3xl font-extrabold text-white tabular-nums leading-tight mt-0.5">
             {currency === "etb" ? value.toLocaleString() : value.toFixed(2)}{" "}
@@ -286,7 +275,7 @@ function StudyEarningsCard({
             <CheckCircle2 className="size-3" /> 0% Fee
           </span>
           <p className="text-[10px] text-slate-400 font-medium">
-            {currency === "etb" ? "Instant Bank Switch" : "Zero Gas Transfer"}
+            {currency === "etb" ? "3–5 business days" : "Zero Gas Transfer"}
           </p>
         </div>
       </div>
@@ -317,26 +306,18 @@ function StudyEarningsCard({
 function ExitExamQuickChallenge() {
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [selectedOptions, setSelectedOptions] = useState<Record<number, string>>({});
-  const [claimedQuestions, setClaimedQuestions] = useState<Record<number, boolean>>({});
 
   const currentQ = EXIT_EXAM_CHALLENGE_QUESTIONS[currentQuestionIndex];
   const selectedOption = selectedOptions[currentQuestionIndex] ?? null;
   const hasSubmitted = selectedOption !== null;
   const isCorrect = selectedOption === currentQ.correctId;
-  const claimedXp = Boolean(claimedQuestions[currentQuestionIndex]);
 
   const totalQuestions = EXIT_EXAM_CHALLENGE_QUESTIONS.length;
   const answeredCount = Object.keys(selectedOptions).length;
-  const sessionXp = Object.keys(claimedQuestions).length * 20;
 
   const handleSelect = (optionId: string) => {
     if (hasSubmitted) return;
     setSelectedOptions((prev) => ({ ...prev, [currentQuestionIndex]: optionId }));
-  };
-
-  const handleClaimXp = () => {
-    if (!isCorrect || claimedXp) return;
-    setClaimedQuestions((prev) => ({ ...prev, [currentQuestionIndex]: true }));
   };
 
   const handleNext = () => {
@@ -345,7 +326,6 @@ function ExitExamQuickChallenge() {
 
   const handleReset = () => {
     setSelectedOptions({});
-    setClaimedQuestions({});
     setCurrentQuestionIndex(0);
   };
 
@@ -395,11 +375,6 @@ function ExitExamQuickChallenge() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {sessionXp > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 px-2.5 py-0.5 text-[10px] font-mono font-bold">
-                <Zap className="size-3" />+{sessionXp} XP
-              </span>
-            )}
             <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700 px-2.5 py-0.5 rounded-full">
               {currentQ.course}
             </span>
@@ -486,8 +461,7 @@ function ExitExamQuickChallenge() {
           <div className="mt-4 pt-3.5 border-t border-sky-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
             <span className="inline-flex items-center gap-1.5">
               <Zap className="size-3.5 text-amber-500" />
-              Pick an answer to reveal the verified MoE rationale &amp; claim{" "}
-              <strong className="text-sky-700 dark:text-sky-300">+20 XP</strong>
+              Pick an answer to see the explanation
             </span>
             <Link
               to="/exams"
@@ -515,25 +489,11 @@ function ExitExamQuickChallenge() {
                 ) : (
                   <>
                     <X className="size-4" /> Incorrect. Correct answer is{" "}
-                    <span className="font-mono underline">{currentQ.correctId}</span> — review
-                    verified MoE rationale:
+                    <span className="font-mono underline">{currentQ.correctId}</span> — review the
+                    explanation:
                   </>
                 )}
               </span>
-              {isCorrect && !claimedXp && (
-                <button
-                  type="button"
-                  onClick={handleClaimXp}
-                  className="rounded-lg bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 font-bold text-[11px] px-3 py-1 hover:brightness-105 shadow-xs transition"
-                >
-                  Claim +20 XP
-                </button>
-              )}
-              {claimedXp && (
-                <span className="rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 px-2.5 py-0.5 text-[10px] font-bold font-mono">
-                  ✓ +20 XP Added to Session!
-                </span>
-              )}
             </div>
 
             <p className="text-xs sm:text-[13px] text-slate-700 dark:text-slate-300 leading-relaxed">
@@ -707,7 +667,7 @@ function HomePage() {
         <div className="relative mx-auto max-w-7xl 2xl:max-w-[1440px] px-4 sm:px-6 lg:px-8 lg:grid lg:grid-cols-12 lg:gap-8 xl:gap-12 2xl:gap-16 lg:items-center">
           {/* Left Column: Value Prop & Conversion Engine */}
           <div className="min-w-0 lg:col-span-7 section-enter">
-            {/* High-Impact Accreditation & Status Pill */}
+            {/* High-impact status pill */}
             <div className="mb-6 inline-flex flex-wrap items-center gap-2 rounded-full border border-sky-200/90 dark:border-sky-500/30 bg-white/95 dark:bg-slate-900/80 p-1 pr-4 backdrop-blur-md shadow-xs">
               <span className="flex items-center gap-1.5 rounded-full bg-gradient-to-r from-sky-500 to-blue-600 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-white shadow-xs">
                 <span className="relative inline-flex size-2 rounded-full bg-emerald-300" />
@@ -827,7 +787,7 @@ function HomePage() {
                   },
                   {
                     label: "Critical Thinking",
-                    to: "/exams",
+                    to: "/library/read/bk-logic",
                     icon: Lightbulb,
                     color: "text-purple-500",
                     bg: "bg-purple-500/10",
@@ -917,15 +877,10 @@ function HomePage() {
                   <span
                     key={uni.id}
                     className="group/uni inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border border-slate-200 bg-slate-50/80 text-slate-700 transition-all duration-150 hover:bg-white hover:border-slate-300 hover:text-brand-navy cursor-default"
-                    title={`${uni.name} — ${uni.students} active scholars`}
+                    title={uni.name}
                   >
                     <span className="size-1.5 rounded-full bg-emerald-500" />
                     <span>{uni.short}</span>
-                    {uni.students && (
-                      <span className="text-[10px] font-mono text-slate-500 group-hover/uni:text-slate-800">
-                        {uni.students}
-                      </span>
-                    )}
                   </span>
                 ))}
               </div>
@@ -942,7 +897,7 @@ function HomePage() {
               icon: BookOpen,
               label: "MoE Textbooks",
               value: String(stats.bookCount),
-              badge: "2017 E.C. exit exam",
+              badge: `${getEthiopianYear()} E.C. exit exam`,
               badgeColor: "bg-blue-50 text-blue-700 border-blue-200/80",
               sub: "Based on the MoE curriculum",
               iconBg:
@@ -1071,7 +1026,7 @@ function HomePage() {
                   Transaction Fees
                 </span>
                 <span className="flex items-center gap-1.5 font-semibold">
-                  <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" /> Minimum
+                  <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" /> Minimum{" "}
                   {rates.minEtb} ETB (or {rates.minUsdt} USDT) Payout
                 </span>
                 <span className="flex items-center gap-1.5 font-semibold">
@@ -1092,7 +1047,7 @@ function HomePage() {
                     <div className="flex items-center gap-1.5 mb-1">
                       <span className="size-1.5 rounded-full bg-amber-500 animate-pulse" />
                       <p className="text-[10px] font-black uppercase tracking-wider text-brand-gold">
-                        Official Conversion Calculator
+                        Conversion calculator
                       </p>
                     </div>
                     <h3 className="font-serif text-lg sm:text-xl font-bold text-brand-navy dark:text-white">
@@ -1235,7 +1190,7 @@ function HomePage() {
                         <CheckCircle2 className="size-3 text-emerald-500" />
                         {calcCurrency === "etb"
                           ? "Direct Ethiopian Bank Payout"
-                          : "Instant Binance USDT Deposit"}
+                          : "Binance USDT withdrawal"}
                       </p>
                       <p className="font-serif text-3xl sm:text-4xl font-black text-sky-700 dark:text-sky-300 tabular-nums mt-0.5">
                         {calcCurrency === "etb"
@@ -1258,7 +1213,7 @@ function HomePage() {
 
                 <p className="text-[11px] text-slate-400 text-center font-medium">
                   Earn XP by reading MoE books (50 XP / 30 min) and scoring on chapter mock exams
-                  (up to 200 XP).
+                  (up to 75 XP a chapter).
                 </p>
               </div>
             </div>
@@ -1389,9 +1344,7 @@ function HomePage() {
                       <span className="size-2 rounded-full bg-emerald-500" />
                       Concept Mastery: 85%
                     </span>
-                    <span className="text-sky-600 dark:text-sky-400 font-bold">
-                      +50 XP on completion
-                    </span>
+                    <span className="text-sky-600 dark:text-sky-400 font-bold">Example card</span>
                   </div>
                 </div>
 
@@ -1419,7 +1372,7 @@ function HomePage() {
                         <code className="text-amber-300">ΔK + ΔU = 0 → E₁ = E₂</code>.
                       </p>
                       <p className="text-[11px] text-emerald-400 font-semibold">
-                        ✓ Verified MoE Exit Exam High-Yield Formula (AAU & ASTU syllabus)
+                        ✓ High-yield formula from the freshman physics course
                       </p>
                     </div>
                   </div>
@@ -1451,7 +1404,7 @@ function HomePage() {
           </h2>
           <p className="mt-2 text-sm text-slate-500 max-w-xl mx-auto">
             Climb the Ethiopian university leaderboard, earn XP, and unlock prestigious collectible
-            insignia frames awarded for verified academic excellence.
+            insignia frames for your achievements.
           </p>
         </div>
 
@@ -1583,10 +1536,9 @@ function HomePage() {
                 <h3 className="text-sm font-bold leading-tight group-hover:text-brand-navy transition-colors">
                   {b.name}
                 </h3>
-                <p className="text-xs text-slate-500 mt-1">
-                  {matchedBook ? `${matchedBook.pages} pages • ` : ""}
-                  {b.students} Students
-                </p>
+                {matchedBook && (
+                  <p className="text-xs text-slate-500 mt-1">{matchedBook.pages} pages</p>
+                )}
               </>
             );
             return bookId ? (
@@ -1674,12 +1626,11 @@ function HomePage() {
               variant="secondary"
               className="text-[10px] uppercase tracking-wider bg-brand-gold/10 text-amber-900 border-brand-gold/20"
             >
-              Live Ranking
+              Sample
             </Badge>
           </div>
           <p className="text-slate-500 text-sm">
-            Top freshman scholars competing across Addis Ababa, Jimma, Bahir Dar, Hawassa, and
-            Mekelle.
+            An example podium. Sign in to see the real rankings.
           </p>
         </div>
 

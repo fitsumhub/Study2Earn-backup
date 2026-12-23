@@ -329,7 +329,7 @@ export function CertificateCard({
         ) : status === "ready" ? (
           <div className="flex items-center gap-2 rounded-xl border border-amber-300/80 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-900 dark:border-amber-700/60">
             <Sparkles className="size-3.5 shrink-0" />
-            <span>All requirements verified. Claim to stamp your seal.</span>
+            <span>All requirements met. Claim to stamp your seal.</span>
           </div>
         ) : nextMissingCriterion ? (
           <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-100 px-3 py-2 text-[11px]">

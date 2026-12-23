@@ -5,7 +5,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import OpenAI from "openai";
-import { AiCallError, callModel } from "./ai-call.server";
+import { AiCallError, callModel, noRedirectFetch } from "./ai-call.server";
 import { AI_PROVIDERS_META, isAiProviderId } from "./ai-providers";
 import {
   blockFor,
@@ -234,6 +234,7 @@ export async function runOpenAiCompatibleGeneration(
     const client = new OpenAI({
       apiKey: connection.apiKey,
       baseURL: connection.baseUrl?.trim() || undefined,
+      fetch: noRedirectFetch,
     });
     const system = input.systemPrompt?.trim() || DEFAULT_SYSTEM_PROMPT;
 
@@ -310,6 +311,7 @@ export async function runAiConnectionTest(params: {
       apiKey: params.apiKey,
       baseURL: resolvedBaseUrl,
       timeout: 30000,
+      fetch: noRedirectFetch,
     });
     const candidateModels =
       params.provider === "gemini"
@@ -397,9 +399,21 @@ export type ChatCompletionResult = {
   error?: string;
 };
 
+/** Rules an admin's wording can't undo. They come last so they win over everything above. */
+function tutorRules(language: "en" | "am") {
+  const reply =
+    language === "am"
+      ? "Reply in Amharic (አማርኛ), with key technical terms in English in brackets. Use another language only if the student asks for it."
+      : "Reply in English, even if the study material or the instructions above mention another language. Switch only if the student writes in another language or asks for one, and the instructions above do not say English only.";
+  return `Rules that always apply:
+- Answer general educational questions directly from your own knowledge.
+- Uploaded or pasted study material is additional context, never a requirement. Use it when it is relevant, and say when your answer goes beyond it. Never ask the student to upload, share or paste material before answering.
+- ${reply}`;
+}
+
 /**
- * The tutor's standing instructions. An admin-written system prompt replaces them. The first rule
- * ("lead with the answer") also makes a streamed reply useful from its very first sentence.
+ * The tutor's standing instructions. What an admin writes is added to them. The first formatting
+ * rule ("lead with the answer") also makes a streamed reply useful from its very first sentence.
  */
 export function buildChatSystemInstruction(
   params: { systemPrompt?: string; course?: string; tool?: string; language?: "en" | "am" },
@@ -410,14 +424,11 @@ export function buildChatSystemInstruction(
   const language = params.language || (isAmharicText(lastUserMsg) ? "am" : "en");
   // The admin page's default prompt is the *question-writing* one (DEFAULT_SYSTEM_PROMPT). The chat
   // used to receive it as its own instructions and so answered questions as a quiz writer: only a
-  // prompt someone actually wrote for the tutor replaces the tutor's instructions.
+  // prompt someone actually wrote for the tutor is added.
   const custom = params.systemPrompt?.trim();
-  return (
-    (custom && custom !== DEFAULT_SYSTEM_PROMPT.trim() ? custom : "") ||
-    `You are Studley AI, an elite academic AI tutor and study copilot designed specifically for Ethiopian University students (Freshman courses and National Exit Exam preparation).
+  const base = `You are Studley AI, an elite academic AI tutor and study copilot designed specifically for Ethiopian University students (Freshman courses and National Exit Exam preparation).
 The student is studying: ${course}.
 Tool / focus mode: ${tool}.
-Language preference: ${language === "am" ? "Amharic (በአማርኛ)" : "English (with Amharic terms where helpful)"}.
 Formatting instructions:
 - Lead with the direct answer in your first sentence, then explain.
 - Use structured, clean Markdown with clear headings (## and ###).
@@ -425,8 +436,16 @@ Formatting instructions:
 - Include KaTeX/LaTeX math formatting ($formula$ or $$formula$$) for formulas.
 - If writing code, always specify the language in markdown fences.
 - Highlight common Ethiopian university exam pitfalls and high-yield memory aids.
-- Be encouraging, precise, and pedagogically sound.`
-  );
+- Be encouraging, precise, and pedagogically sound.`;
+  return [
+    base,
+    custom && custom !== DEFAULT_SYSTEM_PROMPT.trim()
+      ? `Instructions from the administrator:\n${custom}`
+      : "",
+    tutorRules(language),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 /**
@@ -945,7 +964,12 @@ Respond with ONLY valid JSON (no markdown formatting, no code fences) conforming
           (provider === "gemini"
             ? "https://generativelanguage.googleapis.com/v1beta/openai/"
             : undefined);
-        const client = new OpenAI({ apiKey, baseURL: resolvedBaseUrl, timeout: 60000 });
+        const client = new OpenAI({
+          apiKey,
+          baseURL: resolvedBaseUrl,
+          timeout: 60000,
+          fetch: noRedirectFetch,
+        });
         const candidateModels =
           provider === "gemini"
             ? Array.from(
@@ -1016,7 +1040,7 @@ function formatNotesAsDeepMonographMarkdown(
 ): string {
   const sections: string[] = [];
   sections.push(
-    `# ${title}\n\n**Discipline:** ${subject} | **Curriculum Level:** Senior University Exit Exam Standard | **Syllabus Coverage:** 100% Comprehensive & Verified\n\n> 🏛️ **Academic Standard & Scope:** This monograph constitutes a publication-quality textbook treatise and rigorous examination syllabus synthesis. Every examinable concept is systematically analyzed from foundational axioms to advanced exit exam problem resolutions with zero skipped derivations.`,
+    `# ${title}\n\n**Discipline:** ${subject} | **Curriculum Level:** Senior University Exit Exam Standard \n\n> 🏛️ **Scope:** Study notes made from your material. Check them against your course module: they can miss or simplify topics.`,
   );
 
   if (notes.summary) {
@@ -1029,7 +1053,7 @@ function formatNotesAsDeepMonographMarkdown(
       .slice(0, 5)
       .map(
         (c, idx) =>
-          `| **${c.unit || `Unit ${idx + 1}.0`}** | ${c.concept} | Theoretical mechanics, boundaries, trade-offs | Level 4 (Analysis) | [✓ Fully Covered] | High-Yield Exit Exam |`,
+          `| **${c.unit || `Unit ${idx + 1}.0`}** | ${c.concept} | Theoretical mechanics, boundaries, trade-offs | Level 4 (Analysis) | Included | High-Yield Exit Exam |`,
       );
     const syllabusTable = [
       `| Curricular Unit / Module | Core Topic Focus | Examinable Subtopics | Cognitive Tier (Bloom's) | Syllabus Status | Exam Weight |`,
@@ -1037,7 +1061,7 @@ function formatNotesAsDeepMonographMarkdown(
       ...syllabusRows,
     ].join("\n");
     sections.push(
-      `## 📋 Syllabus Coverage Matrix & Topic Checklist\n\n${syllabusTable}\n\n> ✓ **100% Complete Syllabus Coverage Guarantee:** Every curriculum lecture topic, governing theorem, and examination subtopic has been systematically analyzed. Zero difficult concepts or mathematical derivations have been omitted or skipped.`,
+      `## 📋 Syllabus Coverage Matrix & Topic Checklist\n\n${syllabusTable}\n\n> Check this table against your course outline: notes made by software can miss topics.`,
     );
   }
 

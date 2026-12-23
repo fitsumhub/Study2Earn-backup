@@ -1,42 +1,33 @@
+/**
+ * The XP wallet. Every figure is read from the server's ledger; the browser only displays it.
+ * `examStats` (attempts, accuracy, time) is this device's study history and pays nothing.
+ */
 import { useMemo } from "react";
 
-import { useAuth } from "@/hooks/use-auth";
 import { useExamProgress } from "@/hooks/use-exam-progress";
-import { useLibraryProgress } from "@/hooks/use-library-progress";
-import { useRedemptions } from "@/hooks/use-redemptions";
-import { useReferral } from "@/hooks/use-referral";
-import { useWithdrawals } from "@/hooks/use-withdrawals";
+import { useServerWallet } from "@/hooks/use-server-account";
 
 export function useWallet() {
-  const { loggedIn, user } = useAuth();
+  const { wallet, signedIn, loading } = useServerWallet();
   const { getOverallStats } = useExamProgress();
-  const { totalReferralXp } = useReferral();
-  const { totalLibraryXp } = useLibraryProgress();
-  const { pendingXp } = useWithdrawals();
-  const { totalRedeemedXp, redemptionCount } = useRedemptions();
 
-  const baseXp = loggedIn && user ? user.xp : 0;
-  const referralXp = totalReferralXp;
-  const libraryXp = totalLibraryXp;
-
-  return useMemo(() => {
-    const examStats = getOverallStats();
-    const examXp = examStats.totalXp;
-    const lifetimeEarned = baseXp + examXp + referralXp + libraryXp;
-    const spentXp = totalRedeemedXp + pendingXp;
-    const balance = Math.max(0, lifetimeEarned - spentXp);
-
-    return {
-      balance,
-      lifetimeEarned,
-      baseXp,
-      examXp,
-      referralXp,
-      libraryXp,
-      redeemedXp: totalRedeemedXp,
-      pendingXp,
-      redemptionCount,
-      examStats,
-    };
-  }, [baseXp, referralXp, libraryXp, totalRedeemedXp, pendingXp, redemptionCount, getOverallStats]);
+  return useMemo(
+    () => ({
+      balance: Math.max(0, wallet?.balance ?? 0),
+      lifetimeEarned: wallet?.lifetimeEarned ?? 0,
+      baseXp: wallet?.bonusXp ?? 0,
+      examXp: wallet?.examXp ?? 0,
+      referralXp: wallet?.referralXp ?? 0,
+      libraryXp: wallet?.readingXp ?? 0,
+      redeemedXp: wallet?.redeemedXp ?? 0,
+      /** Held by withdrawals still being processed; already taken off the balance. */
+      pendingXp: wallet?.pendingXp ?? 0,
+      redemptionCount: wallet?.redemptionCount ?? 0,
+      entries: wallet?.entries ?? [],
+      examStats: getOverallStats(),
+      signedIn,
+      loading,
+    }),
+    [wallet, signedIn, loading, getOverallStats],
+  );
 }

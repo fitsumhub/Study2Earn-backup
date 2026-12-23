@@ -3,6 +3,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowLeft, BookOpen, Coins, FileText, Mail, Shield, Users } from "lucide-react";
 
 import { SiteHeader, SiteFooter } from "@/components/site-chrome";
+import { SupportLink } from "@/components/support-link";
 
 export const Route = createFileRoute("/terms")({
   head: () => ({
@@ -105,13 +106,8 @@ function TermsPage() {
                 <p>
                   You are responsible for maintaining the confidentiality of your login credentials.
                   Do not share your account with others. Notify us immediately at{" "}
-                  <a
-                    href="mailto:support@study2earn.et"
-                    className="font-semibold text-brand-navy hover:underline"
-                  >
-                    support@study2earn.et
-                  </a>{" "}
-                  if you suspect unauthorised access.
+                  <SupportLink className="font-semibold text-brand-navy hover:underline" /> if you
+                  suspect unauthorised access.
                 </p>
                 <p className="mt-3">
                   We reserve the right to suspend or terminate accounts that violate these terms,
@@ -149,9 +145,9 @@ function TermsPage() {
 
               <Section id="content" icon={BookOpen} title="4. Content">
                 <p>
-                  All textbooks and course materials on Study2Earn are sourced from the official
-                  Ministry of Education (MoE) freshman curriculum. Study2Earn is a supplementary
-                  preparation tool and is not an official MoE product unless explicitly stated.
+                  Course materials on Study2Earn follow the Ministry of Education (MoE) freshman
+                  curriculum. Study2Earn is a supplementary preparation tool. It is not an official
+                  MoE product and is not endorsed or accredited by the Ministry or any university.
                 </p>
                 <p className="mt-3">
                   AI-generated MCQs and study summaries are produced algorithmically for educational
@@ -215,15 +211,7 @@ function TermsPage() {
                 <p>Questions about these terms? Reach us at:</p>
                 <div className="mt-4 rounded-xl border border-slate-200 bg-white p-4">
                   <p className="font-semibold text-brand-navy">Study2Earn Support</p>
-                  <a
-                    href="mailto:support@study2earn.et"
-                    className="text-brand-gold hover:underline font-medium"
-                  >
-                    support@study2earn.et
-                  </a>
-                  <p className="mt-1 text-xs text-slate-400">
-                    We respond within 24 business hours.
-                  </p>
+                  <SupportLink className="text-brand-gold hover:underline font-medium" />
                 </div>
               </Section>
 

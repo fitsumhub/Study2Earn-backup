@@ -152,8 +152,8 @@ type DevUser = {
   department?: string;
 };
 
-// The prototype's demo accounts keep their credentials so "Enter demo" and the quick-login
-// buttons keep working — but only in development. They are never created in production.
+// Test accounts for development. Created only when VITE_ENABLE_DEMO="true" outside production;
+// a production server never creates them.
 const DEV_USERS: DevUser[] = [
   {
     legacyId: "STU-8842",
@@ -209,6 +209,9 @@ const DEV_USERS: DevUser[] = [
     role: "contributor",
   },
 ];
+
+const demoEnabled = () =>
+  env("VITE_ENABLE_DEMO") === "true" || import.meta.env?.VITE_ENABLE_DEMO === "true";
 
 async function seedDevUsers(db: Db) {
   for (const u of DEV_USERS) {
@@ -287,11 +290,14 @@ export async function seedIfNeeded(db: Db) {
     await writeVersion(db, "editorial");
     changed = true;
   }
-  if (!isProd() && (done.devUsers ?? 0) < SEED_VERSIONS.devUsers) {
+  if (!isProd() && demoEnabled() && (done.devUsers ?? 0) < SEED_VERSIONS.devUsers) {
     await seedDevUsers(db);
     await writeVersion(db, "devUsers");
   }
+  // The sample past papers are invented (generated images, made-up uploaders and view counts), so
+  // they are for local development only and must never appear on the public site.
   if (
+    !isProd() &&
     env("S2E_DB") !== "memory" &&
     !env("S2E_NO_SAMPLE_EXAMS") &&
     (done.pastExams ?? 0) < SEED_VERSIONS.pastExams

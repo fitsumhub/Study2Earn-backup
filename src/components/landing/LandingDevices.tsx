@@ -208,15 +208,11 @@ function DeviceScreenBody({
       );
     };
 
-    const goPage = (nextPage: number, addXp = false) => {
+    const goPage = (nextPage: number) => {
       const target = Math.max(1, Math.min(totalPages, nextPage));
       onPatch(
         device,
-        (s) => ({
-          ...s,
-          page: target,
-          xp: addXp && target > s.page ? s.xp + 10 : s.xp,
-        }),
+        (s) => ({ ...s, page: target }),
         fillText(t(devices.reader.evPage), { code: meta.code, page: String(target) }),
       );
     };
@@ -350,7 +346,7 @@ function DeviceScreenBody({
             max={totalPages}
             value={clampedPage}
             aria-label={t(devices.reader.sliderLabel)}
-            onChange={(e) => goPage(Number(e.target.value), false)}
+            onChange={(e) => goPage(Number(e.target.value))}
             className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-muted accent-primary"
           />
         </div>
@@ -360,14 +356,14 @@ function DeviceScreenBody({
             type="button"
             aria-label={t(devices.reader.prevPage)}
             disabled={clampedPage <= 1}
-            onClick={() => goPage(clampedPage - 5, false)}
+            onClick={() => goPage(clampedPage - 5)}
             className="inline-flex h-6 cursor-pointer items-center justify-center rounded-lg border border-border bg-background px-1.5 text-foreground transition hover:bg-muted disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           >
             <ChevronLeft aria-hidden="true" className="size-3.5" />
           </button>
           <button
             type="button"
-            onClick={() => goPage(clampedPage + 5, true)}
+            onClick={() => goPage(clampedPage + 5)}
             className={cn(
               "inline-flex h-6 flex-1 cursor-pointer items-center justify-center gap-1 rounded-lg bg-primary px-2 font-bold text-primary-foreground shadow-xs transition hover:brightness-110 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
               compact ? "text-[9px]" : "text-[10px]",
@@ -418,7 +414,6 @@ function DeviceScreenBody({
             flipped: false,
             mastered,
             cardIdx: nextIdx,
-            xp: known && !s.mastered.includes(s.cardIdx) ? s.xp + 5 : s.xp,
           };
         },
         known
@@ -669,10 +664,10 @@ function DeviceScreenBody({
         </button>
         <button
           type="button"
-          onClick={() => earn(200)}
+          onClick={() => earn(75)}
           className="h-6 cursor-pointer rounded-lg bg-primary px-2 text-[9.5px] font-bold text-primary-foreground transition hover:brightness-110 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
         >
-          +200 XP
+          +75 XP
         </button>
       </div>
     </div>

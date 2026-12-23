@@ -109,10 +109,10 @@ export function remainingLabel(crit: EvaluatedCriterion): string | null {
  * Both are browser-only, so they are resolved after mount.
  */
 export function useCertificateStage(): { verifyLabel: string } {
-  const [verifyLabel, setVerifyLabel] = useState("Study2Earn registry");
+  const [verifyLabel, setVerifyLabel] = useState("Study2Earn");
   useEffect(() => {
     void loadCertificateFonts();
-    setVerifyLabel(`${window.location.host}/certificates`);
+    setVerifyLabel(window.location.host);
   }, []);
   return { verifyLabel };
 }

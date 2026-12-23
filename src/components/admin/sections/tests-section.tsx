@@ -25,6 +25,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 import { REFERRAL_FRIEND_BONUS, REFERRAL_SIGNUP_XP } from "@/lib/referral-data";
 import { calculateExamXp } from "@/hooks/use-exam-progress";
+import { RULES } from "@/lib/business-rules";
 import { etbToXp, MIN_WITHDRAWAL_ETB } from "@/lib/withdrawal-data";
 import { readLibraryCatalog } from "@/lib/library-store";
 import { readIntegrations } from "@/lib/integrations-store";
@@ -101,16 +102,16 @@ const suites: TestSuite[] = [
     id: "exam",
     label: "Mock Exam XP Calculation",
     description:
-      "Validates the XP formula: score / 10 × 5, plus a 25 XP first-completion bonus above 60%.",
+      "Validates the XP rule: a chapter's first pass (60% or more) pays 5 XP per 10% plus 25; fails and retakes pay 0.",
     icon: Zap,
     color: "bg-violet-50 text-violet-700 border-violet-200",
     run: async (log) => {
       await wait(200);
       const cases: { score: number; first: boolean; expected: number }[] = [
         { score: 100, first: true, expected: 75 }, // (100/10)*5 + 25
-        { score: 100, first: false, expected: 50 },
+        { score: 100, first: false, expected: 0 }, // a chapter pays once
         { score: 60, first: true, expected: 55 }, // (60/10)*5 + 25
-        { score: 50, first: true, expected: 25 }, // no bonus (< 60%)
+        { score: 50, first: true, expected: 0 }, // a fail pays nothing
         { score: 0, first: false, expected: 0 },
       ];
 
@@ -154,8 +155,11 @@ const suites: TestSuite[] = [
 
       // Reading reward
       await wait(100);
-      const rewardXp = 100 * 8; // 100 ETB × 8 XP/ETB
-      assert(rewardXp === 800, `10h reading reward = ${rewardXp} XP`, log);
+      assert(
+        RULES.readingXpPerBlock === 50 && RULES.readingBlockMinutes === 30,
+        `Reading pays ${RULES.readingXpPerBlock} XP per ${RULES.readingBlockMinutes} verified minutes`,
+        log,
+      );
 
       return true;
     },
@@ -175,7 +179,11 @@ const suites: TestSuite[] = [
       const requestEtb = 100;
       const xpDeducted = etbToXp(requestEtb);
       assert(xpDeducted > 0, `Withdrawing ${requestEtb} ETB deducts ${xpDeducted} XP`, log);
-      assert(xpDeducted === requestEtb * 8, `${requestEtb} ETB × 8 = ${xpDeducted} XP`, log);
+      assert(
+        xpDeducted === requestEtb * RULES.xpPerEtb,
+        `${requestEtb} ETB × ${RULES.xpPerEtb} = ${xpDeducted} XP`,
+        log,
+      );
 
       await wait(100);
       type Status = "pending" | "approved" | "paid";

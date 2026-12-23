@@ -1,25 +1,19 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { CERTIFICATE_TEMPLATES } from "@/lib/certificate-data";
 import {
-  calcStudyStreakAndDays,
   deriveStudyMetricsSummary,
   evaluateCertificate,
   type CertificateMetricsInput,
   type EvaluatedCertificate,
 } from "@/lib/certificate-evaluation";
-import { examCourses } from "@/lib/exam-data";
-import { getReadingActiveDays } from "@/lib/reading-time-store";
-import { useAuth } from "@/hooks/use-auth";
-import { useExamProgress } from "@/hooks/use-exam-progress";
-import { useReadingTime } from "@/hooks/use-reading-time";
-import { useWallet } from "@/hooks/use-wallet";
+import { useRefreshWallet, useServerUser } from "@/hooks/use-server-account";
+import { errorMessage, unwrap } from "@/lib/api/client";
+import { claimCertificateFn, myCertificatesFn, myStudyMetricsFn } from "@/lib/api/money.functions";
 import {
   deleteCertificate,
   readCertificatesCatalog,
   readCertificatesGlobalEnabled,
-  readClaimedCertificates,
-  claimCertificate,
-  isCertificateClaimed,
   resetCertificatesCatalog,
   saveCertificate,
   setCertificatesGlobalEnabled,
@@ -27,6 +21,8 @@ import {
   toggleCertificateActive,
   type ManagedCertificate,
 } from "@/lib/certificate-store";
+
+export const CERTIFICATES_KEY = ["platform", "certificates"] as const;
 
 const defaultFallback: ManagedCertificate[] = CERTIFICATE_TEMPLATES.map((c) => ({
   ...c,
@@ -104,98 +100,85 @@ export function useCertificatesCatalog() {
 }
 
 /**
- * Hook specifically for student certificate claims and unlocked status.
+ * A student's claimed certificates. The server records each claim and pays its bonus, and only for
+ * study it recorded itself.
  */
-export function useStudentCertificates(userId?: string) {
+export function useStudentCertificates() {
   const { certificates, activeCertificates, globalEnabled } = useCertificatesCatalog();
-  const [claimedList, setClaimedList] = useState<string[]>(() => readClaimedCertificates(userId));
-
-  useEffect(() => {
-    setClaimedList(readClaimedCertificates(userId));
-    return subscribeCertificatesCatalog(() => {
-      setClaimedList(readClaimedCertificates(userId));
-    });
-  }, [userId]);
+  const { user } = useServerUser();
+  const qc = useQueryClient();
+  const refreshWallet = useRefreshWallet();
+  const userId = user?.id;
+  const claims = useQuery({
+    queryKey: [...CERTIFICATES_KEY, "claims", userId ?? "nobody"],
+    queryFn: () => unwrap(myCertificatesFn()),
+    enabled: !!userId,
+    staleTime: 30_000,
+  });
+  const data = userId ? claims.data : undefined;
+  const claimedList = useMemo(() => (data ?? []).map((c) => c.certificateId), [data]);
+  const issueDates = useMemo(
+    () => new Map((data ?? []).map((c) => [c.certificateId, c.claimedAt])),
+    [data],
+  );
 
   const claim = useCallback(
-    (certId: string) => {
-      const success = claimCertificate(certId, userId);
-      if (success) {
-        setClaimedList(readClaimedCertificates(userId));
+    async (certId: string) => {
+      try {
+        const result = await unwrap(claimCertificateFn({ data: { certificateId: certId } }));
+        await Promise.all([qc.invalidateQueries({ queryKey: CERTIFICATES_KEY }), refreshWallet()]);
+        return { ok: true as const, granted: result.granted, xp: result.xp };
+      } catch (e) {
+        return { ok: false as const, error: errorMessage(e) };
       }
-      return success;
     },
-    [userId],
+    [qc, refreshWallet],
   );
 
-  const isClaimed = useCallback(
-    (certId: string) => {
-      return claimedList.includes(certId);
-    },
-    [claimedList],
-  );
+  const isClaimed = useCallback((certId: string) => claimedList.includes(certId), [claimedList]);
 
   return {
     certificates,
     activeCertificates,
     globalEnabled,
     claimedList,
+    issueDates,
     claim,
     isClaimed,
   };
 }
 
+const NO_STUDY: CertificateMetricsInput = {
+  totalStudySeconds: 0,
+  attempts: [],
+  completedChapters: 0,
+  completedByCourse: {},
+  activeStudyDays: 0,
+  currentStreak: 0,
+  lifetimeXp: 0,
+  walletBalance: 0,
+};
+
 /**
- * Unified student certificate evaluation hook.
- * Computes multi-factor eligibility across reading time, exam mastery,
- * library progress, active study days, and XP standing.
+ * Unified student certificate evaluation hook, judged on the server's record of reading time,
+ * exams, active days and XP: the same numbers a claim is checked against.
  */
 export function useEvaluatedCertificates() {
-  const { user } = useAuth();
-  const wallet = useWallet();
-  const reading = useReadingTime();
-  const { getOverallStats, getRecentAttempts, getCourseStats } = useExamProgress();
-  const { activeCertificates, globalEnabled, claimedList, claim, isClaimed } =
-    useStudentCertificates(user?.id);
-
-  const overall = getOverallStats();
-  const recentAttempts = getRecentAttempts(200);
-
-  const completedByCourse = useMemo(() => {
-    const map: Record<string, number> = {};
-    for (const course of examCourses) {
-      map[course.id] = getCourseStats(course.id, course.chapters.length).completed;
-    }
-    return map;
-  }, [getCourseStats]);
-
-  const streakInfo = useMemo(() => {
-    const readingDays = user?.id ? getReadingActiveDays(user.id) : [];
-    const examDays = recentAttempts.map((a) => a.date);
-    return calcStudyStreakAndDays([...readingDays, ...examDays]);
-  }, [user?.id, recentAttempts]);
-
-  const metrics: CertificateMetricsInput = useMemo(
-    () => ({
-      totalStudySeconds: reading.totalSeconds,
-      attempts: recentAttempts,
-      completedChapters: overall.completed,
-      completedByCourse,
-      activeStudyDays: streakInfo.activeDays,
-      currentStreak: streakInfo.currentStreak,
-      lifetimeXp: wallet.lifetimeEarned,
-      walletBalance: wallet.balance,
-    }),
-    [
-      reading.totalSeconds,
-      recentAttempts,
-      overall.completed,
-      completedByCourse,
-      streakInfo.activeDays,
-      streakInfo.currentStreak,
-      wallet.lifetimeEarned,
-      wallet.balance,
-    ],
+  const { user } = useServerUser();
+  const { activeCertificates, globalEnabled, claimedList, issueDates, claim, isClaimed } =
+    useStudentCertificates();
+  const userId = user?.id;
+  const study = useQuery({
+    queryKey: [...CERTIFICATES_KEY, "metrics", userId ?? "nobody"],
+    queryFn: () => unwrap(myStudyMetricsFn()),
+    enabled: !!userId,
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
+  });
+  const metrics: CertificateMetricsInput = (userId ? study.data : undefined) ?? NO_STUDY;
+  const streakInfo = useMemo(
+    () => ({ activeDays: metrics.activeStudyDays, currentStreak: metrics.currentStreak }),
+    [metrics.activeStudyDays, metrics.currentStreak],
   );
 
   const summary = useMemo(() => deriveStudyMetricsSummary(metrics), [metrics]);
@@ -222,6 +205,7 @@ export function useEvaluatedCertificates() {
     activeCertificates,
     evaluatedCertificates,
     claimedList,
+    issueDates,
     claim,
     isClaimed,
     metrics,

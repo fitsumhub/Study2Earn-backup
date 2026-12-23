@@ -150,7 +150,7 @@ export const landingContent = {
           "Timed chapter exams with instant explanations and a Mistake Notebook.",
           "በሰዓት የተገደቡ የምዕራፍ ፈተናዎች ከፈጣን ማብራሪያ እና ከስህተት ማስታወሻ ደብተር ጋር።",
         ),
-        reward: txt("Up to 200 XP", "እስከ 200 XP"),
+        reward: txt("Up to 75 XP", "እስከ 75 XP"),
         link: { label: txt("See Mock Exams", "ፈተናዎችን ይመልከቱ"), href: "/exams" },
       },
       {
@@ -683,7 +683,7 @@ export const landingContent = {
         key: "exam",
         icon: "exam",
         label: txt("Exams", "ፈተናዎች"),
-        value: txt("Up to 200 XP", "እስከ 200 XP"),
+        value: txt("Up to 75 XP", "እስከ 75 XP"),
       },
       {
         key: "referral",
@@ -782,7 +782,7 @@ export const landingContent = {
     eyebrow: txt("More on Study2Earn", "ተጨማሪ በStudy2Earn"),
     title: txt("Everything else you need for exam season", "ለፈተና ወቅት የሚያስፈልግዎ ሁሉም ነገር"),
     subtitle: txt(
-      "Beyond textbooks and mocks, browse real university papers, earn verified certificates and share study guides.",
+      "Beyond textbooks and mocks, browse past papers, earn study certificates and share study guides.",
       "ከመጻሕፍትና ከልምምድ ፈተናዎች ባሻገር ያለፉ የዩኒቨርሲቲ ፈተናዎችን ያስሱ፣ ሰርቲፊኬት ያግኙ እና የጥናት መመሪያዎችን ያጋሩ።",
     ),
     stats: [
@@ -804,10 +804,10 @@ export const landingContent = {
       },
       {
         id: "certificates",
-        title: txt("Verified Certificates", "የተረጋገጡ ሰርቲፊኬቶች"),
+        title: txt("Study Certificates", "የጥናት ሰርቲፊኬቶች"),
         body: txt(
-          "Hit reading and exam milestones to claim certificates with bonus XP and shareable verification links.",
-          "የንባብ እና የፈተና ግቦችን ሲያሳኩ ሰርቲፊኬቶችን፣ ተጨማሪ XP እና የሚጋራ የማረጋገጫ ሊንክ ይቀበሉ።",
+          "Hit reading and exam milestones to claim printable certificates with bonus XP.",
+          "የንባብ እና የፈተና ግቦችን ሲያሳኩ ሊታተሙ የሚችሉ ሰርቲፊኬቶችንና ተጨማሪ XP ይቀበሉ።",
         ),
         primary: { label: txt("View certificates", "ሰርቲፊኬቶችን ይመልከቱ"), href: "/certificates" },
         secondary: { label: txt("Student rewards", "ሽልማቶች"), href: "/rewards" },
@@ -1030,7 +1030,7 @@ export const landingContent = {
         },
       ],
       evFlip: txt("Flipped card {n}", "ካርድ {n} ተገልብጧል"),
-      evGotIt: txt("Moved to Box 2 (+5 XP)", "ወደ ሳጥን 2 ተዛውሯል (+5 XP)"),
+      evGotIt: txt("Moved to Box 2", "ወደ ሳጥን 2 ተዛውሯል"),
       evAgain: txt("Kept card {n} in Box 1", "ካርድ {n} ሳጥን 1 ቀርቷል"),
       evReset: txt("Reset flashcard deck", "ካርዶች ተጀምረዋል"),
     },
@@ -1096,8 +1096,6 @@ export const landingContent = {
     title: txt("Start preparing for your exit exam today", "ለመውጫ ፈተናዎ ዛሬውኑ መዘጋጀት ይጀምሩ"),
     subtitle: txt("Learn, excel and earn.", "ተምረህ ሽልማት አግኝ!"),
     primary: txt("Create free account (+50 XP)", "ነጻ መለያ ይፍጠሩ (+50 XP)"),
-    secondary: txt("Try the demo workspace"),
-    demoNote: txt("The demo workspace uses sample data. No account needed."),
   },
 
   footer: {

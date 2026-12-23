@@ -153,7 +153,7 @@ export function MiniPreview({
                 : "Master your exams"}
           </p>
           <p className="mt-0.5 text-[9px]" style={{ color: "var(--muted-foreground)" }}>
-            Study verified MoE exams · earn XP
+            Practise exit exams · earn XP
           </p>
           <div className="mt-1.5 flex items-center gap-1">
             <span

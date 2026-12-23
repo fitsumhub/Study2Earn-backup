@@ -1,10 +1,3 @@
-import { readAuth, signIn } from "@/lib/auth-store";
-import {
-  calcReadingRewardXp,
-  calcReadingTargetSeconds,
-  readRewardsControl,
-} from "@/lib/rewards-control-store";
-
 export type ReadingTimeRecord = {
   totalSeconds: number;
   rewardClaimed: boolean;
@@ -111,55 +104,6 @@ export function penalizeReadingSeconds(userId: string, seconds: number, now: Dat
         : { ...current.dailySeconds, [today]: Math.max(0, todaySeconds - seconds) },
   };
   writeStore(store);
-}
-
-export function canClaimReadingReward(userId: string): boolean {
-  const record = readReadingTime(userId);
-  const targetSeconds = calcReadingTargetSeconds(readRewardsControl());
-  return !record.rewardClaimed && record.totalSeconds >= targetSeconds;
-}
-
-export function claimReadingReward(userId: string) {
-  const record = readReadingTime(userId);
-  if (record.rewardClaimed) {
-    return { ok: false as const, error: "Reading reward already claimed" };
-  }
-  const cfg = readRewardsControl();
-  const targetSeconds = calcReadingTargetSeconds(cfg);
-  const rewardEtb = cfg.readingRewardEtb;
-  const rewardXp = calcReadingRewardXp(cfg);
-
-  if (record.totalSeconds < targetSeconds) {
-    const hoursLeft = ((targetSeconds - record.totalSeconds) / 3600).toFixed(1);
-    return { ok: false as const, error: `${hoursLeft}h of reading still needed` };
-  }
-
-  const session = readAuth();
-  if (!session.loggedIn || !session.user || session.user.id !== userId) {
-    return { ok: false as const, error: "Sign in to claim your reward" };
-  }
-
-  const store = readStore();
-  store[userId] = {
-    ...record,
-    rewardClaimed: true,
-    claimedAt: new Date().toLocaleString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
-    }),
-  };
-  writeStore(store);
-
-  signIn({ ...session.user, xp: session.user.xp + rewardXp });
-
-  return {
-    ok: true as const,
-    etb: rewardEtb,
-    xp: rewardXp,
-  };
 }
 
 /** Every student's reading record on this device — used by admin analytics. */

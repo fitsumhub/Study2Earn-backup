@@ -6,6 +6,7 @@ import { ApiError } from "../../lib/platform/constants";
 import { SHARED_FILE_PREFIX, SLICE_IDS } from "../../lib/publish-keys";
 import { requirePerm, type Ctx } from "../auth/ctx.server";
 import { q, q1, run, tx } from "../db/client.server";
+import { signToken, verifyToken } from "../security/tokens.server";
 import { getStorage } from "../storage/adapter.server";
 import { audit } from "./audit.server";
 
@@ -68,28 +69,74 @@ export async function publish(ctx: Ctx, changes: Change[]): Promise<Record<strin
   return revisions;
 }
 
-export async function saveSharedFile(
-  ctx: Ctx,
-  input: { ext: string; base64: string },
-): Promise<{ url: string }> {
+const SLOT_TTL_SEC = 15 * 60;
+
+type SharedSlot = {
+  id: string;
+  key: string;
+  ext: string;
+  uid: string;
+  purpose: "shared";
+  maxBytes: number;
+};
+
+/**
+ * A slot for one file. The browser PUTs the bytes straight to it (the bucket in production, our
+ * own route in development), so a large video never passes through a server function: Vercel
+ * refuses request bodies over 4.5 MB.
+ */
+export async function startSharedUpload(ctx: Ctx, input: { ext: string; size: number }) {
   const user = requirePerm(ctx, "settings.manage");
   const ext = String(input.ext || "").toLowerCase();
-  const mime = mimeOfExt(ext);
-  if (!mime || ACTIVE.has(ext) || !LIBRARY_EXTENSIONS.includes(ext))
+  if (!mimeOfExt(ext) || ACTIVE.has(ext) || !LIBRARY_EXTENSIONS.includes(ext))
     throw new ApiError(400, "bad_type", `“.${ext}” files can't be published.`);
-  const bytes = Buffer.from(String(input.base64 || ""), "base64");
-  if (!bytes.length) throw new ApiError(400, "empty", "That file is empty.");
-  if (bytes.length > LIBRARY_MAX_BYTES)
+  if (!Number.isFinite(input.size) || input.size <= 0)
+    throw new ApiError(400, "empty", "That file is empty.");
+  if (input.size > LIBRARY_MAX_BYTES)
     throw new ApiError(413, "too_large", "That file is too large to publish.");
   const id = randomUUID();
-  const key = `shared/${id}.${ext}`;
-  await getStorage().put(key, bytes, mime);
+  const slot: SharedSlot = {
+    id,
+    key: `incoming/${id}`,
+    ext,
+    uid: user.id,
+    purpose: "shared",
+    maxBytes: input.size,
+  };
+  const token = signToken("upload", slot, SLOT_TTL_SEC);
+  const target = await getStorage().uploadTarget(slot.key, {
+    expiresSec: SLOT_TTL_SEC,
+    origin: ctx.origin,
+    token,
+  });
+  return { token, uploadUrl: target.url };
+}
+
+/** Register what arrived in the slot and give it its public address. */
+export async function finishSharedUpload(
+  ctx: Ctx,
+  input: { token: string },
+): Promise<{ url: string }> {
+  const user = requirePerm(ctx, "settings.manage");
+  const slot = verifyToken<SharedSlot>("upload", input.token);
+  if (!slot || slot.purpose !== "shared" || slot.uid !== user.id)
+    throw new ApiError(403, "bad_token", "This upload link is invalid or has expired.");
+  const storage = getStorage();
+  const bytes = await storage.getBytes(slot.key, LIBRARY_MAX_BYTES);
+  if (!bytes?.length) {
+    await storage.delete(slot.key).catch(() => {});
+    throw new ApiError(400, "upload_missing", "The file didn't arrive. Please try again.");
+  }
+  const mime = mimeOfExt(slot.ext)!;
+  const key = `shared/${slot.id}.${slot.ext}`;
+  await storage.put(key, bytes, mime);
   await run(
     `insert into shared_files (id, storage_key, ext, mime, size_bytes, uploaded_by)
      values ($1, $2, $3, $4, $5, $6)`,
-    [id, key, ext, mime, bytes.length, user.id],
+    [slot.id, key, slot.ext, mime, bytes.length, user.id],
   );
-  return { url: `${SHARED_FILE_PREFIX}${id}.${ext}` };
+  await storage.delete(slot.key).catch(() => {});
+  return { url: `${SHARED_FILE_PREFIX}${slot.id}.${slot.ext}` };
 }
 
 export async function serveSharedFile(request: Request, name: string): Promise<Response> {

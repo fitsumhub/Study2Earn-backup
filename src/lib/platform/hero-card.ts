@@ -2,6 +2,9 @@
  * The animated education scenes at the top of the homepage, managed in the admin. The artwork ships
  * with the app (src/assets/hero); an admin can replace any scene's artwork with an upload.
  */
+import { RULES } from "../business-rules";
+import { dropRetired } from "../retired-copy";
+
 export const HERO_SCENE_IDS = ["student", "graduation", "ai", "exam", "success"] as const;
 export type HeroSceneId = (typeof HERO_SCENE_IDS)[number];
 
@@ -66,7 +69,7 @@ export const DEFAULT_HERO: HeroCard = {
       "Review your mistakes before the real day",
     ]),
     scene("success", "Knowledge that pays off", "ያጠኑ፣ ብር ያግኙ", [
-      "8 XP is 1 Ethiopian Birr",
+      `${RULES.xpPerEtb} XP is 1 Ethiopian Birr`,
       "Withdraw from 50 ETB to your bank or Telebirr",
       "Keep learning while you earn",
     ]),
@@ -79,11 +82,12 @@ export const DEFAULT_HERO: HeroCard = {
  */
 export function normalizeHero(value: unknown): HeroCard {
   const v = (value ?? {}) as Partial<HeroCard>;
-  return {
+  const hero: HeroCard = {
     showcase: HERO_SHOWCASES.includes(v.showcase as HeroShowcase)
       ? (v.showcase as HeroShowcase)
       : DEFAULT_HERO.showcase,
     background: typeof v.background === "boolean" ? v.background : DEFAULT_HERO.background,
     scenes: DEFAULT_HERO.scenes.map((d) => v.scenes?.find((s) => s.id === d.id) ?? d),
   };
+  return dropRetired(hero, DEFAULT_HERO);
 }

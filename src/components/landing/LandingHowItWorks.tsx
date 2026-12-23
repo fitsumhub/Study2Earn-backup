@@ -176,7 +176,7 @@ function ExamStage3D({ active }: { active: boolean }) {
           active && "-translate-y-1 scale-105",
         )}
       >
-        +200 XP
+        +75 XP
       </span>
     </div>
   );

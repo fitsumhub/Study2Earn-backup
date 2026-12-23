@@ -6,8 +6,18 @@
 // You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 
+// Page metadata names the site's own address. On a Vercel build that is the project's production
+// domain, so it follows a custom domain once one is added.
+if (!process.env.VITE_SITE_URL && process.env.VERCEL_PROJECT_PRODUCTION_URL)
+  process.env.VITE_SITE_URL = `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`;
+
+// Cloudflare is the default target; on Vercel the preset is picked automatically and the functions
+// run in Frankfurt (fra1), next to the database. The wrapper passes every Nitro option through,
+// although its type lists only a few.
+const nitro: Record<string, unknown> = { vercel: { functions: { regions: ["fra1"] } } };
+
 export default defineConfig({
-  nitro: true,
+  nitro,
   vite: {
     resolve: {
       preserveSymlinks: true,

@@ -1,39 +1,29 @@
 /**
- * Active exam session — persists an in-progress mock exam so a refresh,
- * crash, or lost connection doesn't wipe the student's answers.
+ * Active exam session — this device's note of an in-progress mock exam, so a refresh, crash or
+ * lost connection doesn't wipe the student's answers.
  *
- * The session keeps a snapshot of its exact questions (`paper`) and the
- * fingerprint of the question pool they came from (`poolVersion`), so a
- * question-bank update never silently changes a resumed attempt (see
- * restorePaper in exam-paper.ts). Older sessions without a snapshot are
- * rebuilt from `attemptSeed` only when the pool is provably unchanged.
- * Storing `endsAt` (instead of seconds remaining) means the timer keeps
- * counting while the tab is closed — resuming late costs time, same as a
- * real exam hall.
+ * The server holds the attempt itself (the paper, the clock and the grading). The browser keeps
+ * only the attempt id, the answers and flags, and whether those answers reached the server yet.
+ * The paper and its answer key are never stored here.
  *
  * Single-slot store: starting a new exam replaces any unfinished one.
  */
-
-import type { PaperQuestion } from "./exam-paper";
 
 import { isThemePreview } from "./theme/preview";
 
 export type ActiveExamSession = {
   courseId: string;
   chapterId: string;
-  attemptSeed: number;
+  /** The server's attempt. Sessions saved by older versions have none and cannot be resumed. */
+  attemptId: string;
   answers: Record<string, number>;
   flagged: string[];
-  /** Epoch ms deadline — exam auto-submits when the clock passes this. */
+  /** Epoch ms deadline, from the server's clock. */
   endsAt: number;
-  /** University / Exit Exam Blueprint ID */
-  universityId?: string;
-  /** Number of questions selected for this attempt (e.g. 10, 25, or 50). */
+  /** Number of questions in this attempt. */
   questionCount?: number;
-  /** Exact questions of this attempt, so resuming never changes them. */
-  paper?: PaperQuestion[];
-  /** Fingerprint of the question pool the paper was drawn from. */
-  poolVersion?: string;
+  /** True while these answers have not reached the server. */
+  unsynced?: boolean;
 };
 
 const STORAGE_KEY = "study2earn-active-exam";

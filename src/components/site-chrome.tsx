@@ -503,7 +503,10 @@ export function SiteHeader() {
             </button>
 
             {/* Right: wallet / auth */}
-            {showLoggedIn && showUser ? (
+            {!mounted ? (
+              // Nobody knows yet whether you're signed in: hold the space, show neither state.
+              <div aria-hidden="true" className="h-9 w-9 shrink-0 md:w-40" />
+            ) : showLoggedIn && showUser ? (
               <Link to="/profile" className="flex shrink-0 items-center gap-2.5 group">
                 <div className="hidden sm:flex shrink-0 flex-col items-end leading-tight">
                   {/* XP pill */}
@@ -881,7 +884,7 @@ const FOOTER_TELEMETRY_ITEMS = [
   { icon: "📘", text: "16 freshman courses, each with chapter practice exams" },
   { icon: "🎓", text: "Exit exam practice sets for 6 degree programmes" },
   { icon: "📝", text: "Practice questions only, not official Ministry of Education exam papers" },
-  { icon: "⚡", text: "8 XP = 1 ETB • Cash out from 50 ETB to a bank, Telebirr or Binance USDT" },
+  { icon: "⚡", text: "10 XP = 1 ETB • Cash out from 50 ETB to a bank, Telebirr or Binance USDT" },
   { icon: "📚", text: "Earn XP for active reading time in the Library" },
   { icon: "🤖", text: "AI Study turns your own files into notes, flashcards and quizzes" },
 ];
@@ -908,8 +911,8 @@ export function SiteFooter() {
   const handleScholarClick = () => {
     if (!xpClaimed) {
       setXpClaimed(true);
-      toast.success("🎓 Scholar Curiosity Spark! +5 XP", {
-        description: "Curiosity rewarded! Keep studying and mastering your exit exam curriculum.",
+      toast.success("🎓 Hello, scholar!", {
+        description: "Keep studying and mastering your exit exam curriculum.",
         icon: "✨",
       });
       setTimeout(() => setXpClaimed(false), 3000);
@@ -971,7 +974,7 @@ export function SiteFooter() {
                 type="button"
                 onClick={handleScholarClick}
                 className="relative group/scholar inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-white dark:bg-sky-500/10 border border-sky-200 dark:border-sky-500/30 hover:border-sky-400 transition-all hover:scale-105 cursor-pointer shadow-2xs"
-                title="Click for +5 Scholar Curiosity XP!"
+                title="Say hello"
               >
                 <div className="relative size-4 flex items-center justify-center">
                   <GraduationCap className="size-3.5 text-sky-600 dark:text-sky-400 animate-footer-float transition-transform group-hover/scholar:rotate-12" />
@@ -980,7 +983,7 @@ export function SiteFooter() {
                   </div>
                 </div>
                 <span className="text-[10px] font-bold text-sky-800 dark:text-sky-300">
-                  {xpClaimed ? "+5 XP! ⚡" : "1,420+ Scholars"}
+                  {xpClaimed ? "Keep going! ⚡" : "For scholars"}
                 </span>
                 <span className="relative flex size-2">
                   <span className="absolute inline-flex h-full w-full animate-footer-radar rounded-full bg-emerald-400 opacity-75" />
@@ -1005,7 +1008,7 @@ export function SiteFooter() {
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1.5 rounded-full border border-sky-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 px-2.5 py-1 text-[11px] font-semibold text-sky-800 dark:text-slate-200 hover:border-sky-400 hover:bg-sky-50 dark:hover:bg-slate-800 transition"
-                aria-label="Official Telegram"
+                aria-label="Telegram channel"
               >
                 <Send className="size-3 text-sky-500" />
                 <span>Telegram</span>
@@ -1189,7 +1192,7 @@ export function SiteFooter() {
               © 2026 Study2Earn Ethiopia
             </span>
             <span className="text-sky-300 dark:text-slate-700 hidden sm:inline">•</span>
-            <span>Verified MoE Exit Exam Prep &amp; Academic Credentials</span>
+            <span>Exit Exam practice &amp; study certificates</span>
           </div>
 
           <div className="flex items-center gap-3">
