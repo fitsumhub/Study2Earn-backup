@@ -11,6 +11,7 @@ delete process.env.DATABASE_URL;
 delete process.env.POSTGRES_URL;
 
 const { verifySupabaseJwt } = await import("@/server/auth/supabase.server");
+const { handleSupabaseCallback } = await import("@/server/auth/supabase-callback.server");
 const { resolveSupabaseUser } = await import("@/server/auth/session.server");
 const { getDb, q, q1, run } = await import("@/server/db/client.server");
 const users = await import("@/server/services/users.server");
@@ -256,6 +257,25 @@ await check("password recovery updates password for authenticated recovery sessi
   await users.resetPassword(ctx, { password: "NewStrongPassword123!" });
   assert.equal(updated, true);
   assert.equal(signedOut, true);
+});
+
+console.log("[4] /auth/callback OAuth error handling");
+
+await check("access_denied redirects to /login?google=cancelled", async () => {
+  const res = await handleSupabaseCallback(
+    new Request("http://localhost:3000/auth/callback?error=access_denied&next=%2Fexams"),
+  );
+  assert.equal(res.status, 302);
+  const loc = res.headers.get("location");
+  assert.equal(loc, "/login?google=cancelled&redirect=%2Fexams");
+});
+
+await check("provider error redirects to /login?google=failed", async () => {
+  const res = await handleSupabaseCallback(
+    new Request("http://localhost:3000/auth/callback?error=server_error"),
+  );
+  assert.equal(res.status, 302);
+  assert.equal(res.headers.get("location"), "/login?google=failed");
 });
 
 console.log(`\n${passes} passed, ${failures} failed`);

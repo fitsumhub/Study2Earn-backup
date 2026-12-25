@@ -43,10 +43,20 @@ export async function handleSupabaseCallback(request: Request): Promise<Response
   const code = url.searchParams.get("code");
   const tokenHash = url.searchParams.get("token_hash");
   const type = url.searchParams.get("type") as EmailOtpType | null;
+  const oauthError = url.searchParams.get("error");
   const next = safeRedirect(url.searchParams.get("next") ?? undefined);
   const ref = url.searchParams.get("ref")?.slice(0, 40) || undefined;
 
   const pendingCookies: PendingCookie[] = [];
+  if (oauthError) {
+    const q = new URLSearchParams({
+      google: oauthError === "access_denied" ? "cancelled" : "failed",
+    });
+    if (next) q.set("redirect", next);
+    if (ref) q.set("ref", ref);
+    return redirectWithCookies(`/login?${q}`, pendingCookies, secure);
+  }
+
   const supabase = createSupabaseServerClient(request, pendingCookies);
   if (!supabase) {
     return redirectWithCookies("/login?error=auth_unavailable", pendingCookies, secure);
@@ -88,9 +98,15 @@ export async function handleSupabaseCallback(request: Request): Promise<Response
   const avatar = safeGoogleAvatarUrl(claims.user_metadata?.avatar_url ?? claims.user_metadata?.picture);
 
   let account = await q1<{ id: string; status: string; supabase_uid: string | null }>(
-    `select id, status, supabase_uid from users where supabase_uid = $1 or lower(email) = $2`,
-    [claims.sub, email],
+    `select id, status, supabase_uid from users where supabase_uid = $1`,
+    [claims.sub],
   );
+  if (!account && claims.email_verified === true) {
+    account = await q1<{ id: string; status: string; supabase_uid: string | null }>(
+      `select id, status, supabase_uid from users where lower(email) = $1 and supabase_uid is null`,
+      [email],
+    );
+  }
 
   if (!account) {
     if (!(await getSetting("features")).registrationOpen) {
