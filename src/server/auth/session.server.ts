@@ -31,16 +31,18 @@ export type UserRow = {
 
 export function toSessionUser(u: UserRow): SessionUser {
   const premiumUntil = u.premium_until ? new Date(u.premium_until).getTime() : 0;
+  // Shared DB may store 'superadmin' (from CF migration 19); normalize to 'admin' here.
+  const role: Role = (u.role as string) === "superadmin" ? "admin" : u.role;
   return {
     id: u.id,
     email: u.email,
     name: u.name,
-    role: u.role,
+    role,
     university: u.university,
     department: u.department,
     avatarUrl: u.avatar_url,
     locale: u.locale,
-    premium: premiumUntil > Date.now() || u.role === "admin" || u.role === "editor",
+    premium: premiumUntil > Date.now() || role === "admin" || role === "editor",
     legacyId: u.legacy_id,
     emailVerified: u.email_verified,
   };
