@@ -3,10 +3,11 @@ import { AlertCircle, Loader2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { GoogleLogo } from "@/components/google-logo";
+import { useLang } from "@/hooks/use-lang";
 import { authProvidersFn } from "@/lib/api/auth.functions";
 import { unwrap } from "@/lib/api/client";
 
-const FAILURES: Record<string, string> = {
+const FAILURES_EN: Record<string, string> = {
   failed: "Google sign-in did not work. Please try again.",
   cancelled: "Google sign-in was cancelled.",
   access_denied: "Google sign-in was cancelled.",
@@ -14,11 +15,30 @@ const FAILURES: Record<string, string> = {
   suspended: "This account has been suspended. Contact support.",
   closed: "New registrations are closed right now.",
   other_google: "This email is linked to another Google account.",
+  exchange_failed: "Could not complete Google sign-in. Please try again.",
+  session_verification_failed: "Your sign-in session could not be verified. Please try again.",
   verification_failed: "This sign-in or verification link is invalid or has expired. Please try again.",
   missing_code: "The sign-in callback was incomplete. Please try signing in again.",
   auth_unavailable: "Authentication service is temporarily unavailable. Please try again.",
   invalid_token: "Your sign-in session could not be verified. Please try again.",
   missing_email: "No email address was returned by your sign-in provider.",
+};
+
+const FAILURES_AM: Record<string, string> = {
+  failed: "በGoogle መግባት አልተሳካም። እባክዎ እንደገና ይሞክሩ።",
+  cancelled: "በGoogle መግባት ተሰርዟል።",
+  access_denied: "በGoogle መግባት ተሰርዟል።",
+  unavailable: "በGoogle መግባት በዚህ ጣቢያ ላይ ገና አልተዘጋጀም።",
+  suspended: "ይህ መለያ ታግዷል። እባክዎ ድጋፍን ያግኙ።",
+  closed: "አዲስ ምዝገባ በአሁኑ ጊዜ ዝግ ነው።",
+  other_google: "ይህ ኢሜይል ከሌላ የGoogle መለያ ጋር ተያይዟል።",
+  exchange_failed: "የGoogle መግባትን ማጠናቀቅ አልተቻለም። እባክዎ እንደገና ይሞክሩ።",
+  session_verification_failed: "የመግቢያ ክፍለ ጊዜዎን ማረጋገጥ አልተቻለም። እባክዎ እንደገና ይሞክሩ።",
+  verification_failed: "ይህ የመግቢያ ወይም የማረጋገጫ አገናኝ ልክ ያልሆነ ወይም ጊዜው ያለፈበት ነው።",
+  missing_code: "የመግቢያ መልስ አገናኙ ሙሉ አይደለም። እባክዎ እንደገና ይሞክሩ።",
+  auth_unavailable: "የማረጋገጫ አገልግሎቱ ለጊዜው አይገኝም። እባክዎ እንደገና ይሞክሩ።",
+  invalid_token: "የመግቢያ ክፍለ ጊዜዎን ማረጋገጥ አልተቻለም። እባክዎ እንደገና ይሞክሩ።",
+  missing_email: "ከመግቢያ አቅራቢው ምንም የኢሜይል አድራሻ አልተገኘም።",
 };
 
 /**
@@ -40,6 +60,7 @@ export function GoogleButton({
   /** Optional divider text rendered below the button only when Google sign-in is enabled. */
   dividerLabel?: string;
 }) {
+  const { lang } = useLang();
   const [loc, setLoc] = useState({ search: "", href: "" });
   const [dismissed, setDismissed] = useState(false);
   const [redirecting, setRedirecting] = useState(false);
@@ -67,7 +88,8 @@ export function GoogleButton({
   });
   const params = new URLSearchParams(loc.search);
   const failureKey = params.get("google") ?? params.get("error") ?? "";
-  const failure = dismissed ? undefined : FAILURES[failureKey];
+  const failureMap = lang === "am" ? FAILURES_AM : FAILURES_EN;
+  const failure = dismissed ? undefined : failureMap[failureKey];
   const carried = new URLSearchParams();
   const next = redirectTo ?? params.get("redirect") ?? (useCurrentPath && loc.href ? loc.href : "");
   const ref = referralCode ?? params.get("ref") ?? "";

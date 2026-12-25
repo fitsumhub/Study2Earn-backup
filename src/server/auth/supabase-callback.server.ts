@@ -49,6 +49,7 @@ export async function handleSupabaseCallback(request: Request): Promise<Response
 
   const pendingCookies: PendingCookie[] = [];
   if (oauthError) {
+    console.error("[auth/callback] provider returned error:", oauthError);
     const q = new URLSearchParams({
       google: oauthError === "access_denied" ? "cancelled" : "failed",
     });
@@ -59,6 +60,7 @@ export async function handleSupabaseCallback(request: Request): Promise<Response
 
   const supabase = createSupabaseServerClient(request, pendingCookies);
   if (!supabase) {
+    console.error("[auth/callback] Supabase Auth is not configured.");
     return redirectWithCookies("/login?error=auth_unavailable", pendingCookies, secure);
   }
 
@@ -67,18 +69,29 @@ export async function handleSupabaseCallback(request: Request): Promise<Response
   if (code) {
     const { data, error } = await supabase.auth.exchangeCodeForSession(code);
     if (error || !data.session) {
-      return redirectWithCookies("/login?error=verification_failed", pendingCookies, secure);
+      console.error(
+        "[auth/callback] exchangeCodeForSession failed:",
+        error?.code ?? "unknown",
+        error?.message ?? "no session returned",
+      );
+      return redirectWithCookies("/login?error=exchange_failed", pendingCookies, secure);
     }
     sessionAccessToken = data.session.access_token;
     emailConfirmed = Boolean(data.user?.email_confirmed_at);
   } else if (tokenHash && type) {
     const { data, error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type });
     if (error || !data.session) {
-      return redirectWithCookies("/login?error=verification_failed", pendingCookies, secure);
+      console.error(
+        "[auth/callback] verifyOtp failed:",
+        error?.code ?? "unknown",
+        error?.message ?? "no session returned",
+      );
+      return redirectWithCookies("/login?error=exchange_failed", pendingCookies, secure);
     }
     sessionAccessToken = data.session.access_token;
     emailConfirmed = Boolean(data.user?.email_confirmed_at);
   } else {
+    console.warn("[auth/callback] missing code and token_hash");
     return redirectWithCookies("/login?error=missing_code", pendingCookies, secure);
   }
 
@@ -86,9 +99,15 @@ export async function handleSupabaseCallback(request: Request): Promise<Response
   let claims;
   try {
     claims = await verifySupabaseJwt(sessionAccessToken);
-  } catch {
+  } catch (err) {
+    const e = err as { code?: string; name?: string; message?: string };
+    console.error(
+      "[auth/callback] session JWT verification failed:",
+      e.code ?? e.name ?? "unknown",
+      e.message ?? "",
+    );
     await supabase.auth.signOut();
-    return redirectWithCookies("/login?error=invalid_token", pendingCookies, secure);
+    return redirectWithCookies("/login?error=session_verification_failed", pendingCookies, secure);
   }
 
   const email = typeof claims.email === "string" ? claims.email.trim().toLowerCase() : "";
