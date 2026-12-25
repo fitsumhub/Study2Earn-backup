@@ -259,7 +259,7 @@ export const SETTINGS_PATCH_SCHEMAS = {
 
 export const settingsUpdateSchema = z.object({
   key: z.enum(SETTINGS_KEYS),
-  patch: z.record(z.unknown()),
+  patch: z.record(z.string(), z.unknown()),
 });
 
 export const promotionSaveSchema = z.object({

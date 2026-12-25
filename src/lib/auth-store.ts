@@ -1,4 +1,3 @@
-import { readAdminData, writeAdminData } from "@/lib/admin-store";
 import { defaultSession, type AuthSession, type AuthUser } from "@/lib/auth-data";
 
 /**
@@ -68,28 +67,6 @@ export function saveRegisteredUser(input: AuthUser) {
       updated = [user, ...users];
     }
     localStorage.setItem(REGISTERED_USERS_KEY, JSON.stringify(updated));
-
-    // Also register in admin student store if not present
-    const adminData = readAdminData();
-    if (!adminData.users.some((u) => u.id === user.id)) {
-      writeAdminData({
-        ...adminData,
-        users: [
-          {
-            id: user.id,
-            name: user.name,
-            university: user.university || "Ethiopian Student",
-            program:
-              user.department ||
-              (user.studyTrack === "natural" ? "Natural Science" : "Social Science"),
-            status: "active",
-            joined: "Today",
-            xp: user.xp,
-          },
-          ...adminData.users,
-        ],
-      });
-    }
   } catch {
     // Ignore storage errors
   }
@@ -163,29 +140,7 @@ export function updateUser(patch: Partial<AuthUser>) {
   writeAuth({ loggedIn: true, user: updatedUser });
   saveRegisteredUser(updatedUser);
 
-  // Sync to admin student management store if user has a corresponding row
   if (typeof window !== "undefined") {
-    try {
-      const adminData = readAdminData();
-      let changed = false;
-      const updatedUsers = adminData.users.map((u) => {
-        if (u.id === updatedUser.id) {
-          changed = true;
-          return {
-            ...u,
-            name: updatedUser.name,
-            university: updatedUser.university,
-            program: updatedUser.department || u.program,
-          };
-        }
-        return u;
-      });
-      if (changed) {
-        writeAdminData({ ...adminData, users: updatedUsers });
-      }
-    } catch {
-      // Ignore if admin store is not initialized
-    }
     window.dispatchEvent(new CustomEvent("profile-updated", { detail: updatedUser }));
   }
 }

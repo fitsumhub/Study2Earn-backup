@@ -1,6 +1,7 @@
 import { Eye, EyeOff, Loader2, LogIn, UserPlus } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
 
+import { GoogleButton } from "@/components/auth/google-button";
 import { forgotPasswordFn } from "@/lib/api/auth.functions";
 import { errorMessage, unwrap } from "@/lib/api/client";
 import { Button } from "@/components/ui/button";
@@ -18,7 +19,6 @@ import { useLang } from "@/hooks/use-lang";
 import { usePlatformSession } from "@/hooks/use-platform-session";
 import type { SessionUser } from "@/lib/platform/constants";
 import { LIMITS } from "@/lib/platform/constants";
-import { cn } from "@/lib/utils";
 
 /**
  * One sign-in / create-account dialog for every feature that needs a real account (save, comment,
@@ -45,19 +45,6 @@ function settle(user: SessionUser | null) {
   emit();
   p?.resolve(user);
 }
-
-// Seeded test accounts: a dev server with VITE_ENABLE_DEMO="true" only. A production build folds
-// this to an empty list, so the passwords are not in the bundle.
-const DEV_ACCOUNTS: Array<{ label: string; email: string; password: string }> =
-  import.meta.env.DEV && import.meta.env.VITE_ENABLE_DEMO === "true"
-    ? [
-        { label: "Student", email: "selamawit@aau.edu.et", password: "student123" },
-        { label: "Contributor", email: "contributor@study2earn.et", password: "contributor123" },
-        { label: "Author", email: "author@study2earn.et", password: "author123" },
-        { label: "Editor", email: "editor@study2earn.et", password: "editor123" },
-        { label: "Admin", email: "admin@study2earn.et", password: "admin123" },
-      ]
-    : [];
 
 export function AuthDialogHost() {
   const req = useSyncExternalStore(
@@ -129,18 +116,6 @@ export function AuthDialogHost() {
     }
   };
 
-  const devSignIn = async (a: (typeof DEV_ACCOUNTS)[number]) => {
-    setBusy(true);
-    setError(null);
-    try {
-      settle(await session.signIn(a.email, a.password));
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
   return (
     <Dialog open={!!req} onOpenChange={(o) => !o && settle(null)}>
       <DialogContent className="max-w-md">
@@ -155,6 +130,15 @@ export function AuthDialogHost() {
           <DialogDescription>{req?.reason ?? t("auth.signInReason")}</DialogDescription>
         </DialogHeader>
 
+        {mode !== "forgot" && (
+          <div className="space-y-3 empty:hidden">
+            <GoogleButton
+              label="Continue with Google"
+              useCurrentPath
+              dividerLabel="or continue with email"
+            />
+          </div>
+        )}
         <form onSubmit={submit} className="space-y-3" noValidate>
           {mode === "signup" && (
             <div className="space-y-1.5">
@@ -287,31 +271,6 @@ export function AuthDialogHost() {
             </button>
           )}
         </div>
-
-        {import.meta.env.DEV && (
-          <div
-            className={cn(
-              "rounded-lg border border-dashed border-slate-300 p-2 text-xs dark:border-slate-700",
-            )}
-          >
-            <p className="mb-1.5 font-semibold text-slate-500">
-              Development quick sign-in (seeded accounts, not shown in production)
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              {DEV_ACCOUNTS.map((a) => (
-                <button
-                  key={a.email}
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void devSignIn(a)}
-                  className="rounded-md border border-slate-200 bg-white px-2 py-1 font-medium text-slate-700 hover:bg-sky-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                >
-                  {a.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
       </DialogContent>
     </Dialog>
   );

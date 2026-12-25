@@ -14,6 +14,11 @@ const RETIRED = new Set([
   "You earn XP in two ways: verified reading time (every 30 minutes of PDF reading earns XP) and mock exam performance (up to 200 XP per chapter, with bonus XP for first-time passes). 8 XP = 1 ETB, withdrawable to any major Ethiopian bank.",
   "Share your unique referral link with a classmate. When they register and complete their first exam, you both earn bonus XP. There's no limit on how many friends you can refer.",
   "8 XP is 1 Ethiopian Birr",
+  "Sample reviews",
+  "What studying here can look like",
+  "Illustrations only: these are not real students. Real reviews will replace them.",
+  "Sample",
+  "Active Exit Exam Cohorts Across Ethiopian Universities:",
 ]);
 
 const byId = (builtIn: unknown, item: unknown, index: number): unknown => {

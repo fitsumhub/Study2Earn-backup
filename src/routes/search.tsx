@@ -188,7 +188,11 @@ function HitCard({ hit, words }: { hit: SearchHitDto; words: string[] }) {
         </span>,
       );
   }
-  const cover = hit.type === "article" && typeof m.cover === "string" && m.cover ? m.cover : null;
+  const [coverFailed, setCoverFailed] = useState(false);
+  const cover =
+    !coverFailed && hit.type === "article" && typeof m.cover === "string" && m.cover
+      ? m.cover
+      : null;
 
   return (
     <li>
@@ -199,6 +203,12 @@ function HitCard({ hit, words }: { hit: SearchHitDto; words: string[] }) {
             alt=""
             loading="lazy"
             decoding="async"
+            // A picture that already failed before the page became interactive fires no
+            // error event, so check it when it mounts too.
+            ref={(img) => {
+              if (img?.complete && img.naturalWidth === 0) setCoverFailed(true);
+            }}
+            onError={() => setCoverFailed(true)}
             className="hidden h-20 w-32 shrink-0 rounded-xl object-cover sm:block"
           />
         ) : (

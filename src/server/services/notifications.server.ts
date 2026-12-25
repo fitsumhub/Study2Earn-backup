@@ -1,7 +1,36 @@
 /** In-app notifications: written by the platform, read by the signed-in student. */
-import { roleCan, ROLES, type Permission, type SessionUser } from "../../lib/platform/constants";
+import {
+  ApiError,
+  roleCan,
+  ROLES,
+  type Permission,
+  type SessionUser,
+} from "../../lib/platform/constants";
 import type { NotificationDto, Paged } from "../../lib/platform/types";
+import { requirePerm, type Ctx } from "../auth/ctx.server";
 import { q, q1, run } from "../db/client.server";
+import { audit } from "./audit.server";
+
+/**
+ * A note from staff to one person; it appears in their notifications. Unlike the automatic ones
+ * below it throws on failure, so the sender is never told it arrived when it did not.
+ */
+export async function messageStudent(ctx: Ctx, userId: string, message: string) {
+  const actor = requirePerm(ctx, "users.manage");
+  const target = await q1<{ email: string }>(`select email from users where id = $1`, [userId]);
+  if (!target) throw new ApiError(404, "not_found", "User not found.");
+  await run(
+    `insert into notifications (user_id, kind, title, body) values ($1, 'admin_message', $2, $3)`,
+    [userId, "Message from Study2Earn", message.slice(0, 500)],
+  );
+  await audit(
+    { user: actor, ipHash: ctx.ipHash },
+    "user.messaged",
+    { type: "user", id: userId },
+    target.email,
+  );
+  return { sent: true as const };
+}
 
 export type NotificationInput = {
   kind: string;

@@ -39,7 +39,9 @@ export interface StudyProgressStats {
 
 const CONVERSATIONS_KEY = "study2earn-ai-chat-conversations";
 const SAVED_RESPONSES_KEY = "study2earn-ai-saved-responses";
-const PROGRESS_KEY = "study2earn-ai-study-progress";
+// v2: the first version started every student from invented counts, so those saved numbers
+// are not carried over.
+const PROGRESS_KEY = "study2earn-ai-study-progress-v2";
 
 const DEFAULT_CONVERSATION: Conversation = {
   id: "conv-welcome",
@@ -51,7 +53,7 @@ const DEFAULT_CONVERSATION: Conversation = {
     {
       id: "msg-welcome-1",
       sender: "assistant",
-      text: `### Welcome to your 2026/2030 AI Study Partner! 🎓
+      text: `### Welcome to your AI Study Partner! 🎓
 
 I'm **Studley AI**, calibrated specifically for **Ethiopian university students** (Freshman courses and Exit Exam preparation).
 
@@ -72,13 +74,16 @@ Choose a prompt below or type your question to start!`,
 };
 
 const DEFAULT_PROGRESS: StudyProgressStats = {
-  questionsAnswered: 24,
-  cardsMastered: 18,
-  topicsExplored: 7,
-  studyStreakDays: 3,
-  lastActiveDate: new Date().toISOString().split("T")[0],
-  activeHours: 4.5,
+  questionsAnswered: 0,
+  cardsMastered: 0,
+  topicsExplored: 0,
+  studyStreakDays: 0,
+  lastActiveDate: "",
+  activeHours: 0,
 };
+
+const dayKey = (offsetDays = 0) =>
+  new Date(Date.now() - offsetDays * 86_400_000).toISOString().split("T")[0];
 
 function readJson<T>(key: string, fallback: T): T {
   if (typeof window === "undefined") return fallback;
@@ -200,22 +205,10 @@ export function removeSavedResponse(id: string): void {
 
 // Progress Stats
 export function getStudyProgressStats(): StudyProgressStats {
-  const progress = readJson<StudyProgressStats>(PROGRESS_KEY, DEFAULT_PROGRESS);
-  const today = new Date().toISOString().split("T")[0];
-  if (progress.lastActiveDate !== today) {
-    // Check if streak was maintained
-    const lastDate = new Date(progress.lastActiveDate);
-    const currDate = new Date(today);
-    const diffTime = Math.abs(currDate.getTime() - lastDate.getTime());
-    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-
-    if (diffDays === 1) {
-      progress.studyStreakDays += 1;
-    } else if (diffDays > 1) {
-      progress.studyStreakDays = 1;
-    }
-    progress.lastActiveDate = today;
-    writeJson(PROGRESS_KEY, progress);
+  const progress = { ...readJson<StudyProgressStats>(PROGRESS_KEY, DEFAULT_PROGRESS) };
+  // Looking at the numbers is not studying: a streak lasts only while there is activity.
+  if (progress.lastActiveDate !== dayKey() && progress.lastActiveDate !== dayKey(1)) {
+    progress.studyStreakDays = 0;
   }
   return progress;
 }
@@ -226,7 +219,11 @@ export function incrementStudyStat(
 ): void {
   const current = getStudyProgressStats();
   current[stat] += amount;
-  current.activeHours += Math.round(amount * 0.05 * 10) / 10;
+  if (current.lastActiveDate !== dayKey()) {
+    current.studyStreakDays =
+      current.lastActiveDate === dayKey(1) ? current.studyStreakDays + 1 : 1;
+    current.lastActiveDate = dayKey();
+  }
   writeJson(PROGRESS_KEY, current);
 }
 

@@ -241,6 +241,17 @@ await test("an environment key never follows a saved address", () => {
   assert.equal(groq.baseUrl, "https://api.groq.com/openai/v1");
   delete process.env.GROQ_API_KEY;
 });
+await test("on the server's key a caller may only pick a listed model", () => {
+  const kept = fs.readFileSync(process.env.ADMIN_API_CONFIG_PATH, "utf-8");
+  fs.rmSync(process.env.ADMIN_API_CONFIG_PATH);
+  process.env.GROQ_API_KEY = "env-groq-key-5555";
+  const model = (name) =>
+    resolveAiRoutes({ provider: "groq", model: name }).find((r) => r.provider === "groq").model;
+  assert.equal(model("openai/gpt-oss-20b"), "openai/gpt-oss-20b");
+  assert.equal(model("some-expensive-model"), "llama-3.3-70b-versatile");
+  delete process.env.GROQ_API_KEY;
+  fs.writeFileSync(process.env.ADMIN_API_CONFIG_PATH, kept);
+});
 await test("the saved order decides who is asked first; a caller's own key stands alone", () => {
   admin.saveAiProvider({ id: "groq", apiKey: "test-groq-key-1111" });
   admin.orderAiProviders(["groq", "custom"]);

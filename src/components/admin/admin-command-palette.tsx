@@ -210,11 +210,9 @@ export function AdminCommandPalette({ admin }: { admin: AdminDashboardState }) {
     users,
     exams,
     content,
-    pendingStudents,
     openFlags,
     unsyncedContent,
     pendingWithdrawals,
-    approveAllPendingStudents,
     resolveAllFlags,
     syncAllContent,
     exportFullSystemSnapshot,
@@ -261,17 +259,6 @@ export function AdminCommandPalette({ admin }: { admin: AdminDashboardState }) {
 
         {/* Quick Batch Operations */}
         <CommandGroup heading="⚡ Instant Administrative Actions">
-          {pendingStudents > 0 && (
-            <CommandItem
-              onSelect={() => handleSelect(approveAllPendingStudents)}
-              className="text-amber-600 dark:text-amber-400 font-medium"
-            >
-              <CheckCircle2 className="mr-2 size-4 text-amber-500" />
-              <span>Approve All Pending Students ({pendingStudents})</span>
-              <CommandShortcut>Batch</CommandShortcut>
-            </CommandItem>
-          )}
-
           {unsyncedContent > 0 && (
             <CommandItem
               onSelect={() => handleSelect(syncAllContent)}
@@ -304,12 +291,6 @@ export function AdminCommandPalette({ admin }: { admin: AdminDashboardState }) {
               <CommandShortcut>Payouts</CommandShortcut>
             </CommandItem>
           )}
-
-          <CommandItem onSelect={() => handleSelect(() => openQuickAction("addStudent"))}>
-            <Plus className="mr-2 size-4 text-blue-600" />
-            <span>Add New Student Profile</span>
-            <CommandShortcut>Create</CommandShortcut>
-          </CommandItem>
 
           <CommandItem onSelect={() => handleSelect(() => openQuickAction("publishExam"))}>
             <Plus className="mr-2 size-4 text-violet-600" />

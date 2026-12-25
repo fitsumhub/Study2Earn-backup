@@ -149,7 +149,14 @@ export async function serveSharedFile(request: Request, name: string): Promise<R
     : null;
   if (!file) return new Response("Not found", { status: 404 });
   const wanted = /^bytes=(\d+)-(\d*)$/.exec(request.headers.get("range") ?? "");
-  const object = await getStorage().stream(
+  let storage;
+  try {
+    storage = getStorage();
+  } catch (e) {
+    console.error("[shared] storage isn't set up:", (e as Error).message);
+    return new Response("Files aren't available on this server yet.", { status: 503 });
+  }
+  const object = await storage.stream(
     file.storage_key,
     wanted
       ? { start: Number(wanted[1]), end: wanted[2] ? Number(wanted[2]) : undefined }

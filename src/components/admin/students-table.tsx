@@ -111,7 +111,7 @@ export function StudentsTable({
       else if (sortKey === "name") cmp = a.name.localeCompare(b.name);
       else if (sortKey === "university") cmp = a.university.localeCompare(b.university);
       else if (sortKey === "status") cmp = a.status.localeCompare(b.status);
-      else cmp = a.joined.localeCompare(b.joined);
+      else cmp = (a.joinedAt ?? 0) - (b.joinedAt ?? 0);
       return sortDir === "asc" ? cmp : -cmp;
     });
     return copy;
@@ -267,7 +267,7 @@ export function StudentsTable({
                           {user.name}
                         </p>
                         <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">
-                          {user.id}
+                          {user.email ?? user.id}
                           <span className="xl:hidden"> · {user.joined}</span>
                         </p>
                       </div>

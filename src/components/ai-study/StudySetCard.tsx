@@ -89,6 +89,12 @@ export function formatStudyTimeAgo(iso: string): string {
   return `${diffDays}d ago`;
 }
 
+/** When the student last used a set. A sample they never opened has no such time. */
+export function studyTimeLabel(set: StudySet): string {
+  if (set.isSample && !set.lastStudiedAt) return "Sample set";
+  return formatStudyTimeAgo(set.lastStudiedAt || set.createdAt);
+}
+
 export interface StudySetOptionsMenuProps {
   studySet: StudySet;
   isOpen: boolean;
@@ -515,7 +521,7 @@ export function StudySetCard({
         <div className="flex items-center justify-between pt-2.5 border-t border-slate-100 dark:border-slate-800/80">
           <div className="flex items-center gap-1.5 text-[11px] text-slate-400 font-medium">
             <Clock className="size-3" />
-            <span>{formatStudyTimeAgo(studySet.lastStudiedAt || studySet.createdAt)}</span>
+            <span>{studyTimeLabel(studySet)}</span>
           </div>
 
           <button

@@ -8,11 +8,12 @@ import type { ExamFormData } from "@/components/admin/forms/exam-form";
 import { formToExam } from "@/components/admin/forms/exam-form";
 import type { RewardFormData } from "@/components/admin/forms/reward-form";
 import { formToReward } from "@/components/admin/forms/reward-form";
-import type { StudentFormData } from "@/components/admin/forms/student-form";
-import { formToStudent } from "@/components/admin/forms/student-form";
+import { ADMIN_KEY, useAdminStudents } from "@/hooks/use-admin-records";
 import { useIntegrity } from "@/hooks/use-integrity";
 import { useAdminWithdrawals } from "@/hooks/use-withdrawals";
 import { errorMessage, unwrap } from "@/lib/api/client";
+import { adminMessageStudentFn } from "@/lib/api/admin-stats.functions";
+import { adminUpdateUserFn } from "@/lib/api/auth.functions";
 import { adminAdjustXpFn } from "@/lib/api/money.functions";
 import { newRequestKey } from "@/lib/request-key";
 import { buildDefaultAdminData, readAdminData, writeAdminData } from "@/lib/admin-store";
@@ -128,30 +129,6 @@ function downloadFile(filename: string, content: string, mime: string) {
   URL.revokeObjectURL(url);
 }
 
-const defaultNotifications: AdminNotification[] = [
-  {
-    id: "n1",
-    title: "Pending approval",
-    body: "Hanna Demissie is awaiting account verification",
-    read: false,
-    section: "students",
-  },
-  {
-    id: "n2",
-    title: "Withdrawal requests",
-    body: "2 pending bank withdrawal requests awaiting approval",
-    read: false,
-    section: "withdrawals",
-  },
-  {
-    id: "n3",
-    title: "Moderation flag",
-    body: "Duplicate account report for STU-7712",
-    read: false,
-    section: "moderation",
-  },
-];
-
 export function useAdminDashboard() {
   const queryClient = useQueryClient();
   const { events: integrityEvents, resolveAll: resolveAllIntegrityEvents } = useIntegrity();
@@ -172,9 +149,9 @@ export function useAdminDashboard() {
 
   const [section, setSection] = useState<AdminSection>("overview");
   const [searchQuery, setSearchQuery] = useState("");
-  const [users, setUsers] = useState<AdminUser[]>(defaults.users);
+  const { students: users, loading: usersLoading, error: usersError } = useAdminStudents();
   const [activity, setActivity] = useState<AdminActivity[]>(defaults.activity);
-  const [notifications, setNotifications] = useState<AdminNotification[]>(defaultNotifications);
+  const [readNotices, setReadNotices] = useState<ReadonlySet<string>>(() => new Set());
   const [exams, setExams] = useState<AdminExam[]>(defaults.exams);
   const [rewards, setRewards] = useState<AdminReward[]>(defaults.rewards);
   const [referrals, setReferrals] = useState<AdminReferral[]>(defaults.referrals);
@@ -207,7 +184,6 @@ export function useAdminDashboard() {
 
   useEffect(() => {
     const stored = readAdminData();
-    setUsers(stored.users);
     setActivity(stored.activity);
     setExams(stored.exams);
     setRewards(stored.rewards);
@@ -240,15 +216,9 @@ export function useAdminDashboard() {
 
   useEffect(() => {
     if (!storeReady) return;
-    writeAdminData({ users, exams, rewards, referrals, content, flags, settings, activity });
-  }, [storeReady, users, exams, rewards, referrals, content, flags, settings, activity]);
+    writeAdminData({ exams, rewards, referrals, content, flags, settings, activity });
+  }, [storeReady, exams, rewards, referrals, content, flags, settings, activity]);
 
-  const unreadCount = notifications.filter((n) => !n.read).length;
-
-  const pendingStudents = useMemo(
-    () => users.filter((u) => u.status === "pending").length,
-    [users],
-  );
   const openIntegrityEvents = useMemo(
     () => integrityEvents.filter((e) => e.status === "auto").length,
     [integrityEvents],
@@ -264,7 +234,7 @@ export function useAdminDashboard() {
 
   const navBadges = useMemo(
     () => ({
-      students: pendingStudents,
+      students: 0,
       moderation: openFlags,
       content: unsyncedContent,
       exams: draftExams,
@@ -275,7 +245,6 @@ export function useAdminDashboard() {
       referrals: pendingReferrals,
     }),
     [
-      pendingStudents,
       openFlags,
       unsyncedContent,
       draftExams,
@@ -285,6 +254,23 @@ export function useAdminDashboard() {
       pendingReferrals,
     ],
   );
+
+  const notifications = useMemo(() => {
+    const waiting: Array<[AdminNotification["section"], number, string, string]> = [
+      ["withdrawals", pendingWithdrawals, "Withdrawal requests", "awaiting approval"],
+      ["pastExams", pendingPastExams, "Past papers", "awaiting review"],
+      ["blog", pendingBlogPosts, "Articles", "awaiting review"],
+      ["moderation", openFlags, "Integrity flags", "open"],
+    ];
+    return waiting
+      .filter(([, count]) => count > 0)
+      .map(([section, count, title, state]): AdminNotification => {
+        // The count is part of the id, so a queue that grows is unread again.
+        const id = `${section}-${count}`;
+        return { id, title, body: `${count} ${state}`, read: readNotices.has(id), section };
+      });
+  }, [pendingWithdrawals, pendingPastExams, pendingBlogPosts, openFlags, readNotices]);
+  const unreadCount = notifications.filter((n) => !n.read).length;
 
   const pushActivity = useCallback((entry: Omit<AdminActivity, "id">) => {
     setActivity((prev) => [{ ...entry, id: nextId("act", prev) }, ...prev].slice(0, 20));
@@ -546,15 +532,13 @@ export function useAdminDashboard() {
   }, []);
 
   const markAllNotificationsRead = useCallback(() => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    setReadNotices(new Set(notifications.map((n) => n.id)));
     toast.success("All notifications marked as read");
-  }, []);
+  }, [notifications]);
 
   const openNotification = useCallback(
     (notification: AdminNotification) => {
-      setNotifications((prev) =>
-        prev.map((n) => (n.id === notification.id ? { ...n, read: true } : n)),
-      );
+      setReadNotices((prev) => new Set(prev).add(notification.id));
       if (notification.section) goToSection(notification.section);
       setNotificationsOpen(false);
     },
@@ -634,82 +618,6 @@ export function useAdminDashboard() {
       });
     },
     [users, exams, rewards, withdrawals, pushActivity],
-  );
-
-  const addStudent = useCallback(
-    (data: StudentFormData) => {
-      const user: AdminUser = {
-        ...formToStudent(data),
-        id: nextId("STU", users),
-        status: settings.autoApprove ? "active" : "pending",
-        joined: new Date().toLocaleDateString("en-US", {
-          month: "short",
-          day: "numeric",
-          year: "numeric",
-        }),
-      };
-      setUsers((prev) => [user, ...prev]);
-      setActiveDialog(null);
-      pushActivity({
-        time: "Just now",
-        action: "Student added",
-        detail: `${data.name} — ${data.university}`,
-        type: "user",
-      });
-      toast.success(
-        settings.autoApprove
-          ? `${data.name} added and approved automatically`
-          : `${data.name} added — pending approval`,
-      );
-    },
-    [users, settings.autoApprove, pushActivity],
-  );
-
-  const updateStudent = useCallback(
-    (id: string, data: StudentFormData) => {
-      setUsers((prev) =>
-        prev.map((u) => (u.id === id ? { ...u, ...formToStudent(data, id), joined: u.joined } : u)),
-      );
-      pushActivity({
-        time: "Just now",
-        action: "Student updated",
-        detail: `${data.name} (${id})`,
-        type: "user",
-      });
-      toast.success(`${data.name} updated`);
-    },
-    [pushActivity],
-  );
-
-  const deleteStudent = useCallback(
-    (id: string) => {
-      const user = users.find((u) => u.id === id);
-      setUsers((prev) => prev.filter((u) => u.id !== id));
-      if (user) {
-        pushActivity({
-          time: "Just now",
-          action: "Student removed",
-          detail: `${user.name} (${id})`,
-          type: "user",
-        });
-        toast.success(`${user.name} removed`);
-      }
-    },
-    [users, pushActivity],
-  );
-
-  const bulkDeleteStudents = useCallback(
-    (ids: string[]) => {
-      setUsers((prev) => prev.filter((u) => !ids.includes(u.id)));
-      pushActivity({
-        time: "Just now",
-        action: "Bulk student removal",
-        detail: `${ids.length} students removed`,
-        type: "user",
-      });
-      toast.success(`${ids.length} students removed`);
-    },
-    [pushActivity],
   );
 
   const publishExam = useCallback(
@@ -1148,55 +1056,56 @@ export function useAdminDashboard() {
     [rewards, pushActivity],
   );
 
+  const changeStatus = useCallback(
+    async (userIds: string[], status: "active" | "suspended") => {
+      const results = await Promise.allSettled(
+        userIds.map((userId) => unwrap(adminUpdateUserFn({ data: { userId, status } }))),
+      );
+      await queryClient.invalidateQueries({ queryKey: ADMIN_KEY });
+      const failed = results.filter((r) => r.status === "rejected");
+      const done = userIds.length - failed.length;
+      const label = status === "suspended" ? "suspended" : "reactivated";
+      if (done > 0) toast.success(`${done} account${done === 1 ? "" : "s"} ${label}`);
+      if (failed.length > 0) {
+        toast.error(`${failed.length} account${failed.length === 1 ? "" : "s"} not ${label}`, {
+          description: errorMessage((failed[0] as PromiseRejectedResult).reason),
+        });
+      }
+    },
+    [queryClient],
+  );
+
   const updateUserStatus = useCallback(
     (userId: string, status: AdminUser["status"]) => {
-      setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, status } : u)));
-      const user = users.find((u) => u.id === userId);
-      if (!user) return;
-      const label =
-        status === "active" ? "approved" : status === "suspended" ? "suspended" : "updated";
-      pushActivity({
-        time: "Just now",
-        action: `Account ${label}`,
-        detail: `${user.name} (${userId})`,
-        type: status === "suspended" ? "moderation" : "user",
-      });
-      toast.success(`${user.name} ${label}`);
+      if (status !== "pending") void changeStatus([userId], status);
     },
-    [users, pushActivity],
+    [changeStatus],
   );
 
   const bulkUpdateUserStatus = useCallback(
     (userIds: string[], status: AdminUser["status"]) => {
-      setUsers((prev) => prev.map((u) => (userIds.includes(u.id) ? { ...u, status } : u)));
-
-      const label =
-        status === "active" ? "approved" : status === "suspended" ? "suspended" : "updated";
-      pushActivity({
-        time: "Just now",
-        action: `Bulk account ${label}`,
-        detail: `${userIds.length} accounts ${label}`,
-        type: status === "suspended" ? "moderation" : "user",
-      });
-      toast.success(`${userIds.length} accounts ${label}`);
+      if (status === "pending") return;
+      // Leave out accounts already in that state, so the count reported is the count changed.
+      const ids = userIds.filter((id) => users.find((u) => u.id === id)?.status !== status);
+      if (ids.length > 0) void changeStatus(ids, status);
     },
-    [pushActivity],
+    [users, changeStatus],
   );
 
   const sendMessage = useCallback(
-    (userId: string, message: string) => {
-      const user = users.find((u) => u.id === userId);
-      if (!user) return;
+    async (userId: string, message: string) => {
+      const name = users.find((u) => u.id === userId)?.name ?? "the student";
       setMessageUser(null);
-      pushActivity({
-        time: "Just now",
-        action: "Message sent",
-        detail: `To ${user.name}: ${message.slice(0, 40)}${message.length > 40 ? "…" : ""}`,
-        type: "user",
-      });
-      toast.success(`Message sent to ${user.name}`);
+      try {
+        await unwrap(adminMessageStudentFn({ data: { userId, message } }));
+      } catch (e) {
+        toast.error(`Message not sent to ${name}`, { description: errorMessage(e) });
+        return;
+      }
+      await queryClient.invalidateQueries({ queryKey: ADMIN_KEY });
+      toast.success(`Message sent to ${name}`);
     },
-    [users, pushActivity],
+    [users, queryClient],
   );
 
   // XP is the server's ledger: the change is made there, or not at all.
@@ -1389,24 +1298,6 @@ export function useAdminDashboard() {
     [flags, pushActivity],
   );
 
-  const approveAllPendingStudents = useCallback(() => {
-    const pending = users.filter((u) => u.status === "pending");
-    if (pending.length === 0) {
-      toast.info("No pending students to approve");
-      return;
-    }
-    setUsers((prev) =>
-      prev.map((u) => (u.status === "pending" ? { ...u, status: "active" as const } : u)),
-    );
-    pushActivity({
-      time: "Just now",
-      action: "Bulk account approval",
-      detail: `Approved ${pending.length} pending student accounts`,
-      type: "user",
-    });
-    toast.success(`Approved ${pending.length} student account${pending.length !== 1 ? "s" : ""}`);
-  }, [users, pushActivity]);
-
   const resolveAllFlags = useCallback(() => {
     const open = flags.filter((f) => f.status === "open");
     if (open.length === 0 && openIntegrityEvents === 0) {
@@ -1479,7 +1370,6 @@ export function useAdminDashboard() {
       exportedAt: new Date().toISOString(),
       platform: "Study2Earn Admin Suite",
       data: {
-        users,
         exams,
         rewards,
         referrals,
@@ -1501,7 +1391,7 @@ export function useAdminDashboard() {
       type: "content",
     });
     toast.success("Full system backup exported as JSON");
-  }, [users, exams, rewards, referrals, content, flags, settings, activity, pushActivity]);
+  }, [exams, rewards, referrals, content, flags, settings, activity, pushActivity]);
 
   const importFullSystemSnapshot = useCallback(
     (jsonString: string) => {
@@ -1512,7 +1402,6 @@ export function useAdminDashboard() {
           toast.error("Invalid backup file format");
           return false;
         }
-        if (Array.isArray(data.users)) setUsers(data.users);
         if (Array.isArray(data.exams)) setExams(data.exams);
         if (Array.isArray(data.rewards)) setRewards(data.rewards);
         if (Array.isArray(data.referrals)) setReferrals(data.referrals);
@@ -1558,7 +1447,6 @@ export function useAdminDashboard() {
         return;
       }
       setActiveDialog(action);
-      if (action === "addStudent") goToSection("students");
       if (action === "uploadContent") goToSection("content");
       if (action === "createReward") goToSection("rewards");
     },
@@ -1571,11 +1459,12 @@ export function useAdminDashboard() {
     searchQuery,
     setSearchQuery,
     users,
+    usersLoading,
+    usersError,
     filteredUsers,
     activity,
     notifications,
     unreadCount,
-    pendingStudents,
     openFlags,
     unsyncedContent,
     draftExams,
@@ -1617,10 +1506,6 @@ export function useAdminDashboard() {
     markAllNotificationsRead,
     openNotification,
     exportReport,
-    addStudent,
-    updateStudent,
-    deleteStudent,
-    bulkDeleteStudents,
     publishExam,
     updateExam,
     deleteExam,
@@ -1652,7 +1537,6 @@ export function useAdminDashboard() {
     saveSettings,
     commandPaletteOpen,
     setCommandPaletteOpen,
-    approveAllPendingStudents,
     approveAllPendingReferrals,
     resolveAllFlags,
     syncAllContent,

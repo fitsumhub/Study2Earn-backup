@@ -255,35 +255,26 @@ const suites: TestSuite[] = [
   },
   {
     id: "automation",
-    label: "Admin Automation Rules",
-    description:
-      "Checks that approval and referral automation settings are present and produce safe, predictable decisions.",
+    label: "Payout Rules",
+    description: "Checks that the payout settings the server enforces are present and well formed.",
     icon: ShieldCheck,
     color: "bg-indigo-50 text-indigo-700 border-indigo-200",
     run: async (log) => {
       await wait(200);
       const settings = readAdminData().settings;
       assert(
-        typeof settings.autoApprove === "boolean",
-        `Auto approve is ${settings.autoApprove ? "enabled" : "disabled"}`,
+        typeof settings.withdrawalsEnabled === "boolean",
+        `Bank withdrawals are ${settings.withdrawalsEnabled ? "on" : "off"}`,
         log,
       );
       assert(
-        typeof settings.autoApproveReferrals === "boolean",
-        `Referral auto approval is ${settings.autoApproveReferrals ? "enabled" : "disabled"}`,
+        typeof settings.usdtWithdrawalsEnabled === "boolean",
+        `USDT withdrawals are ${settings.usdtWithdrawalsEnabled ? "on" : "off"}`,
         log,
       );
-      const statusForNewStudent = settings.autoApprove ? "active" : "pending";
       assert(
-        statusForNewStudent === "active" || statusForNewStudent === "pending",
-        `New student workflow resolves to: ${statusForNewStudent}`,
-        log,
-      );
-      await wait(100);
-      assert(
-        Number.isFinite(Number.parseInt(settings.maxDailyExams, 10)) &&
-          Number.parseInt(settings.maxDailyExams, 10) > 0,
-        `Daily exam limit is valid: ${settings.maxDailyExams}`,
+        Array.isArray(settings.enabledBanks),
+        `${settings.enabledBanks?.length ?? 0} banks accept payouts`,
         log,
       );
       return true;

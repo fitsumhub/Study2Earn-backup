@@ -153,7 +153,7 @@ export function buildExamFromChapter(
     etbReward: course.durationMinutes >= 30 ? 50 : 25,
     badge: index === 0 ? "Featured" : undefined,
     questionBank: bank,
-    attempts: Math.floor(Math.random() * 80) + 5,
+    attempts: 0,
   };
 }
 

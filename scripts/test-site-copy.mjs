@@ -74,12 +74,22 @@ await check("a saved copy of old built-in wording is brought up to date", () => 
   saved.howItWorks.steps[0].title = "Study Verified MoE Books";
   saved.howItWorks.steps[2].description = OLD_PAYOUT_STEP;
   saved.faqs[1].a = OLD_FAQ;
-  saved.testimonials.items[0].quote = OLD_REVIEW;
+  saved.testimonials.items = [
+    {
+      id: "rev-1",
+      quote: OLD_REVIEW,
+      author: "Kidus Yohannes",
+      university: "Addis Ababa University",
+      department: "Pre-Engineering / Freshman",
+      rating: 5,
+    },
+  ];
   const now = normalizeSiteContent(saved);
   eq(now.howItWorks.steps[0].title, DEFAULT_SITE_CONTENT.howItWorks.steps[0].title);
   eq(now.howItWorks.steps[2].description, DEFAULT_SITE_CONTENT.howItWorks.steps[2].description);
   eq(now.faqs[1].a, DEFAULT_SITE_CONTENT.faqs[1].a);
-  eq(now.testimonials.items[0].quote, DEFAULT_SITE_CONTENT.testimonials.items[0].quote);
+  // the made-up reviews that once shipped are removed, not reworded
+  eq(now.testimonials.items.length, 0);
 });
 
 await check("an admin's own wording is left alone", () => {

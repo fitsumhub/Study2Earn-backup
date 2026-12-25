@@ -60,12 +60,10 @@ function BackToTopButton() {
 export function LandingPage({
   logo,
   registerSearch,
-  onDemoLogin,
   legalNote,
 }: {
   logo: ReactNode;
   registerSearch: RegisterSearch;
-  onDemoLogin?: () => void;
   legalNote?: ReactNode;
 }) {
   return (
@@ -93,7 +91,7 @@ export function LandingPage({
         <LandingMoreTools />
         <LandingDevices />
         <LandingFaq />
-        <LandingFinalCta registerSearch={registerSearch} onDemoLogin={onDemoLogin} />
+        <LandingFinalCta registerSearch={registerSearch} />
         <LandingFooter logo={logo} legalNote={legalNote} />
       </div>
       <BackToTopButton />

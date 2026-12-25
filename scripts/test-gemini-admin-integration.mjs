@@ -11,6 +11,9 @@
  * 6. AI Tutor / Copilot Chat parameter resolution and prompt building
  */
 
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join as joinPath } from "node:path";
 import { strict as assert } from "node:assert";
 import fs from "node:fs";
 
@@ -56,6 +59,11 @@ import {
   recordWrittenTestEvaluation,
   recordFillBlankAttempt,
 } from "../src/lib/study-set-store.ts";
+
+// Never read, overwrite or delete the developer's saved AI settings.
+const scratchDir = mkdtempSync(joinPath(tmpdir(), "s2e-ai-test-"));
+process.env.ADMIN_API_CONFIG_PATH = joinPath(scratchDir, "config.json");
+process.env.AI_USAGE_LOG_PATH = joinPath(scratchDir, "usage.json");
 
 let passed = 0;
 let total = 0;
@@ -134,9 +142,7 @@ it("Saves and activates Google Gemini with custom API key in admin config", () =
   assert.equal(active.apiKey, testKey);
 
   // Clean up test file so state remains clean
-  if (fs.existsSync(".admin-api-config.json")) {
-    fs.unlinkSync(".admin-api-config.json");
-  }
+  fs.rmSync(process.env.ADMIN_API_CONFIG_PATH, { force: true });
 });
 
 // [SUITE 2] User Experience on /ai-study (Study Sets, Flashcards, Quizzes)

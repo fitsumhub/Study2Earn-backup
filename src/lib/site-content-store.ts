@@ -106,18 +106,18 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
   },
   cohorts: {
     enabled: true,
-    title: "Active Exit Exam Cohorts Across Ethiopian Universities:",
+    title: "For students at Ethiopian universities:",
     items: [
-      { id: "coh-1", name: "Addis Ababa University", short: "AAU", students: "3.4k" },
-      { id: "coh-2", name: "Adama Science & Technology", short: "ASTU", students: "2.8k" },
-      { id: "coh-3", name: "Addis Ababa Science & Tech", short: "AASTU", students: "2.1k" },
-      { id: "coh-4", name: "Bahir Dar University", short: "BDU", students: "2.2k" },
-      { id: "coh-5", name: "Jimma University", short: "JU", students: "1.9k" },
-      { id: "coh-6", name: "Mekelle University", short: "MU", students: "1.7k" },
-      { id: "coh-7", name: "Hawassa University", short: "HU", students: "1.6k" },
-      { id: "coh-8", name: "University of Gondar", short: "UoG", students: "1.5k" },
-      { id: "coh-9", name: "Haramaya University", short: "Haramaya", students: "1.4k" },
-      { id: "coh-10", name: "Arba Minch University", short: "AMU", students: "1.2k" },
+      { id: "coh-1", name: "Addis Ababa University", short: "AAU", students: "" },
+      { id: "coh-2", name: "Adama Science & Technology", short: "ASTU", students: "" },
+      { id: "coh-3", name: "Addis Ababa Science & Tech", short: "AASTU", students: "" },
+      { id: "coh-4", name: "Bahir Dar University", short: "BDU", students: "" },
+      { id: "coh-5", name: "Jimma University", short: "JU", students: "" },
+      { id: "coh-6", name: "Mekelle University", short: "MU", students: "" },
+      { id: "coh-7", name: "Hawassa University", short: "HU", students: "" },
+      { id: "coh-8", name: "University of Gondar", short: "UoG", students: "" },
+      { id: "coh-9", name: "Haramaya University", short: "Haramaya", students: "" },
+      { id: "coh-10", name: "Arba Minch University", short: "AMU", students: "" },
     ],
   },
   payoutStat: {
@@ -158,40 +158,13 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
       "XP Rewards on Pass",
     ],
   },
+  // Empty until an admin adds reviews students have agreed to share; the section stays hidden.
   testimonials: {
-    badge: "Sample reviews",
-    title: "What studying here can look like",
-    subtitle: "Illustrations only: these are not real students. Real reviews will replace them.",
-    cardBadge: "Sample",
-    items: [
-      {
-        id: "rev-1",
-        quote:
-          "The timed chapter mock exams showed me which topics I still needed to revise. Practising here built my confidence.",
-        author: "Kidus Yohannes",
-        university: "Addis Ababa University",
-        department: "Pre-Engineering / Freshman",
-        rating: 5,
-      },
-      {
-        id: "rev-2",
-        quote:
-          "Earning XP while I read keeps me coming back. My study group uses Study2Earn for Calculus and Physics revision.",
-        author: "Bethlehem Haile",
-        university: "Adama Science and Technology University",
-        department: "Software Engineering",
-        rating: 5,
-      },
-      {
-        id: "rev-3",
-        quote:
-          "I upload my lecture summaries and get flashcards and practice questions. It makes revising much easier.",
-        author: "Abinet Tadesse",
-        university: "Hawassa University",
-        department: "Medicine & Health Sciences",
-        rating: 5,
-      },
-    ],
+    badge: "Student reviews",
+    title: "What students say",
+    subtitle: "",
+    cardBadge: "",
+    items: [],
   },
   faqSection: {
     title: "Frequently Asked Questions",
@@ -282,6 +255,27 @@ function currentYearHero(hero: SiteContent["hero"]): SiteContent["hero"] {
     : hero;
 }
 
+/** The made-up reviews that once shipped as built-in copy; a saved section may still hold them. */
+const SAMPLE_REVIEWERS: Record<string, string> = {
+  "rev-1": "Kidus Yohannes",
+  "rev-2": "Bethlehem Haile",
+  "rev-3": "Abinet Tadesse",
+};
+
+/** Enrolment figures that once shipped with the built-in university list; none were measured. */
+const SAMPLE_COHORT_COUNTS: Record<string, string> = {
+  "coh-1": "3.4k",
+  "coh-2": "2.8k",
+  "coh-3": "2.1k",
+  "coh-4": "2.2k",
+  "coh-5": "1.9k",
+  "coh-6": "1.7k",
+  "coh-7": "1.6k",
+  "coh-8": "1.5k",
+  "coh-9": "1.4k",
+  "coh-10": "1.2k",
+};
+
 export function normalizeSiteContent(raw: Partial<SiteContent> | null | undefined): SiteContent {
   if (!raw) return DEFAULT_SITE_CONTENT;
   const rawHighlights = raw.exitExam?.highlights;
@@ -305,7 +299,9 @@ export function normalizeSiteContent(raw: Partial<SiteContent> | null | undefine
       title: raw.cohorts?.title ?? DEFAULT_SITE_CONTENT.cohorts.title,
       items:
         Array.isArray(raw.cohorts?.items) && raw.cohorts.items.every(isCohortEntry)
-          ? raw.cohorts.items
+          ? raw.cohorts.items.map((c) =>
+              SAMPLE_COHORT_COUNTS[c.id] === c.students ? { ...c, students: "" } : c,
+            )
           : DEFAULT_SITE_CONTENT.cohorts.items,
     },
     payoutStat: { ...DEFAULT_SITE_CONTENT.payoutStat, ...raw.payoutStat },
@@ -331,10 +327,12 @@ export function normalizeSiteContent(raw: Partial<SiteContent> | null | undefine
       cardBadge: raw.testimonials?.cardBadge ?? DEFAULT_SITE_CONTENT.testimonials.cardBadge,
       items:
         Array.isArray(raw.testimonials?.items) && raw.testimonials.items.every(isTestimonialEntry)
-          ? raw.testimonials.items.map((item) => ({
-              ...item,
-              rating: Math.min(5, Math.max(1, Math.round(Number(item.rating) || 5))),
-            }))
+          ? raw.testimonials.items
+              .filter((item) => SAMPLE_REVIEWERS[item.id] !== item.author)
+              .map((item) => ({
+                ...item,
+                rating: Math.min(5, Math.max(1, Math.round(Number(item.rating) || 5))),
+              }))
           : DEFAULT_SITE_CONTENT.testimonials.items,
     },
     faqSection: { ...DEFAULT_SITE_CONTENT.faqSection, ...raw.faqSection },

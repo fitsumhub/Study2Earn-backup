@@ -10,6 +10,9 @@
  * 7. LLM JSON Resilience & Error Recovery
  */
 
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join as joinPath } from "node:path";
 import { strict as assert } from "node:assert";
 import fs from "node:fs";
 import path from "node:path";
@@ -61,6 +64,11 @@ import {
   recordFillBlankAttempt,
   deleteStudySet,
 } from "../src/lib/study-set-store.ts";
+
+// Never read, overwrite or delete the developer's saved AI settings.
+const scratchDir = mkdtempSync(joinPath(tmpdir(), "s2e-ai-test-"));
+process.env.ADMIN_API_CONFIG_PATH = joinPath(scratchDir, "config.json");
+process.env.AI_USAGE_LOG_PATH = joinPath(scratchDir, "usage.json");
 
 let totalTests = 0;
 let passedTests = 0;
@@ -306,9 +314,7 @@ runTest("Persists Gemini API settings to disk and resolves correctly", () => {
   assert.equal(active.apiKey, testKey);
 
   // Clean up test file so state remains pristine
-  if (fs.existsSync(".admin-api-config.json")) {
-    fs.unlinkSync(".admin-api-config.json");
-  }
+  fs.rmSync(process.env.ADMIN_API_CONFIG_PATH, { force: true });
 });
 
 // -------------------------------------------------------------

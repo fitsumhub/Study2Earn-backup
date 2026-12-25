@@ -12,10 +12,6 @@ import { glassClass, primaryButtonClass, secondaryButtonClass } from "./landing-
 
 const { finalCta } = landingContent;
 
-// The demo button and its wording exist only on a dev server with VITE_ENABLE_DEMO="true".
-// A production build folds this to false and drops both.
-const DEMO_BUILD = import.meta.env.DEV && import.meta.env.VITE_ENABLE_DEMO === "true";
-
 /** The language not on screen: Amharic under English, or English under Amharic. */
 function useOtherLanguage() {
   const { isAmharic } = useLang();
@@ -26,14 +22,7 @@ function useOtherLanguage() {
 }
 
 /** Closing call to action, in English and Amharic, over a pointer-lit perspective floor grid. */
-export function LandingFinalCta({
-  registerSearch,
-  onDemoLogin,
-}: {
-  registerSearch: RegisterSearch;
-  /** Only passed by a development build with the demo flag on. */
-  onDemoLogin?: () => void;
-}) {
+export function LandingFinalCta({ registerSearch }: { registerSearch: RegisterSearch }) {
   const t = useLandingText();
   const other = useOtherLanguage();
   const cardRef = useRef<HTMLDivElement>(null);
@@ -124,21 +113,7 @@ export function LandingFinalCta({
                   </span>
                 ) : null}
               </Link>
-              {DEMO_BUILD && onDemoLogin ? (
-                <button
-                  type="button"
-                  onClick={onDemoLogin}
-                  className={cn(secondaryButtonClass, "h-12 w-full px-6 text-sm sm:w-auto")}
-                >
-                  Try the demo workspace
-                </button>
-              ) : null}
             </div>
-            {DEMO_BUILD && onDemoLogin ? (
-              <p className="mt-3 text-xs text-muted-foreground">
-                The demo workspace uses sample data. No account needed.
-              </p>
-            ) : null}
           </div>
         </div>
       </Reveal>

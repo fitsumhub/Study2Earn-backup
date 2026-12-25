@@ -98,6 +98,12 @@ export function providerOrder(
 export const isDisabled = (config: AdminApiConfig, saved: boolean, id: AiProviderId) =>
   saved && config.version >= 2 && config.providers[id].enabled === false;
 
+/** A caller may pick among the provider's listed models, not choose what our key is billed for. */
+function listedModel(meta: { models: string[] }, model: string | undefined): string | undefined {
+  const name = model?.trim();
+  return name && meta.models.includes(name) ? name : undefined;
+}
+
 /** The server's own route for one provider, or null when it has no key, address or is switched off. */
 export function serverRoute(
   id: AiProviderId,
@@ -121,7 +127,7 @@ export function serverRoute(
   const model =
     (saved && cfg.model?.trim()) ||
     (id === "custom" && process.env.CUSTOM_AI_MODEL?.trim()) ||
-    (!saved && opts.caller?.provider === id && opts.caller.model?.trim()) ||
+    (!saved && opts.caller?.provider === id && listedModel(meta, opts.caller.model)) ||
     meta.defaultModel;
   return {
     provider: id,

@@ -225,7 +225,7 @@ export function StudySetOverviewTab({
     {
       id: "notes",
       title: "Summarize Notes",
-      badge: `${studySet.notes?.keyConcepts?.length || 4} Units`,
+      badge: `${studySet.notes?.keyConcepts?.length ?? 0} Units`,
       status: "Manuscript View",
       desc: "Comprehensive syllabus synthesis, formulas, diagrams, and examiner traps.",
       icon: FileText,
@@ -242,7 +242,7 @@ export function StudySetOverviewTab({
     {
       id: "summary",
       title: "Cheat Sheet",
-      badge: `${studySet.notes?.formulasAndRules?.length || 3} Formulas`,
+      badge: `${studySet.notes?.formulasAndRules?.length ?? 0} Formulas`,
       status: "High-Yield Handout",
       desc: "Executive technical reference card with formulas, laws, and check criteria.",
       icon: Zap,

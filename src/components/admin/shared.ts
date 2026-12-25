@@ -38,7 +38,6 @@ export const activityIcons = {
 };
 
 export const quickActions = [
-  { key: "addStudent" as const, label: "Add student", icon: UserPlus },
   { key: "publishExam" as const, label: "Publish exam", icon: ClipboardList },
   { key: "uploadContent" as const, label: "Upload content", icon: BookOpen },
   { key: "createReward" as const, label: "Create reward", icon: Gift },

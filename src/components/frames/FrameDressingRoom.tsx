@@ -275,9 +275,9 @@ export function FrameDressingRoom({
                 </div>
                 <div className="text-right">
                   <p className="font-mono text-sm font-black text-amber-400">
-                    {(userXp || 25400).toLocaleString()} XP
+                    {userXp.toLocaleString()} XP
                   </p>
-                  <p className="text-[10px] text-slate-400 font-semibold">National Valedictorian</p>
+                  <p className="text-[10px] text-slate-400 font-semibold">Preview</p>
                 </div>
               </div>
             </div>
@@ -297,7 +297,7 @@ export function FrameDressingRoom({
                 </div>
                 <div className="flex items-center gap-3">
                   <div className="rounded-full border border-amber-400/30 bg-amber-500/10 px-2.5 py-1 text-xs font-bold text-amber-400">
-                    {(userXp || 1420).toLocaleString()} XP
+                    {userXp.toLocaleString()} XP
                   </div>
                   <ProfileFrameAvatar
                     initials={initials}

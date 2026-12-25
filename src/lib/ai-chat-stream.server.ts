@@ -75,6 +75,8 @@ export interface ChatStreamParams {
    * back it up.
    */
   pinned?: boolean;
+  /** Set by the server while an administrator has AI paused: its own providers are not used. */
+  noServerRoutes?: boolean;
 }
 
 export type ChatStreamEvent =
@@ -201,9 +203,12 @@ export async function* streamChatCompletion(
     .join("\n\n");
   const messages = prepareChatMessages(params.messages);
 
+  const paused = Boolean(params.noServerRoutes) && !params.apiKey?.trim();
   const routes = params.pinned
     ? [pinnedRoute(params)].filter((r): r is AiRoute => Boolean(r))
-    : resolveAiRoutes(params);
+    : paused
+      ? []
+      : resolveAiRoutes(params);
 
   let lastFailure: AiFailure | undefined;
   /** The longest reply that ended early, kept in case no attempt manages to finish. */
@@ -351,7 +356,9 @@ export async function* streamChatCompletion(
     ? lastFailure.message
     : routes.length
       ? "every AI provider is busy or paused right now"
-      : "no AI provider is set up";
+      : paused
+        ? "AI is paused by the administrator"
+        : "no AI provider is set up";
   const content = generateSmartCurriculumResponse(lastUser, course, tool, language);
   yield {
     type: "start",
@@ -421,7 +428,10 @@ const jsonError = (message: string, status: number) =>
     headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
   });
 
-export async function handleChatStreamRequest(request: Request): Promise<Response> {
+export async function handleChatStreamRequest(
+  request: Request,
+  server: Pick<ChatStreamParams, "noServerRoutes"> = {},
+): Promise<Response> {
   // Measured, not read from content-length: the route rewrites the body and drops that header.
   // The largest request the schema allows is about 330,000 characters.
   const body = await request.text();
@@ -451,7 +461,8 @@ export async function handleChatStreamRequest(request: Request): Promise<Respons
       // Headers and a first line leave at once, so the browser (and any proxy) starts the stream.
       send({ type: "open" });
       try {
-        for await (const ev of streamChatCompletion(parsed.data, abort.signal)) send(ev);
+        for await (const ev of streamChatCompletion({ ...parsed.data, ...server }, abort.signal))
+          send(ev);
       } catch (err) {
         send({
           type: "error",

@@ -1,7 +1,6 @@
 import { ContentForm, type ContentFormData } from "@/components/admin/forms/content-form";
 import { ExamForm, type ExamFormData } from "@/components/admin/forms/exam-form";
 import { RewardForm, type RewardFormData } from "@/components/admin/forms/reward-form";
-import { StudentForm, type StudentFormData } from "@/components/admin/forms/student-form";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -30,10 +29,6 @@ import { useState } from "react";
 import { cn } from "@/lib/utils";
 
 const createMeta: Record<QuickAction, { title: string; description: string }> = {
-  addStudent: {
-    title: "Add student",
-    description: "Register a new student account (pending approval).",
-  },
   publishExam: { title: "Publish exam", description: "Create and publish a new mock exam." },
   uploadContent: {
     title: "Upload content",
@@ -54,14 +49,12 @@ export function AdminDialogs({ admin }: { admin: AdminDashboardState }) {
     setSuspendUser,
     adjustPointsUser,
     setAdjustPointsUser,
-    addStudent,
     publishExam,
     uploadContent,
     createReward,
     updateUserStatus,
     sendMessage,
     adjustUserXp,
-    openEdit,
   } = admin;
 
   return (
@@ -69,19 +62,11 @@ export function AdminDialogs({ admin }: { admin: AdminDashboardState }) {
       <CreateDialog
         action={activeDialog}
         onClose={() => setActiveDialog(null)}
-        onAddStudent={addStudent}
         onPublishExam={publishExam}
         onUploadContent={uploadContent}
         onCreateReward={createReward}
       />
-      <ProfileDialog
-        user={profileUser}
-        onClose={() => setProfileUser(null)}
-        onEdit={(user) => {
-          setProfileUser(null);
-          openEdit({ type: "student", item: user });
-        }}
-      />
+      <ProfileDialog user={profileUser} onClose={() => setProfileUser(null)} />
       <MessageDialog user={messageUser} onClose={() => setMessageUser(null)} onSend={sendMessage} />
       <AdjustPointsDialog
         user={adjustPointsUser}
@@ -103,14 +88,12 @@ export function AdminDialogs({ admin }: { admin: AdminDashboardState }) {
 function CreateDialog({
   action,
   onClose,
-  onAddStudent,
   onPublishExam,
   onUploadContent,
   onCreateReward,
 }: {
   action: QuickAction | null;
   onClose: () => void;
-  onAddStudent: (d: StudentFormData) => void;
   onPublishExam: (d: ExamFormData) => void;
   onUploadContent: (d: ContentFormData) => void;
   onCreateReward: (d: RewardFormData) => void;
@@ -129,16 +112,6 @@ function CreateDialog({
           <DialogTitle>{meta.title}</DialogTitle>
           <DialogDescription>{meta.description}</DialogDescription>
         </DialogHeader>
-        {action === "addStudent" && (
-          <StudentForm
-            submitLabel="Add student"
-            onCancel={onClose}
-            onSubmit={(data) => {
-              onAddStudent(data);
-              onClose();
-            }}
-          />
-        )}
         {action === "publishExam" && (
           <ExamForm
             submitLabel="Publish exam"
@@ -174,22 +147,14 @@ function CreateDialog({
   );
 }
 
-function ProfileDialog({
-  user,
-  onClose,
-  onEdit,
-}: {
-  user: AdminUser | null;
-  onClose: () => void;
-  onEdit: (user: AdminUser) => void;
-}) {
+function ProfileDialog({ user, onClose }: { user: AdminUser | null; onClose: () => void }) {
   if (!user) return null;
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{user.name}</DialogTitle>
-          <DialogDescription>{user.id}</DialogDescription>
+          <DialogDescription>{user.email ?? user.id}</DialogDescription>
         </DialogHeader>
         <dl className="grid gap-3 text-sm">
           <Row label="University" value={user.university} />
@@ -202,7 +167,6 @@ function ProfileDialog({
           <Button variant="outline" onClick={onClose}>
             Close
           </Button>
-          <Button onClick={() => onEdit(user)}>Edit student</Button>
         </div>
       </DialogContent>
     </Dialog>
@@ -243,7 +207,7 @@ function MessageDialog({
           <DialogHeader>
             <DialogTitle>Send message</DialogTitle>
             <DialogDescription>
-              To {user.name} ({user.id})
+              To {user.name} ({user.email ?? user.id}). It appears in their notifications.
             </DialogDescription>
           </DialogHeader>
           <div className="py-4">
@@ -257,6 +221,7 @@ function MessageDialog({
               onChange={(e) => setMessage(e.target.value)}
               rows={4}
               required
+              maxLength={500}
             />
           </div>
           <div className="flex justify-end gap-2">
@@ -318,7 +283,7 @@ function AdjustPointsDialog({
           <DialogHeader>
             <DialogTitle>Adjust points</DialogTitle>
             <DialogDescription>
-              {user.name} ({user.id}) — current balance {user.xp.toLocaleString()} XP
+              {user.name} ({user.email ?? user.id}) — current balance {user.xp.toLocaleString()} XP
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">
@@ -407,7 +372,7 @@ function SuspendDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Suspend account?</AlertDialogTitle>
           <AlertDialogDescription>
-            {user.name} ({user.id}) will lose access until reactivated by an admin.
+            {user.name} ({user.email ?? user.id}) will lose access until reactivated by an admin.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

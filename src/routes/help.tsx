@@ -15,7 +15,8 @@ import {
   Users,
   Zap,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useAuth } from "@/hooks/use-auth";
 
 import { SiteHeader, SiteFooter } from "@/components/site-chrome";
 import { SupportLink } from "@/components/support-link";
@@ -172,6 +173,10 @@ const quickLinks = [
 
 function HelpPage() {
   const rates = useLiveRates();
+  const { loggedIn } = useAuth();
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  const showLoggedIn = mounted && loggedIn;
   const referral = useReferralControl();
   const [query, setQuery] = useState("");
   const [activeCategory, setActiveCategory] = useState<FaqCategory>("All");
@@ -372,13 +377,15 @@ function HelpPage() {
                 </p>
               </div>
             </div>
-            <Link
-              to="/register"
-              search={{ ref: undefined, redirect: undefined }}
-              className="shrink-0 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 px-5 py-2.5 text-sm font-bold text-white hover:brightness-110 transition shadow-sm"
-            >
-              Create free account
-            </Link>
+            {!showLoggedIn && (
+              <Link
+                to="/register"
+                search={{ ref: undefined, redirect: undefined }}
+                className="shrink-0 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 px-5 py-2.5 text-sm font-bold text-white hover:brightness-110 transition shadow-sm"
+              >
+                Create free account
+              </Link>
+            )}
           </div>
         </div>
       </main>

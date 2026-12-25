@@ -13,9 +13,6 @@ import { cn } from "@/lib/utils";
 
 type ShowcaseInsigniaItem = {
   frame: ProfileFrame;
-  initials: string;
-  student: string;
-  uni: string;
 };
 
 const RARITY_CARD_STYLES: Record<
@@ -71,47 +68,26 @@ const RARITY_CARD_STYLES: Record<
   },
 };
 
-const SHOWCASE_SCHOLARS: { frameId: string; initials: string; student: string; uni: string }[] = [
-  { frameId: "xp-legend", initials: "ST", student: "Selamawit T.", uni: "Addis Ababa University" },
-  {
-    frameId: "graduation-legend",
-    initials: "DH",
-    student: "Dawit Haile",
-    uni: "Mekelle University",
-  },
-  { frameId: "future-leader", initials: "YB", student: "Yonas Bekele", uni: "Jimma University" },
-  {
-    frameId: "book-master",
-    initials: "HD",
-    student: "Hanna Demissie",
-    uni: "Bahir Dar University",
-  },
-  { frameId: "exam-master", initials: "KY", student: "Kidus Yohannes", uni: "Hawassa University" },
-  { frameId: "streak-master", initials: "BH", student: "Bethlehem Haile", uni: "ASTU (Adama)" },
-  {
-    frameId: "quiz-champion",
-    initials: "AT",
-    student: "Abinet Tadesse",
-    uni: "Arba Minch University",
-  },
-  { frameId: "top-student", initials: "MT", student: "Meron Tesfaye", uni: "University of Gondar" },
-  {
-    frameId: "knowledge-seeker",
-    initials: "BA",
-    student: "Bereket Alemu",
-    uni: "Haramaya University",
-  },
-  { frameId: "new-learner", initials: "TG", student: "Tsion Girma", uni: "AASTU (Addis Ababa)" },
+/** The frames on show; no names, since no student is being quoted or ranked here. */
+const SHOWCASE_FRAMES = [
+  "xp-legend",
+  "graduation-legend",
+  "future-leader",
+  "book-master",
+  "exam-master",
+  "streak-master",
+  "quiz-champion",
+  "top-student",
+  "knowledge-seeker",
+  "new-learner",
 ];
 
 function buildShowcaseInsignias(): ShowcaseInsigniaItem[] {
   const byId = new Map(DEFAULT_PROFILE_FRAMES.map((f) => [f.id, f]));
-  const list: ShowcaseInsigniaItem[] = [];
-  for (const s of SHOWCASE_SCHOLARS) {
-    const frame = byId.get(s.frameId);
-    if (frame) list.push({ frame, initials: s.initials, student: s.student, uni: s.uni });
-  }
-  return list;
+  return SHOWCASE_FRAMES.flatMap((id) => {
+    const frame = byId.get(id);
+    return frame ? [{ frame }] : [];
+  });
 }
 
 function InsigniaCard({
@@ -197,7 +173,7 @@ function InsigniaCard({
             )}
           />
           <div className="relative z-10 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105">
-            <ProfileFrameAvatar initials={item.initials} frameId={frame.id} size="md" equipped />
+            <ProfileFrameAvatar initials="YOU" frameId={frame.id} size="md" equipped />
           </div>
         </div>
 
@@ -207,11 +183,6 @@ function InsigniaCard({
         <p className="relative z-10 mt-0.5 line-clamp-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
           {frame.themeLabel}
         </p>
-
-        <div className="relative z-10 mt-2.5 text-[11px]">
-          <p className="font-semibold text-slate-600 dark:text-slate-300">{item.student}</p>
-          <p className="text-[10.5px] text-slate-400 dark:text-slate-400">{item.uni}</p>
-        </div>
 
         <div className="relative z-10 mt-4 flex w-full items-center justify-center gap-1.5 border-t border-slate-100 pt-3 text-[11px] font-bold text-brand-gold dark:border-slate-800/80">
           <Sparkles className="size-3 shrink-0" />

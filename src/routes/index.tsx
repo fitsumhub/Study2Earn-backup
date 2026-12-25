@@ -12,8 +12,6 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   ClipboardList,
   Clock,
   Coins,
@@ -36,7 +34,8 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { useState, useEffect } from "react";
+import { useEffect, useState } from "react";
+import { useAuth } from "@/hooks/use-auth";
 
 import { SiteHeader, SiteFooter, BookCover } from "@/components/site-chrome";
 import { SponsorAd } from "@/components/sponsor-ad";
@@ -52,7 +51,7 @@ import { getEthiopianYear } from "@/lib/ethiopian-calendar";
 import { useLibraryProgress } from "@/hooks/use-library-progress";
 import { useSiteContent } from "@/hooks/use-site-content";
 import { getBookIdByShort } from "@/lib/book-lookup";
-import { subjects, leaderboard } from "@/lib/mock-data";
+import { subjects } from "@/lib/mock-data";
 import { getPlatformStats } from "@/lib/platform-stats";
 import { ETHIOPIAN_EXAM_UNIVERSITIES } from "@/lib/curriculum-question-engine";
 import type { FaqEntry } from "@/lib/site-content-store";
@@ -83,41 +82,6 @@ export const Route = createFileRoute("/")({
 
 // Select prominent Ethiopian banks to showcase in the trust & payout section
 const FEATURED_BANKS = ethiopianBanks.slice(0, 8);
-
-// Sample activity for the ticker under the header. An illustration, labelled "Sample activity" on
-// the page: these are not real students, and nothing here happened live.
-const LIVE_CAMPUS_FEED = [
-  {
-    student: "Kidus Y.",
-    uni: "Addis Ababa University",
-    action: "Scored 92% on Phys 1011 Mock Exam",
-    reward: "+70 XP",
-  },
-  {
-    student: "Yonas B.",
-    uni: "Jimma University",
-    action: "Equipped Cyber Alchemist Insignia Frame",
-    reward: "SSR Frame",
-  },
-  {
-    student: "Hanna D.",
-    uni: "Bahir Dar University",
-    action: "Completed 2 hrs MoE Biology reading",
-    reward: "+200 XP",
-  },
-  {
-    student: "Abinet T.",
-    uni: "Hawassa University",
-    action: "Generated 24 AI Study flashcards for Chemistry",
-    reward: "24 cards",
-  },
-  {
-    student: "Selamawit T.",
-    uni: "Addis Ababa University",
-    action: "Studied seven days in a row",
-    reward: "7-day streak",
-  },
-];
 
 // Academic Stream classification for MoE curriculum books
 const TRACK_MAPPING: Record<string, "natural" | "social" | "common"> = {
@@ -541,7 +505,10 @@ function ExitExamQuickChallenge() {
 
 function HomePage() {
   const rates = useLiveRates();
-  const top3 = leaderboard.slice(0, 3);
+  const { loggedIn } = useAuth();
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  const showLoggedIn = mounted && loggedIn;
   const stats = getPlatformStats();
   const { books } = useLibraryProgress();
   const { content } = useSiteContent();
@@ -578,79 +545,12 @@ function HomePage() {
   // Interactive Flashcard flip state for AI Study Hub spotlight
   const [isCardFlipped, setIsCardFlipped] = useState(false);
 
-  // Live campus ticker rotation index
-  const [tickerIndex, setTickerIndex] = useState(0);
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setTickerIndex((prev) => (prev + 1) % LIVE_CAMPUS_FEED.length);
-    }, 4500);
-    return () => clearInterval(timer);
-  }, []);
-
   const { heroCard } = Route.useLoaderData();
-
-  const activeFeedItem = LIVE_CAMPUS_FEED[tickerIndex];
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col selection:bg-brand-gold/30">
       <JsonLd data={buildFaqPageSchema(faqs)} />
       <SiteHeader />
-
-      {/* ─── SAMPLE ACTIVITY TICKER (illustration, not real students) ─── */}
-      <aside
-        aria-label="Sample activity, not real students"
-        className="bg-sky-50/95 border-b border-sky-200/80 text-slate-800 dark:bg-[color:var(--s2e-night-bar,#070c18)] dark:border-slate-800 dark:text-slate-300 py-2.5 px-4 text-xs transition-colors"
-      >
-        <div className="mx-auto max-w-7xl 2xl:max-w-[1440px] flex items-center justify-between gap-4 px-0 lg:px-2">
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="flex items-center gap-1.5 rounded-full bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300 font-mono text-[10px] font-bold px-2.5 py-0.5 border border-amber-200 dark:border-amber-500/25 shrink-0">
-              <span className="size-1.5 rounded-full bg-amber-500" />
-              SAMPLE ACTIVITY
-            </span>
-            <div className="flex items-center gap-2 truncate text-xs">
-              <span className="font-semibold text-slate-900 dark:text-white">
-                {activeFeedItem.student}
-              </span>
-              <span className="text-slate-500 dark:text-slate-400 hidden sm:inline">
-                ({activeFeedItem.uni})
-              </span>
-              <span className="text-slate-700 dark:text-slate-300 truncate">
-                — {activeFeedItem.action}
-              </span>
-              <span className="rounded-md bg-sky-100 text-sky-800 dark:bg-sky-500/15 dark:text-sky-300 font-mono font-bold text-[10px] px-2 py-0.5 border border-sky-200 dark:border-sky-500/30 shrink-0">
-                {activeFeedItem.reward}
-              </span>
-            </div>
-          </div>
-          <div className="flex items-center gap-3 shrink-0">
-            <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono hidden md:inline">
-              Illustration
-            </span>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() =>
-                  setTickerIndex(
-                    (prev) => (prev - 1 + LIVE_CAMPUS_FEED.length) % LIVE_CAMPUS_FEED.length,
-                  )
-                }
-                className="size-6 rounded-md grid place-items-center bg-white hover:bg-sky-100 text-slate-700 dark:bg-[color:var(--s2e-night-3,#151c2c)] dark:hover:bg-slate-800 dark:text-slate-400 dark:hover:text-white transition-colors border border-sky-200/80 dark:border-white/5"
-                aria-label="Previous sample activity"
-              >
-                <ChevronLeft className="size-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setTickerIndex((prev) => (prev + 1) % LIVE_CAMPUS_FEED.length)}
-                className="size-6 rounded-md grid place-items-center bg-white hover:bg-sky-100 text-slate-700 dark:bg-[color:var(--s2e-night-3,#151c2c)] dark:hover:bg-slate-800 dark:text-slate-400 dark:hover:text-white transition-colors border border-sky-200/80 dark:border-white/5"
-                aria-label="Next sample activity"
-              >
-                <ChevronRight className="size-3.5" />
-              </button>
-            </div>
-          </div>
-        </div>
-      </aside>
 
       {/* ─── Hero Section ────────────────────────────────────────────── */}
       <header className="relative overflow-hidden bg-gradient-to-b from-white/85 via-sky-50/75 to-blue-100/50 dark:from-[color:var(--s2e-night-1,#090e1a)]/90 dark:via-[color:var(--s2e-night-2,#0d172e)]/88 dark:to-[color:var(--s2e-night-1,#090e1a)]/92 text-slate-900 dark:text-white pt-10 pb-14 md:pt-14 md:pb-20 xl:pt-16 xl:pb-24 border-b border-sky-200/70 dark:border-slate-800/80">
@@ -706,14 +606,24 @@ function HomePage() {
 
             {/* Conversion-Optimized CTA Buttons */}
             <div className="mt-8 flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3 xl:gap-2.5 2xl:gap-4">
-              <Link
-                to="/register"
-                search={{ ref: undefined, redirect: undefined }}
-                className="group relative inline-flex items-center justify-center gap-2 overflow-hidden whitespace-nowrap rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 px-6 py-3.5 xl:px-5.5 2xl:px-8 2xl:py-4 text-sm xl:text-[14.5px] 2xl:text-base font-bold text-white shadow-lg shadow-sky-500/25 hover:from-sky-600 hover:to-blue-700 hover:shadow-xl hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200"
-              >
-                <span>{hero.primaryCta}</span>
-                <ArrowRight className="size-4 text-white transition-transform duration-200 group-hover:translate-x-1" />
-              </Link>
+              {showLoggedIn ? (
+                <Link
+                  to="/dashboard"
+                  className="group relative inline-flex items-center justify-center gap-2 overflow-hidden whitespace-nowrap rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 px-6 py-3.5 xl:px-5.5 2xl:px-8 2xl:py-4 text-sm xl:text-[14.5px] 2xl:text-base font-bold text-white shadow-lg shadow-sky-500/25 hover:from-sky-600 hover:to-blue-700 hover:shadow-xl hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200"
+                >
+                  <span>Go to Dashboard</span>
+                  <ArrowRight className="size-4 text-white transition-transform duration-200 group-hover:translate-x-1" />
+                </Link>
+              ) : (
+                <Link
+                  to="/register"
+                  search={{ ref: undefined, redirect: undefined }}
+                  className="group relative inline-flex items-center justify-center gap-2 overflow-hidden whitespace-nowrap rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 px-6 py-3.5 xl:px-5.5 2xl:px-8 2xl:py-4 text-sm xl:text-[14.5px] 2xl:text-base font-bold text-white shadow-lg shadow-sky-500/25 hover:from-sky-600 hover:to-blue-700 hover:shadow-xl hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200"
+                >
+                  <span>{hero.primaryCta}</span>
+                  <ArrowRight className="size-4 text-white transition-transform duration-200 group-hover:translate-x-1" />
+                </Link>
+              )}
 
               <Link
                 to="/library"
@@ -854,17 +764,13 @@ function HomePage() {
         </div>
       </header>
 
-      {/* ─── LIVE UNIVERSITY COHORT BANNER BAR ───────────────────────── */}
+      {/* ─── UNIVERSITY BAR ──────────────────────────────────────────── */}
       {cohorts.enabled && cohorts.items.length > 0 && (
         <section className="border-y border-slate-200/80 bg-white/95 backdrop-blur-md py-4 sm:py-4.5 shadow-2xs">
           <div className="mx-auto max-w-7xl 2xl:max-w-[1440px] px-4 sm:px-6 lg:px-8">
             <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3.5 xl:gap-6">
-              {/* Title & Live Status Indicator */}
+              {/* Title */}
               <div className="flex items-center gap-2.5 shrink-0">
-                <span className="relative flex size-2">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                  <span className="relative inline-flex size-2 rounded-full bg-emerald-500" />
-                </span>
                 <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-700">
                   <Building2 className="size-4 text-brand-gold shrink-0" />
                   <span>{cohorts.title}</span>
@@ -1615,150 +1521,23 @@ function HomePage() {
       </section>
 
       {/* ─── National Leaderboard Teaser ─────────────────────────────── */}
-      <section className="mx-auto max-w-4xl lg:max-w-5xl px-4 sm:px-6 lg:px-8 py-16 sm:py-24">
-        <div className="text-center mb-12">
-          <div className="flex items-center justify-center gap-2 mb-2">
-            <Trophy className="size-5 text-brand-gold" />
-            <h2 className="font-serif text-2xl sm:text-3xl font-bold text-brand-navy">
-              National Top Scholars
-            </h2>
-            <Badge
-              variant="secondary"
-              className="text-[10px] uppercase tracking-wider bg-brand-gold/10 text-amber-900 border-brand-gold/20"
-            >
-              Sample
-            </Badge>
-          </div>
-          <p className="text-slate-500 text-sm">
-            An example podium. Sign in to see the real rankings.
-          </p>
+      <section className="mx-auto max-w-4xl lg:max-w-5xl px-4 sm:px-6 lg:px-8 py-16 sm:py-20 text-center">
+        <div className="flex items-center justify-center gap-2 mb-2">
+          <Trophy className="size-5 text-brand-gold" />
+          <h2 className="font-serif text-2xl sm:text-3xl font-bold text-brand-navy">
+            National Top Scholars
+          </h2>
         </div>
-
-        {/* Collegiate Top Scholar Podiums */}
-        <div className="flex items-end justify-center gap-3 sm:gap-6 mb-10">
-          {/* 2nd place (Silver Scholar) */}
-          {top3[1] && (
-            <div className="flex flex-col items-center gap-2 flex-1 max-w-[170px] sm:max-w-[190px] lg:max-w-[210px]">
-              <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold text-slate-600 border border-slate-200">
-                <Medal className="size-3 text-slate-400" /> Silver Rank
-              </span>
-              <div className="transition-transform hover:scale-105">
-                <ProfileFrameAvatar
-                  initials={top3[1].name
-                    .split(" ")
-                    .map((n) => n[0])
-                    .join("")
-                    .slice(0, 2)}
-                  size="md"
-                />
-              </div>
-              <p className="text-xs font-bold text-center text-slate-800 leading-tight">
-                {top3[1].name.split(" ")[0]}
-              </p>
-              <p className="text-[10px] text-slate-400 text-center truncate w-full">
-                {top3[1].uni}
-              </p>
-              <p className="text-[10px] text-slate-500 font-mono font-bold">
-                {top3[1].xp.toLocaleString()} XP
-              </p>
-              {/* Silver Pedestal Card */}
-              <div className="w-full h-24 sm:h-28 rounded-t-2xl bg-gradient-to-b from-slate-100 to-slate-200 dark:from-slate-800 dark:to-slate-900 border-t-2 border-slate-300 dark:border-slate-600 p-3 flex flex-col items-center justify-center text-slate-800 dark:text-slate-100 shadow-sm">
-                <span className="text-2xl sm:text-3xl font-serif font-black text-slate-700 dark:text-slate-100">
-                  2
-                </span>
-                <span className="text-[9px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest mt-0.5">
-                  Silver
-                </span>
-              </div>
-            </div>
-          )}
-
-          {/* 1st place (Gold Scholar Champion) */}
-          {top3[0] && (
-            <div className="flex flex-col items-center gap-2 flex-1 max-w-[180px] sm:max-w-[210px] lg:max-w-[230px]">
-              <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 dark:bg-amber-500/20 px-3 py-1 text-xs font-bold text-amber-900 dark:text-amber-300 border border-amber-300 dark:border-amber-400/40 shadow-2xs">
-                <Trophy className="size-3.5 text-amber-600 dark:text-amber-400" /> Champion
-              </span>
-              <div className="transition-transform hover:scale-105">
-                <ProfileFrameAvatar
-                  initials={top3[0].name
-                    .split(" ")
-                    .map((n) => n[0])
-                    .join("")
-                    .slice(0, 2)}
-                  frameId="golden-scholar"
-                  size="lg"
-                  equipped
-                />
-              </div>
-              <p className="text-xs font-bold text-center text-brand-navy leading-tight">
-                {top3[0].name.split(" ")[0]}
-              </p>
-              <p className="text-[10px] text-slate-400 text-center truncate w-full">
-                {top3[0].uni}
-              </p>
-              <p className="text-[10px] text-brand-gold font-mono font-bold">
-                {top3[0].xp.toLocaleString()} XP
-              </p>
-              {/* Gold Pedestal Card */}
-              <div className="w-full h-32 sm:h-38 rounded-t-2xl bg-gradient-to-b from-brand-navy to-[#121c3b] border-t-2 border-brand-gold p-4 flex flex-col items-center justify-center text-white shadow-lg">
-                <span className="text-3xl sm:text-4xl font-serif font-black text-brand-gold">
-                  1
-                </span>
-                <span className="text-[10px] font-bold text-amber-300 uppercase tracking-widest mt-1">
-                  Champion
-                </span>
-              </div>
-            </div>
-          )}
-
-          {/* 3rd place (Bronze Scholar) */}
-          {top3[2] && (
-            <div className="flex flex-col items-center gap-2 flex-1 max-w-[170px] sm:max-w-[190px] lg:max-w-[210px]">
-              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 dark:bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-bold text-amber-900 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30">
-                <Medal className="size-3 text-amber-700 dark:text-amber-400" /> Bronze Rank
-              </span>
-              <div className="transition-transform hover:scale-105">
-                <ProfileFrameAvatar
-                  initials={top3[2].name
-                    .split(" ")
-                    .map((n) => n[0])
-                    .join("")
-                    .slice(0, 2)}
-                  size="md"
-                />
-              </div>
-              <p className="text-xs font-bold text-center text-slate-800 dark:text-slate-100 leading-tight">
-                {top3[2].name.split(" ")[0]}
-              </p>
-              <p className="text-[10px] text-slate-400 text-center truncate w-full">
-                {top3[2].uni}
-              </p>
-              <p className="text-[10px] text-amber-800 dark:text-amber-400 font-mono font-bold">
-                {top3[2].xp.toLocaleString()} XP
-              </p>
-              {/* Bronze Pedestal Card */}
-              <div className="w-full h-20 sm:h-24 rounded-t-2xl bg-gradient-to-b from-amber-50 to-amber-100 dark:from-amber-900/35 dark:to-slate-900 border-t-2 border-amber-300 dark:border-amber-500/40 p-3 flex flex-col items-center justify-center text-amber-950 dark:text-amber-100 shadow-sm">
-                <span className="text-2xl font-serif font-black text-amber-900 dark:text-amber-300">
-                  3
-                </span>
-                <span className="text-[9px] font-bold text-amber-800 dark:text-amber-400 uppercase tracking-widest mt-0.5">
-                  Bronze
-                </span>
-              </div>
-            </div>
-          )}
-        </div>
-
-        <div className="text-center">
-          <Link
-            to="/leaderboard"
-            className="inline-flex items-center gap-2 text-sm font-bold text-brand-navy dark:text-sky-300 hover:text-brand-gold dark:hover:text-amber-300 underline decoration-brand-gold underline-offset-4 transition-colors"
-          >
-            <span>View Full National & University Leaderboards</span>
-            <ArrowRight className="size-4" />
-          </Link>
-        </div>
+        <p className="text-slate-500 text-sm mb-5">
+          Rankings come from XP students have earned. Sign in to see where you stand.
+        </p>
+        <Link
+          to="/leaderboard"
+          className="inline-flex items-center gap-2 text-sm font-bold text-brand-navy dark:text-sky-300 hover:text-brand-gold dark:hover:text-amber-300 underline decoration-brand-gold underline-offset-4 transition-colors"
+        >
+          <span>View Full National & University Leaderboards</span>
+          <ArrowRight className="size-4" />
+        </Link>
       </section>
 
       {/* ─── Student Testimonials ───────────────────────────────────── */}
@@ -1842,14 +1621,16 @@ function HomePage() {
             {finalCta.description}
           </p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3.5">
-            <Link
-              to="/register"
-              search={{ ref: undefined, redirect: undefined }}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 px-8 py-4 font-bold text-white transition-all hover:brightness-110 hover:-translate-y-0.5 active:translate-y-0 shadow-lg shadow-sky-500/25"
-            >
-              <span>{finalCta.primaryLabel}</span>
-              <ArrowRight className="size-4" />
-            </Link>
+            {!showLoggedIn && (
+              <Link
+                to="/register"
+                search={{ ref: undefined, redirect: undefined }}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 px-8 py-4 font-bold text-white transition-all hover:brightness-110 hover:-translate-y-0.5 active:translate-y-0 shadow-lg shadow-sky-500/25"
+              >
+                <span>{finalCta.primaryLabel}</span>
+                <ArrowRight className="size-4" />
+              </Link>
+            )}
             <Link
               to="/library"
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-white dark:bg-white/10 hover:bg-sky-50 dark:hover:bg-white/15 px-6 py-4 font-bold text-sky-900 dark:text-white transition-all border border-sky-200 dark:border-white/15 shadow-xs"

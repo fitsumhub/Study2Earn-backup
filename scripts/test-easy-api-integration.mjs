@@ -1,3 +1,6 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join as joinPath } from "node:path";
 import assert from "node:assert/strict";
 import { detectProviderFromKey } from "../src/lib/integrations-store.ts";
 import {
@@ -6,6 +9,11 @@ import {
   resolveApiKey,
   resolveActiveProvider,
 } from "../src/lib/admin-api-config.server.ts";
+
+// Never read, overwrite or delete the developer's saved AI settings.
+const scratchDir = mkdtempSync(joinPath(tmpdir(), "s2e-ai-test-"));
+process.env.ADMIN_API_CONFIG_PATH = joinPath(scratchDir, "config.json");
+process.env.AI_USAGE_LOG_PATH = joinPath(scratchDir, "usage.json");
 
 console.log("\n============================================================");
 console.log("   STUDY2EARN EASY API INTEGRATION VERIFICATION SUITE       ");

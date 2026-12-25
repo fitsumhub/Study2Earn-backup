@@ -3,7 +3,6 @@ import {
   BookOpen,
   Calendar,
   CheckCircle2,
-  Clock,
   Flame,
   GraduationCap,
   Layers,
@@ -153,12 +152,12 @@ export function StudyProgress({ onStartStudy, onOpenStudySet, className }: Study
     },
     {
       label: "Consecutive Study Streak",
-      value: `${stats.studyStreakDays || 3} Days`,
+      value: `${stats.studyStreakDays} ${stats.studyStreakDays === 1 ? "Day" : "Days"}`,
       target: 7,
       icon: Flame,
       color: "text-amber-500",
       bg: "bg-amber-500/10",
-      progress: Math.min(100, Math.round(((stats.studyStreakDays || 3) / 7) * 100)),
+      progress: Math.min(100, Math.round((stats.studyStreakDays / 7) * 100)),
     },
   ];
 
@@ -199,10 +198,6 @@ export function StudyProgress({ onStartStudy, onOpenStudySet, className }: Study
               <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/15 border border-amber-400/30 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">
                 <Sparkles className="size-3" />
                 {xpBalance.toLocaleString()} XP
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold text-slate-300">
-                <Clock className="size-3 text-cyan-300" />
-                {stats.activeHours || "4.8"} hrs logged
               </span>
             </div>
 
@@ -482,8 +477,10 @@ export function StudyProgress({ onStartStudy, onOpenStudySet, className }: Study
                 : "Complete Today's Active Recall Practice"}
             </h3>
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              Maintain your {stats.studyStreakDays || 3}-day study streak, solidify weak concepts,
-              and push your readiness index past 80%.
+              {stats.studyStreakDays > 0
+                ? `Maintain your ${stats.studyStreakDays}-day study streak`
+                : "Start a study streak"}
+              , solidify weak concepts, and push your readiness index past 80%.
             </p>
           </div>
         </div>

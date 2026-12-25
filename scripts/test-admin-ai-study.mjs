@@ -9,10 +9,12 @@
  * 6. Live Web App routes: HTTP 200 checks for /admin and /ai-study on localhost:3002
  */
 
+import { existsSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join as joinPath } from "node:path";
 import assert from "node:assert/strict";
-import dotenv from "dotenv";
 
-dotenv.config();
+if (existsSync(".env")) process.loadEnvFile(".env");
 const apiKey = process.env.GEMINI_API_KEY?.trim();
 
 const {
@@ -34,6 +36,11 @@ const {
   exportAllStudySetsJson,
   importStudySetsJson,
 } = await import("../src/lib/study-set-store.ts");
+
+// Never read, overwrite or delete the developer's saved AI settings.
+const scratchDir = mkdtempSync(joinPath(tmpdir(), "s2e-ai-test-"));
+process.env.ADMIN_API_CONFIG_PATH = joinPath(scratchDir, "config.json");
+process.env.AI_USAGE_LOG_PATH = joinPath(scratchDir, "usage.json");
 
 async function runAdminVerification() {
   console.log("======================================================================");

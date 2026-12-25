@@ -1,5 +1,7 @@
 /** Password hashing with scrypt (memory-hard, built into Node — no native dependency). */
-import { randomBytes, scrypt as scryptCb, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from "node:crypto";
+
+import { q1 } from "../db/client.server";
 
 const N = 2 ** 15;
 const R = 8;
@@ -27,6 +29,19 @@ export async function hashPassword(password: string): Promise<string> {
 
 export async function verifyPassword(password: string, stored: string | null): Promise<boolean> {
   if (!stored) return false;
+  // Accounts created by the Cloudflare version: bcrypt, computed by Postgres (pgcrypto).
+  if (stored.startsWith("bcrypt$")) {
+    const digest = createHash("sha256").update(password.normalize("NFKC")).digest("base64");
+    try {
+      const row = await q1<{ ok: boolean }>("select crypt($1, $2) = $2 as ok", [
+        digest,
+        stored.slice("bcrypt$".length),
+      ]);
+      return row?.ok === true;
+    } catch {
+      return false;
+    }
+  }
   const [scheme, n, r, p, saltB64, keyB64] = stored.split("$");
   if (scheme !== "scrypt" || !saltB64 || !keyB64) return false;
   try {

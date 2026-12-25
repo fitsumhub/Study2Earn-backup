@@ -162,11 +162,10 @@ import { StudentsTable } from "@/components/admin/students-table";
 import type { AdminDashboardState } from "@/hooks/use-admin-dashboard";
 import { useComingSoon } from "@/hooks/use-coming-soon";
 import { COMING_SOON_PAGES } from "@/lib/coming-soon-store";
-import { readExamAttempts } from "@/hooks/use-exam-progress";
+import { useAdminRecords } from "@/hooks/use-admin-records";
 import { useAdminRedemptions } from "@/hooks/use-redemptions";
 import { useAdminReferrals } from "@/hooks/use-referral";
 import { useReferralControl } from "@/hooks/use-referral-control";
-import { readAllReadingTime } from "@/lib/reading-time-store";
 import { computeAnalytics, deltaLabel } from "@/lib/admin-analytics";
 import { cn } from "@/lib/utils";
 
@@ -341,17 +340,6 @@ function AdminDiagnosticsBar({
   return (
     <div className="mt-4 pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2.5 text-xs text-slate-300">
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex items-center gap-2">
-          <span className="relative flex size-2" aria-hidden="true">
-            <span className="motion-safe:animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-            <span className="relative inline-flex size-2 rounded-full bg-emerald-400" />
-          </span>
-          <span className="font-semibold text-white">Operational</span>
-          <span className="text-slate-400 font-mono text-[11px]">· 99.98% SLA</span>
-        </div>
-
-        <div className="hidden sm:block h-3 w-px bg-white/15" />
-
         <div className="flex items-center gap-1.5 text-slate-300">
           <Clock className="size-3.5 text-slate-400" />
           <span>Addis Ababa (EAT):</span>
@@ -429,6 +417,31 @@ function dailyBuckets(items: Array<{ ts: number; weight?: number }>, days = 7): 
   return buckets;
 }
 
+type FeedType = keyof typeof activityIcons;
+
+/** Audit actions are stored as "thing.verb". */
+function feedType(action: string): FeedType {
+  if (action === "user.suspended") return "moderation";
+  if (action.startsWith("user.") || action.startsWith("auth.")) return "user";
+  if (action.startsWith("withdrawal.")) return "withdrawal";
+  if (action.startsWith("xp.") || action.startsWith("redemption.")) return "reward";
+  if (action.startsWith("exam.")) return "exam";
+  return "content";
+}
+
+function feedLabel(action: string) {
+  const words = action.replace(/[._]+/g, " ").trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+function timeAgo(ms: number) {
+  const minutes = Math.floor((Date.now() - ms) / 60_000);
+  if (minutes < 1) return "Just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} hr ago`;
+  return new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
 function OverviewSection({ admin }: { admin: AdminDashboardState }) {
   const {
     users,
@@ -439,7 +452,6 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
     rewards,
     referrals,
     content,
-    pendingStudents,
     openFlags,
     unsyncedContent,
     draftExams,
@@ -455,7 +467,6 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
     updateUserStatus,
     bulkUpdateUserStatus,
     openQuickAction,
-    approveAllPendingStudents,
     approveAllPendingReferrals,
     syncAllContent,
     resolveAllFlags,
@@ -468,45 +479,24 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
   const [activityFilter, setActivityFilter] = useState<
     "all" | "user" | "exam" | "reward" | "withdrawal" | "moderation"
   >("all");
-  const [studentStatusTab, setStudentStatusTab] = useState<"all" | "active" | "pending">("all");
+  const [studentStatusTab, setStudentStatusTab] = useState<"all" | "active" | "suspended">("all");
   const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [telemetryNonce, setTelemetryNonce] = useState(0);
 
   const redemptions = useAdminRedemptions();
-  const [realCounts, setRealCounts] = useState(() => ({
-    attempts: readExamAttempts(),
-  }));
-
-  const [lastUpdated, setLastUpdated] = useState(() => new Date());
-
-  const pullTelemetry = () => {
-    setRealCounts({
-      attempts: readExamAttempts(),
-    });
-    setLastUpdated(new Date());
-  };
+  const { records, refresh: refreshRecords, updatedAt } = useAdminRecords();
+  const lastUpdated = new Date(updatedAt || Date.now());
 
   const refreshTelemetry = () => {
     setIsRefreshing(true);
-    pullTelemetry();
     setTelemetryNonce((n) => n + 1);
-    window.setTimeout(() => setIsRefreshing(false), 320);
-    toast.success("Admin telemetry refreshed");
+    void refreshRecords().then((result) => {
+      setIsRefreshing(false);
+      if (result.error) toast.error("Couldn't refresh the figures");
+      else toast.success("Figures refreshed");
+    });
   };
-
-  // Silent background refresh every 60s, and when the tab regains focus.
-  useEffect(() => {
-    const id = window.setInterval(pullTelemetry, 60_000);
-    const onVisible = () => {
-      if (document.visibilityState === "visible") pullTelemetry();
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      window.clearInterval(id);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, []);
 
   const pendingWithdrawalIds = useMemo(
     () => withdrawals.filter((w) => w.status === "pending").map((w) => w.id),
@@ -525,7 +515,7 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
     [withdrawals],
   );
 
-  // Filter local student exam attempts and redemptions strictly by selected time horizon
+  // Exam attempts, sign-ups and redemptions inside the selected time range
   const horizonMetrics = useMemo(() => {
     const now = Date.now();
     const horizonMs =
@@ -537,7 +527,7 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
             ? 30 * 24 * 60 * 60 * 1000
             : Infinity;
 
-    const attemptsInWindow = realCounts.attempts.filter((a) => {
+    const attemptsInWindow = records.attempts.filter((a) => {
       if (horizonMs === Infinity) return true;
       const ts = new Date(a.date).getTime();
       return Number.isFinite(ts) && now - ts <= horizonMs;
@@ -549,12 +539,9 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
       return Number.isFinite(ts) && now - ts <= horizonMs;
     });
 
-    const catalogAttemptsTotal = exams.reduce((sum, e) => sum + (e.attempts || 0), 0);
-    // Catalog counters have no timestamps, so they only count toward the all-time view.
-    const totalAttempts =
-      (horizonMs === Infinity ? catalogAttemptsTotal : 0) + attemptsInWindow.length;
-    const totalRedemptions = redemptionsInWindow.length;
-
+    const newStudents = users.filter(
+      (u) => horizonMs === Infinity || now - (u.joinedAt ?? 0) <= horizonMs,
+    ).length;
     const activeUsersCount = users.filter((u) => u.status === "active").length;
     const activeRatio = users.length > 0 ? Math.round((activeUsersCount / users.length) * 100) : 0;
     const avgPassRate =
@@ -565,19 +552,20 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
         : null;
 
     return {
-      totalAttempts,
-      localAttemptsCount: attemptsInWindow.length,
-      totalRedemptions,
+      totalAttempts: attemptsInWindow.length,
+      passedCount: attemptsInWindow.filter((a) => a.passed).length,
+      newStudents,
+      totalRedemptions: redemptionsInWindow.length,
       activeUsersCount,
       activeRatio,
       avgPassRate,
     };
-  }, [realCounts, redemptions, exams, users, timeRange]);
+  }, [records, redemptions, users, timeRange]);
 
   // Real 7-day trend series (oldest → newest) for the KPI sparklines.
   const trends = useMemo(() => {
-    const joined = users.map((u) => ({ ts: parseAdminTs(u.joined) }));
-    const attempts = realCounts.attempts.map((a) => ({ ts: parseAdminTs(a.date) }));
+    const joined = users.map((u) => ({ ts: u.joinedAt ?? 0 }));
+    const attempts = records.attempts.map((a) => ({ ts: parseAdminTs(a.date) }));
     const claims = redemptions.map((r) => ({ ts: parseAdminTs(r.redeemedAt) }));
     const payouts = withdrawals
       .filter((w) => w.status === "pending")
@@ -589,7 +577,7 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
       claims: pad(dailyBuckets(claims)),
       payouts: pad(dailyBuckets(payouts)),
     };
-  }, [users, realCounts, redemptions, withdrawals]);
+  }, [users, records, redemptions, withdrawals]);
 
   const horizonLabel =
     timeRange === "today"
@@ -613,9 +601,9 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
     {
       label: "Total Students",
       value: users.length.toLocaleString(),
-      change: `${horizonMetrics.activeRatio}% active`,
+      change: `${horizonMetrics.newStudents} joined (${horizonLabel})`,
       trend: "up" as const,
-      sub: `${horizonMetrics.activeUsersCount} active · ${pendingStudents} pending${suspendedCount > 0 ? ` · ${suspendedCount} suspended` : ""}`,
+      sub: `${horizonMetrics.activeUsersCount} active · ${suspendedCount} suspended`,
       accent: "blue" as const,
       sparkline: trends.students,
       progress: horizonMetrics.activeRatio,
@@ -629,7 +617,7 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
           ? `No scored attempts (${horizonLabel})`
           : `${horizonMetrics.avgPassRate}% avg score (${horizonLabel})`,
       trend: "up" as const,
-      sub: `${horizonMetrics.localAttemptsCount} live attempts · ${exams.filter((e) => e.published).length}/${exams.length} published`,
+      sub: `${horizonMetrics.passedCount} passed · ${exams.filter((e) => e.published).length}/${exams.length} exam banks published`,
       accent: "violet" as const,
       sparkline: trends.attempts,
       progress: horizonMetrics.avgPassRate ?? 0,
@@ -734,47 +722,56 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
 
   const combinedActivity = useMemo(() => {
     const parseWithdrawalTs = (raw: string) => {
-      const cleaned = raw.replace("·", "");
-      const ms = Date.parse(cleaned);
+      const ms = Date.parse(raw.replace("·", ""));
       return Number.isFinite(ms) ? ms : 0;
     };
 
-    const withdrawalEvents = [...withdrawals]
-      .sort((a, b) => parseWithdrawalTs(b.requestedAt) - parseWithdrawalTs(a.requestedAt))
-      .slice(0, 6)
-      .map((w) => {
-        const channel = w.method === "usdt" ? "Binance USDT" : w.bankName || "Ethiopian Bank";
-        return {
-          id: `wd-${w.id}`,
-          type: "withdrawal" as const,
-          action:
-            w.status === "pending"
-              ? "Withdrawal request queued"
-              : w.status === "paid"
-                ? "Cash payout completed"
-                : w.status === "approved"
-                  ? "Payout approved"
-                  : "Withdrawal rejected",
-          detail: `${w.userName} · ${w.amountEtb.toLocaleString()} ETB via ${channel}`,
-          time: w.requestedAt,
-        };
-      });
-    const base = activity.map((a) => ({
-      ...a,
-      type: a.type as
-        | "user"
-        | "exam"
-        | "reward"
-        | "content"
-        | "moderation"
-        | "referral"
-        | "withdrawal",
+    const payoutEvents = withdrawals.map((w) => {
+      const channel = w.method === "usdt" ? "Binance USDT" : w.bankName || "Ethiopian Bank";
+      return {
+        id: `wd-${w.id}`,
+        type: "withdrawal" as FeedType,
+        action:
+          w.status === "pending"
+            ? "Withdrawal requested"
+            : w.status === "paid"
+              ? "Cash payout completed"
+              : w.status === "approved"
+                ? "Payout approved"
+                : "Withdrawal rejected",
+        detail: `${w.userName} · ${w.amountEtb.toLocaleString()} ETB via ${channel}`,
+        at: parseWithdrawalTs(w.requestedAt),
+        time: w.requestedAt,
+      };
+    });
+    // A new account is listed once, from the sign-up list below.
+    const serverEvents = records.events
+      .filter((e) => e.action !== "auth.register")
+      .map((e) => ({
+        id: `log-${e.id}`,
+        type: feedType(e.action),
+        action: feedLabel(e.action),
+        // The actor is stored as "Name <email>".
+        detail: [e.actor?.split(" <")[0], e.summary].filter(Boolean).join(" — "),
+        at: Date.parse(e.at),
+        time: timeAgo(Date.parse(e.at)),
+      }));
+    const signUps = records.joined.map((j) => ({
+      id: `new-${j.id}`,
+      type: "user" as FeedType,
+      action: "New registration",
+      detail: j.university ? `${j.name} — ${j.university}` : j.name,
+      at: Date.parse(j.at),
+      time: timeAgo(Date.parse(j.at)),
     }));
-    // Keep live "Just now" / recent admin actions first, followed by chronological withdrawal events
-    const recentLive = base.filter((b) => b.time === "Just now" || b.time.includes("min"));
-    const olderBase = base.filter((b) => b.time !== "Just now" && !b.time.includes("min"));
-    return [...recentLive, ...withdrawalEvents, ...olderBase];
-  }, [activity, withdrawals]);
+    // Changes made in this console that the server does not log are the newest entries.
+    const local = activity.map((a) => ({ ...a, type: a.type as FeedType, at: Date.now() }));
+
+    return [
+      ...local,
+      ...[...serverEvents, ...signUps, ...payoutEvents].sort((a, b) => b.at - a.at),
+    ].slice(0, 40);
+  }, [activity, withdrawals, records]);
 
   const filteredActivity = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -806,8 +803,7 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
     [],
   );
 
-  const totalPendingOps =
-    pendingStudents + unsyncedContent + openFlags + pendingWithdrawals + pendingReferrals;
+  const totalPendingOps = unsyncedContent + openFlags + pendingWithdrawals + pendingReferrals;
 
   const exportOverviewReport = () => {
     const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
@@ -908,14 +904,6 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
               </Button>
               <Button
                 size="sm"
-                onClick={() => openQuickAction("addStudent")}
-                className="h-9 gap-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
-              >
-                <UserPlus className="size-3.5 text-slate-200" />
-                <span>Add Student</span>
-              </Button>
-              <Button
-                size="sm"
                 onClick={() => admin.openExamManager()}
                 className="h-9 gap-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:brightness-110 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shadow-sm shadow-sky-500/20"
               >
@@ -954,45 +942,11 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
               </p>
             </div>
             <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              Batch resolution actions synced across live stores
+              What is waiting for you
             </span>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-            {pendingStudents > 0 && (
-              <div className="flex flex-col justify-between rounded-xl border border-amber-500/25 bg-amber-500/5 p-4">
-                <div className="flex items-start justify-between">
-                  <div>
-                    <p className="text-2xl font-bold font-sans tabular-nums text-slate-900 dark:text-white">
-                      {pendingStudents}
-                    </p>
-                    <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                      Pending Students
-                    </p>
-                  </div>
-                  <div className="rounded-xl bg-amber-500/10 border border-amber-500/25 p-2 text-amber-700 dark:text-amber-400">
-                    <UserPlus className="size-4" />
-                  </div>
-                </div>
-                <div className="mt-3 flex items-center justify-between border-t border-border/70 pt-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setSection("students")}
-                    className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-sky-600 dark:hover:text-sky-400 cursor-pointer"
-                  >
-                    View queue <ArrowRight className="size-3" />
-                  </button>
-                  <Button
-                    size="sm"
-                    className="h-7 text-[11px] bg-gradient-to-r from-sky-600 to-blue-600 hover:brightness-110 text-white font-semibold rounded-lg cursor-pointer"
-                    onClick={approveAllPendingStudents}
-                  >
-                    Approve All
-                  </Button>
-                </div>
-              </div>
-            )}
-
             {unsyncedContent > 0 && (
               <div className="flex flex-col justify-between rounded-xl border border-sky-500/25 bg-sky-500/5 p-4">
                 <div className="flex items-start justify-between">
@@ -1134,10 +1088,7 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
         <div className="admin-3d-card flex flex-wrap items-center justify-between gap-2 rounded-xl border-emerald-500/25 bg-emerald-500/10 px-4 py-2.5 text-xs">
           <div className="flex items-center gap-2 font-semibold text-emerald-800 dark:text-emerald-300">
             <CheckCircle2 className="size-4 shrink-0" />
-            <span>
-              Action Center Clear — zero pending approvals, referrals, unsynced books, flags, or
-              payout bottlenecks.
-            </span>
+            <span>Nothing is waiting: no unsynced books, open flags or pending payouts.</span>
           </div>
           <Button
             variant="ghost"
@@ -1203,9 +1154,7 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
               <CardTitle className="font-serif text-lg font-bold text-slate-900 dark:text-white">
                 Student Roster Snapshot
               </CardTitle>
-              <CardDescription>
-                Live onboarding queue &amp; instant moderation controls
-              </CardDescription>
+              <CardDescription>Student accounts on the server</CardDescription>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <AdminSegmentedControl
@@ -1215,7 +1164,7 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
                 options={[
                   { key: "all", label: "All" },
                   { key: "active", label: "Active" },
-                  { key: "pending", label: "Pending" },
+                  { key: "suspended", label: "Suspended" },
                 ]}
               />
               <Button
@@ -1242,7 +1191,7 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
                     onClick={() => handleBulkRosterStatus("active")}
                     className="h-7 rounded-lg bg-gradient-to-r from-sky-600 to-blue-600 text-white text-[11px] font-semibold cursor-pointer"
                   >
-                    Approve Selected
+                    Reactivate Selected
                   </Button>
                   <Button
                     size="sm"
@@ -1266,12 +1215,11 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
             <div className="min-w-0 overflow-x-auto">
               <StudentsTable
                 users={displayedStudents}
-                loading={isRefreshing}
+                loading={isRefreshing || admin.usersLoading}
                 selectedIds={selectedStudentIds}
                 onSelectToggle={toggleStudentSelection}
                 onSelectAll={toggleAllStudentsSelection}
                 onView={setProfileUser}
-                onEdit={(user) => admin.openEdit({ type: "student", item: user })}
                 onMessage={setMessageUser}
                 onSuspend={setSuspendUser}
                 onApprove={(id) => updateUserStatus(id, "active")}
@@ -1290,7 +1238,7 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
                 <CardTitle className="font-serif text-lg font-bold text-slate-900 dark:text-white">
                   Activity Feed
                 </CardTitle>
-                <CardDescription>Live telemetry, payouts &amp; admin audit events</CardDescription>
+                <CardDescription>Audit log, new accounts and payout requests</CardDescription>
               </div>
               <Badge variant="outline" className="font-mono text-[11px] tabular-nums">
                 {filteredActivity.length}
@@ -1341,7 +1289,7 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
               <AdminEmptyState
                 icon={Activity}
                 title="No matching activity events"
-                description="Switch category tabs or clear the global search query."
+                description="Events appear here as people sign up and use the platform."
               />
             ) : (
               filteredActivity.map((item) => {
@@ -1421,13 +1369,12 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
 function AnalyticsSection({ admin }: { admin: AdminDashboardState }) {
   const [timeRange, setTimeRange] = useState<"7d" | "30d" | "90d">("7d");
   const { users, withdrawals, exams } = admin;
-  const [dataNonce, setDataNonce] = useState(0);
   const redemptions = useAdminRedemptions();
+  const { records, refresh: refreshRecords } = useAdminRecords();
   const range = timeRange === "90d" ? "all" : timeRange;
 
   const computed = useMemo(() => {
-    void dataNonce;
-    const a = computeAnalytics(range, readExamAttempts(), redemptions, readAllReadingTime());
+    const a = computeAnalytics(range, records.attempts, redemptions, records.reading);
     const paidEtb = withdrawals
       .filter((w) => w.status === "paid" || w.status === "approved")
       .reduce((sum, w) => sum + w.amountEtb, 0);
@@ -1437,7 +1384,7 @@ function AnalyticsSection({ admin }: { admin: AdminDashboardState }) {
       readingSeries: a.rows.map((r) => ({ day: r.label, hours: r.hours })),
       xpSeries: a.rows.map((r) => ({ week: r.label, issued: r.issued, redeemed: r.redeemed })),
     };
-  }, [range, withdrawals, redemptions, dataNonce]);
+  }, [range, withdrawals, redemptions, records]);
 
   const exportAnalyticsCsv = () => {
     const lines = [
@@ -1450,7 +1397,14 @@ function AnalyticsSection({ admin }: { admin: AdminDashboardState }) {
       ["Registered Scholars", timeRange, users.length],
       ["Published Exams", timeRange, exams.filter((e) => e.published).length],
       [],
-      ["Period", "Active readers", "Exam attempts", "Reading hours", "XP issued", "XP redeemed"],
+      [
+        "Period",
+        "Active readers",
+        "Exam attempts",
+        "Reading hours",
+        "Exam XP awarded",
+        "XP redeemed",
+      ],
       ...computed.rows.map((r) => [r.label, r.active, r.exams, r.hours, r.issued, r.redeemed]),
     ];
     const csv = lines.map((l) => l.join(",")).join("\n");
@@ -1489,8 +1443,10 @@ function AnalyticsSection({ admin }: { admin: AdminDashboardState }) {
               variant="outline"
               size="sm"
               onClick={() => {
-                setDataNonce((n) => n + 1);
-                toast.success("Analytics refreshed");
+                void refreshRecords().then((result) => {
+                  if (result.error) toast.error("Couldn't refresh the figures");
+                  else toast.success("Figures refreshed");
+                });
               }}
               className="h-9 gap-1.5 rounded-xl border-white/20 bg-white/10 text-white hover:bg-white/20 hover:text-white text-xs font-semibold cursor-pointer"
             >
@@ -1633,7 +1589,7 @@ function AnalyticsSection({ admin }: { admin: AdminDashboardState }) {
               XP economy · 4-week cadence ({timeRange})
             </CardTitle>
             <CardDescription>
-              Weekly XP issued from study/exams vs redeemed for cash &amp; perks ({timeRange} scale)
+              Exam XP awarded vs XP redeemed for cash &amp; perks ({timeRange} scale)
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -1708,8 +1664,9 @@ function AnalyticsCharts({
   onInspectAnalytics?: () => void;
 }) {
   const redemptions = useAdminRedemptions();
+  const { records } = useAdminRecords();
   const horizon = useMemo(() => {
-    const a = computeAnalytics(timeRange, readExamAttempts(), redemptions, readAllReadingTime());
+    const a = computeAnalytics(timeRange, records.attempts, redemptions, records.reading);
     const meta = {
       today: [
         "Daily Engagement",
@@ -1739,7 +1696,7 @@ function AnalyticsCharts({
       data: a.rows.map((r) => ({ day: r.label, active: r.active, exams: r.exams })),
       subjects: a.subjects,
     };
-  }, [timeRange, redemptions]);
+  }, [timeRange, redemptions, records]);
   const dynamicSubjectData = horizon.subjects;
 
   const engagementStats = useMemo(() => {
@@ -1749,7 +1706,8 @@ function AnalyticsCharts({
     );
     const totalActive = horizon.data.reduce((s, p) => s + p.active, 0);
     const totalExams = horizon.data.reduce((s, p) => s + p.exams, 0);
-    const convRate = ((totalExams / Math.max(1, totalActive)) * 100).toFixed(1);
+    // Exams per reader means nothing until somebody has read.
+    const convRate = totalActive > 0 ? `${((totalExams / totalActive) * 100).toFixed(1)}%` : "—";
     return { peakPoint, totalExams, convRate };
   }, [horizon.data]);
 
@@ -1808,7 +1766,7 @@ function AnalyticsCharts({
               </strong>
             </span>
             <span className="rounded-md border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 font-mono text-emerald-700 dark:text-emerald-300">
-              Rate <strong>{engagementStats.convRate}%</strong>
+              Rate <strong>{engagementStats.convRate}</strong>
             </span>
           </div>
         </CardHeader>
@@ -1936,7 +1894,6 @@ function StudentStatusDonutCard({ admin }: { admin: AdminDashboardState }) {
   const { users, setSection } = admin;
   const distribution = useMemo(() => {
     const active = users.filter((u) => u.status === "active").length;
-    const pending = users.filter((u) => u.status === "pending").length;
     const suspended = users.filter((u) => u.status === "suspended").length;
     const total = Math.max(1, users.length);
     return [
@@ -1946,13 +1903,6 @@ function StudentStatusDonutCard({ admin }: { admin: AdminDashboardState }) {
         value: active,
         pct: Math.round((active / total) * 100),
         color: "#10b981",
-      },
-      {
-        key: "pending",
-        name: "Pending Verification",
-        value: pending,
-        pct: Math.round((pending / total) * 100),
-        color: "#f59e0b",
       },
       {
         key: "suspended",
@@ -1966,7 +1916,6 @@ function StudentStatusDonutCard({ admin }: { admin: AdminDashboardState }) {
 
   const chartConfig = {
     active: { label: "Active", color: "#10b981" },
-    pending: { label: "Pending", color: "#f59e0b" },
     suspended: { label: "Suspended", color: "#f43f5e" },
   };
 
@@ -2233,11 +2182,6 @@ function PlatformHealthCard({
       value: `${storageKb} KB used`,
       status: storageKb < 4096 ? ("healthy" as const) : ("warning" as const),
     },
-    {
-      label: "Realtime Bus",
-      value: "Connected",
-      status: "healthy" as const,
-    },
   ];
 
   const healthDot = {
@@ -2332,6 +2276,7 @@ function TrackEngagementCard({
   animateKey?: number;
 }) {
   const { exams, setSection } = admin;
+  const { records } = useAdminRecords();
   const subjectsSummary = useMemo(() => {
     const map = new Map<
       string,
@@ -2341,12 +2286,16 @@ function TrackEngagementCard({
       const key = exam.subject || "General";
       const prev = map.get(key) ?? { subject: key, modules: 0, attempts: 0, published: 0 };
       prev.modules += 1;
-      prev.attempts += exam.attempts || 0;
       if (exam.published) prev.published += 1;
       map.set(key, prev);
     }
+    const subjectOf = new Map(exams.map((e) => [e.courseId, e.subject || "General"]));
+    for (const attempt of records.attempts) {
+      const row = map.get(subjectOf.get(attempt.courseId) ?? "General");
+      if (row) row.attempts += 1;
+    }
     return [...map.values()].sort((a, b) => b.attempts - a.attempts).slice(0, 5);
-  }, [exams]);
+  }, [exams, records]);
 
   const totalAttemptsAllTracks = Math.max(
     1,
@@ -2541,7 +2490,7 @@ function SettingsSection({ admin }: { admin: AdminDashboardState }) {
         eyebrow="Platform Control"
         eyebrowIcon={Sliders}
         title="Platform Configuration & Control"
-        description="Academic onboarding rules, payout network limits, full JSON system snapshots, and public Coming Soon gates."
+        description="Payout network limits, full JSON system snapshots, and public Coming Soon gates."
         actions={
           <Button
             size="sm"
@@ -2553,11 +2502,8 @@ function SettingsSection({ admin }: { admin: AdminDashboardState }) {
         }
       />
 
-      <Tabs defaultValue="academic" className="space-y-6">
+      <Tabs defaultValue="financial" className="space-y-6">
         <TabsList className="h-auto flex-wrap justify-start gap-1 rounded-xl border border-border bg-muted/60 p-1">
-          <TabsTrigger value="academic" className="text-xs font-semibold gap-1.5 rounded-lg">
-            <BookOpen className="size-3.5" /> Academic Rules
-          </TabsTrigger>
           <TabsTrigger value="financial" className="text-xs font-semibold gap-1.5 rounded-lg">
             <Wallet className="size-3.5" /> Payout &amp; Banking
           </TabsTrigger>
@@ -2569,154 +2515,7 @@ function SettingsSection({ admin }: { admin: AdminDashboardState }) {
           </TabsTrigger>
         </TabsList>
 
-        {/* Tab 1: Academic Rules */}
-        <TabsContent value="academic" className="grid gap-6 lg:grid-cols-2">
-          <Card className="admin-3d-card bg-card rounded-2xl">
-            <CardHeader>
-              <CardTitle className="font-serif text-slate-900 dark:text-white">
-                Onboarding &amp; Exam Limits
-              </CardTitle>
-              <CardDescription>
-                Verification automation and daily simulation thresholds
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="flex items-center justify-between gap-4 rounded-xl border border-border bg-muted/30 p-4">
-                <div>
-                  <Label
-                    htmlFor="auto-approve"
-                    className="font-semibold text-slate-900 dark:text-white"
-                  >
-                    Auto-approve .edu.et Students
-                  </Label>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Automatically verify accounts with recognized Ethiopian university domains
-                  </p>
-                </div>
-                <Switch
-                  id="auto-approve"
-                  checked={settings.autoApprove}
-                  onCheckedChange={(v) => setSettings((s) => ({ ...s, autoApprove: v }))}
-                />
-              </div>
-
-              <div className="flex items-center justify-between gap-4 rounded-xl border border-border bg-muted/30 p-4">
-                <div>
-                  <Label
-                    htmlFor="email-alerts"
-                    className="font-semibold text-slate-900 dark:text-white"
-                  >
-                    Admin Notifications for Verifications
-                  </Label>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Trigger alerts when non-university students request account review
-                  </p>
-                </div>
-                <Switch
-                  id="email-alerts"
-                  checked={settings.emailAlerts}
-                  onCheckedChange={(v) => setSettings((s) => ({ ...s, emailAlerts: v }))}
-                />
-              </div>
-
-              <div className="space-y-1.5 pt-1">
-                <Label
-                  htmlFor="max-exams"
-                  className="text-xs font-semibold text-slate-700 dark:text-slate-300"
-                >
-                  Max Daily Mock Exams per Student
-                </Label>
-                <Input
-                  id="max-exams"
-                  type="number"
-                  value={settings.maxDailyExams}
-                  onChange={(e) => setSettings((s) => ({ ...s, maxDailyExams: e.target.value }))}
-                  className="border-border bg-background"
-                />
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Anti-exhaustion limit to encourage deep retention across study sessions
-                </p>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="admin-3d-card bg-card rounded-2xl">
-            <CardHeader>
-              <CardTitle className="font-serif text-slate-900 dark:text-white">
-                XP &amp; Referral Economy
-              </CardTitle>
-              <CardDescription>
-                Default exam completion payouts and scholar invite incentives
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <Label
-                    htmlFor="default-xp"
-                    className="text-xs font-semibold text-slate-700 dark:text-slate-300"
-                  >
-                    Default XP Reward per Passed Exam
-                  </Label>
-                  <Badge
-                    variant="outline"
-                    className="font-mono text-[10px] border-brand-gold/40 bg-brand-gold/10 text-amber-800 dark:text-amber-200"
-                  >
-                    {(parseInt(settings.defaultXpReward || "100", 10) / rates.rate).toFixed(1)} ETB
-                    eq.
-                  </Badge>
-                </div>
-                <Input
-                  id="default-xp"
-                  type="number"
-                  value={settings.defaultXpReward}
-                  onChange={(e) => setSettings((s) => ({ ...s, defaultXpReward: e.target.value }))}
-                  className="border-border bg-background"
-                />
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2 border-t border-border pt-4">
-                <div className="space-y-1.5">
-                  <Label
-                    htmlFor="ref-signup"
-                    className="text-xs font-semibold text-slate-700 dark:text-slate-300"
-                  >
-                    Referral Signup XP Bonus
-                  </Label>
-                  <Input
-                    id="ref-signup"
-                    type="number"
-                    value={settings.referralSignupXp}
-                    onChange={(e) =>
-                      setSettings((s) => ({ ...s, referralSignupXp: e.target.value }))
-                    }
-                    className="border-border bg-background"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label
-                    htmlFor="ref-complete"
-                    className="text-xs font-semibold text-slate-700 dark:text-slate-300"
-                  >
-                    Referral Milestone XP
-                  </Label>
-                  <Input
-                    id="ref-complete"
-                    type="number"
-                    value={settings.referralCompleteXp}
-                    onChange={(e) =>
-                      setSettings((s) => ({ ...s, referralCompleteXp: e.target.value }))
-                    }
-                    className="border-border bg-background"
-                  />
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        {/* Tab 2: Financial & Payout */}
+        {/* Payout and banking */}
         <TabsContent value="financial" className="grid gap-6 lg:grid-cols-2">
           <Card className="admin-3d-card bg-card rounded-2xl">
             <CardHeader>

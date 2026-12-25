@@ -639,6 +639,23 @@ await test("no AI request follows a redirect, so a public address cannot hand on
   assert.deepEqual(followedBy, []);
 });
 
+await test("while an admin has AI paused the server's providers are not asked", async () => {
+  setProviders([["groq", "good"]]);
+  const paused = await run({ noServerRoutes: true });
+  assert.equal(hits.length, 0, "no provider was called");
+  assert.equal(done(paused).source, "curriculum_engine");
+  assert.match(done(paused).offlineReason, /paused by the administrator/);
+  // A student's own key is theirs to use.
+  const own = await run({
+    noServerRoutes: true,
+    provider: "custom",
+    apiKey: "my-own-key-000000",
+    baseUrl: URL_BASE,
+    model: "good",
+  });
+  assert.equal(done(own).source, "ai");
+});
+
 server.close();
 console.log(`\nAll ${passed} chat-stream tests passed.`);
 process.exit(0);

@@ -47,3 +47,9 @@ dist-ssr
 
 # Local platform database, uploads and caches (never commit)
 .data/
+
+# Large local PDFs and imported Telegram Desktop assets (never commit)
+public/pdfs/*.pdf
+!public/pdfs/sample-textbook.pdf
+public/prizes/*.pdf
+public/prizes/Telegram Desktop/

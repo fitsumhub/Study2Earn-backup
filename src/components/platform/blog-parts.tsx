@@ -16,12 +16,13 @@ import {
   UploadCloud,
 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
-import { useState, type ComponentType, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type ComponentType, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "@tanstack/react-router";
 
 import { useLang } from "@/hooks/use-lang";
 import { usePlatformSession } from "@/hooks/use-platform-session";
 import { unwrap } from "@/lib/api/client";
+import { getExamFacetsFn } from "@/lib/api/exams.functions";
 import { listBookmarksFn, listReadingHistoryFn } from "@/lib/api/hub.functions";
 import type { ArticleCardDto, CategoryDto, TagDto } from "@/lib/platform/types";
 import { cn } from "@/lib/utils";
@@ -734,6 +735,20 @@ export function ContributorCta() {
 /** Promo card that points readers from articles to the past-exam archive. */
 export function PastExamsCta({ className }: { className?: string }) {
   const { t } = useLang();
+  // The card promises downloadable papers, so it only shows once the archive has some.
+  const [hasPapers, setHasPapers] = useState(false);
+  useEffect(() => {
+    let live = true;
+    unwrap(getExamFacetsFn({ data: {} }))
+      .then((facets) => {
+        if (live) setHasPapers(facets.total > 0);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (!hasPapers) return null;
   return (
     <aside
       className={cn(

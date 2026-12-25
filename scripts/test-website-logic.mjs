@@ -1184,7 +1184,9 @@ async function runAllTests() {
     storage.clear();
 
     const defaults = readAdminData();
-    assert.ok(defaults.users.length > 0, "Default users exist");
+    assert.equal("users" in defaults, false, "No students are kept in the browser");
+    assert.equal(defaults.activity.length, 0, "No invented events");
+    assert.equal(defaults.flags.length, 0, "No invented flags");
     assert.ok(defaults.exams.length > 0, "Default exams exist");
     assert.ok(defaults.rewards.length > 0, "Default rewards exist");
     assert.ok(defaults.content.length > 0, "Default content books exist");
@@ -1223,7 +1225,7 @@ async function runAllTests() {
     // Corrupted storage recovery
     storage.set("study2earn-admin-data", "corrupted-json-data{{");
     const recovered = readAdminData();
-    assert.ok(recovered.users.length > 0, "Recovers to defaults on JSON corruption");
+    assert.ok(recovered.exams.length > 0, "Recovers to defaults on JSON corruption");
 
     clearAdminData();
   });
@@ -1406,7 +1408,7 @@ async function runAllTests() {
   // ─── Suite 14: Dynamic Profile Synchronization & Leaderboard Propagation ─
   suite("Dynamic Profile Synchronization");
 
-  test("14.4 updateUser persists to auth store, broadcasts profile-updated, and syncs to admin store", () => {
+  test("14.4 updateUser persists to auth store, broadcasts profile-updated, and keeps no copy for the admin console", () => {
     storage.clear();
     writeAuth({
       loggedIn: true,
@@ -1417,28 +1419,6 @@ async function runAllTests() {
         university: "Addis Ababa University",
         role: "student",
       },
-    });
-
-    // Seed admin store
-    writeAdminData({
-      users: [
-        {
-          id: "STU-8842",
-          name: "Old Name",
-          email: "demo@aau.edu.et",
-          university: "Addis Ababa University",
-          program: "General",
-          role: "student",
-          status: "active",
-          joinedAt: "2024-01-01",
-        },
-      ],
-      courses: [],
-      materials: [],
-      quizzes: [],
-      withdrawalRequests: [],
-      auditLogs: [],
-      systemAnnouncements: [],
     });
 
     // Update profile via updateUser
@@ -1456,13 +1436,8 @@ async function runAllTests() {
     assert.equal(session.user.department, "Civil Engineering");
     assert.equal(session.user.bio, "Aspiring structural engineer");
 
-    // Check admin store synchronization
-    const adminData = readAdminData();
-    const adminUser = adminData.users.find((u) => u.id === "STU-8842");
-    assert.ok(adminUser, "Admin store user row exists");
-    assert.equal(adminUser.name, "Updated Solomon");
-    assert.equal(adminUser.university, "Jimma University");
-    assert.equal(adminUser.program, "Civil Engineering");
+    // Students live on the server; the browser's admin store never holds them.
+    assert.equal("users" in readAdminData(), false);
   });
 
   // ─── SUITE 15: AI Study Sets & Active Recall Progress Recalculation ─────────

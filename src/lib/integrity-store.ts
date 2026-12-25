@@ -220,91 +220,8 @@ export type IntegrityEvent = {
   status: IntegrityStatus;
 };
 
-const SEED_EVENTS: IntegrityEvent[] = [
-  {
-    id: "iv-seed-1",
-    rule: "tabSwitchProctor",
-    student: "Dawit Mekonnen",
-    detail: 'Switched browser tabs 5 times during "General Physics (Phys 1011)" final mock exam',
-    penalty: 50,
-    severity: "high",
-    at: "Jul 13, 11:24 AM",
-    status: "auto",
-  },
-  {
-    id: "iv-seed-2",
-    rule: "idleReading",
-    student: "Samuel Girma",
-    detail:
-      'Idle 14m while "General Physics (Phys 1011)" was open — accrual paused & 5m clawed back',
-    penalty: 5,
-    severity: "medium",
-    at: "Jul 13, 9:42 AM",
-    status: "auto",
-  },
-  {
-    id: "iv-seed-3",
-    rule: "examRush",
-    student: "Hanna Bekele",
-    detail: "Submitted a 40-question mock in 22s — XP withheld",
-    penalty: 120,
-    severity: "high",
-    at: "Jul 13, 8:15 AM",
-    status: "auto",
-  },
-  {
-    id: "iv-seed-4",
-    rule: "devtoolsBlock",
-    student: "Bethlehem Tsegaye",
-    detail: "F12 Developer Tools opened during timed Economics exam — session flagged",
-    penalty: 100,
-    severity: "high",
-    at: "Jul 12, 10:05 PM",
-    status: "auto",
-  },
-  {
-    id: "iv-seed-5",
-    rule: "bankSyndicate",
-    student: "Natnael Haile",
-    detail:
-      "Attempted cashout to CBE account #1000284729182 already linked to 2 other student profiles",
-    penalty: 0,
-    severity: "high",
-    at: "Jul 12, 7:45 PM",
-    status: "auto",
-  },
-  {
-    id: "iv-seed-6",
-    rule: "aiPlagiarism",
-    student: "Aster Kebede",
-    detail:
-      "Written Assessment submitted with 94% synthetic AI match and 0.99 perplexity uniformity",
-    penalty: 30,
-    severity: "medium",
-    at: "Jul 12, 6:30 PM",
-    status: "auto",
-  },
-  {
-    id: "iv-seed-7",
-    rule: "speedReading",
-    student: "Yonas Alemu",
-    detail: "Triggered automated reading timer anomaly — XP withheld",
-    penalty: 60,
-    severity: "medium",
-    at: "Jul 12, 6:03 PM",
-    status: "reviewed",
-  },
-  {
-    id: "iv-seed-8",
-    rule: "dailyCap",
-    student: "Meron Tesfaye",
-    detail: "Hit the 500 XP daily cap — further earning paused until tomorrow",
-    penalty: 0,
-    severity: "low",
-    at: "Jul 12, 4:20 PM",
-    status: "auto",
-  },
-];
+/** Earlier builds seeded invented incidents naming people; browsers may still hold them. */
+const isSample = (e: IntegrityEvent) => String(e?.id).startsWith("iv-seed-");
 
 const RULES_KEY = "study2earn-integrity-rules";
 const EVENTS_KEY = "study2earn-integrity-events";
@@ -376,14 +293,14 @@ export function resetIntegrityRules() {
 /* ── Events / violations ───────────────────────────────────────── */
 
 export function readIntegrityEvents(): IntegrityEvent[] {
-  if (typeof window === "undefined") return SEED_EVENTS;
+  if (typeof window === "undefined") return [];
   try {
     const raw = localStorage.getItem(EVENTS_KEY);
-    if (!raw) return SEED_EVENTS;
+    if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as IntegrityEvent[]) : SEED_EVENTS;
+    return Array.isArray(parsed) ? (parsed as IntegrityEvent[]).filter((e) => !isSample(e)) : [];
   } catch {
-    return SEED_EVENTS;
+    return [];
   }
 }
 

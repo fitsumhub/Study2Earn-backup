@@ -5,6 +5,16 @@
 //     error logger plugins, and sandbox detection (port/host/strictPort).
 // You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
+import { loadEnv } from "vite";
+
+// Local dev only: expose Google OAuth settings from .env / .env.local to the SSR process
+// (Vite only injects VITE_* into client code, never into process.env on the server).
+if (!process.env.VERCEL && !process.argv.includes("build")) {
+  const localEnv = loadEnv("development", process.cwd(), "");
+  for (const key of ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "SITE_URL"]) {
+    if (!process.env[key] && localEnv[key]) process.env[key] = localEnv[key];
+  }
+}
 
 // Page metadata names the site's own address. On a Vercel build that is the project's production
 // domain, so it follows a custom domain once one is added.

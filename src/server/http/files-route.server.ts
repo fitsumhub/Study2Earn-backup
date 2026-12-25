@@ -136,7 +136,13 @@ export async function serveFile(
     return new Response(null, { status: 304, headers: base });
   }
 
-  const storage = getStorage();
+  let storage;
+  try {
+    storage = getStorage();
+  } catch (e) {
+    console.error("[files] storage isn't set up:", (e as Error).message);
+    return json(503, { error: "Files aren't available on this server yet." });
+  }
 
   if (useVariant) {
     const bytes = await resized(

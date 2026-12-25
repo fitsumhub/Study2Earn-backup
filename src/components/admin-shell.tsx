@@ -499,10 +499,6 @@ export function AdminShell({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-52">
-              <DropdownMenuItem onClick={() => openQuickAction("addStudent")}>
-                <UserPlus className="mr-2 size-4 text-sky-600" />
-                Add Student
-              </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={() => {
                   setSection("exams");

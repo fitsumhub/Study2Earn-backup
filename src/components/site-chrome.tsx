@@ -1113,13 +1113,6 @@ export function SiteFooter() {
                   { to: "/help" as const, label: "Help Center" },
                   { to: "/terms" as const, label: "Terms of Service" },
                   { to: "/privacy" as const, label: "Privacy Policy" },
-                  {
-                    to: "/admin" as const,
-                    label: "Admin Portal",
-                    badge: "STAFF",
-                    badgeClass:
-                      "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 font-mono",
-                  },
                 ].map((item) => (
                   <li key={item.to}>
                     <Link
@@ -1127,16 +1120,6 @@ export function SiteFooter() {
                       className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-400 hover:text-sky-600 dark:hover:text-sky-300 transition-colors font-medium"
                     >
                       <span>{item.label}</span>
-                      {item.badge && (
-                        <span
-                          className={cn(
-                            "rounded border px-1 py-px text-[9px] font-bold",
-                            item.badgeClass,
-                          )}
-                        >
-                          {item.badge}
-                        </span>
-                      )}
                     </Link>
                   </li>
                 ))}

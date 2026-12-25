@@ -8,10 +8,9 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import dotenv from "dotenv";
 
 // 1. Load Environment Variables
-dotenv.config();
+if (fs.existsSync(".env")) process.loadEnvFile(".env");
 const apiKey = process.env.GEMINI_API_KEY?.trim();
 
 console.log("======================================================================");
@@ -19,7 +18,7 @@ console.log("       STUDY2EARN AI STUDY PLATFORM: DEVELOPER & USER TEST SUITE   
 console.log("======================================================================\n");
 
 assert.ok(apiKey, "CRITICAL: GEMINI_API_KEY must be defined in .env for real AI testing");
-console.log(`[Config] GEMINI_API_KEY is present (${apiKey.slice(0, 8)}...${apiKey.slice(-4)})`);
+console.log("[Config] GEMINI_API_KEY is present");
 
 const {
   runOpenAiCompatibleGeneration,

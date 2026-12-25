@@ -61,7 +61,6 @@ import {
   resolveMediaUrl,
   saveLocalFile,
 } from "@/lib/media-store";
-import { leaderboard } from "@/lib/mock-data";
 import { useLeaderboard } from "@/hooks/use-leaderboard";
 import { useReadingTime } from "@/hooks/use-reading-time";
 import { useWallet } from "@/hooks/use-wallet";

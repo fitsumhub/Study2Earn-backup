@@ -4,7 +4,6 @@ import {
   ArrowLeft,
   CheckCircle2,
   Code2,
-  Copy,
   Eye,
   EyeOff,
   Flame,
@@ -12,7 +11,6 @@ import {
   Loader2,
   Lock,
   Mail,
-  Rocket,
   Shield,
   ShieldCheck,
   Sparkles,
@@ -23,7 +21,6 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { useAdminAccess } from "@/hooks/use-admin-access";
-import { useAuth } from "@/hooks/use-auth";
 import {
   endMirroredSession,
   endServerSession,
@@ -31,10 +28,6 @@ import {
 } from "@/lib/platform/legacy-bridge";
 import { safeRedirect } from "@/lib/platform/session-expiry";
 import { cn } from "@/lib/utils";
-
-// One-click test sign-in needs BOTH a dev server and VITE_ENABLE_DEMO="true". A production build
-// folds this to `false`, so the buttons and the test passwords are not in the bundle at all.
-const ENABLE_DEMO = import.meta.env.DEV && import.meta.env.VITE_ENABLE_DEMO === "true";
 
 export const Route = createFileRoute("/admin/login")({
   // Where to return to inside the admin console after signing in (a session that ended, say).
@@ -55,7 +48,6 @@ export const Route = createFileRoute("/admin/login")({
 });
 
 function AdminLoginPage() {
-  const { updateProfile } = useAuth();
   const admin = useAdminAccess();
   const navigate = useNavigate();
   const router = useRouter();
@@ -103,37 +95,15 @@ function AdminLoginPage() {
         toast.error(msg);
         return;
       }
-      const isDeveloper = user.email.toLowerCase().startsWith("developer@");
-      if (isDeveloper) updateProfile({ role: "developer" });
       toast.success(`Welcome back, ${user.name}!`, {
         description: "Opening the admin console…",
-        icon: isDeveloper ? (
-          <Rocket className="size-4 text-purple-400" />
-        ) : (
-          <ShieldCheck className="size-4 text-emerald-400" />
-        ),
+        icon: <ShieldCheck className="size-4 text-emerald-400" />,
       });
       if (redirect) router.history.push(redirect);
       else void navigate({ to: "/admin" });
     } finally {
       setSubmitting(false);
     }
-  };
-
-  // Test sign-in (development with the demo flag only).
-  const handleDeveloperLogin = () => {
-    if (ENABLE_DEMO) void signInAsStaff("developer@study2earn.et", "dev123");
-  };
-  const handleAdminLogin = () => {
-    if (ENABLE_DEMO) void signInAsStaff("admin@study2earn.et", "admin123");
-  };
-
-  const handleAutofill = (demoEmail: string, pass: string) => {
-    setFormError(null);
-    setEmail(demoEmail);
-    setPassword(pass);
-    setEmailTouched(false);
-    setPasswordTouched(false);
   };
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -267,91 +237,6 @@ function AdminLoginPage() {
           </div>
 
           {/* ══════════════════════════════════════════════════
-              ONE-CLICK TEST & DEMO ACCESS BUTTONS
-              ══════════════════════════════════════════════════ */}
-          {ENABLE_DEMO && (
-            <div className="rounded-2xl border border-sky-500/30 bg-gradient-to-br from-[#0e1d38] via-[#0c182e] to-slate-900 p-5 shadow-xl relative overflow-hidden">
-              <div className="absolute -right-8 -top-8 size-32 rounded-full bg-sky-500/10 blur-2xl pointer-events-none" />
-
-              <div className="flex items-center gap-2 mb-3">
-                <span className="flex size-2 rounded-full bg-emerald-400" />
-                <p className="text-xs font-bold uppercase tracking-wider text-sky-300">
-                  Instant One-Click Test Sign-In
-                </p>
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                {/* Dev button */}
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={handleDeveloperLogin}
-                  className="group flex flex-col items-start rounded-xl border border-sky-400/40 bg-gradient-to-br from-sky-600 to-blue-700 p-3.5 text-left text-white shadow-lg transition-all hover:brightness-110 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
-                >
-                  <div className="flex items-center justify-between w-full mb-1.5">
-                    <div className="flex size-7 items-center justify-center rounded-lg bg-white/20">
-                      <Terminal className="size-4 text-white" />
-                    </div>
-                    <span className="rounded-full bg-amber-400 px-2 py-0.5 text-[9px] font-bold text-slate-950 uppercase tracking-wider">
-                      Full Privileges
-                    </span>
-                  </div>
-                  <p className="font-bold text-sm text-white group-hover:text-sky-100 transition-colors">
-                    Demo Developer
-                  </p>
-                  <p className="text-[10px] text-sky-100/90 mt-0.5 leading-snug">
-                    Sign in as Fitsum (Lead Dev) with admin rights
-                  </p>
-                </button>
-
-                {/* Admin button */}
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={handleAdminLogin}
-                  className="group flex flex-col items-start rounded-xl border border-white/15 bg-slate-900/80 p-3.5 text-left text-white shadow-lg transition-all hover:border-sky-400/40 hover:bg-slate-800/80 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
-                >
-                  <div className="flex items-center justify-between w-full mb-1.5">
-                    <div className="flex size-7 items-center justify-center rounded-lg bg-white/10">
-                      <Shield className="size-4 text-brand-gold" />
-                    </div>
-                    <span className="rounded-full bg-white/10 px-2 py-0.5 text-[9px] font-bold text-slate-200 uppercase tracking-wider">
-                      Director
-                    </span>
-                  </div>
-                  <p className="font-bold text-sm text-white group-hover:text-brand-gold transition-colors">
-                    Demo Admin
-                  </p>
-                  <p className="text-[10px] text-slate-300/80 mt-0.5 leading-snug">
-                    Sign in as Abebe Balcha (Admin) to manage students &amp; content
-                  </p>
-                </button>
-              </div>
-
-              {/* Quick autofill pills */}
-              <div className="mt-4 pt-3 border-t border-white/10 flex flex-wrap items-center gap-2 text-xs">
-                <span className="text-[10px] font-semibold text-slate-300/75">
-                  Autofill credentials:
-                </span>
-                <button
-                  type="button"
-                  onClick={() => handleAutofill("developer@study2earn.et", "dev123")}
-                  className="inline-flex items-center gap-1 rounded-md border border-sky-400/30 bg-sky-500/10 px-2 py-0.5 text-[11px] font-mono text-sky-200 hover:bg-sky-500/20 transition-colors cursor-pointer"
-                >
-                  <Copy className="size-2.5" /> developer@study2earn.et
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleAutofill("admin@study2earn.et", "admin123")}
-                  className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-white/5 px-2 py-0.5 text-[11px] font-mono text-slate-200 hover:bg-white/10 transition-colors cursor-pointer"
-                >
-                  <Copy className="size-2.5" /> admin@study2earn.et
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* ══════════════════════════════════════════════════
               CREDENTIALS FORM CARD
               ══════════════════════════════════════════════════ */}
           <div className="rounded-2xl border border-white/10 bg-[#0e1d38]/90 p-7 shadow-2xl shadow-black/50">
@@ -361,9 +246,9 @@ function AdminLoginPage() {
                 <KeyRound className="size-6 text-brand-gold" />
               </div>
               <div>
-                <h1 className="font-serif text-xl font-bold text-white">Manual Sign In</h1>
+                <h1 className="font-serif text-xl font-bold text-white">Administrator Sign In</h1>
                 <p className="mt-0.5 text-xs text-slate-400">
-                  Enter registered administrator or developer credentials
+                  Enter your administrator email and password
                 </p>
               </div>
             </div>
@@ -375,7 +260,7 @@ function AdminLoginPage() {
                   htmlFor="admin-email"
                   className="block text-[10px] font-bold uppercase tracking-wider text-slate-400"
                 >
-                  Admin / Developer Email
+                  Administrator email
                 </label>
                 <div className="relative">
                   <Mail className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-500" />

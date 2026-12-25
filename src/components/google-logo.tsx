@@ -1,4 +1,4 @@
-export function GoogleLogo({ className = "size-5" }: { className?: string }) {
+export function GoogleLogo({ className = "size-5 shrink-0" }: { className?: string }) {
   return (
     <svg
       viewBox="0 0 24 24"

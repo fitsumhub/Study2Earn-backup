@@ -30,6 +30,9 @@ export type AdminUser = {
   program: string;
   status: UserStatus;
   joined: string;
+  /** For sorting; `joined` is the text shown. */
+  joinedAt?: number;
+  email?: string;
   xp: number;
 };
 
@@ -110,7 +113,7 @@ export type ModerationFlag = {
   status: "open" | "resolved";
 };
 
-export type QuickAction = "addStudent" | "publishExam" | "uploadContent" | "createReward";
+export type QuickAction = "publishExam" | "uploadContent" | "createReward";
 
 export type AdminSettings = {
   emailAlerts: boolean;
@@ -141,7 +144,6 @@ export type AdminReferral = {
 };
 
 export type EditEntity =
-  | { type: "student"; item: AdminUser }
   | { type: "exam"; item: AdminExam }
   | { type: "content"; item: AdminContent }
   | { type: "reward"; item: AdminReward };
@@ -153,7 +155,7 @@ export const sectionMeta: Record<AdminSection, { title: string; description: str
   },
   students: {
     title: "Student Management",
-    description: "Search, approve, and manage registered students",
+    description: "Search, message and suspend registered students",
   },
   content: {
     title: "Content Library",

@@ -9,7 +9,7 @@ import {
   resolveModel as resolveAdminModel,
   resolveBaseUrl as resolveAdminBaseUrl,
 } from "../admin-api-config.server";
-import { callerBaseUrl, resolveAiCallParams } from "../ai-call-params.server";
+import { callerBaseUrl, resolveAiCallParams, type AiCallerInput } from "../ai-call-params.server";
 
 // Callers get a discriminated { ok } result and are expected to fall back to
 // the local simulated question pools whenever ok is false, for any reason
@@ -32,7 +32,19 @@ async function requireAiSession(costTokens = 0) {
   return user;
 }
 
-const AI_STUDY_PROVIDERS = ["openai", "anthropic", "deepseek", "groq", "gemini", "custom"] as const;
+/** True while an administrator has AI paused: then only a caller's own key may reach a provider. */
+async function serverAiPaused(apiKey: string | undefined): Promise<boolean> {
+  if (apiKey?.trim()) return false;
+  const { getAiStudyPolicy } = await import("../../server/services/ai-study.server");
+  const policy = await getAiStudyPolicy().catch(() => null);
+  return Boolean(policy && !policy.aiEnabled);
+}
+
+/** Provider settings for one request. While AI is paused no server key is handed out. */
+async function callParams(input: AiCallerInput) {
+  const params = resolveAiCallParams(input);
+  return (await serverAiPaused(input.apiKey)) ? { ...params, apiKey: "" } : params;
+}
 
 export const getAiStudyStatus = createServerFn({ method: "POST" }).handler(async () => {
   const { getRequest } = await import("@tanstack/react-start/server");
@@ -66,11 +78,15 @@ export const testAiConnection = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const { getRequest } = await import("@tanstack/react-start/server");
-    const { ctxFromRequest, requireUser } = await import("../../server/auth/ctx.server");
+    const { can, ctxFromRequest, requireUser } = await import("../../server/auth/ctx.server");
     const { enforceRate } = await import("../../server/security/ratelimit.server");
     const ctx = await ctxFromRequest(getRequest());
     const user = requireUser(ctx);
     enforceRate(`ai-test:${user.id}`, 15, 60_000, "connection tests");
+    // Testing a key the server holds is an administrator's job; anyone else tests their own.
+    if (!data.apiKey?.trim() && !can(user, "settings.manage")) {
+      return { ok: false, latencyMs: 0, message: "Add your own API key to test a connection." };
+    }
     const config = getServerConfig();
     const { runAiConnectionTest } = await import("../ai-study-generation.server");
 
@@ -159,7 +175,7 @@ export const generateStudyPack = createServerFn({ method: "POST" })
       : data.questionCount;
 
     // The caller's own key, else the server's providers in the admin's order.
-    const { provider, apiKey, baseUrl, model } = resolveAiCallParams({
+    const { provider, apiKey, baseUrl, model } = await callParams({
       provider: data.provider,
       apiKey: data.apiKey,
       baseUrl: data.baseUrl?.trim() || data.customBaseUrl,
@@ -226,6 +242,7 @@ export const chatWithAiStudy = createServerFn({ method: "POST" })
     const { collectChatCompletion } = await import("../ai-chat-stream.server");
     return collectChatCompletion({
       ...data,
+      noServerRoutes: Boolean(policy && !policy.aiEnabled && !data.apiKey?.trim()),
       systemPrompt: policy
         ? buildPolicySystemInstruction(policy, data.systemPrompt)
         : data.systemPrompt,
@@ -250,7 +267,7 @@ export const generateCompleteStudySetFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     await requireAiSession(Math.round(data.text.length / 4));
     const { runCompleteStudySetGeneration } = await import("../ai-study-generation.server");
-    const { provider, apiKey, baseUrl, model } = resolveAiCallParams(data);
+    const { provider, apiKey, baseUrl, model } = await callParams(data);
 
     return runCompleteStudySetGeneration({
       text: data.text,
@@ -282,7 +299,7 @@ export const evaluateWrittenAnswerFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     await requireAiSession();
     const { runWrittenAnswerEvaluation } = await import("../ai-study-generation.server");
-    const { provider, apiKey, baseUrl, model } = resolveAiCallParams(data);
+    const { provider, apiKey, baseUrl, model } = await callParams(data);
 
     return runWrittenAnswerEvaluation({
       prompt: data.prompt,
@@ -311,7 +328,7 @@ export const generateMoreFlashcardsFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     await requireAiSession();
     const { runMoreFlashcardsGeneration } = await import("../ai-study-generation.server");
-    const { provider, apiKey, baseUrl, model } = resolveAiCallParams(data);
+    const { provider, apiKey, baseUrl, model } = await callParams(data);
     return runMoreFlashcardsGeneration({
       topic: data.topic,
       contextText: data.contextText,
@@ -343,7 +360,7 @@ export const generateMoreQuizQuestionsFn = createServerFn({ method: "POST" })
     const capped =
       policy && data.count ? Math.min(data.count, policy.maxQuestionLimit) : data.count;
     const { runMoreQuizGeneration } = await import("../ai-study-generation.server");
-    const { provider, apiKey, baseUrl, model } = resolveAiCallParams(data);
+    const { provider, apiKey, baseUrl, model } = await callParams(data);
     return runMoreQuizGeneration({
       topic: data.topic,
       contextText: data.contextText,
@@ -371,7 +388,7 @@ export const generateMoreWrittenTestsFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     await requireAiSession();
     const { runMoreWrittenTestsGeneration } = await import("../ai-study-generation.server");
-    const { provider, apiKey, baseUrl, model } = resolveAiCallParams(data);
+    const { provider, apiKey, baseUrl, model } = await callParams(data);
     return runMoreWrittenTestsGeneration({
       topic: data.topic,
       contextText: data.contextText,
@@ -398,7 +415,7 @@ export const generateMoreFillBlanksFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     await requireAiSession();
     const { runMoreFillBlanksGeneration } = await import("../ai-study-generation.server");
-    const { provider, apiKey, baseUrl, model } = resolveAiCallParams(data);
+    const { provider, apiKey, baseUrl, model } = await callParams(data);
     return runMoreFillBlanksGeneration({
       topic: data.topic,
       contextText: data.contextText,
@@ -426,7 +443,7 @@ export const generateOverviewFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     await requireAiSession();
     const { runOverviewGeneration } = await import("../ai-study-generation.server");
-    const { provider, apiKey, baseUrl, model } = resolveAiCallParams(data);
+    const { provider, apiKey, baseUrl, model } = await callParams(data);
     return runOverviewGeneration({
       title: data.title,
       subject: data.subject,
@@ -459,7 +476,7 @@ export const summarizeNotesFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     await requireAiSession(Math.round(data.text.length / 4));
     const { runSummarizeNotesGeneration } = await import("../ai-study-generation.server");
-    const { provider, apiKey, baseUrl, model } = resolveAiCallParams(data);
+    const { provider, apiKey, baseUrl, model } = await callParams(data);
     return runSummarizeNotesGeneration({
       text: data.text,
       titleHint: data.titleHint,
@@ -491,7 +508,7 @@ export const generateCheatSheetFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     await requireAiSession();
     const { runCheatSheetGeneration } = await import("../ai-study-generation.server");
-    const { provider, apiKey, baseUrl, model } = resolveAiCallParams(data);
+    const { provider, apiKey, baseUrl, model } = await callParams(data);
     return runCheatSheetGeneration({
       title: data.title,
       subject: data.subject,
@@ -533,7 +550,7 @@ export const deepLearningToolFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     await requireAiSession();
     const { runDeepLearningTool } = await import("../ai-study-generation.server");
-    const { provider, apiKey, baseUrl, model } = resolveAiCallParams(data);
+    const { provider, apiKey, baseUrl, model } = await callParams(data);
     return runDeepLearningTool({
       tool: data.tool,
       query: data.query,

@@ -9,12 +9,14 @@ export const Route = createFileRoute("/api/ai-chat")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        const { ctxFromRequest, requireUser } = await import("@/server/auth/ctx.server");
+        const { assertSameOrigin, ctxFromRequest, requireUser } =
+          await import("@/server/auth/ctx.server");
         const { enforceRate } = await import("@/server/security/ratelimit.server");
         const { buildPolicySystemInstruction, consumeUserQuota, getAiStudyPolicy } =
           await import("@/server/services/ai-study.server");
         const { ApiError } = await import("@/lib/platform/constants");
         try {
+          assertSameOrigin(request);
           const ctx = await ctxFromRequest(request);
           const user = requireUser(ctx);
           enforceRate(`ai-chat:${user.id}`, 30, 60_000, "AI Tutor messages");
@@ -34,6 +36,8 @@ export const Route = createFileRoute("/api/ai-chat")({
 
         const policy = await getAiStudyPolicy().catch(() => null);
         let forwardRequest = request;
+        // While AI is paused the server's providers stay unused; the offline engine answers.
+        let noServerRoutes = false;
         if (policy) {
           const raw = (await request
             .clone()
@@ -41,7 +45,8 @@ export const Route = createFileRoute("/api/ai-chat")({
             .catch(() => null)) as Record<string, unknown> | null;
           if (raw && typeof raw === "object") {
             const hasOwnKey = typeof raw.apiKey === "string" && raw.apiKey.trim().length > 0;
-            if (!policy.aiEnabled && !hasOwnKey && policy.fallbackMode === "strict_error") {
+            noServerRoutes = !policy.aiEnabled && !hasOwnKey;
+            if (noServerRoutes && policy.fallbackMode === "strict_error") {
               return new Response(
                 JSON.stringify({ error: "AI Tutor is temporarily paused by administrator." }),
                 {
@@ -71,7 +76,7 @@ export const Route = createFileRoute("/api/ai-chat")({
           }
         }
         const { handleChatStreamRequest } = await import("@/lib/ai-chat-stream.server");
-        return handleChatStreamRequest(forwardRequest);
+        return handleChatStreamRequest(forwardRequest, { noServerRoutes });
       },
     },
   },

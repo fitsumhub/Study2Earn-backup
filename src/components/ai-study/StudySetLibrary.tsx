@@ -43,7 +43,7 @@ import {
 import { cn } from "@/lib/utils";
 import { CreateStudySetModal, type IngestionTab } from "./CreateStudySetModal";
 import { LibraryInsights, SetStrip } from "./LibraryInsights";
-import { formatStudyTimeAgo, getDisciplineTheme, StudySetCard } from "./StudySetCard";
+import { getDisciplineTheme, StudySetCard, studyTimeLabel } from "./StudySetCard";
 
 interface StudySetLibraryProps {
   onOpenStudySet: (setId: string, tab?: string) => void;
@@ -396,7 +396,8 @@ export function StudySetLibrary({
             <div className="space-y-1.5 min-w-0">
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
-                  <Play className="size-2.5 fill-current" /> Jump Back In
+                  <Play className="size-2.5 fill-current" />{" "}
+                  {resumeSet.isSample && !resumeSet.lastStudiedAt ? "Try a sample" : "Jump Back In"}
                 </span>
                 <span
                   className={cn(
@@ -407,7 +408,9 @@ export function StudySetLibrary({
                   {resumeSet.courseCode || resumeSet.subject}
                 </span>
                 <span className="text-[11px] text-slate-400">
-                  Last active {formatStudyTimeAgo(resumeSet.lastStudiedAt || resumeSet.createdAt)}
+                  {resumeSet.isSample && !resumeSet.lastStudiedAt
+                    ? "Not studied yet"
+                    : `Last active ${studyTimeLabel(resumeSet)}`}
                 </span>
               </div>
 
@@ -1080,9 +1083,7 @@ function StudySetListRow({
               <span>{assignedFolder.name}</span>
             </span>
           )}
-          <span className="text-[11px] text-slate-400">
-            • {formatStudyTimeAgo(studySet.lastStudiedAt || studySet.createdAt)}
-          </span>
+          <span className="text-[11px] text-slate-400">• {studyTimeLabel(studySet)}</span>
         </div>
 
         <h3 className="font-serif text-base font-bold text-slate-900 group-hover:text-blue-600 dark:text-white dark:group-hover:text-cyan-400 transition-colors truncate">
