@@ -105,7 +105,8 @@ export async function resolveSupabaseUser(
   );
 
   const email = typeof claims.email === "string" ? claims.email.trim().toLowerCase() : "";
-  const verified = claims.email_verified === true;
+  const verified =
+    claims.email_verified === true || claims.user_metadata?.email_verified === true;
 
   if (!row && email && verified) {
     const byEmail = await q1<UserRow & { supabase_uid?: string | null }>(

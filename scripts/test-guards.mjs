@@ -40,6 +40,13 @@ const taxonomy = { kind: "university" };
 
 /** name → class, or [class, sample input that passes the validators]. */
 const EXPECT = {
+  "admin-stats": {
+    adminRecordsFn: "staff",
+    adminMessageStudentFn: [
+      "staff",
+      { userId: "00000000-0000-4000-8000-000000000000", message: "hi" },
+    ],
+  },
   "admin-api-config": {
     getAiProvidersFn: "staff",
     saveAiProviderFn: ["staff", probe],
@@ -109,7 +116,9 @@ const EXPECT = {
   },
   auth: {
     getSessionFn: "public",
+    authProvidersFn: "public",
     registerFn: "public",
+    resendVerificationFn: "public",
     loginFn: "public",
     logoutFn: "public",
     updateProfileFn: "user",

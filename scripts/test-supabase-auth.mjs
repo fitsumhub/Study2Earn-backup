@@ -3,7 +3,7 @@
 // Verifies Supabase JWT validation (signature, iss, aud, exp), safe account linking without
 // duplicates, email verification handling, password recovery, and suspension enforcement.
 import assert from "node:assert/strict";
-import { SignJWT } from "jose";
+import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 
 process.env.S2E_DB = "memory";
 process.env.NODE_ENV = "test";
@@ -23,9 +23,7 @@ const JWT_SECRET = "test-super-secret-jwt-key-at-least-32-chars";
 const secretBytes = new TextEncoder().encode(JWT_SECRET);
 
 async function makeJwt(claims, secret = secretBytes) {
-  return new SignJWT(claims)
-    .setProtectedHeader({ alg: "HS256", typ: "JWT" })
-    .sign(secret);
+  return new SignJWT(claims).setProtectedHeader({ alg: "HS256", typ: "JWT" }).sign(secret);
 }
 
 let passes = 0;
@@ -57,6 +55,32 @@ await check("valid JWT passes signature, iss, aud, exp, sub checks", async () =>
   assert.equal(claims.sub, "11111111-1111-4111-8111-111111111111");
   assert.equal(claims.email, "student@example.com");
 });
+
+await check(
+  "ES256 JWT verifies via JWKS even when HS256 jwtSecret is also configured",
+  async () => {
+    const { publicKey, privateKey } = await generateKeyPair("ES256");
+    const jwk = await exportJWK(publicKey);
+    jwk.kid = "es256-test-key";
+    jwk.alg = "ES256";
+    const jwks = createLocalJWKSet({ keys: [jwk] });
+    const token = await new SignJWT({
+      sub: "11111111-1111-4111-8111-111111111112",
+      email: "es256@example.com",
+      iss: `${SUPA_URL}/auth/v1`,
+      aud: "authenticated",
+      exp: nowSec + 300,
+    })
+      .setProtectedHeader({ alg: "ES256", kid: "es256-test-key" })
+      .sign(privateKey);
+    const claims = await verifySupabaseJwt(token, {
+      url: SUPA_URL,
+      jwtSecret: JWT_SECRET,
+      jwks,
+    });
+    assert.equal(claims.sub, "11111111-1111-4111-8111-111111111112");
+  },
+);
 
 await check("tampered signature is rejected", async () => {
   const token = await makeJwt(
@@ -128,6 +152,20 @@ await check("links existing unlinked user by verified email without duplicating"
   assert.equal(count.n, 1);
 });
 
+await check("unverified Supabase email never links to an existing account", async () => {
+  const email = "unverified.target@study2earn.et";
+  await run(
+    `insert into users (email, name, role, email_verified) values ($1, 'Target', 'student', false)`,
+    [email],
+  );
+  const resolved = await resolveSupabaseUser({
+    sub: "55555555-5555-4555-8555-555555555555",
+    email,
+    email_verified: false,
+  });
+  assert.equal(resolved, null);
+});
+
 await check("suspended user is rejected even with valid Supabase JWT", async () => {
   const email = "suspended.supa@study2earn.et";
   const supaUid = "33333333-3333-4333-8333-333333333333";
@@ -157,31 +195,34 @@ function makeMockCtx(supabase) {
   };
 }
 
-await check("register with unconfirmed email sets needsEmailVerification and creates 1 user", async () => {
-  const email = "new.supa@study2earn.et";
-  const uid = "44444444-4444-4444-8444-444444444444";
-  const mockSb = {
-    auth: {
-      async signUp() {
-        return {
-          data: { user: { id: uid, email, email_confirmed_at: null }, session: null },
-          error: null,
-        };
+await check(
+  "register with unconfirmed email sets needsEmailVerification and creates 1 user",
+  async () => {
+    const email = "new.supa@study2earn.et";
+    const uid = "44444444-4444-4444-8444-444444444444";
+    const mockSb = {
+      auth: {
+        async signUp() {
+          return {
+            data: { user: { id: uid, email, email_confirmed_at: null }, session: null },
+            error: null,
+          };
+        },
       },
-    },
-  };
-  const res = await users.register(makeMockCtx(mockSb), {
-    name: "New Student",
-    email,
-    password: "StrongPassword123!",
-  });
-  assert.equal(res.needsEmailVerification, true);
-  assert.equal(res.user.email, email);
-  assert.equal(res.user.emailVerified, false);
-  const rows = await q(`select supabase_uid from users where lower(email) = $1`, [email]);
-  assert.equal(rows.length, 1);
-  assert.equal(rows[0].supabase_uid, uid);
-});
+    };
+    const res = await users.register(makeMockCtx(mockSb), {
+      name: "New Student",
+      email,
+      password: "StrongPassword123!",
+    });
+    assert.equal(res.needsEmailVerification, true);
+    assert.equal(res.user.email, email);
+    assert.equal(res.user.emailVerified, false);
+    const rows = await q(`select supabase_uid from users where lower(email) = $1`, [email]);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].supabase_uid, uid);
+  },
+);
 
 await check("login refuses unconfirmed email with 403 email_not_verified", async () => {
   const mockSb = {
@@ -276,6 +317,12 @@ await check("provider error redirects to /login?google=failed", async () => {
   );
   assert.equal(res.status, 302);
   assert.equal(res.headers.get("location"), "/login?google=failed");
+});
+
+await check("missing code redirects to /login?error=auth_unavailable or missing_code", async () => {
+  const res = await handleSupabaseCallback(new Request("http://localhost:3000/auth/callback"));
+  assert.equal(res.status, 302);
+  assert.equal(res.headers.get("location"), "/login?error=auth_unavailable");
 });
 
 console.log(`\n${passes} passed, ${failures} failed`);

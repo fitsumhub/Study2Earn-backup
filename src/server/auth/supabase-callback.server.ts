@@ -63,18 +63,21 @@ export async function handleSupabaseCallback(request: Request): Promise<Response
   }
 
   let sessionAccessToken: string | null = null;
+  let emailConfirmed = false;
   if (code) {
     const { data, error } = await supabase.auth.exchangeCodeForSession(code);
     if (error || !data.session) {
       return redirectWithCookies("/login?error=verification_failed", pendingCookies, secure);
     }
     sessionAccessToken = data.session.access_token;
+    emailConfirmed = Boolean(data.user?.email_confirmed_at);
   } else if (tokenHash && type) {
     const { data, error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type });
     if (error || !data.session) {
       return redirectWithCookies("/login?error=verification_failed", pendingCookies, secure);
     }
     sessionAccessToken = data.session.access_token;
+    emailConfirmed = Boolean(data.user?.email_confirmed_at);
   } else {
     return redirectWithCookies("/login?error=missing_code", pendingCookies, secure);
   }
@@ -101,7 +104,11 @@ export async function handleSupabaseCallback(request: Request): Promise<Response
     `select id, status, supabase_uid from users where supabase_uid = $1`,
     [claims.sub],
   );
-  if (!account && claims.email_verified === true) {
+  const isEmailVerified =
+    emailConfirmed ||
+    claims.email_verified === true ||
+    claims.user_metadata?.email_verified === true;
+  if (!account && isEmailVerified) {
     account = await q1<{ id: string; status: string; supabase_uid: string | null }>(
       `select id, status, supabase_uid from users where lower(email) = $1 and supabase_uid is null`,
       [email],

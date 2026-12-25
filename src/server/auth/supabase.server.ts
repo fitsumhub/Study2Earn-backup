@@ -6,7 +6,7 @@
  */
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
+import { createRemoteJWKSet, decodeProtectedHeader, jwtVerify, type JWTPayload } from "jose";
 
 import { isProd, supabaseConfig } from "../env.server";
 
@@ -48,22 +48,12 @@ export async function verifySupabaseJwt(
   const issuer = `${url}/auth/v1`;
   const secret = overrides?.jwtSecret ?? cfg?.jwtSecret;
   const verifyOpts = { issuer, audience: "authenticated" };
+  const { alg } = decodeProtectedHeader(token);
 
   let payload: JWTPayload;
-  if (secret && !overrides?.jwks) {
-    // Try HS256 with SUPABASE_JWT_SECRET first; fall back to JWKS if the token uses asymmetric alg.
-    try {
-      const res = await jwtVerify(token, new TextEncoder().encode(secret), verifyOpts);
-      payload = res.payload;
-    } catch (err) {
-      const code = (err as { code?: string })?.code;
-      if (code === "ERR_JWS_SIGNATURE_VERIFICATION_FAILED" || code === "ERR_JOSE_NOT_SUPPORTED") {
-        const res = await jwtVerify(token, overrides?.jwks ?? getJwks(url), verifyOpts);
-        payload = res.payload;
-      } else {
-        throw err;
-      }
-    }
+  if (alg === "HS256" && secret && !overrides?.jwks) {
+    const res = await jwtVerify(token, new TextEncoder().encode(secret), verifyOpts);
+    payload = res.payload;
   } else {
     const res = await jwtVerify(token, overrides?.jwks ?? getJwks(url), verifyOpts);
     payload = res.payload;
@@ -76,7 +66,9 @@ export async function verifySupabaseJwt(
 }
 
 /** Parse cookie header into the `{ name, value }[]` shape `@supabase/ssr` expects. */
-export function parseCookieList(header: string | null | undefined): { name: string; value: string }[] {
+export function parseCookieList(
+  header: string | null | undefined,
+): { name: string; value: string }[] {
   if (!header) return [];
   const out: { name: string; value: string }[] = [];
   for (const part of header.split(";")) {
@@ -95,7 +87,12 @@ export function parseCookieList(header: string | null | undefined): { name: stri
 }
 
 /** Format a cookie for a raw `Set-Cookie` HTTP header. */
-export function serializeCookie(name: string, value: string, options: CookieOptions, secure: boolean): string {
+export function serializeCookie(
+  name: string,
+  value: string,
+  options: CookieOptions,
+  secure: boolean,
+): string {
   const parts = [
     `${encodeURIComponent(name)}=${encodeURIComponent(value)}`,
     `Path=${options.path ?? "/"}`,
@@ -121,8 +118,7 @@ export function createSupabaseServerClient(
   if (!cfg) return null;
 
   const proto =
-    request.headers.get("x-forwarded-proto") ??
-    new URL(request.url).protocol.replace(":", "");
+    request.headers.get("x-forwarded-proto") ?? new URL(request.url).protocol.replace(":", "");
   const secure = proto === "https" || isProd();
 
   return createServerClient(cfg.url, cfg.anonKey, {
