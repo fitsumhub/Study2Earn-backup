@@ -20,6 +20,17 @@ export const getSessionFn = createServerFn({ method: "GET" }).handler(async () =
   return apiRun(async (ctx) => ({ user: ctx.user as SessionUser | null }));
 });
 
+/** Which outside sign-in services are configured. */
+export const authProvidersFn = createServerFn({ method: "GET" }).handler(async () => {
+  const { apiRun } = await mods();
+  const { googleEnabled } = await import("../../server/auth/google.server");
+  const { supabaseAuthEnabled } = await import("../../server/env.server");
+  return apiRun(async () => ({
+    google: googleEnabled(),
+    supabase: supabaseAuthEnabled(),
+  }));
+});
+
 export const registerFn = createServerFn({ method: "POST" })
   .validator(
     input<{
@@ -37,8 +48,24 @@ export const registerFn = createServerFn({ method: "POST" })
     const { apiRun, parse, setSessionCookie, users, schemas } = await mods();
     return apiRun(async (ctx) => {
       const res = await users.register(ctx, parse(schemas.registerSchema, data));
-      setSessionCookie(ctx, res.token, res.expiresAt);
-      return { user: res.user };
+      if (!ctx.supabase && res.token) {
+        setSessionCookie(ctx, res.token, res.expiresAt);
+      }
+      return {
+        user: res.user,
+        needsEmailVerification: Boolean(res.needsEmailVerification),
+      };
+    });
+  });
+
+export const resendVerificationFn = createServerFn({ method: "POST" })
+  .validator(input<{ email: string }>())
+  .handler(async ({ data }) => {
+    const { apiRun, parse, users, schemas } = await mods();
+    return apiRun(async (ctx) => {
+      const { email } = parse(schemas.forgotPasswordSchema, data);
+      await users.resendVerification(ctx, email);
+      return { ok: true as const };
     });
   });
 
@@ -48,7 +75,9 @@ export const loginFn = createServerFn({ method: "POST" })
     const { apiRun, parse, setSessionCookie, users, schemas } = await mods();
     return apiRun(async (ctx) => {
       const res = await users.login(ctx, parse(schemas.loginSchema, data));
-      setSessionCookie(ctx, res.token, res.expiresAt);
+      if (!ctx.supabase && res.token) {
+        setSessionCookie(ctx, res.token, res.expiresAt);
+      }
       return { user: res.user };
     });
   });
@@ -57,6 +86,9 @@ export const logoutFn = createServerFn({ method: "POST" }).handler(async () => {
   const { apiRun, clearSessionCookie } = await mods();
   const { destroySession } = await import("../../server/auth/session.server");
   return apiRun(async (ctx) => {
+    if (ctx.supabase) {
+      await ctx.supabase.auth.signOut();
+    }
     await destroySession(ctx.token);
     clearSessionCookie(ctx);
     return { ok: true as const };
@@ -107,7 +139,7 @@ export const forgotPasswordFn = createServerFn({ method: "POST" })
   });
 
 export const resetPasswordFn = createServerFn({ method: "POST" })
-  .validator(input<{ token: string; password: string }>())
+  .validator(input<{ token?: string; password: string }>())
   .handler(async ({ data }) => {
     const { apiRun, parse, users, schemas } = await mods();
     return apiRun(async (ctx) => {

@@ -31,6 +31,35 @@ export function databaseUrl(): string | undefined {
 }
 
 /**
+ * Supabase Auth configuration.
+ * - SUPABASE_URL & SUPABASE_ANON_KEY enable Supabase Auth for registration, login, OAuth, and JWT verification.
+ * - SUPABASE_SERVICE_ROLE_KEY is strictly server-only (used for lazy legacy-user migration and admin operations).
+ * - SUPABASE_JWT_SECRET is an optional HS256 fallback; JWKS at `<SUPABASE_URL>/auth/v1/.well-known/jwks.json` is preferred.
+ */
+export function supabaseConfig(): {
+  url: string;
+  anonKey: string;
+  serviceRoleKey: string | undefined;
+  jwtSecret: string | undefined;
+} | null {
+  const url = env("SUPABASE_URL") ?? env("NEXT_PUBLIC_SUPABASE_URL");
+  const anonKey =
+    env("SUPABASE_ANON_KEY") ??
+    env("NEXT_PUBLIC_SUPABASE_ANON_KEY") ??
+    env("SUPABASE_PUBLISHABLE_KEY") ??
+    env("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY");
+  if (!url || !anonKey) return null;
+  return {
+    url: url.replace(/\/+$/, ""),
+    anonKey,
+    serviceRoleKey: env("SUPABASE_SERVICE_ROLE_KEY"),
+    jwtSecret: env("SUPABASE_JWT_SECRET"),
+  };
+}
+
+export const supabaseAuthEnabled = () => supabaseConfig() !== null && env("S2E_DB") !== "memory";
+
+/**
  * Secret used to hash IPs for privacy-preserving rate limiting/analytics. Production should set
  * APP_SECRET; otherwise it is derived from the database URL, and in development a random value is
  * kept in .data/ so hashes stay stable across restarts.

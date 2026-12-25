@@ -11,11 +11,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-/** Target of the "Reset your password" email (valid for one hour, single use). */
+/** Target of the "Reset your password" email (valid for one hour, single use, or Supabase recovery). */
 export const Route = createFileRoute("/reset-password")({
-  validateSearch: (s: Record<string, unknown>): { token?: string } => ({
+  validateSearch: (s: Record<string, unknown>): { token?: string; recovery?: boolean } => ({
     token:
       typeof s.token === "string" && /^[A-Za-z0-9_-]{10,200}$/.test(s.token) ? s.token : undefined,
+    recovery: s.recovery === "1" || s.recovery === 1 || s.recovery === true ? true : undefined,
   }),
   head: () =>
     buildSeoHead({
@@ -28,7 +29,8 @@ export const Route = createFileRoute("/reset-password")({
 });
 
 function ResetPasswordPage() {
-  const { token } = Route.useSearch();
+  const { token, recovery } = Route.useSearch();
+  const canReset = Boolean(token || recovery);
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [showPwd, setShowPwd] = useState(false);
@@ -40,7 +42,7 @@ function ResetPasswordPage() {
   const mismatch = confirm.length > 0 && confirm !== password;
 
   const submit = async () => {
-    if (!token) return;
+    if (!canReset) return;
     setError(null);
     setBusy(true);
     try {
@@ -72,7 +74,7 @@ function ResetPasswordPage() {
                 </Link>
               </Button>
             </div>
-          ) : !token ? (
+          ) : !canReset ? (
             <div className="text-center">
               <KeyRound className="mx-auto size-10 text-slate-400" />
               <h1 className="mt-3 font-serif text-2xl font-bold">This link is incomplete</h1>

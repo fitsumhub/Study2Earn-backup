@@ -35,6 +35,7 @@ import { Route as ThemePreviewRouteImport } from './routes/theme-preview'
 import { Route as AdminIndexRouteImport } from './routes/admin.index'
 import { Route as AdminLoginRouteImport } from './routes/admin.login'
 import { Route as ApiAiChatRouteImport } from './routes/api.ai-chat'
+import { Route as AuthCallbackRouteImport } from './routes/auth.callback'
 import { Route as BlogIndexRouteImport } from './routes/blog.index'
 import { Route as BlogSlugRouteImport } from './routes/blog.$slug'
 import { Route as BlogWriteRouteImport } from './routes/blog.write'
@@ -48,6 +49,7 @@ import { Route as PastExamsMineRouteImport } from './routes/past-exams.mine'
 import { Route as PastExamsSubmitRouteImport } from './routes/past-exams.submit'
 import { Route as RewardsIndexRouteImport } from './routes/rewards.index'
 import { Route as SitemapsFileRouteImport } from './routes/sitemaps.$file'
+import { Route as ApiAuthGoogleRouteImport } from './routes/api.auth.google'
 import { Route as ApiFilesIdRouteImport } from './routes/api.files.$id'
 import { Route as ApiSharedNameRouteImport } from './routes/api.shared.$name'
 import { Route as ApiUploadTokenRouteImport } from './routes/api.upload.$token'
@@ -61,6 +63,7 @@ import { Route as PastExamsCourseSlugRouteImport } from './routes/past-exams.cou
 import { Route as PastExamsDepartmentSlugRouteImport } from './routes/past-exams.department.$slug'
 import { Route as PastExamsUniversitySlugRouteImport } from './routes/past-exams.university.$slug'
 import { Route as RewardsClaimRedemptionIdRouteImport } from './routes/rewards.claim.$redemptionId'
+import { Route as ApiAuthGoogleCallbackRouteImport } from './routes/api.auth.google_.callback'
 import { Route as ApiExamsSlugDownloadRouteImport } from './routes/api.exams.$slug.download'
 
 const IndexRoute = IndexRouteImport.update({
@@ -193,6 +196,11 @@ const ApiAiChatRoute = ApiAiChatRouteImport.update({
   path: '/api/ai-chat',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthCallbackRoute = AuthCallbackRouteImport.update({
+  id: '/auth/callback',
+  path: '/auth/callback',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const BlogIndexRoute = BlogIndexRouteImport.update({
   id: '/blog/',
   path: '/blog/',
@@ -256,6 +264,11 @@ const RewardsIndexRoute = RewardsIndexRouteImport.update({
 const SitemapsFileRoute = SitemapsFileRouteImport.update({
   id: '/sitemaps/$file',
   path: '/sitemaps/$file',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAuthGoogleRoute = ApiAuthGoogleRouteImport.update({
+  id: '/api/auth/google',
+  path: '/api/auth/google',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiFilesIdRoute = ApiFilesIdRouteImport.update({
@@ -324,6 +337,11 @@ const RewardsClaimRedemptionIdRoute =
     path: '/claim/$redemptionId',
     getParentRoute: () => RewardsRoute,
   } as any)
+const ApiAuthGoogleCallbackRoute = ApiAuthGoogleCallbackRouteImport.update({
+  id: '/api/auth/google_/callback',
+  path: '/api/auth/google/callback',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiExamsSlugDownloadRoute = ApiExamsSlugDownloadRouteImport.update({
   id: '/api/exams/$slug/download',
   path: '/api/exams/$slug/download',
@@ -356,6 +374,7 @@ export interface FileRoutesByFullPath {
   '/theme-preview': typeof ThemePreviewRoute
   '/admin/login': typeof AdminLoginRoute
   '/api/ai-chat': typeof ApiAiChatRoute
+  '/auth/callback': typeof AuthCallbackRoute
   '/blog/$slug': typeof BlogSlugRoute
   '/blog/write': typeof BlogWriteRoute
   '/exams/$courseId': typeof ExamsCourseIdRouteWithChildren
@@ -370,6 +389,7 @@ export interface FileRoutesByFullPath {
   '/library/': typeof LibraryIndexRoute
   '/past-exams/': typeof PastExamsIndexRoute
   '/rewards/': typeof RewardsIndexRoute
+  '/api/auth/google': typeof ApiAuthGoogleRoute
   '/api/files/$id': typeof ApiFilesIdRoute
   '/api/shared/$name': typeof ApiSharedNameRoute
   '/api/upload/$token': typeof ApiUploadTokenRoute
@@ -383,6 +403,7 @@ export interface FileRoutesByFullPath {
   '/past-exams/university/$slug': typeof PastExamsUniversitySlugRoute
   '/rewards/claim/$redemptionId': typeof RewardsClaimRedemptionIdRoute
   '/exams/$courseId/': typeof ExamsCourseIdIndexRoute
+  '/api/auth/google/callback': typeof ApiAuthGoogleCallbackRoute
   '/api/exams/$slug/download': typeof ApiExamsSlugDownloadRoute
 }
 export interface FileRoutesByTo {
@@ -407,6 +428,7 @@ export interface FileRoutesByTo {
   '/theme-preview': typeof ThemePreviewRoute
   '/admin/login': typeof AdminLoginRoute
   '/api/ai-chat': typeof ApiAiChatRoute
+  '/auth/callback': typeof AuthCallbackRoute
   '/blog/$slug': typeof BlogSlugRoute
   '/blog/write': typeof BlogWriteRoute
   '/exams/mistakes': typeof ExamsMistakesRoute
@@ -420,6 +442,7 @@ export interface FileRoutesByTo {
   '/library': typeof LibraryIndexRoute
   '/past-exams': typeof PastExamsIndexRoute
   '/rewards': typeof RewardsIndexRoute
+  '/api/auth/google': typeof ApiAuthGoogleRoute
   '/api/files/$id': typeof ApiFilesIdRoute
   '/api/shared/$name': typeof ApiSharedNameRoute
   '/api/upload/$token': typeof ApiUploadTokenRoute
@@ -433,6 +456,7 @@ export interface FileRoutesByTo {
   '/past-exams/university/$slug': typeof PastExamsUniversitySlugRoute
   '/rewards/claim/$redemptionId': typeof RewardsClaimRedemptionIdRoute
   '/exams/$courseId': typeof ExamsCourseIdIndexRoute
+  '/api/auth/google/callback': typeof ApiAuthGoogleCallbackRoute
   '/api/exams/$slug/download': typeof ApiExamsSlugDownloadRoute
 }
 export interface FileRoutesById {
@@ -462,6 +486,7 @@ export interface FileRoutesById {
   '/theme-preview': typeof ThemePreviewRoute
   '/admin/login': typeof AdminLoginRoute
   '/api/ai-chat': typeof ApiAiChatRoute
+  '/auth/callback': typeof AuthCallbackRoute
   '/blog/$slug': typeof BlogSlugRoute
   '/blog/write': typeof BlogWriteRoute
   '/exams/$courseId': typeof ExamsCourseIdRouteWithChildren
@@ -476,6 +501,7 @@ export interface FileRoutesById {
   '/library/': typeof LibraryIndexRoute
   '/past-exams/': typeof PastExamsIndexRoute
   '/rewards/': typeof RewardsIndexRoute
+  '/api/auth/google': typeof ApiAuthGoogleRoute
   '/api/files/$id': typeof ApiFilesIdRoute
   '/api/shared/$name': typeof ApiSharedNameRoute
   '/api/upload/$token': typeof ApiUploadTokenRoute
@@ -489,6 +515,7 @@ export interface FileRoutesById {
   '/past-exams/university/$slug': typeof PastExamsUniversitySlugRoute
   '/rewards/claim/$redemptionId': typeof RewardsClaimRedemptionIdRoute
   '/exams/$courseId/': typeof ExamsCourseIdIndexRoute
+  '/api/auth/google_/callback': typeof ApiAuthGoogleCallbackRoute
   '/api/exams/$slug/download': typeof ApiExamsSlugDownloadRoute
 }
 export interface FileRouteTypes {
@@ -519,6 +546,7 @@ export interface FileRouteTypes {
     | '/theme-preview'
     | '/admin/login'
     | '/api/ai-chat'
+    | '/auth/callback'
     | '/blog/$slug'
     | '/blog/write'
     | '/exams/$courseId'
@@ -533,6 +561,7 @@ export interface FileRouteTypes {
     | '/library/'
     | '/past-exams/'
     | '/rewards/'
+    | '/api/auth/google'
     | '/api/files/$id'
     | '/api/shared/$name'
     | '/api/upload/$token'
@@ -546,6 +575,7 @@ export interface FileRouteTypes {
     | '/past-exams/university/$slug'
     | '/rewards/claim/$redemptionId'
     | '/exams/$courseId/'
+    | '/api/auth/google/callback'
     | '/api/exams/$slug/download'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -570,6 +600,7 @@ export interface FileRouteTypes {
     | '/theme-preview'
     | '/admin/login'
     | '/api/ai-chat'
+    | '/auth/callback'
     | '/blog/$slug'
     | '/blog/write'
     | '/exams/mistakes'
@@ -583,6 +614,7 @@ export interface FileRouteTypes {
     | '/library'
     | '/past-exams'
     | '/rewards'
+    | '/api/auth/google'
     | '/api/files/$id'
     | '/api/shared/$name'
     | '/api/upload/$token'
@@ -596,6 +628,7 @@ export interface FileRouteTypes {
     | '/past-exams/university/$slug'
     | '/rewards/claim/$redemptionId'
     | '/exams/$courseId'
+    | '/api/auth/google/callback'
     | '/api/exams/$slug/download'
   id:
     | '__root__'
@@ -624,6 +657,7 @@ export interface FileRouteTypes {
     | '/theme-preview'
     | '/admin/login'
     | '/api/ai-chat'
+    | '/auth/callback'
     | '/blog/$slug'
     | '/blog/write'
     | '/exams/$courseId'
@@ -638,6 +672,7 @@ export interface FileRouteTypes {
     | '/library/'
     | '/past-exams/'
     | '/rewards/'
+    | '/api/auth/google'
     | '/api/files/$id'
     | '/api/shared/$name'
     | '/api/upload/$token'
@@ -651,6 +686,7 @@ export interface FileRouteTypes {
     | '/past-exams/university/$slug'
     | '/rewards/claim/$redemptionId'
     | '/exams/$courseId/'
+    | '/api/auth/google_/callback'
     | '/api/exams/$slug/download'
   fileRoutesById: FileRoutesById
 }
@@ -679,6 +715,7 @@ export interface RootRouteChildren {
   TermsRoute: typeof TermsRoute
   ThemePreviewRoute: typeof ThemePreviewRoute
   ApiAiChatRoute: typeof ApiAiChatRoute
+  AuthCallbackRoute: typeof AuthCallbackRoute
   BlogSlugRoute: typeof BlogSlugRoute
   BlogWriteRoute: typeof BlogWriteRoute
   PastExamsSlugRoute: typeof PastExamsSlugRoute
@@ -687,6 +724,7 @@ export interface RootRouteChildren {
   SitemapsFileRoute: typeof SitemapsFileRoute
   BlogIndexRoute: typeof BlogIndexRoute
   PastExamsIndexRoute: typeof PastExamsIndexRoute
+  ApiAuthGoogleRoute: typeof ApiAuthGoogleRoute
   ApiFilesIdRoute: typeof ApiFilesIdRoute
   ApiSharedNameRoute: typeof ApiSharedNameRoute
   ApiUploadTokenRoute: typeof ApiUploadTokenRoute
@@ -696,6 +734,7 @@ export interface RootRouteChildren {
   PastExamsCourseSlugRoute: typeof PastExamsCourseSlugRoute
   PastExamsDepartmentSlugRoute: typeof PastExamsDepartmentSlugRoute
   PastExamsUniversitySlugRoute: typeof PastExamsUniversitySlugRoute
+  ApiAuthGoogleCallbackRoute: typeof ApiAuthGoogleCallbackRoute
   ApiExamsSlugDownloadRoute: typeof ApiExamsSlugDownloadRoute
 }
 
@@ -883,6 +922,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAiChatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/auth/callback': {
+      id: '/auth/callback'
+      path: '/auth/callback'
+      fullPath: '/auth/callback'
+      preLoaderRoute: typeof AuthCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/blog/': {
       id: '/blog/'
       path: '/blog'
@@ -972,6 +1018,13 @@ declare module '@tanstack/react-router' {
       path: '/sitemaps/$file'
       fullPath: '/sitemaps/$file'
       preLoaderRoute: typeof SitemapsFileRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/auth/google': {
+      id: '/api/auth/google'
+      path: '/api/auth/google'
+      fullPath: '/api/auth/google'
+      preLoaderRoute: typeof ApiAuthGoogleRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/files/$id': {
@@ -1064,6 +1117,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/rewards/claim/$redemptionId'
       preLoaderRoute: typeof RewardsClaimRedemptionIdRouteImport
       parentRoute: typeof RewardsRoute
+    }
+    '/api/auth/google_/callback': {
+      id: '/api/auth/google_/callback'
+      path: '/api/auth/google/callback'
+      fullPath: '/api/auth/google/callback'
+      preLoaderRoute: typeof ApiAuthGoogleCallbackRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/api/exams/$slug/download': {
       id: '/api/exams/$slug/download'
@@ -1166,6 +1226,7 @@ const rootRouteChildren: RootRouteChildren = {
   TermsRoute: TermsRoute,
   ThemePreviewRoute: ThemePreviewRoute,
   ApiAiChatRoute: ApiAiChatRoute,
+  AuthCallbackRoute: AuthCallbackRoute,
   BlogSlugRoute: BlogSlugRoute,
   BlogWriteRoute: BlogWriteRoute,
   PastExamsSlugRoute: PastExamsSlugRoute,
@@ -1174,6 +1235,7 @@ const rootRouteChildren: RootRouteChildren = {
   SitemapsFileRoute: SitemapsFileRoute,
   BlogIndexRoute: BlogIndexRoute,
   PastExamsIndexRoute: PastExamsIndexRoute,
+  ApiAuthGoogleRoute: ApiAuthGoogleRoute,
   ApiFilesIdRoute: ApiFilesIdRoute,
   ApiSharedNameRoute: ApiSharedNameRoute,
   ApiUploadTokenRoute: ApiUploadTokenRoute,
@@ -1183,6 +1245,7 @@ const rootRouteChildren: RootRouteChildren = {
   PastExamsCourseSlugRoute: PastExamsCourseSlugRoute,
   PastExamsDepartmentSlugRoute: PastExamsDepartmentSlugRoute,
   PastExamsUniversitySlugRoute: PastExamsUniversitySlugRoute,
+  ApiAuthGoogleCallbackRoute: ApiAuthGoogleCallbackRoute,
   ApiExamsSlugDownloadRoute: ApiExamsSlugDownloadRoute,
 }
 export const routeTree = rootRouteImport

@@ -22,6 +22,7 @@ import {
   toSessionUser,
   type UserRow,
 } from "../auth/session.server";
+import { createSupabaseAdminClient } from "../auth/supabase.server";
 import { getDb, q, q1, run } from "../db/client.server";
 import { hashValue, isProd, siteUrl } from "../env.server";
 import { plainText } from "../html/sanitize.server";
@@ -44,7 +45,12 @@ const ctxAudit = (
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const USER_COLS = `id, legacy_id, email, name, role, status, university, department, bio, avatar_url, locale, email_verified, premium_until`;
 
-export type AuthResult = { user: SessionUser; token: string; expiresAt: Date };
+export type AuthResult = {
+  user: SessionUser;
+  token: string;
+  expiresAt: Date;
+  needsEmailVerification?: boolean;
+};
 
 export function normalizeEmail(email: string): string {
   return String(email ?? "")
@@ -105,18 +111,61 @@ export async function register(
   if (legacyId && (await q1(`select 1 as x from users where legacy_id = $1`, [legacyId])))
     legacyId = null;
 
+  const uni = plainText(input.university ?? "", 120) || null;
+  const dept = plainText(input.department ?? "", 120) || null;
+  const locale: Lang = input.locale === "am" ? "am" : "en";
+
+  if (ctx.supabase) {
+    const redirectTo = `${isProd() ? siteUrl() : ctx.origin}/auth/callback`;
+    const { data, error } = await ctx.supabase.auth.signUp({
+      email,
+      password: input.password,
+      options: {
+        emailRedirectTo: redirectTo,
+        data: { name, university: uni, department: dept, locale },
+      },
+    });
+    if (error || !data.user) {
+      const msg = error?.message ?? "Could not create account.";
+      if (/already registered|already exists/i.test(msg)) {
+        throw new ApiError(
+          409,
+          "email_taken",
+          "An account with this email already exists. Try signing in instead.",
+        );
+      }
+      throw new ApiError(400, "register_failed", msg);
+    }
+
+    const emailVerified = Boolean(data.user.email_confirmed_at);
+    const row = await q1<UserRow>(
+      `insert into users (legacy_id, email, name, role, university, department, locale, supabase_uid, email_verified)
+       values ($1, $2, $3, 'student', $4, $5, $6, $7, $8)
+       returning ${USER_COLS}`,
+      [legacyId, email, name, uni, dept, locale, data.user.id, emailVerified],
+    );
+    await credit(await getDb(), row!.id, RULES.welcomeXp, "welcome", "signup", "Welcome bonus");
+    if (input.referralCode) await creditSignup({ id: row!.id, email }, input.referralCode);
+    const sessionUser = toSessionUser(row!);
+    await ctxAudit(
+      ctx.ipHash,
+      sessionUser,
+      "auth.register",
+      { type: "user", id: row!.id },
+      `New account ${email} (Supabase)`,
+    );
+    return {
+      user: sessionUser,
+      token: data.session?.access_token ?? "",
+      expiresAt: data.session?.expires_at ? new Date(data.session.expires_at * 1000) : new Date(0),
+      needsEmailVerification: !data.session,
+    };
+  }
+
   const row = await q1<{ id: string }>(
     `insert into users (legacy_id, email, name, password_hash, role, university, department, locale)
      values ($1, $2, $3, $4, 'student', $5, $6, $7) returning id`,
-    [
-      legacyId,
-      email,
-      name,
-      await hashPassword(input.password),
-      plainText(input.university ?? "", 120) || null,
-      plainText(input.department ?? "", 120) || null,
-      input.locale === "am" ? "am" : "en",
-    ],
+    [legacyId, email, name, await hashPassword(input.password), uni, dept, locale],
   );
   await credit(await getDb(), row!.id, RULES.welcomeXp, "welcome", "signup", "Welcome bonus");
   if (input.referralCode) await creditSignup({ id: row!.id, email }, input.referralCode);
@@ -163,6 +212,115 @@ export async function login(
   enforceRate(`login:${ctx.ipHash}`, 30, 600_000, "sign-in attempts");
   const emailHash = hashValue(email);
   await assertNotLocked(emailHash, ctx.ipHash);
+
+  if (ctx.supabase) {
+    let { data, error } = await ctx.supabase.auth.signInWithPassword({
+      email,
+      password: input.password,
+    });
+
+    // Lazy migration: if this account exists in public.users with a legacy password_hash and no
+    // supabase_uid yet, verify the legacy hash and provision them in Supabase Auth seamlessly.
+    if (error && /invalid login credentials/i.test(error.message)) {
+      const legacy = await q1<UserRow & { password_hash: string | null; supabase_uid: string | null }>(
+        `select ${USER_COLS}, password_hash, supabase_uid from users where lower(email) = $1`,
+        [email],
+      );
+      if (
+        legacy &&
+        !legacy.supabase_uid &&
+        legacy.password_hash &&
+        legacy.status === "active" &&
+        (await verifyPassword(input.password, legacy.password_hash))
+      ) {
+        const admin = createSupabaseAdminClient();
+        if (admin) {
+          const created = await admin.auth.admin.createUser({
+            email,
+            password: input.password,
+            email_confirm: legacy.email_verified,
+            user_metadata: { name: legacy.name },
+          });
+          if (created.data.user) {
+            await run(
+              `update users set supabase_uid = $2, updated_at = now() where id = $1 and supabase_uid is null`,
+              [legacy.id, created.data.user.id],
+            );
+            const retry = await ctx.supabase.auth.signInWithPassword({
+              email,
+              password: input.password,
+            });
+            data = retry.data;
+            error = retry.error;
+          }
+        }
+      }
+    }
+
+    const ok = !error && Boolean(data.user && data.session);
+    await run(`insert into login_attempts (email_hash, ip_hash, ok) values ($1, $2, $3)`, [
+      emailHash,
+      ctx.ipHash,
+      ok,
+    ]);
+    if (Math.random() < 0.02)
+      await run(`delete from login_attempts where created_at < now() - interval '2 days'`);
+
+    if (error) {
+      if (/email not confirmed/i.test(error.message)) {
+        throw new ApiError(
+          403,
+          "email_not_verified",
+          "Please verify your email address before signing in.",
+        );
+      }
+      throw new ApiError(401, "invalid_credentials", "Incorrect email or password.");
+    }
+    if (!data.user || !data.session) {
+      throw new ApiError(401, "invalid_credentials", "Incorrect email or password.");
+    }
+
+    let user = await q1<UserRow & { supabase_uid: string | null }>(
+      `select ${USER_COLS}, supabase_uid from users where supabase_uid = $1 or lower(email) = $2`,
+      [data.user.id, email],
+    );
+    if (!user) {
+      const name = plainText(
+        (data.user.user_metadata?.name as string | undefined) ?? email.split("@")[0],
+        80,
+      );
+      user = await q1<UserRow & { supabase_uid: string | null }>(
+        `insert into users (email, name, role, supabase_uid, email_verified)
+         values ($1, $2, 'student', $3, $4)
+         returning ${USER_COLS}, supabase_uid`,
+        [email, name, data.user.id, Boolean(data.user.email_confirmed_at)],
+      );
+      await credit(await getDb(), user!.id, RULES.welcomeXp, "welcome", "signup", "Welcome bonus");
+    } else if (!user.supabase_uid) {
+      await run(
+        `update users set supabase_uid = $2, email_verified = true, updated_at = now() where id = $1`,
+        [user.id, data.user.id],
+      );
+    }
+
+    if (user!.status !== "active") {
+      await ctx.supabase.auth.signOut();
+      throw new ApiError(403, "suspended", "This account has been suspended. Contact support.");
+    }
+
+    await run(`delete from login_attempts where email_hash = $1 and ok = false`, [emailHash]);
+    await run(`update users set last_login_at = now() where id = $1`, [user!.id]);
+    const sessionUser = toSessionUser({
+      ...user!,
+      email_verified: user!.email_verified || Boolean(data.user.email_confirmed_at),
+    });
+    await ctxAudit(ctx.ipHash, sessionUser, "auth.login", { type: "user", id: user!.id }, "Signed in");
+    return {
+      user: sessionUser,
+      token: data.session.access_token,
+      expiresAt: new Date((data.session.expires_at ?? 0) * 1000),
+    };
+  }
 
   const user = await q1<UserRow & { password_hash: string | null }>(
     `select ${USER_COLS}, password_hash from users where lower(email) = $1`,
@@ -244,6 +402,30 @@ export async function changePassword(
 ): Promise<void> {
   enforceRate(`pwchange:${user.id}`, 8, 3_600_000, "password change attempts");
   validatePassword(input.next);
+
+  if (ctx.supabase) {
+    const check = await ctx.supabase.auth.signInWithPassword({
+      email: user.email,
+      password: input.current,
+    });
+    if (check.error) {
+      throw new ApiError(400, "wrong_password", "Your current password is incorrect.");
+    }
+    const updated = await ctx.supabase.auth.updateUser({ password: input.next });
+    if (updated.error) {
+      throw new ApiError(400, "weak_password", updated.error.message);
+    }
+    await destroyUserSessions(user.id, ctx.token);
+    await ctxAudit(
+      ctx.ipHash,
+      user,
+      "auth.password_changed",
+      { type: "user", id: user.id },
+      "Password changed",
+    );
+    return;
+  }
+
   const row = await q1<{ password_hash: string | null }>(
     `select password_hash from users where id = $1`,
     [user.id],
@@ -265,6 +447,17 @@ export async function changePassword(
   );
 }
 
+export async function resendVerification(ctx: Ctx, emailRaw: string): Promise<void> {
+  enforceRate(`resend:${ctx.ipHash}`, 5, 3_600_000, "verification emails");
+  const email = normalizeEmail(emailRaw);
+  if (!EMAIL_RE.test(email) || !ctx.supabase) return;
+  await ctx.supabase.auth.resend({
+    type: "signup",
+    email,
+    options: { emailRedirectTo: `${isProd() ? siteUrl() : ctx.origin}/auth/callback` },
+  });
+}
+
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 
 /** Always resolves the same way, so it can't be used to discover which emails have accounts. */
@@ -275,6 +468,12 @@ export async function requestPasswordReset(
   enforceRate(`reset:${ctx.ipHash}`, 5, 3_600_000, "reset requests");
   const email = normalizeEmail(emailRaw);
   if (!EMAIL_RE.test(email)) return {};
+  if (ctx.supabase) {
+    await ctx.supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: `${isProd() ? siteUrl() : ctx.origin}/auth/callback?next=/reset-password`,
+    });
+    return {};
+  }
   const user = await q1<{ id: string; name: string }>(
     `select id, name from users where lower(email) = $1 and status = 'active'`,
     [email],
@@ -300,10 +499,24 @@ export async function requestPasswordReset(
 
 export async function resetPassword(
   ctx: Ctx,
-  input: { token: string; password: string },
+  input: { token?: string; password: string },
 ): Promise<void> {
   enforceRate(`resetuse:${ctx.ipHash}`, 10, 3_600_000, "reset attempts");
   validatePassword(input.password);
+  if (ctx.supabase && !input.token && ctx.user) {
+    const { error } = await ctx.supabase.auth.updateUser({ password: input.password });
+    if (error) throw new ApiError(400, "invalid_token", error.message);
+    await destroyUserSessions(ctx.user.id);
+    await ctx.supabase.auth.signOut();
+    await ctxAudit(
+      ctx.ipHash,
+      ctx.user,
+      "auth.password_reset",
+      { type: "user", id: ctx.user.id },
+      "Password reset via Supabase recovery",
+    );
+    return;
+  }
   const row = await q1<{ user_id: string }>(
     `select user_id from password_resets where token_hash = $1 and used_at is null and expires_at > now()`,
     [sha256(String(input.token ?? ""))],
@@ -314,7 +527,7 @@ export async function resetPassword(
     await hashPassword(input.password),
   ]);
   await run(`update password_resets set used_at = now() where token_hash = $1`, [
-    sha256(input.token),
+    sha256(input.token!),
   ]);
   await destroyUserSessions(row.user_id);
   await ctxAudit(
@@ -335,6 +548,7 @@ export type AdminUserRow = {
   role: Role;
   status: string;
   university: string | null;
+  department: string | null;
   email_verified: boolean;
   premium_until: string | null;
   created_at: string;
@@ -364,7 +578,7 @@ export async function listUsers(opts: {
   const w = where.length ? `where ${where.join(" and ")}` : "";
   const total = (await q1<{ n: number }>(`select count(*)::int as n from users u ${w}`, params))!.n;
   const items = await q<AdminUserRow>(
-    `select u.id, u.email, u.name, u.role, u.status, u.university, u.email_verified, u.premium_until,
+    `select u.id, u.email, u.name, u.role, u.status, u.university, u.department, u.email_verified, u.premium_until,
             u.created_at, u.last_login_at,
             (select count(*)::int from articles a where a.created_by = u.id and a.deleted_at is null) as articles,
             (select count(*)::int from exams e where e.submitted_by = u.id and e.deleted_at is null) as exams

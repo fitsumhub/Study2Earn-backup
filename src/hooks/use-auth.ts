@@ -43,7 +43,7 @@ function getServerSnapshot() {
 }
 
 export type AuthAttempt =
-  | { success: true; user: SessionUser }
+  | { success: true; user: SessionUser; needsEmailVerification?: boolean }
   | { success: false; error: string; code: string };
 
 const OFFLINE: AuthAttempt = {
@@ -103,6 +103,9 @@ export function useAuth() {
         },
       });
       if (!r.ok) return { success: false, error: r.error.message, code: r.error.code };
+      if (r.data.needsEmailVerification) {
+        return { success: true, user: r.data.user, needsEmailVerification: true };
+      }
       mirrorToLegacy(r.data.user);
       if (data.studyTrack) storeUpdateUser({ studyTrack: data.studyTrack });
       notifyServerSessionChanged();

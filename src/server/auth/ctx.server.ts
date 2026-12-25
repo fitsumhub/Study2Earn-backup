@@ -2,9 +2,18 @@
  * Request context: who is calling, from where. Built from a plain `Request` so it works in both
  * server functions and raw server routes (and is trivial to fake in tests).
  */
+import type { SupabaseClient } from "@supabase/supabase-js";
+
 import { ApiError, roleCan, type Permission, type SessionUser } from "../../lib/platform/constants";
-import { env, hashValue, isProd } from "../env.server";
-import { SESSION_COOKIE, resolveSession } from "./session.server";
+import { env, hashValue, isProd, supabaseAuthEnabled } from "../env.server";
+import { SESSION_COOKIE, resolveSession, resolveSupabaseUser } from "./session.server";
+import {
+  createSupabaseServerClient,
+  extractSupabaseAccessToken,
+  parseCookieList,
+  verifySupabaseJwt,
+  type PendingCookie,
+} from "./supabase.server";
 
 export type Ctx = {
   user: SessionUser | null;
@@ -15,6 +24,8 @@ export type Ctx = {
   token: string | null;
   secure: boolean;
   origin: string;
+  supabase?: SupabaseClient | null;
+  pendingCookies?: PendingCookie[];
 };
 
 export function parseCookies(header: string | null | undefined): Record<string, string> {
@@ -57,14 +68,43 @@ export function ctxFromRequest(request: Request): Promise<Ctx> {
   let p = cache.get(request);
   if (!p) {
     p = (async () => {
-      const cookies = parseCookies(request.headers.get("cookie"));
+      const cookieHeader = request.headers.get("cookie");
+      const cookies = parseCookies(cookieHeader);
       const token = cookies[SESSION_COOKIE] ?? null;
       const ip = clientIp(request.headers);
       const url = new URL(request.url);
       const proto = request.headers.get("x-forwarded-proto") ?? url.protocol.replace(":", "");
+      const pendingCookies: PendingCookie[] = [];
+      const supabase = supabaseAuthEnabled()
+        ? createSupabaseServerClient(request, pendingCookies)
+        : null;
+
       let user: SessionUser | null = null;
       try {
-        user = await resolveSession(token);
+        if (supabase) {
+          const hasSbCookie = parseCookieList(cookieHeader).some((c) =>
+            /^sb-[a-z0-9-]+-auth-token/i.test(c.name),
+          );
+          if (hasSbCookie) {
+            const rawAccess = extractSupabaseAccessToken(cookieHeader);
+            let claims = rawAccess ? await verifySupabaseJwt(rawAccess).catch(() => null) : null;
+            if (!claims) {
+              // Access token expired or missing; refresh via @supabase/ssr and re-verify JWT.
+              const { data } = await supabase.auth.refreshSession();
+              const refreshed = data.session?.access_token;
+              if (refreshed) {
+                claims = await verifySupabaseJwt(refreshed).catch(() => null);
+              }
+            }
+            if (claims) {
+              user = await resolveSupabaseUser(claims);
+            }
+          }
+        }
+        // Dual-session transition: fall back to legacy s2e_session cookie if not yet migrated.
+        if (!user && token) {
+          user = await resolveSession(token);
+        }
       } catch (e) {
         // A DB outage must not turn every public page into a 500 — anonymous reads can still work
         // elsewhere. Authenticated actions will fail with their own clear error.
@@ -78,6 +118,8 @@ export function ctxFromRequest(request: Request): Promise<Ctx> {
         token,
         secure: proto === "https" || isProd(),
         origin: `${proto}://${request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? url.host}`,
+        supabase,
+        pendingCookies,
       };
     })();
     cache.set(request, p);

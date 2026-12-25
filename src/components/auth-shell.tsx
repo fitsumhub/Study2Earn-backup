@@ -30,6 +30,7 @@ import React, { useEffect, useRef, useState, type CSSProperties } from "react";
 import { toast } from "sonner";
 
 import loginCampusBg from "@/assets/login-campus-bg.jpg";
+import { GoogleButton } from "@/components/auth/google-button";
 import { HowPayoutsModal } from "@/components/auth/HowPayoutsModal";
 import { SignInHero } from "@/components/auth/sign-in-hero";
 import { LandingPage } from "@/components/landing/LandingPage";
@@ -39,7 +40,7 @@ import { useLang } from "@/hooks/use-lang";
 import { useReferralControl } from "@/hooks/use-referral-control";
 import { useRewardsControl } from "@/hooks/use-rewards-control";
 import { useTheme } from "@/hooks/use-theme";
-import { forgotPasswordFn } from "@/lib/api/auth.functions";
+import { forgotPasswordFn, resendVerificationFn } from "@/lib/api/auth.functions";
 import { errorMessage, unwrap } from "@/lib/api/client";
 import type { StudyTrack } from "@/lib/auth-data";
 import { getRedirectContext } from "@/lib/auth-redirect";
@@ -47,14 +48,9 @@ import { safeRedirect } from "@/lib/platform/session-expiry";
 import { findRegisteredUser, getRememberedEmail, setRememberedEmail } from "@/lib/auth-store";
 import { RULES } from "@/lib/business-rules";
 import { getEthiopianYear } from "@/lib/ethiopian-calendar";
-import { leaderboard } from "@/lib/mock-data";
 import { cn } from "@/lib/utils";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-// Demo shortcuts need BOTH a dev server and VITE_ENABLE_DEMO="true". A production build folds this
-// to `false`, so the buttons and the test passwords are not in the bundle at all.
-const ENABLE_DEMO = import.meta.env.DEV && import.meta.env.VITE_ENABLE_DEMO === "true";
-
 const ETHIOPIAN_UNIVERSITIES = [
   "Addis Ababa University (AAU)",
   "Addis Ababa Science and Technology University (AASTU)",
@@ -236,29 +232,6 @@ export function AuthShell({
           : undefined
       : undefined;
 
-  const handleQuickLogin = async (demoEmail: string, demoPass: string) => {
-    setEmail(demoEmail);
-    setPassword(demoPass);
-    setEmailTouched(false);
-    setPasswordTouched(false);
-    setFormError(null);
-
-    const res = await authenticate(demoEmail, demoPass);
-    if (!res.success) {
-      setFormError(res.error);
-      toast.error(res.error);
-      return;
-    }
-    if (rememberMe) setRememberedEmail(demoEmail);
-    setAuthSuccess(true);
-    toast.success(`Welcome back, ${res.user.name}!`, { icon: "🎓" });
-    navigateToDestination();
-  };
-
-  const handleDemoLogin = () => {
-    if (ENABLE_DEMO) void handleQuickLogin("selamawit@aau.edu.et", "student123");
-  };
-
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (submitting || authSuccess) return;
@@ -286,7 +259,20 @@ export function AuthShell({
           ? `${c.wrongCredentials} ${c.browserOnlyHint}`
           : c.wrongCredentials;
       setFormError(msg);
-      toast.error(msg);
+      if (res.code === "email_not_verified") {
+        toast.error(msg, {
+          action: {
+            label: "Resend email",
+            onClick: () => {
+              void unwrap(resendVerificationFn({ data: { email: trimmedEmail } }))
+                .then(() => toast.success("Verification email sent. Check your inbox."))
+                .catch((err) => toast.error(errorMessage(err)));
+            },
+          },
+        });
+      } else {
+        toast.error(msg);
+      }
       return;
     }
 
@@ -342,8 +328,6 @@ export function AuthShell({
     setForgotView(true);
   };
 
-  const topThree = leaderboard.slice(0, 3);
-  const isLeaderboardRedirect = redirectContext?.path === "/leaderboard";
   const isRewardsRedirect = redirectContext?.path === "/rewards";
   const safeRedirectTarget = !redirectContext ? safeRedirect(redirectTo) : null;
   const redirectTargetLabel =
@@ -525,27 +509,6 @@ export function AuthShell({
                 </p>
               </div>
               <div className="space-y-4">
-                {isLeaderboardRedirect && (
-                  <div className="space-y-2 rounded-3xl border border-white/95 bg-white/92 p-5 shadow-lg backdrop-blur-xl ring-1 ring-slate-900/5 dark:border-slate-800 dark:bg-slate-900/90">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
-                      Leaderboard preview · Sample data
-                    </p>
-                    {topThree.map((st) => (
-                      <div
-                        key={st.rank}
-                        className="flex items-center justify-between border-b border-slate-100 py-2 text-xs last:border-0 dark:border-slate-800"
-                      >
-                        <span className="font-semibold text-slate-900 dark:text-white">
-                          #{st.rank} {st.name}
-                        </span>
-                        <span className="font-bold text-amber-600 dark:text-amber-400 tabular-nums">
-                          {st.xp.toLocaleString()} XP
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
                 {isRewardsRedirect && (
                   <div className="rounded-3xl border border-amber-300/60 bg-white/92 p-5 shadow-lg backdrop-blur-xl dark:border-amber-500/30 dark:bg-slate-900/90">
                     <p className="font-serif text-2xl font-extrabold text-slate-900 dark:text-white">
@@ -786,6 +749,15 @@ export function AuthShell({
                     )
                   )}
 
+                  <div className="mb-3 space-y-3 empty:hidden">
+                    <GoogleButton
+                      label={c.continueGoogle}
+                      redirectTo={redirectTo}
+                      referralCode={referralCode}
+                      dividerLabel={c.orEmail}
+                    />
+                  </div>
+
                   {/* Form */}
                   <form className="space-y-3" onSubmit={handleSubmit} noValidate>
                     <AuthField
@@ -937,45 +909,6 @@ export function AuthShell({
                       .
                     </p>
                   </form>
-
-                  {/* Demo shortcuts: strictly disabled in production unless VITE_ENABLE_DEMO="true". Admin demo removed. */}
-                  {ENABLE_DEMO ? (
-                    <div className="space-y-2 border-t border-slate-200 pt-3 dark:border-slate-800">
-                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-100/90 px-3 py-2 dark:bg-slate-950/60">
-                        <span className="text-[11px] font-bold tracking-wider text-slate-700 uppercase dark:text-slate-200">
-                          Quick demo:
-                        </span>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => handleQuickLogin("selamawit@aau.edu.et", "student123")}
-                            className="s2e-3d-pill inline-flex min-h-11 cursor-pointer items-center rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 hover:border-sky-400 hover:text-sky-700 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                          >
-                            Selamawit (AAU)
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleQuickLogin("yonas@ju.edu.et", "student123")}
-                            className="s2e-3d-pill inline-flex min-h-11 cursor-pointer items-center rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 hover:border-sky-400 hover:text-sky-700 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                          >
-                            Yonas (JU)
-                          </button>
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={handleDemoLogin}
-                        className="s2e-3d-pill inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 py-2 px-3 text-xs font-semibold text-slate-700 hover:border-sky-400 hover:bg-sky-50 hover:text-sky-800 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200 dark:hover:border-sky-500/40 dark:hover:text-sky-200"
-                      >
-                        <Zap
-                          aria-hidden="true"
-                          className="size-3.5 text-amber-600 dark:text-amber-400"
-                        />
-                        <span>Or enter demo student workspace without an account</span>
-                      </button>
-                    </div>
-                  ) : null}
                 </div>
               ) : (
                 /* ── REGISTRATION FLOW ── */
@@ -991,7 +924,6 @@ export function AuthShell({
         <LandingPage
           logo={<BrandCrest compact />}
           registerSearch={{ redirect: redirectTo, ref: referralCode }}
-          onDemoLogin={ENABLE_DEMO ? handleDemoLogin : undefined}
           legalNote={
             <>
               By continuing, you agree to Study2Earn&apos;s{" "}
@@ -1137,6 +1069,18 @@ function SimpleRegisterFlow({
       toast.error(res.error);
       return;
     }
+    if (res.needsEmailVerification) {
+      setSubmitting(false);
+      setCreatedSuccess(true);
+      toast.success("Account created — verify your email!", {
+        description: `We sent a verification link to ${email.trim()}. Open it to sign in.`,
+        duration: 8000,
+      });
+      setTimeout(() => {
+        void navigate({ to: "/login", search: { redirect: redirectTo, ref: referralCode } });
+      }, 600);
+      return;
+    }
     setCreatedSuccess(true);
     toast.success("Account created — Welcome to Study2Earn!", {
       description: "Your welcome XP is in your wallet.",
@@ -1239,6 +1183,14 @@ function SimpleRegisterFlow({
           key="register-step-1"
           className="space-y-3.5 animate-in fade-in slide-in-from-left-2 duration-200"
         >
+          <div className="space-y-3 empty:hidden">
+            <GoogleButton
+              label="Continue with Google"
+              redirectTo={redirectTo}
+              referralCode={referralCode}
+              dividerLabel="or continue with email"
+            />
+          </div>
           <form className="space-y-3" onSubmit={handleStep1Submit} noValidate>
             <AuthField
               label="Full Name"

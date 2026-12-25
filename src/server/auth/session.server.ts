@@ -6,6 +6,7 @@ import { createHash, randomBytes } from "node:crypto";
 
 import type { Lang, Role, SessionUser } from "../../lib/platform/constants";
 import { q, q1, run } from "../db/client.server";
+import type { VerifiedSupabaseClaims } from "./supabase.server";
 
 export const SESSION_COOKIE = "s2e_session";
 export const SESSION_DAYS = 30;
@@ -87,6 +88,46 @@ export async function resolveSession(
       new Date(Date.now() + SESSION_DAYS * 86_400_000).toISOString(),
     ]);
   }
+  return toSessionUser(row);
+}
+
+/**
+ * Resolve a verified Supabase JWT to the application's `public.users` row.
+ * Links an existing unlinked account with the same verified email rather than creating duplicates.
+ */
+export async function resolveSupabaseUser(
+  claims: VerifiedSupabaseClaims,
+): Promise<SessionUser | null> {
+  const cols = `id, legacy_id, email, name, role, status, university, department, bio, avatar_url, locale, email_verified, premium_until`;
+  let row = await q1<UserRow & { supabase_uid?: string | null }>(
+    `select ${cols}, supabase_uid from users where supabase_uid = $1`,
+    [claims.sub],
+  );
+
+  const email = typeof claims.email === "string" ? claims.email.trim().toLowerCase() : "";
+  const verified = claims.email_verified === true;
+
+  if (!row && email && verified) {
+    const byEmail = await q1<UserRow & { supabase_uid?: string | null }>(
+      `select ${cols}, supabase_uid from users where lower(email) = $1`,
+      [email],
+    );
+    if (byEmail && !byEmail.supabase_uid && byEmail.status === "active") {
+      await run(
+        `update users set supabase_uid = $2, email_verified = true, updated_at = now() where id = $1 and supabase_uid is null`,
+        [byEmail.id, claims.sub],
+      );
+      row = { ...byEmail, email_verified: true, supabase_uid: claims.sub };
+    }
+  }
+
+  if (!row || row.status !== "active") return null;
+
+  if (verified && !row.email_verified) {
+    await run(`update users set email_verified = true, updated_at = now() where id = $1`, [row.id]);
+    row = { ...row, email_verified: true };
+  }
+
   return toSessionUser(row);
 }
 

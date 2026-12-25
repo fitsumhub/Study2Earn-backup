@@ -63,7 +63,7 @@ export const changePasswordSchema = z.object({
 
 export const forgotPasswordSchema = z.object({ email: emailField });
 export const resetPasswordSchema = z.object({
-  token: z.string().min(10).max(200),
+  token: z.string().min(10).max(200).optional(),
   password: passwordField,
 });
 
