@@ -5,7 +5,9 @@
 import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
 
+import type { AiProblem } from "./ai-generate.server";
 import { classifyAiFailure, type AiFailure, type AiRoute } from "./ai-router.server";
+import { logAiUsage } from "./ai-usage.server";
 
 export class AiCallError extends Error {
   failure: AiFailure;
@@ -23,6 +25,29 @@ export interface AiReply {
   outTokens?: number;
 }
 
+/** Why a reply that arrived is no use. */
+export interface ReplyProblem {
+  kind: AiProblem;
+  message: string;
+}
+
+/** A content filter leaves the answer empty: Gemini says "content_filter: RECITATION". */
+export const FILTERED = /content_filter|recitation|safety|refusal|blocklist|prohibited/i;
+
+export function emptyReply(reply: AiReply): ReplyProblem | null {
+  if (reply.text.trim()) return null;
+  return {
+    kind: FILTERED.test(reply.finish ?? "") ? "blocked" : "empty",
+    message: `finish_reason=${reply.finish ?? "none"}`,
+  };
+}
+
+/** The router's failure kinds, with a timeout told apart from a lost connection. */
+export const problemOf = (failure: AiFailure): AiProblem =>
+  failure.kind === "network" && /timed?[ _-]?out|timeout/i.test(failure.message)
+    ? "timeout"
+    : failure.kind;
+
 export interface StreamModelOptions {
   system?: string;
   messages: Array<{ role: "user" | "assistant"; content: string }>;
@@ -34,6 +59,9 @@ export interface StreamModelOptions {
   idleMs?: number;
   /** Cancels the upstream request (the student pressed Stop or closed the page). */
   signal?: AbortSignal;
+  /** For the usage log. */
+  task?: string;
+  attempt?: number;
 }
 
 /**
@@ -58,6 +86,21 @@ export async function* streamModel(
   opts: StreamModelOptions,
 ): AsyncGenerator<string, { finish?: string }, void> {
   const { firstTokenMs = 15_000, idleMs = 25_000, maxTokens = 3500, temperature = 0.4 } = opts;
+  const started = Date.now();
+  let gotText = false;
+  let recorded = false;
+  const record = async (problem: ReplyProblem | null) => {
+    recorded = true;
+    await logAiUsage({
+      provider: route.provider,
+      model,
+      task: opts.task ?? "stream",
+      attempt: opts.attempt,
+      ok: !problem,
+      ms: Date.now() - started,
+      ...(problem ? { kind: problem.kind, message: problem.message } : {}),
+    });
+  };
   const controller = new AbortController();
   let timedOut = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -111,6 +154,7 @@ export async function* streamModel(
         if (ev.type === "content_block_delta" && ev.delta.type === "text_delta" && ev.delta.text) {
           // The clock only runs while we wait on the provider, not while the consumer is busy.
           clearTimeout(timer);
+          gotText = true;
           yield ev.delta.text;
           arm(idleMs);
         } else if (ev.type === "message_delta" && ev.delta.stop_reason) {
@@ -142,6 +186,7 @@ export async function* streamModel(
         const text = choice?.delta?.content;
         if (text) {
           clearTimeout(timer);
+          gotText = true;
           yield text;
           arm(idleMs);
         }
@@ -161,37 +206,96 @@ export async function* streamModel(
         message: "the provider ended the reply early (it may be overloaded)",
       });
     }
+    await record(gotText ? null : emptyReply({ text: "", finish }));
     return { finish };
   } catch (err) {
-    if (err instanceof AiCallError) throw err;
+    if (err instanceof AiCallError) {
+      await record({ kind: problemOf(err.failure), message: err.failure.message });
+      throw err;
+    }
     if (opts.signal?.aborted) throw err; // stopped on purpose: not a provider failure
     const e = err as { status?: number; message?: string };
-    throw new AiCallError(
-      classifyAiFailure({
-        status: e.status,
-        body,
-        message: timedOut
-          ? `timed out waiting for ${route.provider} to answer`
-          : e.status
-            ? (e.message ?? String(err))
-            : // No HTTP status means the connection itself failed (reset, "terminated", DNS...).
-              `connection problem: ${e.message ?? String(err)}`,
-        retryAfter,
-        apiKey: route.apiKey,
-      }),
-    );
+    const failure = classifyAiFailure({
+      status: e.status,
+      body,
+      message: timedOut
+        ? `timed out waiting for ${route.provider} to answer`
+        : e.status
+          ? (e.message ?? String(err))
+          : // No HTTP status means the connection itself failed (reset, "terminated", DNS...).
+            `connection problem: ${e.message ?? String(err)}`,
+      retryAfter,
+      apiKey: route.apiKey,
+    });
+    await record({ kind: problemOf(failure), message: failure.message });
+    throw new AiCallError(failure);
   } finally {
     clearTimeout(timer);
     opts.signal?.removeEventListener("abort", relay);
     controller.abort();
+    // Stopped by the student or dropped by the consumer: a request was still sent.
+    if (!recorded) await record(null);
   }
 }
 
+export interface CallOptions {
+  timeoutMs?: number;
+  maxTokens?: number;
+  json?: boolean;
+  temperature?: number;
+  system?: string;
+  /** For the usage log. */
+  task?: string;
+  attempt?: number;
+  /** What is wrong with the reply, if anything. By default an empty or filtered one. */
+  check?: (reply: AiReply) => ReplyProblem | null;
+}
+
+/** One request, counted in the usage log whatever happens. `problem` marks an unusable reply. */
 export async function callModel(
   route: AiRoute,
   model: string,
   prompt: string,
-  opts: { timeoutMs?: number; maxTokens?: number; json?: boolean; temperature?: number } = {},
+  opts: CallOptions = {},
+): Promise<AiReply & { problem?: ReplyProblem }> {
+  const started = Date.now();
+  const entry = {
+    provider: route.provider,
+    model,
+    task: opts.task ?? "generate",
+    attempt: opts.attempt,
+  };
+  let reply: AiReply;
+  try {
+    reply = await sendOnce(route, model, prompt, opts);
+  } catch (err) {
+    if (err instanceof AiCallError)
+      await logAiUsage({
+        ...entry,
+        ok: false,
+        ms: Date.now() - started,
+        kind: problemOf(err.failure),
+        message: err.failure.message,
+      });
+    throw err;
+  }
+  const problem = (opts.check ?? emptyReply)(reply);
+  await logAiUsage({
+    ...entry,
+    ok: !problem,
+    ms: Date.now() - started,
+    inTokens: reply.inTokens,
+    outTokens: reply.outTokens,
+    ...(problem ? { kind: problem.kind, message: problem.message } : {}),
+  });
+  return problem ? { ...reply, problem } : reply;
+}
+
+async function sendOnce(
+  route: AiRoute,
+  model: string,
+  prompt: string,
+  opts: CallOptions,
 ): Promise<AiReply> {
   const { timeoutMs = 60_000, maxTokens = 8000, json = true, temperature = 0.2 } = opts;
   let body: string | undefined;
@@ -220,6 +324,7 @@ export async function callModel(
         model,
         max_tokens: maxTokens,
         temperature,
+        ...(opts.system ? { system: opts.system } : {}),
         messages: [{ role: "user", content: prompt }],
       });
       return {
@@ -244,7 +349,10 @@ export async function callModel(
         temperature,
         max_tokens: maxTokens,
         ...(asJson ? { response_format: { type: "json_object" as const } } : {}),
-        messages: [{ role: "user", content: prompt }],
+        messages: [
+          ...(opts.system ? [{ role: "system" as const, content: opts.system }] : []),
+          { role: "user" as const, content: prompt },
+        ],
       });
     let res;
     try {

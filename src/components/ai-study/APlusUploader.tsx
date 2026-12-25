@@ -16,6 +16,16 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { useIntegrations } from "@/hooks/use-integrations";
 import { deleteAiStudyJobFn } from "@/lib/api/ai-study-db.functions";
 import { listJobs, resumableJobs, deleteJob, subscribeJobs, type APlusJob } from "@/lib/aplus/jobs";
@@ -40,6 +50,16 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const AUTO_RESUME_MS = 15 * 60_000;
 
 type Phase = "pick" | "batch" | "running" | "done" | "error" | "duplicate";
+
+type Output = "notes" | "flashcards" | "exam";
+/** A retry ("improve", no target) or a regeneration that waits for the student's yes. */
+type Rebuild = { setId: string; target?: Output };
+
+const OUTPUT_LABEL: Record<Output, string> = {
+  notes: "Smart Notes",
+  flashcards: "flashcards",
+  exam: "exam questions",
+};
 
 interface QueueItem {
   id: string;
@@ -101,6 +121,8 @@ export function APlusUploader({
   const upgradedFor = useRef<string | null>(null);
   const regenFor = useRef<string | null>(null);
   const [drag, setDrag] = useState(false);
+  /** Nothing the student already has is replaced before they agree to it. */
+  const [rebuild, setRebuild] = useState<Rebuild | null>(null);
 
   const creds = useCallback(() => {
     const provider = config.aiStudy?.provider || "gemini";
@@ -345,8 +367,8 @@ export function APlusUploader({
     upgradedFor.current = upgradeSetId;
     if (phase === "running")
       toast.message("Still working on your last file — try again when it's done.");
-    else void upgrade(upgradeSetId);
-  }, [open, upgradeSetId, phase, upgrade]);
+    else setRebuild({ setId: upgradeSetId });
+  }, [open, upgradeSetId, phase]);
 
   // Targeted single-output regeneration ("notes" | "flashcards" | "exam").
   useEffect(() => {
@@ -356,8 +378,8 @@ export function APlusUploader({
     regenFor.current = tag;
     if (phase === "running")
       toast.message("Still working on your last file — try again when it's done.");
-    else void regenerate(regenerateTarget.setId, regenerateTarget.target);
-  }, [open, regenerateTarget, phase, regenerate]);
+    else setRebuild(regenerateTarget);
+  }, [open, regenerateTarget, phase]);
 
   // Keep the list of unfinished jobs current — also while the window is closed, so a run that was
   // cut off by a reload can be offered again (jobs go quiet when their tab dies: re-check by time too).
@@ -386,6 +408,7 @@ export function APlusUploader({
       setError(null);
       setDup(null);
       setQueue([]);
+      setRebuild(null);
     }
   }, [open, phase]);
 
@@ -460,6 +483,46 @@ export function APlusUploader({
   }
 
   const running = phase === "running";
+
+  const confirmRebuild = () => {
+    if (!rebuild) return;
+    const { setId, target } = rebuild;
+    setRebuild(null);
+    if (target) void regenerate(setId, target);
+    else void upgrade(setId);
+  };
+  const cancelRebuild = () => {
+    setRebuild(null);
+    // The window was opened only to ask this: close it again.
+    if (phase === "pick") onClose();
+  };
+  const question = rebuild && (
+    <AlertDialog open>
+      <AlertDialogContent onEscapeKeyDown={cancelRebuild}>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            {rebuild.target
+              ? `Replace your ${OUTPUT_LABEL[rebuild.target]}?`
+              : "Replace the offline-built parts with AI?"}
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            {rebuild.target
+              ? `The ${OUTPUT_LABEL[rebuild.target]} built from your document will be replaced with a new version. What the AI wrote is only replaced by new AI content.`
+              : "The AI will rewrite the sections that were built offline and replace the flashcards and questions made from them. What the AI already wrote stays."}{" "}
+            Cards and questions you added yourself are kept.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel onClick={cancelRebuild}>Keep what I have</AlertDialogCancel>
+          <AlertDialogAction onClick={confirmRebuild}>
+            {rebuild.target ? "Regenerate" : "Replace with AI version"}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+  // Opened only to ask: show the question by itself, not an empty upload window behind it.
+  if (question && phase === "pick") return question;
 
   return (
     <div
@@ -764,10 +827,7 @@ export function APlusUploader({
               <APlusReportCard
                 report={result.report}
                 compact
-                onUpgrade={() => {
-                  upgradedFor.current = result.setId;
-                  void upgrade(result.setId);
-                }}
+                onUpgrade={() => setRebuild({ setId: result.setId })}
               />
             </div>
           )}
@@ -842,6 +902,7 @@ export function APlusUploader({
           )}
         </div>
       </div>
+      {question}
     </div>
   );
 }

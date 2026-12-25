@@ -74,6 +74,22 @@ const upsertJobSchema = z.object({
   stages: z.record(z.string(), z.any()).optional(),
   info: z.any().optional(),
   results: z.record(z.string(), z.any()).optional(),
+  generation: z
+    .object({
+      source: z.enum(["ai", "mixed", "offline"]),
+      sections: z.number().int().min(0).max(5000),
+      offlineSections: z.number().int().min(0).max(5000),
+      chapters: z
+        .array(
+          z.object({
+            title: z.string().max(300),
+            source: z.enum(["ai", "mixed", "offline"]),
+            offline: z.array(z.enum(["notes", "cards", "questions"])).max(3),
+          }),
+        )
+        .max(500),
+    })
+    .optional(),
   logs: z.array(z.any()).max(100).optional(),
   error: z.string().max(1000).nullable().optional(),
 });

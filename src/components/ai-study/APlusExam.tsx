@@ -26,11 +26,18 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { getAiStudySetDetailFn, recordAiStudyQuizAttemptFn } from "@/lib/api/ai-study-db.functions";
 import { getBlob, putBlob } from "@/lib/aplus/blob";
 import type { APlusQuestion, Difficulty, ExamQType } from "@/lib/aplus/types";
-import { isValueAnswer, sameValue, shuffle, shuffleQuestion } from "@/lib/aplus/validate";
+import {
+  isValueAnswer,
+  offlineShare,
+  sameValue,
+  shuffle,
+  shuffleQuestion,
+} from "@/lib/aplus/validate";
 import { logActivity } from "@/lib/study-coach-store";
 import { recordQuizAttempt, updateStudySet, type StudySet } from "@/lib/study-set-store";
 import { getActiveStorageUserId, scopedKey } from "@/lib/user-scope";
 import { cn } from "@/lib/utils";
+import { OfflineChip, OfflineNotice } from "./OfflineNotice";
 
 type Mode = "practice" | "exam" | "chapter" | "final" | "weakness";
 
@@ -172,10 +179,13 @@ type ReviewFilter = "all" | "review" | "flagged";
 export function APlusExam({
   studySet,
   onRegenerate,
+  onRetryWithAi,
   onPracticeWeakWithAi,
 }: {
   studySet: StudySet;
   onRegenerate?: () => void;
+  /** Rewrite what was built offline (asks first). */
+  onRetryWithAi?: () => void;
   onPracticeWeakWithAi?: (topics: string[]) => void;
 }) {
   const meta = studySet.aplus!;
@@ -512,6 +522,11 @@ export function APlusExam({
     const minutes = Math.max(1, Math.round((shownCount * SECONDS_PER_QUESTION) / 60));
     return (
       <div className="space-y-4">
+        <OfflineNotice
+          share={offlineShare(bank, meta.report.engine)}
+          what="questions"
+          onRetry={onRetryWithAi}
+        />
         <div
           ref={topRef}
           className="scroll-mt-14 rounded-2xl border border-border bg-card p-4 sm:p-5"
@@ -1037,6 +1052,7 @@ export function APlusExam({
           <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold capitalize">
             {q.difficulty}
           </span>
+          {q.offline && <OfflineChip />}
           <span className="min-w-0 max-w-full truncate text-xs text-muted-foreground">
             {q.chapterTitle}
           </span>
@@ -1480,6 +1496,7 @@ function Reveal({ q, a, review }: { q: APlusQuestion; a?: Answer; review?: boole
             : q.answer}
       </p>
       <p className="text-muted-foreground">{q.explanation}</p>
+      {review && q.offline && <OfflineChip />}
       {q.verification === "unverified" && (
         <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
           Not verified — check this answer against your notes.

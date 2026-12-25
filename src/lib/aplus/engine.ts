@@ -46,6 +46,7 @@ import {
   dropOfflineFields,
   mergeChunkResult,
   offlineFieldsOf,
+  sectionStandIn,
   pool,
   RATE_LIMITED,
   retryAfterMs,
@@ -70,6 +71,7 @@ import {
   type APlusJob,
 } from "./jobs";
 import { buildTermPool, offlineChunk } from "./offline";
+import { sourceOfResults, type JobSource } from "./source";
 import {
   PIPELINE_STAGES,
   type AnalysisResult,
@@ -94,6 +96,7 @@ import {
   cleanNoteRefs,
   cleanQuestions,
   collectMaterials,
+  keepOwnItems,
   mulberry32,
   normaliseQuestion,
   questionIssue,
@@ -281,6 +284,7 @@ async function syncJobToServer(jobId: string, includeResults = false) {
         tasks: job.tasks,
         stages: job.stages,
         info: job.info,
+        generation: job.generation,
         ...(includeResults ? { results: loadResults(job) } : {}),
         logs: job.logs,
         error: job.error ?? null,
@@ -643,6 +647,25 @@ export async function regenerateAplusOutput(
   };
   const field = fieldMap[opts.target];
   const results = loadResults(job);
+  const replacing = loadResults(job);
+  const byAi = Object.values(results).some(
+    (r) => r[field] !== undefined && !offlineFieldsOf(r).includes(field),
+  );
+  if (byAi) {
+    // Nothing the AI wrote is taken apart unless the AI can write it again.
+    try {
+      const status = await aplusStatusFn({ data: opts.creds });
+      if (!status.aiAvailable)
+        return {
+          ok: false,
+          code: "no-ai",
+          error: `AI can't be used right now — ${status.reason || "no AI provider is configured."} Your materials are unchanged.`,
+          jobId: job.id,
+        };
+    } catch {
+      // generate() reports provider problems itself, and keeps what the AI wrote before
+    }
+  }
   for (const [key, value] of Object.entries(results)) {
     const copy = { ...value };
     delete copy[field];
@@ -663,7 +686,15 @@ export async function regenerateAplusOutput(
     { status: "running", error: undefined, setId: opts.setId },
     `Regenerating ${opts.target}`,
   );
-  return generate({ ...opts, job: getJob(job.id) ?? job, text, prog, emit, extraWarnings: [] });
+  return generate({
+    ...opts,
+    job: getJob(job.id) ?? job,
+    text,
+    prog,
+    emit,
+    extraWarnings: [],
+    replacing,
+  });
 }
 
 /**
@@ -740,6 +771,8 @@ type GenerateCtx = RunBase & {
   prog: EngineProgress;
   emit: (p: Partial<EngineProgress>) => void;
   extraWarnings: string[];
+  /** On a regeneration: the results being replaced, so AI-written parts survive an AI failure. */
+  replacing?: Record<string, ChunkResult>;
 };
 
 /**
@@ -1146,6 +1179,7 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
       job,
       course,
       analysis,
+      generation: sourceOfResults(results, analysis.chunks),
       notesChapters: chapters,
       cards: [],
       questions: [],
@@ -1172,6 +1206,8 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
 
   /** Generate one request's worth of a chunk, falling back to the offline engine per field. */
   let fatalError: { code?: string; message: string } | null = null;
+  /** Sections a regeneration could not redo, where the earlier AI version was kept. */
+  const keptSections = new Set<string>();
   const work = async ({ chunk, request }: { chunk: Chunk; request: Request }) => {
     busy(chunk, 1);
     snapshot();
@@ -1205,8 +1241,10 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
       if (isEmpty(value)) {
         // AI unavailable, failed after its retries, or returned nothing → extractive fallback. It is
         // recorded per field, so the AI can replace it later, and it is flagged until then.
-        value = offlineFor(chunk)[f] ?? value;
-        usedOffline = true;
+        const standIn = sectionStandIn(f, ctx.replacing?.[chunk.key], () => offlineFor(chunk));
+        value = standIn.value ?? value;
+        usedOffline = standIn.usedOffline;
+        if (!usedOffline) keptSections.add(chunk.chapterTitle);
       }
       if (value === undefined) continue;
       // Merge into the latest stored result: requests of one chunk finish in any order.
@@ -1358,6 +1396,11 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
       );
   }
 
+  if (keptSections.size)
+    warnings.push(
+      `The AI could not redo some sections (${[...keptSections].slice(0, 3).join("; ")}${keptSections.size > 3 ? "…" : ""}), so the earlier AI version of them was kept.`,
+    );
+
   /* ── Quality control ── */
   emit({ stage: "verify", message: "Cleaning and balancing materials", percent: 90 });
   const ordered = analysis.chunks;
@@ -1429,10 +1472,12 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
 
   /* ── Save ── */
   emit({ stage: "save", message: "Saving study set and progress to your account", percent: 95 });
+  const generation = sourceOfResults(results, analysis.chunks);
   const setId = saveStudySetFromAplus({
     job: { ...job, setId: previewSetId ?? job.setId },
     course,
     analysis,
+    generation,
     notesChapters,
     cards: cardClean.kept,
     questions: [...balanced, ...review],
@@ -1455,6 +1500,7 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
       tasks: taskStates,
       stages: doneStages,
       setId,
+      generation: generation ?? undefined,
     },
     partial ? "Finished with gaps" : "Finished",
   );
@@ -1517,6 +1563,7 @@ function saveStudySetFromAplus(p: {
   cards: APlusCardDraft[];
   questions: APlusQuestion[];
   report: APlusReport;
+  generation: JobSource | null;
   /** Notes only, saved early; flashcards and exam follow. */
   preview?: boolean;
 }): string {
@@ -1541,6 +1588,7 @@ function saveStudySetFromAplus(p: {
           ? "scenario-based"
           : "multiple-choice",
     sourceReference: q.sourceRef,
+    offline: Boolean(q.offline),
   }));
   const writtenTests: StudySetWrittenQuestion[] = quizzed
     .filter((q) => q.type === "short-answer" || q.type === "calculation")
@@ -1553,6 +1601,7 @@ function saveStudySetFromAplus(p: {
         .filter((s) => s.length > 8)
         .slice(0, 5),
       topic: q.chapterTitle,
+      offline: Boolean(q.offline),
     }));
   const fillBlanks: StudySetFillBlank[] = quizzed
     .filter((q) => q.type === "fill-blank")
@@ -1563,11 +1612,16 @@ function saveStudySetFromAplus(p: {
       acceptedAlternatives: q.acceptable,
       explanation: q.explanation,
       topic: q.chapterTitle,
+      offline: Boolean(q.offline),
     }));
   // When a set is regenerated or improved, a card the student already studied keeps its identity and
   // progress (spaced-repetition schedule, mastery, stars) as long as its text did not change.
   const existing = job.setId ? getStudySetById(job.setId) : undefined;
-  const previous = new Map(existing?.flashcards.map((f) => [JSON.stringify([f.front, f.back]), f]));
+  const previous = new Map(
+    existing?.flashcards
+      .filter((f) => f.id.startsWith("fc-ap-"))
+      .map((f) => [JSON.stringify([f.front, f.back]), f]),
+  );
   const flashcards: StudySetFlashcard[] = cards.map((c, i) => {
     const old = previous.get(JSON.stringify([c.front, c.back]));
     return {
@@ -1580,6 +1634,7 @@ function saveStudySetFromAplus(p: {
       lastReviewedAt: old?.lastReviewedAt,
       starred: old?.starred ?? false,
       sourceGrounding: "source",
+      offline: Boolean(c.offline),
     };
   });
 
@@ -1605,6 +1660,7 @@ function saveStudySetFromAplus(p: {
     notesRef,
     examRef,
     report,
+    chapterSources: p.generation?.chapters,
     generatedAt: new Date().toISOString(),
     ...(preview ? { preview: true } : {}),
   };
@@ -1640,10 +1696,11 @@ function saveStudySetFromAplus(p: {
         uploadedAt: new Date().toISOString(),
       },
     ],
-    flashcards,
-    quizzes,
-    writtenTests,
-    fillBlanks,
+    // A rebuild replaces what came from the document; cards and questions added since are kept.
+    flashcards: keepOwnItems(existing?.flashcards, flashcards, "fc-ap-"),
+    quizzes: keepOwnItems(existing?.quizzes, quizzes, "q-"),
+    writtenTests: keepOwnItems(existing?.writtenTests, writtenTests, "q-"),
+    fillBlanks: keepOwnItems(existing?.fillBlanks, fillBlanks, "q-"),
     notes: {
       summary,
       learningObjectives: [],

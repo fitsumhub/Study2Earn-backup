@@ -80,6 +80,8 @@ export interface StudySetFlashcard {
   starred?: boolean;
   reviewCount: number;
   lastReviewedAt?: string;
+  /** Written by the offline engine, without AI: it needs the student's review. */
+  offline?: boolean;
 }
 
 export type QuizQuestionType =
@@ -105,6 +107,8 @@ export interface StudySetQuizQuestion {
   recommendedSection?: string;
   distractorRationale?: string[];
   sourceReference?: string;
+  /** Written by the offline engine, without AI: it needs the student's review. */
+  offline?: boolean;
 }
 
 export interface WrittenEvaluation {
@@ -125,6 +129,8 @@ export interface WrittenRubricCriterion {
 }
 
 export interface StudySetWrittenQuestion {
+  /** Written by the offline engine, without AI: it needs the student's review. */
+  offline?: boolean;
   id: string;
   prompt: string;
   modelAnswer: string;
@@ -168,6 +174,8 @@ export type FillBlankType =
   | "comparison";
 
 export interface StudySetFillBlank {
+  /** Written by the offline engine, without AI: it needs the student's review. */
+  offline?: boolean;
   id: string;
   sentenceWithBlank: string;
   blankAnswer: string;

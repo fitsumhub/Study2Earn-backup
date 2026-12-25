@@ -1,21 +1,25 @@
 /**
  * A small record of what was sent to AI providers: counts, latency, tokens and recent errors.
- * No prompts, no answers, no keys. Kept in memory and, where the disk is writable, in a gitignored
- * file so it survives a server restart.
+ * No prompts, no answers, no keys. Saved in Postgres when this process has a database (every
+ * deployment does), because serverless instances share no memory and their disk is read-only. Also
+ * kept in memory and, where the disk is writable, in a gitignored file, for processes without one.
  */
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
-import type { AiFailureKind } from "./ai-router.server";
+import { isDbOpen } from "../server/db/client.server";
+import type { AiProblem } from "./ai-generate.server";
 
 export interface AiUsageEntry {
   provider: string;
   model: string;
   task: string;
+  /** 1 for the first try, 2 and up for retries. */
+  attempt?: number;
   ok: boolean;
   ms: number;
-  kind?: AiFailureKind;
+  kind?: AiProblem;
   message?: string;
   inTokens?: number;
   outTokens?: number;
@@ -27,6 +31,13 @@ export interface AiUsageTotals {
   inTokens: number;
   outTokens: number;
   ms: number;
+}
+
+export interface AiUsageSummary {
+  today: Record<string, AiUsageTotals>;
+  total: Record<string, AiUsageTotals>;
+  days: number;
+  recentErrors: Array<AiUsageEntry & { at: number }>;
 }
 
 interface Store {
@@ -68,7 +79,14 @@ function persistSoon() {
   timer.unref?.();
 }
 
-export function logAiUsage(entry: AiUsageEntry, now = Date.now()): void {
+/**
+ * Counts one provider request. Await it: a serverless function may be frozen as soon as its
+ * response is sent. It never throws.
+ */
+export async function logAiUsage(entry: AiUsageEntry, now = Date.now()): Promise<void> {
+  const line = `[ai] task=${entry.task} provider=${entry.provider} model=${entry.model} attempt=${entry.attempt ?? 1} ms=${entry.ms} outcome=${entry.ok ? "ok" : (entry.kind ?? "failed")}`;
+  if (entry.ok) console.info(line);
+  else console.warn(`${line} ${entry.message ?? ""}`.trim());
   const s = load();
   const day = new Date(now).toISOString().slice(0, 10);
   const byProvider = (s.days[day] ??= {});
@@ -89,9 +107,29 @@ export function logAiUsage(entry: AiUsageEntry, now = Date.now()): void {
   }
   for (const old of Object.keys(s.days).sort().slice(0, -KEEP_DAYS)) delete s.days[old];
   persistSoon();
+  if (!isDbOpen()) return;
+  try {
+    const { insertAiUsage } = await import("../server/services/ai-usage.server");
+    await insertAiUsage(entry);
+  } catch (err) {
+    console.warn("[ai] could not save usage:", err instanceof Error ? err.message : err);
+  }
 }
 
-export function readAiUsage(now = Date.now()) {
+/** What admins see: the database's figures, or this process's own when it has no database. */
+export async function readAiUsageSummary(now = Date.now()): Promise<AiUsageSummary> {
+  if (isDbOpen()) {
+    try {
+      const { readAiUsageFromDb } = await import("../server/services/ai-usage.server");
+      return await readAiUsageFromDb(KEEP_DAYS, now);
+    } catch (err) {
+      console.warn("[ai] could not read saved usage:", err instanceof Error ? err.message : err);
+    }
+  }
+  return readAiUsage(now);
+}
+
+export function readAiUsage(now = Date.now()): AiUsageSummary {
   const s = load();
   const today = new Date(now).toISOString().slice(0, 10);
   const total: Record<string, AiUsageTotals> = {};

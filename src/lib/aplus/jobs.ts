@@ -4,6 +4,7 @@
  */
 import { dropBlob, getBlob, putBlob } from "./blob";
 import { CHUNK_FIELDS, dropOfflineFields } from "./concurrency";
+import type { JobSource } from "./source";
 import { scopedKey } from "../user-scope";
 import {
   PIPELINE_STAGES,
@@ -50,6 +51,8 @@ export interface APlusJob {
   logs: Array<{ t: number; msg: string }>;
   /** What extraction found, shown on the progress screen (also after a resume). */
   info?: APlusDocInfo;
+  /** Which engine wrote each chapter, recorded when the materials are saved. */
+  generation?: JobSource;
 }
 
 export interface APlusDocInfo {

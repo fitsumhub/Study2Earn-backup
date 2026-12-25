@@ -1,6 +1,6 @@
 // .server.ts: keeps the AI SDKs and API keys out of the client bundle. Only
 // import from createServerFn handlers (see src/lib/api/aplus.functions.ts).
-import { AiCallError, callModel } from "../ai-call.server";
+import { AiCallError, callModel, emptyReply } from "../ai-call.server";
 import { AI_PROVIDERS_META, type AiProviderId } from "../ai-providers";
 import {
   blockFor,
@@ -13,7 +13,6 @@ import {
   unavailableError,
   type AiRoute,
 } from "../ai-router.server";
-import { logAiUsage } from "../ai-usage.server";
 import { safeParseJson } from "../ai-study-generation.server";
 
 export interface AiCreds {
@@ -247,6 +246,7 @@ export async function completeJson<T>(
   }
 
   const failures: string[] = [];
+  let sent = 0;
   for (const { route, model } of openAttempts(routes)) {
     // An earlier attempt may have condemned this one (rejected key), or used the last slot.
     if (blockFor(route, model) || slotWaitMs(route) > 0) continue;
@@ -260,24 +260,21 @@ export async function completeJson<T>(
       const t0 = Date.now();
       takeSlot(route);
       try {
+        let parsed: T | null = null;
         const reply = await callModel(route, model, prompt, {
           timeoutMs: Math.min(perModelTimeout, left),
           ...(opts.maxTokens ? { maxTokens: opts.maxTokens } : {}),
           ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}),
+          task,
+          attempt: ++sent,
+          check: (r) => {
+            parsed = parseModelJson<T>(r.text, shape);
+            if (parsed) return null;
+            return emptyReply(r) ?? { kind: "invalid_json", message: "Answer was not usable JSON" };
+          },
         });
         recordSuccess(route, model);
-        const parsed = parseModelJson<T>(reply.text, shape);
         const latencyMs = Date.now() - t0;
-        logAiUsage({
-          provider: route.provider,
-          model,
-          task,
-          ok: !!parsed,
-          ms: latencyMs,
-          inTokens: reply.inTokens,
-          outTokens: reply.outTokens,
-          ...(parsed ? {} : { kind: "other", message: "Answer was not usable JSON" }),
-        });
         if (parsed) {
           return {
             data: parsed,
@@ -299,15 +296,6 @@ export async function completeJson<T>(
       } catch (err) {
         if (!(err instanceof AiCallError)) throw err;
         recordFailure(route, model, err.failure);
-        logAiUsage({
-          provider: route.provider,
-          model,
-          task,
-          ok: false,
-          ms: Date.now() - t0,
-          kind: err.failure.kind,
-          message: err.failure.message,
-        });
         failures.push(
           `${route.provider}/${model}: ${err.failure.message} (${Math.round((Date.now() - t0) / 1000)}s)`,
         );

@@ -1,4 +1,5 @@
 /** Shared types for the A+ AI Learning Engine. Pure — no runtime imports. */
+import type { ChapterSource } from "./source";
 
 export type APlusTaskKey = "notes" | "flashcards" | "exam";
 export type APlusTaskState = "pending" | "running" | "done" | "partial" | "failed";
@@ -105,6 +106,8 @@ export interface APlusQuestion {
   verification?: "verified" | "unverified" | "review";
   /** Why it needs review. */
   flag?: string;
+  /** Written by the offline engine, without AI: it needs the student's review. */
+  offline?: boolean;
 }
 
 export interface APlusCardDraft {
@@ -113,6 +116,8 @@ export interface APlusCardDraft {
   topic: string;
   kind?: string;
   sourceRef?: string;
+  /** Written by the offline engine, without AI: it needs the student's review. */
+  offline?: boolean;
 }
 
 /** The three things generated for every chunk of the document. */
@@ -168,6 +173,8 @@ export interface APlusMeta {
   notesRef: string;
   examRef: string;
   report: APlusReport;
+  /** Which engine wrote each chapter (absent on sets saved before this was recorded). */
+  chapterSources?: ChapterSource[];
   generatedAt: string;
   /** Saved early with notes only; the final save replaces it. */
   preview?: boolean;

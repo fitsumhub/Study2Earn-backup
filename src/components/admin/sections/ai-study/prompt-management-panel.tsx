@@ -31,6 +31,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { promptEditorState, requestErrorText } from "@/lib/admin-load-state";
 import {
   TEMPLATE_VARIABLES,
   estimateTokens,
@@ -55,6 +56,19 @@ const SAMPLE_VARS = Object.fromEntries(
   TEMPLATE_VARIABLES.map((v) => [v.key, v.sample]),
 ) as Record<TemplateVariableKey, string>;
 
+function PromptsNotLoaded({ detail, onRetry }: { detail: string | null; onRetry: () => void }) {
+  return (
+    <div role="alert" className="flex flex-col items-center gap-2 px-3 py-10 text-center text-xs">
+      <AlertTriangle className="size-4 text-rose-600" />
+      <p className="font-semibold">Couldn't load prompts</p>
+      {detail && <p className="text-muted-foreground">{detail}</p>}
+      <Button type="button" size="sm" variant="outline" onClick={onRetry} className="h-8 text-xs">
+        Retry
+      </Button>
+    </div>
+  );
+}
+
 export function PromptManagementPanel({
   providers,
   onOpenSandbox,
@@ -73,6 +87,11 @@ export function PromptManagementPanel({
   const [selectedVersionId, setSelectedVersionId] = useState<string | null>(null);
   const [compareVersionId, setCompareVersionId] = useState<string | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
+  const [listError, setListError] = useState<string | null>(null);
+  const [detailError, setDetailError] = useState<string | null>(null);
+  /** The prompt whose text is in the editor. */
+  const [loadedSlug, setLoadedSlug] = useState<PromptSlug | null>(null);
+  const latestDetail = useRef(0);
 
   // Editor state
   const [draftContent, setDraftContent] = useState("");
@@ -88,27 +107,32 @@ export function PromptManagementPanel({
 
   const loadList = useCallback(async () => {
     setLoadingList(true);
+    setListError(null);
     try {
       const res = await listAiPromptsFn();
       if (res.ok) {
         setPrompts(res.data.prompts);
         setMigrationReady(res.data.migrationReady);
       } else {
-        toast.error(res.error.message || "Could not load prompt registry");
+        setListError(requestErrorText(res.error));
       }
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Failed to load prompts");
+      setListError(requestErrorText(e));
     } finally {
       setLoadingList(false);
     }
   }, []);
 
   const loadDetail = useCallback(async (slug: PromptSlug, pickVersionId?: string | null) => {
+    const request = ++latestDetail.current;
     setLoadingDetail(true);
+    setDetailError(null);
     try {
       const res = await getAiPromptDetailFn({ data: { slug } });
+      // the admin has moved on to another prompt
+      if (request !== latestDetail.current) return;
       if (!res.ok) {
-        toast.error(res.error.message || "Could not load prompt details");
+        setDetailError(requestErrorText(res.error));
         return;
       }
       setMigrationReady(res.data.migrationReady);
@@ -129,8 +153,11 @@ export function PromptManagementPanel({
         const alt = res.data.versions.find((v) => v.id !== picked.id);
         setCompareVersionId(alt?.id ?? null);
       }
+      setLoadedSlug(slug);
+    } catch (e) {
+      if (request === latestDetail.current) setDetailError(requestErrorText(e));
     } finally {
-      setLoadingDetail(false);
+      if (request === latestDetail.current) setLoadingDetail(false);
     }
   }, []);
 
@@ -141,6 +168,18 @@ export function PromptManagementPanel({
   useEffect(() => {
     void loadDetail(selectedSlug);
   }, [selectedSlug, loadDetail]);
+
+  const editor = promptEditorState({
+    selected: selectedSlug,
+    loaded: loadedSlug,
+    loading: loadingDetail,
+    failed: detailError !== null,
+  });
+  const ready = editor === "ready";
+  const retry = () => {
+    void loadList();
+    void loadDetail(selectedSlug);
+  };
 
   const selectedSummary = prompts.find((p) => p.slug === selectedSlug) ?? null;
   const selectedVersion = versions.find((v) => v.id === selectedVersionId) ?? null;
@@ -209,6 +248,7 @@ export function PromptManagementPanel({
   };
 
   const handleSaveDraft = async () => {
+    if (!ready) return;
     setBusy("draft");
     try {
       const res = await saveAiPromptDraftFn({
@@ -233,12 +273,15 @@ export function PromptManagementPanel({
         );
       }
       await Promise.all([loadList(), loadDetail(selectedSlug, res.data.version.id)]);
+    } catch (e) {
+      toast.error(requestErrorText(e));
     } finally {
       setBusy(null);
     }
   };
 
   const handlePublish = async (versionId: string) => {
+    if (!ready) return;
     setBusy("publish");
     try {
       const res = await publishAiPromptVersionFn({
@@ -252,12 +295,15 @@ export function PromptManagementPanel({
         `Published v${res.data.version.version} live for ${selectedSummary?.name ?? selectedSlug}`,
       );
       await Promise.all([loadList(), loadDetail(selectedSlug, res.data.version.id)]);
+    } catch (e) {
+      toast.error(requestErrorText(e));
     } finally {
       setBusy(null);
     }
   };
 
   const handleRollback = async (targetVersionId: string, versionNum: number) => {
+    if (!ready) return;
     setBusy(`rollback-${targetVersionId}`);
     try {
       const res = await rollbackAiPromptFn({
@@ -273,13 +319,15 @@ export function PromptManagementPanel({
       }
       toast.success(`Rolled back ${selectedSlug} to v${res.data.version.version} (history preserved)`);
       await Promise.all([loadList(), loadDetail(selectedSlug, res.data.version.id)]);
+    } catch (e) {
+      toast.error(requestErrorText(e));
     } finally {
       setBusy(null);
     }
   };
 
   const handleDuplicate = async () => {
-    if (!selectedVersionId || !migrationReady) return;
+    if (!ready || !selectedVersionId || !migrationReady) return;
     setBusy("duplicate");
     try {
       const res = await duplicateAiPromptVersionFn({
@@ -291,6 +339,8 @@ export function PromptManagementPanel({
       }
       toast.success(`Created draft copy v${res.data.version.version}`);
       await Promise.all([loadList(), loadDetail(selectedSlug, res.data.version.id)]);
+    } catch (e) {
+      toast.error(requestErrorText(e));
     } finally {
       setBusy(null);
     }
@@ -333,7 +383,7 @@ export function PromptManagementPanel({
           <CardHeader className="p-3.5 pb-2.5 border-b border-border/60">
             <CardTitle className="text-sm font-bold flex items-center gap-1.5">
               <FileCode2 className="size-4 text-sky-600" />
-              AI Prompt Registry ({prompts.length || 14})
+              AI Prompt Registry{prompts.length ? ` (${prompts.length})` : ""}
             </CardTitle>
             <div className="relative mt-2">
               <Search className="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
@@ -346,7 +396,8 @@ export function PromptManagementPanel({
             </div>
           </CardHeader>
           <CardContent className="p-2 max-h-[680px] overflow-y-auto space-y-3">
-            {loadingList ? (
+            {listError && <PromptsNotLoaded detail={listError} onRetry={retry} />}
+            {loadingList && !prompts.length ? (
               <div className="flex items-center justify-center py-8 text-xs text-muted-foreground gap-2">
                 <Loader2 className="size-3.5 animate-spin" /> Loading registry…
               </div>
@@ -410,7 +461,7 @@ export function PromptManagementPanel({
                   <CardTitle className="font-serif text-base">
                     {selectedSummary?.name ?? selectedSlug}
                   </CardTitle>
-                  {selectedVersion && (
+                  {ready && selectedVersion && (
                     <Badge
                       variant="outline"
                       className={cn(
@@ -425,7 +476,7 @@ export function PromptManagementPanel({
                       v{selectedVersion.version} · {selectedVersion.status}
                     </Badge>
                   )}
-                  {isDirty && (
+                  {ready && isDirty && (
                     <Badge className="bg-amber-500/20 text-amber-800 dark:text-amber-200 text-[10px]">
                       Unsaved edits
                     </Badge>
@@ -475,23 +526,27 @@ export function PromptManagementPanel({
                 <span className="font-semibold uppercase tracking-wider">
                   Click to Insert Variable
                 </span>
-                <span className="font-mono tabular-nums">
-                  {draftContent.length.toLocaleString()} chars · ~{estimateTokens(draftContent)} tokens
-                </span>
+                {ready && (
+                  <span className="font-mono tabular-nums">
+                    {draftContent.length.toLocaleString()} chars · ~{estimateTokens(draftContent)}{" "}
+                    tokens
+                  </span>
+                )}
               </div>
               <div className="flex flex-wrap gap-1">
                 {TEMPLATE_VARIABLES.map((v) => {
                   const isReq = selectedSummary?.requiredVars.includes(v.key);
-                  const isUsed = validation.usedVars.includes(v.key);
+                  const isUsed = ready && validation.usedVars.includes(v.key);
                   return (
                     <button
                       key={v.key}
                       type="button"
+                      disabled={!ready}
                       onClick={() => insertVariable(v.key)}
                       title={`${v.label}${isReq ? " (required)" : ""}`}
                       className={cn(
                         "rounded-md border px-1.5 py-0.5 font-mono text-[10px] transition cursor-pointer",
-                        isReq && !isUsed
+                        ready && isReq && !isUsed
                           ? "border-rose-500/60 bg-rose-500/10 text-rose-700 dark:text-rose-300 font-bold"
                           : isUsed
                             ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
@@ -509,7 +564,8 @@ export function PromptManagementPanel({
 
           <CardContent className="p-4 flex-1 flex flex-col gap-3">
             {/* Validation Banner */}
-            {(validation.missingRequired.length > 0 || validation.unknownVars.length > 0) ? (
+            {!ready ? null : validation.missingRequired.length > 0 ||
+              validation.unknownVars.length > 0 ? (
               <div className="flex items-start gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 p-2.5 text-[11.5px] text-rose-800 dark:text-rose-200">
                 <AlertTriangle className="size-3.5 shrink-0 mt-0.5" />
                 <div className="space-y-0.5">
@@ -534,7 +590,9 @@ export function PromptManagementPanel({
               </div>
             )}
 
-            {loadingDetail ? (
+            {editor === "failed" ? (
+              <PromptsNotLoaded detail={detailError} onRetry={retry} />
+            ) : editor === "loading" ? (
               <div className="flex items-center justify-center py-24 text-xs text-muted-foreground gap-2">
                 <Loader2 className="size-4 animate-spin" /> Loading prompt version…
               </div>
@@ -624,7 +682,11 @@ export function PromptManagementPanel({
             <div className="space-y-3">
               <div className="space-y-1">
                 <Label className="text-xs font-semibold">Preferred Provider</Label>
-                <Select value={draftProvider} onValueChange={setDraftProvider}>
+                <Select
+                  value={ready ? draftProvider : "auto"}
+                  onValueChange={setDraftProvider}
+                  disabled={!ready}
+                >
                   <SelectTrigger className="h-8 text-xs rounded-lg">
                     <SelectValue />
                   </SelectTrigger>
@@ -641,11 +703,15 @@ export function PromptManagementPanel({
               <div className="space-y-1">
                 <Label className="text-xs font-semibold">Model Override</Label>
                 <Input
-                  value={draftModel}
+                  value={ready ? draftModel : ""}
+                  disabled={!ready}
                   onChange={(e) => setDraftModel(e.target.value)}
                   placeholder="Optional model ID"
                   className="h-8 text-xs font-mono rounded-lg"
                 />
+                <p className="text-[10.5px] text-muted-foreground">
+                  Used by test runs only. Live generation uses the provider&apos;s configured model.
+                </p>
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div className="space-y-1">
@@ -655,7 +721,8 @@ export function PromptManagementPanel({
                     min={0}
                     max={2}
                     step={0.05}
-                    value={draftTemp}
+                    value={ready ? draftTemp : ""}
+                    disabled={!ready}
                     onChange={(e) => setDraftTemp(Number(e.target.value))}
                     className="h-8 text-xs font-mono rounded-lg"
                   />
@@ -667,7 +734,8 @@ export function PromptManagementPanel({
                     min={64}
                     max={32768}
                     step={128}
-                    value={draftMaxTokens}
+                    value={ready ? draftMaxTokens : ""}
+                    disabled={!ready}
                     onChange={(e) => setDraftMaxTokens(Number(e.target.value))}
                     className="h-8 text-xs font-mono rounded-lg"
                   />
@@ -676,7 +744,8 @@ export function PromptManagementPanel({
               <div className="space-y-1">
                 <Label className="text-xs font-semibold">Change Note (Audit Log)</Label>
                 <Input
-                  value={changeNote}
+                  value={ready ? changeNote : ""}
+                  disabled={!ready}
                   onChange={(e) => setChangeNote(e.target.value)}
                   placeholder="e.g. Tighter Amharic citations"
                   className="h-8 text-xs rounded-lg"
@@ -688,7 +757,7 @@ export function PromptManagementPanel({
               <Button
                 type="button"
                 size="sm"
-                disabled={!migrationReady || busy !== null}
+                disabled={!ready || !migrationReady || busy !== null}
                 onClick={() => void handleSaveDraft()}
                 className="h-9 gap-1.5 text-xs bg-sky-600 hover:bg-sky-500 text-white rounded-xl cursor-pointer"
               >
@@ -704,6 +773,7 @@ export function PromptManagementPanel({
                 type="button"
                 size="sm"
                 disabled={
+                  !ready ||
                   !migrationReady ||
                   !selectedVersion ||
                   selectedVersion.id === activeVersionId ||
@@ -719,11 +789,13 @@ export function PromptManagementPanel({
                 ) : (
                   <Rocket className="size-3.5" />
                 )}
-                {selectedVersion?.id === activeVersionId
-                  ? `v${selectedVersion.version} is Live`
-                  : isDirty
-                    ? "Save Draft Before Publishing"
-                    : `Publish v${selectedVersion?.version ?? ""} Live`}
+                {!ready || !selectedVersion
+                  ? "Publish"
+                  : selectedVersion.id === activeVersionId
+                    ? `v${selectedVersion.version} is Live`
+                    : isDirty
+                      ? "Save Draft Before Publishing"
+                      : `Publish v${selectedVersion.version} Live`}
               </Button>
 
               <div className="grid grid-cols-2 gap-2">
@@ -731,6 +803,7 @@ export function PromptManagementPanel({
                   type="button"
                   variant="outline"
                   size="sm"
+                  disabled={!ready}
                   onClick={() => onOpenSandbox(selectedSlug, selectedVersionId)}
                   className="h-8 gap-1 text-xs rounded-lg cursor-pointer"
                 >
@@ -740,7 +813,7 @@ export function PromptManagementPanel({
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={!migrationReady || !selectedVersionId || busy !== null}
+                  disabled={!ready || !migrationReady || !selectedVersionId || busy !== null}
                   onClick={() => void handleDuplicate()}
                   className="h-8 gap-1 text-xs rounded-lg cursor-pointer"
                 >
@@ -753,10 +826,10 @@ export function PromptManagementPanel({
             <div className="border-t border-border pt-3 space-y-2">
               <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
                 <History className="size-3.5" />
-                Version History ({versions.length})
+                Version History{ready ? ` (${versions.length})` : ""}
               </p>
               <div className="space-y-1.5 max-h-[260px] overflow-y-auto pr-0.5">
-                {versions.map((v) => {
+                {(ready ? versions : []).map((v) => {
                   const isCurrent = v.id === selectedVersionId;
                   const isLive = v.id === activeVersionId || v.status === "active";
                   return (

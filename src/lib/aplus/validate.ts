@@ -5,6 +5,7 @@ import type {
   APlusReport,
   AnalysisResult,
   Chunk,
+  ChunkField,
   ChunkResult,
   Difficulty,
   ExamQType,
@@ -479,18 +480,54 @@ export function collectMaterials(
   chunks: Chunk[],
   results: Record<string, ChunkResult>,
 ): { cards: APlusCardDraft[]; questions: APlusQuestion[] } {
+  // Each item says whether the offline engine wrote it, so the study screens can ask for a review.
+  const mark = (chunk: Chunk, field: ChunkField) => ({
+    offline: offlineFieldsOf(results[chunk.key]).includes(field),
+  });
   return {
     cards: chunks.flatMap((c) =>
-      (results[c.key]?.cards ?? []).map((card) => ({ ...card, topic: c.chapterTitle })),
+      (results[c.key]?.cards ?? []).map((card) => ({
+        ...card,
+        topic: c.chapterTitle,
+        ...mark(c, "cards"),
+      })),
     ),
     questions: chunks.flatMap((c) =>
       (results[c.key]?.questions ?? []).map((q) => ({
         ...q,
         chapterId: c.chapterId,
         chapterTitle: c.chapterTitle,
+        ...mark(c, "questions"),
       })),
     ),
   };
+}
+
+/**
+ * How much of a set's cards or questions were built without AI. Sets saved before items were
+ * flagged carry no flags at all; then only their report says how they were built.
+ */
+export function offlineShare(
+  items: Array<{ offline?: boolean }>,
+  builtBy?: APlusReport["engine"],
+): "all" | "some" | null {
+  if (!items.length) return null;
+  if (items.every((item) => item.offline === undefined))
+    return builtBy === "offline" ? "all" : builtBy === "mixed" ? "some" : null;
+  const offline = items.filter((item) => item.offline).length;
+  return offline === 0 ? null : offline === items.length ? "all" : "some";
+}
+
+/**
+ * The items a study set ends up with after it is (re)built: what was not built from the document
+ * (the student's own cards, extra questions they asked for) stays, beside the new build.
+ */
+export function keepOwnItems<T extends { id: string }>(
+  existing: T[] | undefined,
+  built: T[],
+  builtPrefix: string,
+): T[] {
+  return [...(existing ?? []).filter((item) => !item.id.startsWith(builtPrefix)), ...built];
 }
 
 /** A line of an ASCII diagram or flow: arrows, rules, box drawing. */

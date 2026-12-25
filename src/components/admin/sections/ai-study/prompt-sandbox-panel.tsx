@@ -39,8 +39,9 @@ import {
 } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
 import { Textarea } from "@/components/ui/textarea";
+import { requestErrorText } from "@/lib/admin-load-state";
 import { AI_PROMPT_TEMPLATES } from "@/lib/ai-prompt-templates";
-import { AI_PROVIDERS_META } from "@/lib/ai-providers";
+import { AI_PROVIDERS_META, isAiProviderId } from "@/lib/ai-providers";
 import {
   chatWithAiStudy,
   generateMoreFillBlanksFn,
@@ -83,12 +84,18 @@ type StudioOutput =
   | { type: "notes"; data: StudySetNotes & { title?: string } }
   | { type: "chat"; data: { content: string; source: string; modelUsed?: string } };
 
+/** Who wrote a result, as the server reports it. */
+type Answered = { provider?: string; model?: string; modelNote?: string };
+
+const providerName = (id: string) => (isAiProviderId(id) ? AI_PROVIDERS_META[id].label : id);
+
 type SandboxRun = {
   id: string;
   at: string;
   mode: SandboxMode;
   providerLabel: string;
   modelLabel: string;
+  note?: string;
   latencyMs: number;
   itemCount: number;
   chars: number;
@@ -205,6 +212,19 @@ const MODES: { id: SandboxMode; label: string; icon: typeof Activity; activeClas
   },
 ];
 
+/** The runs are kept for the browser session, so leaving the screen does not lose them. */
+const RUNS_KEY = "s2e.admin.sandbox-runs";
+
+function storedRuns(): { activeRun: SandboxRun | null; history: SandboxRun[] } {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(RUNS_KEY) ?? "null");
+    if (saved && Array.isArray(saved.history)) return saved;
+  } catch {
+    // unreadable or unavailable: start empty
+  }
+  return { activeRun: null, history: [] };
+}
+
 function countOutputItems(output: StudioOutput): number {
   if (output.type === "quiz") return output.data.questions.length;
   if (output.type === "notes") return output.data.keyConcepts?.length || 1;
@@ -270,8 +290,15 @@ export function PromptSandboxPanel({
   const [copied, setCopied] = useState(false);
   const [selectedQuizAnswers, setSelectedQuizAnswers] = useState<Record<number, number>>({});
 
-  const [activeRun, setActiveRun] = useState<SandboxRun | null>(null);
-  const [history, setHistory] = useState<SandboxRun[]>([]);
+  const [activeRun, setActiveRun] = useState<SandboxRun | null>(() => storedRuns().activeRun);
+  const [history, setHistory] = useState<SandboxRun[]>(() => storedRuns().history);
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(RUNS_KEY, JSON.stringify({ activeRun, history }));
+    } catch {
+      // storage full or blocked: the runs still show until the screen is left
+    }
+  }, [activeRun, history]);
 
   useEffect(() => {
     setSystemPrompt((prev) => (prev.trim() ? prev : policySystemPrompt));
@@ -344,12 +371,13 @@ export function PromptSandboxPanel({
     setSelectedQuizAnswers({});
     const t0 = performance.now();
     const overrideModel = modelOverride.trim() || undefined;
+    // exactly this model, or the reason it failed: the server never swaps it silently
+    const chosen = overrideModel ? { model: overrideModel, exactModel: true } : {};
     const customSys = systemPrompt.trim() || undefined;
 
     try {
       let nextOutput: StudioOutput | null = null;
-      let modelUsed = effectiveModel;
-      let providerUsed = effectiveProviderName;
+      let answered: Answered = {};
 
       if (mode === "quiz") {
         const res = await generateStudyPack({
@@ -358,7 +386,7 @@ export function PromptSandboxPanel({
             questionCount: Math.min(itemCount, 8),
             subjectHint: subject,
             provider: effectiveProviderId,
-            model: overrideModel,
+            ...chosen,
             systemPrompt: customSys,
             temperature,
           },
@@ -366,6 +394,7 @@ export function PromptSandboxPanel({
         if (!res.ok || !res.data) {
           throw new Error(extractAiError(res, "Quiz generation failed."));
         }
+        answered = res as Answered;
         nextOutput = { type: "quiz", data: res.data };
       } else if (mode === "flashcards") {
         const res = await generateMoreFlashcardsFn({
@@ -374,12 +403,13 @@ export function PromptSandboxPanel({
             contextText: sourceText,
             count: itemCount,
             provider: effectiveProviderId,
-            model: overrideModel,
+            ...chosen,
           },
         });
         if (!res?.ok || !res.data) {
           throw new Error(extractAiError(res, "Flashcard generation failed."));
         }
+        answered = res as Answered;
         nextOutput = { type: "flashcards", data: res.data };
       } else if (mode === "written") {
         const res = await generateMoreWrittenTestsFn({
@@ -388,12 +418,13 @@ export function PromptSandboxPanel({
             contextText: sourceText,
             count: Math.min(itemCount, 5),
             provider: effectiveProviderId,
-            model: overrideModel,
+            ...chosen,
           },
         });
         if (!res?.ok || !res.data) {
           throw new Error(extractAiError(res, "Written test generation failed."));
         }
+        answered = res as Answered;
         nextOutput = { type: "written", data: res.data };
       } else if (mode === "fillblanks") {
         const res = await generateMoreFillBlanksFn({
@@ -402,12 +433,13 @@ export function PromptSandboxPanel({
             contextText: sourceText,
             count: Math.min(itemCount, 10),
             provider: effectiveProviderId,
-            model: overrideModel,
+            ...chosen,
           },
         });
         if (!res?.ok || !res.data) {
           throw new Error(extractAiError(res, "Fill-in-the-blank generation failed."));
         }
+        answered = res as Answered;
         nextOutput = { type: "fillblanks", data: res.data };
       } else if (mode === "notes") {
         const res = await summarizeNotesFn({
@@ -420,12 +452,13 @@ export function PromptSandboxPanel({
             language,
             customInstruction: customSys?.slice(0, 950),
             provider: effectiveProviderId,
-            model: overrideModel,
+            ...chosen,
           },
         });
         if (!res?.ok || !res.data) {
           throw new Error(extractAiError(res, "Notes generation failed."));
         }
+        answered = res as Answered;
         nextOutput = { type: "notes", data: res.data };
       } else {
         const messages = sourceText.trim()
@@ -440,7 +473,7 @@ export function PromptSandboxPanel({
             course: subject,
             language,
             provider: selectedProvider === "auto" ? undefined : selectedProvider,
-            model: overrideModel,
+            ...chosen,
             systemPrompt: customSys,
             temperature,
           },
@@ -448,8 +481,15 @@ export function PromptSandboxPanel({
         if (!res?.ok || !res.content) {
           throw new Error(res?.error || "AI Tutor chat failed. Check provider keys & quota.");
         }
-        providerUsed = res.source || providerUsed;
-        modelUsed = res.modelUsed || modelUsed;
+        // an offline reply is not a test of the model
+        if (res.source !== "ai") {
+          throw new Error(
+            res.offlineReason
+              ? `The AI did not answer: ${res.offlineReason}`
+              : "The AI did not answer; only an offline reply was available.",
+          );
+        }
+        answered = { provider: res.provider, model: res.modelUsed };
         nextOutput = {
           type: "chat",
           data: { content: res.content, source: res.source, modelUsed: res.modelUsed },
@@ -465,8 +505,9 @@ export function PromptSandboxPanel({
           second: "2-digit",
         }),
         mode,
-        providerLabel: providerUsed,
-        modelLabel: modelUsed,
+        providerLabel: answered.provider ? providerName(answered.provider) : effectiveProviderName,
+        modelLabel: answered.model || "model not reported",
+        note: answered.modelNote,
         latencyMs,
         itemCount: countOutputItems(nextOutput),
         chars: outputSizeChars(nextOutput),
@@ -476,7 +517,7 @@ export function PromptSandboxPanel({
       setHistory((prev) => [run, ...prev].slice(0, 6));
       toast.success(`Completed ${mode} test in ${latencyMs}ms`);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Generation failed. Check provider keys.";
+      const msg = requestErrorText(err);
       setErrorMsg(msg);
       toast.error(msg);
     } finally {
@@ -494,8 +535,8 @@ export function PromptSandboxPanel({
               Prompt Sandbox &amp; Live Generation Studio
             </CardTitle>
             <CardDescription className="text-xs mt-0.5">
-              Test prompts, providers, models, temperature, and Amharic output live against your
-              Cloudflare Worker AI routes — then promote your system prompt directly to production.
+              Test prompts, providers, models, temperature, and Amharic output live against this
+              site&apos;s AI routes — then promote your system prompt directly to production.
             </CardDescription>
           </div>
 
@@ -1028,6 +1069,12 @@ export function PromptSandboxPanel({
                   ~{Math.ceil(activeRun.chars / 4)} tok
                 </Badge>
               </div>
+
+              {activeRun.note && (
+                <p className="order-last w-full text-[11px] text-amber-700 dark:text-amber-300">
+                  {activeRun.note}
+                </p>
+              )}
 
               <div className="flex items-center gap-1.5">
                 <div className="flex rounded-lg border border-border bg-background p-0.5">

@@ -77,6 +77,11 @@ export function AiStudySection({ admin: _admin }: { admin?: AdminDashboardState 
   const { overview, sets: studySets, policy, savePolicy, refresh } = useAdminAiStudy();
 
   const [activeTab, setActiveTab] = useState<AiStudyTab>("api");
+  // Once opened, the sandbox stays mounted so its output survives a change of tab.
+  const [sandboxOpened, setSandboxOpened] = useState(false);
+  useEffect(() => {
+    if (activeTab === "test") setSandboxOpened(true);
+  }, [activeTab]);
   useEffect(() => {
     if (role && !canKeys && activeTab === "api") setActiveTab("prompts");
   }, [role, canKeys, activeTab]);
@@ -182,6 +187,7 @@ export function AiStudySection({ admin: _admin }: { admin?: AdminDashboardState 
               </Label>
               <Switch
                 id="master-ai"
+                className="data-[state=checked]:bg-emerald-500 data-[state=unchecked]:bg-white/25"
                 checked={aiEnabled}
                 onCheckedChange={(enabled) => {
                   setAiStudy({ enabled });
@@ -475,7 +481,8 @@ export function AiStudySection({ admin: _admin }: { admin?: AdminDashboardState 
         ═══════════════════════════════════════════════════════════════ */}
         <TabsContent
           value="test"
-          className="space-y-6 mt-4 animate-in fade-in-50 slide-in-from-bottom-2 duration-300 ease-out fill-mode-both"
+          forceMount={sandboxOpened || undefined}
+          className="space-y-6 mt-4 data-[state=inactive]:hidden animate-in fade-in-50 slide-in-from-bottom-2 duration-300 ease-out fill-mode-both"
         >
           <ManagedPromptTester
             providers={providers}

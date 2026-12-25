@@ -101,7 +101,7 @@ function firstLine(text: string): string {
 function chapterTitleAt(unit: SourceUnit): string | null {
   const line = firstLine(unit.text);
   const md = line.match(/^#\s+(.{3,100})$/);
-  if (md) return md[1].trim();
+  if (md && letterCount(md[1]) >= 3) return md[1].trim();
   if (line && HEADING.test(line) && /^(chapter|unit|module|part|lecture|week|topic)\b/i.test(line))
     return line.replace(/\s+/g, " ").slice(0, 100);
   // A heading anywhere in the first 3 lines for page-based docs.
@@ -115,19 +115,50 @@ function chapterTitleAt(unit: SourceUnit): string | null {
   return hit ? hit.replace(/\s+/g, " ").slice(0, 100) : null;
 }
 
-/** A short document is a single chapter, and its own first line usually names it. */
-function shortTitle(units: SourceUnit[]): string {
-  const line = firstLine(units[0].text)
+const letterCount = (text: string): number => text.match(/\p{L}/gu)?.length ?? 0;
+
+/** A line fit to name a chapter: not a stray number, a fragment, a sentence or a footer. */
+function usableTitle(line: string): string | null {
+  const title = line
     .replace(/^#+\s*/, "")
     .replace(/\s+/g, " ")
+    // bullets, quotes and section numbers ("3.", "1.2") are not part of the name
+    .replace(/^(?:[•▪◦●*\-–—"'“”‘’]\s*)+/u, "")
+    .replace(/^\d{1,3}(?:(?:\.\d{1,3})+[.)]?|\s*[.)])\s*/, "")
+    .replace(/["'“”‘’\s]+$/u, "")
     .trim();
-  const isTitle =
-    line.length >= 5 &&
-    line.length <= 80 &&
-    line.split(" ").length <= 10 &&
-    // not a sentence, a table row or a bare number
-    !/[.,;:]$|\.\s+\p{Lu}|\||^\d+$/u.test(line);
-  return isTitle ? line : "Lecture";
+  const words = title.split(" ").length;
+  if (title.length < 4 || title.length > 80 || words > 12) return null;
+  const letters = letterCount(title);
+  if (letters < 3 || letters < title.replace(/\s/g, "").length * 0.55) return null;
+  // a fragment carries on from elsewhere: it starts in the middle of a sentence or stops in one
+  if (!/^[\p{L}\p{N}]/u.test(title) || /^\p{Ll}/u.test(title)) return null;
+  if (/[.,;:(\-–—&/]$/.test(title) || /\b(?:a|an|the|and|or|of|to|in|for|with|by)$/.test(title))
+    return null;
+  // whole sentences, table rows, footers and addresses
+  if (/[.!?]\s+\p{Lu}/u.test(title)) return null;
+  if (!title.endsWith("?") && /\b(?:is|are|was|were)\s+(?:a|an|the)\b/.test(title)) return null;
+  if (/\||©|copyright|all rights reserved|www\.|https?:|@|^(?:page|slide)\b/i.test(title))
+    return null;
+  return title;
+}
+
+/** The first row of real words, if it reads as a heading; stray page numbers above it are skipped. */
+function headingOf(text: string): string | null {
+  const rows = text
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const at = rows.findIndex((l) => letterCount(l) >= 3);
+  if (at < 0) return null;
+  // a row the next one carries on from is the start of a sentence, not a heading
+  if (/^\p{Ll}/u.test(rows[at + 1] ?? "")) return null;
+  return usableTitle(rows[at]);
+}
+
+/** A short document is a single chapter, and its own first line usually names it. */
+function shortTitle(units: SourceUnit[]): string {
+  return headingOf(units[0].text) ?? "Lecture";
 }
 
 /**
@@ -155,20 +186,16 @@ export function detectChapters(units: SourceUnit[]): Array<{ title: string; unit
 
   if (units.length <= 6) return [{ title: shortTitle(units), units }];
   const size = units.length <= 24 ? 6 : units.length <= 80 ? 10 : 15;
-  const out: Array<{ title: string; units: SourceUnit[] }> = [];
-  for (let i = 0; i < units.length; i += size) {
-    const slice = units.slice(i, i + size);
-    const lead = firstLine(slice[0].text).slice(0, 70);
-    const base = unitLabel(slice[0].kind, slice[0].n, slice[slice.length - 1].n);
-    out.push({
-      title:
-        lead && lead.length > 4 && !/^\d+$/.test(lead)
-          ? `${lead} (${base})`
-          : `Part ${out.length + 1} (${base})`,
-      units: slice,
-    });
-  }
-  return out;
+  const parts: SourceUnit[][] = [];
+  for (let i = 0; i < units.length; i += size) parts.push(units.slice(i, i + size));
+  const leads = parts.map((part) => headingOf(part[0].text));
+  return parts.map((part, i) => {
+    const lead = leads[i];
+    const base = unitLabel(part[0].kind, part[0].n, part[part.length - 1].n);
+    // a line that opens several parts is a running header, not the name of any one of them
+    const own = lead && leads.indexOf(lead) === leads.lastIndexOf(lead);
+    return { title: own ? `${lead} (${base})` : `Part ${i + 1} (${base})`, units: part };
+  });
 }
 
 /** Split text into chunks ≤ maxChars at unit boundaries; never drops content. */

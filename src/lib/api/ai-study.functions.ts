@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 import { getServerConfig } from "../config.server";
-import { requireAiResult } from "../ai-result";
+import { AI_UNAVAILABLE_MESSAGE, requireAiResult } from "../ai-result";
 // Admin-persisted API config — keys saved via admin UI are read from here
 // so they work server-side without requiring .env edits.
 import {
@@ -10,7 +10,12 @@ import {
   resolveModel as resolveAdminModel,
   resolveBaseUrl as resolveAdminBaseUrl,
 } from "../admin-api-config.server";
-import { callerBaseUrl, resolveAiCallParams, type AiCallerInput } from "../ai-call-params.server";
+import {
+  callerBaseUrl,
+  chooseModel,
+  resolveAiCallParams,
+  type AiCallerInput,
+} from "../ai-call-params.server";
 
 // Callers get a discriminated { ok } result and are expected to fall back to
 // the local simulated question pools whenever ok is false, for any reason
@@ -21,16 +26,21 @@ import { callerBaseUrl, resolveAiCallParams, type AiCallerInput } from "../ai-ca
 
 const MAX_SOURCE_CHARS = 20000;
 
-async function requireAiSession(costTokens = 0) {
+/** A signed-in user within the per-minute limit. The daily quota is charged per request below. */
+async function requireAiUser() {
   const { getRequest } = await import("@tanstack/react-start/server");
   const { ctxFromRequest, requireUser } = await import("../../server/auth/ctx.server");
   const { enforceRate } = await import("../../server/security/ratelimit.server");
-  const { consumeUserQuota } = await import("../../server/services/ai-study.server");
   const ctx = await ctxFromRequest(getRequest());
   const user = requireUser(ctx);
   enforceRate(`ai-study:${user.id}`, 45, 60_000, "AI study requests");
-  await consumeUserQuota(user.id, "ai_call", costTokens);
   return user;
+}
+
+/** Staff who manage AI study: they may test any model, and are told why a request failed. */
+async function managesAiStudy(user: Awaited<ReturnType<typeof requireAiUser>>) {
+  const { can } = await import("../../server/auth/ctx.server");
+  return can(user, "academics.manage");
 }
 
 /** True while an administrator has AI paused: then only a caller's own key may reach a provider. */
@@ -46,6 +56,55 @@ async function callParams(input: AiCallerInput) {
   const params = resolveAiCallParams(input);
   return (await serverAiPaused(input.apiKey)) ? { ...params, apiKey: "" } : params;
 }
+
+/**
+ * One AI request for a signed-in user. It counts against their daily limit before the work starts
+ * (so parallel requests cannot slip past it) and is given back when the provider failed it.
+ */
+async function chargedRequest<T>(
+  input: AiCallerInput & { exactModel?: boolean },
+  tokens: number,
+  work: (params: ReturnType<typeof resolveAiCallParams>) => Promise<T>,
+  failed: (result: T) => boolean,
+) {
+  const user = await requireAiUser();
+  const { chargedAiCall } = await import("../../server/services/ai-study.server");
+  const { isRefundable, withAiOutcome } = await import("../ai-generate.server");
+  const staff = await managesAiStudy(user);
+  const params = await callParams(input);
+  const choice = chooseModel({
+    requested: input.model,
+    configured: params.model,
+    exact: staff && input.exactModel,
+  });
+  const ownKey = Boolean(input.apiKey?.trim());
+  const run = await chargedAiCall(
+    user.id,
+    tokens,
+    () =>
+      withAiOutcome({ pinModel: choice.pinned }, () => work({ ...params, model: choice.model })),
+    ({ result, outcome }) => failed(result) && isRefundable(outcome.problem, ownKey),
+  );
+  return { ...run, staff, note: choice.note };
+}
+
+/** The AI's content with the model that wrote it, or an error: never the offline filler. */
+function aiContent<T extends { source?: string }>(run: {
+  result: T;
+  outcome: { provider?: string; model?: string; reason?: string };
+  staff: boolean;
+  note?: string;
+}) {
+  requireAiResult(run.result, run.staff ? run.outcome.reason : undefined);
+  return {
+    ...run.result,
+    provider: run.outcome.provider,
+    model: run.outcome.model,
+    ...(run.note ? { modelNote: run.note } : {}),
+  };
+}
+
+const notAi = (result: { source?: string }) => result.source !== "ai";
 
 export const getAiStudyStatus = createServerFn({ method: "POST" }).handler(async () => {
   const { getRequest } = await import("@tanstack/react-start/server");
@@ -152,65 +211,55 @@ export const generateStudyPack = createServerFn({ method: "POST" })
       model: z.string().optional(),
       systemPrompt: z.string().optional(),
       temperature: z.number().min(0).max(1).optional(),
+      exactModel: z.boolean().optional(),
       deepseekModel: z.string().optional(),
       customBaseUrl: z.string().optional(),
       customModel: z.string().optional(),
     }),
   )
   .handler(async ({ data }) => {
-    await requireAiSession(Math.round(data.text.length / 4));
     const { getAiStudyPolicy } = await import("../../server/services/ai-study.server");
     const policy = await getAiStudyPolicy().catch(() => null);
     if (policy && !policy.aiEnabled && !data.apiKey?.trim()) {
+      await requireAiUser();
       return {
         ok: false as const,
         reason: "generation_failed" as const,
         message: "AI generation is paused by administrator.",
       };
     }
-    const { runAnthropicGeneration, runOpenAiCompatibleGeneration } =
-      await import("../ai-study-generation.server");
+    const { runStudyPackGeneration, singleRoute } = await import("../ai-study-generation.server");
 
     const cappedCount = policy
       ? Math.min(data.questionCount, policy.maxQuestionLimit)
       : data.questionCount;
 
     // The caller's own key, else the server's providers in the admin's order.
-    const { provider, apiKey, baseUrl, model } = await callParams({
-      provider: data.provider,
-      apiKey: data.apiKey,
-      baseUrl: data.baseUrl?.trim() || data.customBaseUrl,
-      model: data.model?.trim() || data.deepseekModel?.trim() || data.customModel?.trim(),
-    });
-
-    if (!apiKey) {
-      return { ok: false as const, reason: "not_configured" as const };
-    }
-
-    if (provider === "anthropic") {
-      return runAnthropicGeneration(apiKey, {
-        text: data.text,
-        questionCount: cappedCount,
-        subjectHint: data.subjectHint,
-        systemPrompt: data.systemPrompt || policy?.systemPrompt,
-        model,
-      });
-    }
-
-    return runOpenAiCompatibleGeneration(
+    const run = await chargedRequest(
       {
-        apiKey,
-        baseUrl: baseUrl || "https://api.openai.com/v1",
-        model,
+        provider: data.provider,
+        apiKey: data.apiKey,
+        baseUrl: data.baseUrl?.trim() || data.customBaseUrl,
+        model: data.model?.trim() || data.deepseekModel?.trim() || data.customModel?.trim(),
+        exactModel: data.exactModel,
       },
-      {
-        text: data.text,
-        questionCount: cappedCount,
-        subjectHint: data.subjectHint,
-        systemPrompt: data.systemPrompt || policy?.systemPrompt,
-        temperature: data.temperature,
+      Math.round(data.text.length / 4),
+      async ({ provider, apiKey, baseUrl, model }) => {
+        if (!apiKey) return { ok: false as const, reason: "not_configured" as const };
+        return runStudyPackGeneration([singleRoute(provider, apiKey, baseUrl, model)], {
+          text: data.text,
+          questionCount: cappedCount,
+          subjectHint: data.subjectHint,
+          systemPrompt: data.systemPrompt || policy?.systemPrompt,
+          temperature: data.temperature,
+        });
       },
+      (result) => !result.ok,
     );
+    const { result } = run;
+    if (result.ok) return { ...result, ...(run.note ? { modelNote: run.note } : {}) };
+    if (result.reason === "not_configured") return result;
+    return { ...result, message: run.staff ? result.message : AI_UNAVAILABLE_MESSAGE };
   });
 
 export const chatWithAiStudy = createServerFn({ method: "POST" })
@@ -231,23 +280,45 @@ export const chatWithAiStudy = createServerFn({ method: "POST" })
       model: z.string().optional(),
       systemPrompt: z.string().optional(),
       temperature: z.number().min(0).max(1).optional(),
+      exactModel: z.boolean().optional(),
     }),
   )
   .handler(async ({ data }) => {
-    await requireAiSession();
-    const { buildPolicySystemInstruction, getAiStudyPolicy } =
+    const user = await requireAiUser();
+    const { buildPolicySystemInstruction, chargedAiCall, getAiStudyPolicy } =
       await import("../../server/services/ai-study.server");
+    const { isRefundable } = await import("../ai-generate.server");
     const policy = await getAiStudyPolicy().catch(() => null);
-    // The raw request, not one resolved provider: the router tries the server's providers best-first,
-    // skips ones known to be down, and cuts off one that does not answer (see ai-chat-stream.server.ts).
+    // An administrator testing a model gets exactly that one, on the route it belongs to.
+    const exact =
+      data.exactModel && data.model?.trim() && (await managesAiStudy(user))
+        ? {
+            ...(await callParams(data)),
+            model: data.model.trim(),
+            pinned: true,
+            exactModel: true,
+          }
+        : {};
+    // Otherwise the raw request, not one resolved provider: the router tries the server's providers
+    // best-first, skips ones known to be down, and cuts off one that does not answer (see
+    // ai-chat-stream.server.ts).
     const { collectChatCompletion } = await import("../ai-chat-stream.server");
-    return collectChatCompletion({
-      ...data,
-      noServerRoutes: Boolean(policy && !policy.aiEnabled && !data.apiKey?.trim()),
-      systemPrompt: policy
-        ? buildPolicySystemInstruction(policy, data.systemPrompt)
-        : data.systemPrompt,
-    });
+    const ownKey = Boolean(data.apiKey?.trim());
+    return chargedAiCall(
+      user.id,
+      0,
+      () =>
+        collectChatCompletion({
+          ...data,
+          exactModel: false,
+          ...exact,
+          noServerRoutes: Boolean(policy && !policy.aiEnabled && !ownKey),
+          systemPrompt: policy
+            ? buildPolicySystemInstruction(policy, data.systemPrompt)
+            : data.systemPrompt,
+        }),
+      (result) => result.source !== "ai" && isRefundable(result.problem, ownKey),
+    );
   });
 
 export const generateCompleteStudySetFn = createServerFn({ method: "POST" })
@@ -266,23 +337,23 @@ export const generateCompleteStudySetFn = createServerFn({ method: "POST" })
     }),
   )
   .handler(async ({ data }) => {
-    await requireAiSession(Math.round(data.text.length / 4));
     const { runCompleteStudySetGeneration } = await import("../ai-study-generation.server");
-    const { provider, apiKey, baseUrl, model } = await callParams(data);
-
-    return requireAiResult(
-      await runCompleteStudySetGeneration({
-        text: data.text,
-        titleHint: data.titleHint,
-        subjectHint: data.subjectHint,
-        pageCount: data.pageCount,
-        slideCount: data.slideCount,
-        targetFlashcardCount: data.targetFlashcardCount,
-        provider,
-        apiKey,
-        baseUrl,
-        model,
-      }),
+    return aiContent(
+      await chargedRequest(
+        data,
+        Math.round(data.text.length / 4),
+        (route) =>
+          runCompleteStudySetGeneration({
+            text: data.text,
+            titleHint: data.titleHint,
+            subjectHint: data.subjectHint,
+            pageCount: data.pageCount,
+            slideCount: data.slideCount,
+            targetFlashcardCount: data.targetFlashcardCount,
+            ...route,
+          }),
+        notAi,
+      ),
     );
   });
 
@@ -300,20 +371,22 @@ export const evaluateWrittenAnswerFn = createServerFn({ method: "POST" })
     }),
   )
   .handler(async ({ data }) => {
-    await requireAiSession();
     const { runWrittenAnswerEvaluation } = await import("../ai-study-generation.server");
-    const { provider, apiKey, baseUrl, model } = await callParams(data);
-
-    return runWrittenAnswerEvaluation({
-      prompt: data.prompt,
-      modelAnswer: data.modelAnswer,
-      keyRubricPoints: data.keyRubricPoints,
-      userAnswer: data.userAnswer,
-      provider,
-      apiKey,
-      baseUrl,
-      model,
-    });
+    const run = await chargedRequest(
+      data,
+      0,
+      (route) =>
+        runWrittenAnswerEvaluation({
+          prompt: data.prompt,
+          modelAnswer: data.modelAnswer,
+          keyRubricPoints: data.keyRubricPoints,
+          userAnswer: data.userAnswer,
+          ...route,
+        }),
+      // The offline keyword check is shown, but it is not an AI call.
+      notAi,
+    );
+    return run.result;
   });
 
 export const generateMoreFlashcardsFn = createServerFn({ method: "POST" })
@@ -326,22 +399,25 @@ export const generateMoreFlashcardsFn = createServerFn({ method: "POST" })
       apiKey: z.string().optional(),
       baseUrl: z.string().optional(),
       model: z.string().optional(),
+      exactModel: z.boolean().optional(),
     }),
   )
   .handler(async ({ data }) => {
-    await requireAiSession();
     const { runMoreFlashcardsGeneration } = await import("../ai-study-generation.server");
-    const { provider, apiKey, baseUrl, model } = await callParams(data);
-    const result = await runMoreFlashcardsGeneration({
-      topic: data.topic,
-      contextText: data.contextText,
-      count: data.count,
-      provider,
-      apiKey,
-      baseUrl,
-      model,
-    });
-    return requireAiResult(result);
+    return aiContent(
+      await chargedRequest(
+        data,
+        0,
+        (route) =>
+          runMoreFlashcardsGeneration({
+            topic: data.topic,
+            contextText: data.contextText,
+            count: data.count,
+            ...route,
+          }),
+        notAi,
+      ),
+    );
   });
 
 export const generateMoreQuizQuestionsFn = createServerFn({ method: "POST" })
@@ -358,24 +434,26 @@ export const generateMoreQuizQuestionsFn = createServerFn({ method: "POST" })
     }),
   )
   .handler(async ({ data }) => {
-    await requireAiSession();
     const { getAiStudyPolicy } = await import("../../server/services/ai-study.server");
     const policy = await getAiStudyPolicy().catch(() => null);
     const capped =
       policy && data.count ? Math.min(data.count, policy.maxQuestionLimit) : data.count;
     const { runMoreQuizGeneration } = await import("../ai-study-generation.server");
-    const { provider, apiKey, baseUrl, model } = await callParams(data);
-    const result = await runMoreQuizGeneration({
-      topic: data.topic,
-      contextText: data.contextText,
-      count: capped,
-      difficulty: data.difficulty,
-      provider,
-      apiKey,
-      baseUrl,
-      model,
-    });
-    return requireAiResult(result);
+    return aiContent(
+      await chargedRequest(
+        data,
+        0,
+        (route) =>
+          runMoreQuizGeneration({
+            topic: data.topic,
+            contextText: data.contextText,
+            count: capped,
+            difficulty: data.difficulty,
+            ...route,
+          }),
+        notAi,
+      ),
+    );
   });
 
 export const generateMoreWrittenTestsFn = createServerFn({ method: "POST" })
@@ -388,22 +466,25 @@ export const generateMoreWrittenTestsFn = createServerFn({ method: "POST" })
       apiKey: z.string().optional(),
       baseUrl: z.string().optional(),
       model: z.string().optional(),
+      exactModel: z.boolean().optional(),
     }),
   )
   .handler(async ({ data }) => {
-    await requireAiSession();
     const { runMoreWrittenTestsGeneration } = await import("../ai-study-generation.server");
-    const { provider, apiKey, baseUrl, model } = await callParams(data);
-    const result = await runMoreWrittenTestsGeneration({
-      topic: data.topic,
-      contextText: data.contextText,
-      count: data.count,
-      provider,
-      apiKey,
-      baseUrl,
-      model,
-    });
-    return requireAiResult(result);
+    return aiContent(
+      await chargedRequest(
+        data,
+        0,
+        (route) =>
+          runMoreWrittenTestsGeneration({
+            topic: data.topic,
+            contextText: data.contextText,
+            count: data.count,
+            ...route,
+          }),
+        notAi,
+      ),
+    );
   });
 
 export const generateMoreFillBlanksFn = createServerFn({ method: "POST" })
@@ -416,22 +497,25 @@ export const generateMoreFillBlanksFn = createServerFn({ method: "POST" })
       apiKey: z.string().optional(),
       baseUrl: z.string().optional(),
       model: z.string().optional(),
+      exactModel: z.boolean().optional(),
     }),
   )
   .handler(async ({ data }) => {
-    await requireAiSession();
     const { runMoreFillBlanksGeneration } = await import("../ai-study-generation.server");
-    const { provider, apiKey, baseUrl, model } = await callParams(data);
-    const result = await runMoreFillBlanksGeneration({
-      topic: data.topic,
-      contextText: data.contextText,
-      count: data.count,
-      provider,
-      apiKey,
-      baseUrl,
-      model,
-    });
-    return requireAiResult(result);
+    return aiContent(
+      await chargedRequest(
+        data,
+        0,
+        (route) =>
+          runMoreFillBlanksGeneration({
+            topic: data.topic,
+            contextText: data.contextText,
+            count: data.count,
+            ...route,
+          }),
+        notAi,
+      ),
+    );
   });
 
 export const generateOverviewFn = createServerFn({ method: "POST" })
@@ -448,20 +532,22 @@ export const generateOverviewFn = createServerFn({ method: "POST" })
     }),
   )
   .handler(async ({ data }) => {
-    await requireAiSession();
     const { runOverviewGeneration } = await import("../ai-study-generation.server");
-    const { provider, apiKey, baseUrl, model } = await callParams(data);
-    const result = await runOverviewGeneration({
-      title: data.title,
-      subject: data.subject,
-      courseCode: data.courseCode,
-      contextText: data.contextText,
-      provider,
-      apiKey,
-      baseUrl,
-      model,
-    });
-    return requireAiResult(result);
+    return aiContent(
+      await chargedRequest(
+        data,
+        0,
+        (route) =>
+          runOverviewGeneration({
+            title: data.title,
+            subject: data.subject,
+            courseCode: data.courseCode,
+            contextText: data.contextText,
+            ...route,
+          }),
+        notAi,
+      ),
+    );
   });
 
 export const summarizeNotesFn = createServerFn({ method: "POST" })
@@ -479,27 +565,30 @@ export const summarizeNotesFn = createServerFn({ method: "POST" })
       apiKey: z.string().optional(),
       baseUrl: z.string().optional(),
       model: z.string().optional(),
+      exactModel: z.boolean().optional(),
     }),
   )
   .handler(async ({ data }) => {
-    await requireAiSession(Math.round(data.text.length / 4));
     const { runSummarizeNotesGeneration } = await import("../ai-study-generation.server");
-    const { provider, apiKey, baseUrl, model } = await callParams(data);
-    const result = await runSummarizeNotesGeneration({
-      text: data.text,
-      titleHint: data.titleHint,
-      subjectHint: data.subjectHint,
-      depth: data.depth,
-      focus: data.focus,
-      language: data.language,
-      targetSection: data.targetSection,
-      customInstruction: data.customInstruction,
-      provider,
-      apiKey,
-      baseUrl,
-      model,
-    });
-    return requireAiResult(result);
+    return aiContent(
+      await chargedRequest(
+        data,
+        Math.round(data.text.length / 4),
+        (route) =>
+          runSummarizeNotesGeneration({
+            text: data.text,
+            titleHint: data.titleHint,
+            subjectHint: data.subjectHint,
+            depth: data.depth,
+            focus: data.focus,
+            language: data.language,
+            targetSection: data.targetSection,
+            customInstruction: data.customInstruction,
+            ...route,
+          }),
+        notAi,
+      ),
+    );
   });
 
 export const generateCheatSheetFn = createServerFn({ method: "POST" })
@@ -515,19 +604,21 @@ export const generateCheatSheetFn = createServerFn({ method: "POST" })
     }),
   )
   .handler(async ({ data }) => {
-    await requireAiSession();
     const { runCheatSheetGeneration } = await import("../ai-study-generation.server");
-    const { provider, apiKey, baseUrl, model } = await callParams(data);
-    const result = await runCheatSheetGeneration({
-      title: data.title,
-      subject: data.subject,
-      contextText: data.contextText,
-      provider,
-      apiKey,
-      baseUrl,
-      model,
-    });
-    return requireAiResult(result);
+    return aiContent(
+      await chargedRequest(
+        data,
+        0,
+        (route) =>
+          runCheatSheetGeneration({
+            title: data.title,
+            subject: data.subject,
+            contextText: data.contextText,
+            ...route,
+          }),
+        notAi,
+      ),
+    );
   });
 
 export const deepLearningToolFn = createServerFn({ method: "POST" })
@@ -558,24 +649,26 @@ export const deepLearningToolFn = createServerFn({ method: "POST" })
     }),
   )
   .handler(async ({ data }) => {
-    await requireAiSession();
     const { runDeepLearningTool } = await import("../ai-study-generation.server");
-    const { provider, apiKey, baseUrl, model } = await callParams(data);
-    const result = await runDeepLearningTool({
-      tool: data.tool,
-      query: data.query,
-      contextText: data.contextText,
-      titleHint: data.titleHint,
-      subjectHint: data.subjectHint,
-      level: data.level,
-      secondaryConcept: data.secondaryConcept,
-      examDate: data.examDate,
-      dailyHours: data.dailyHours,
-      language: data.language,
-      provider,
-      apiKey,
-      baseUrl,
-      model,
-    });
-    return requireAiResult(result);
+    return aiContent(
+      await chargedRequest(
+        data,
+        0,
+        (route) =>
+          runDeepLearningTool({
+            tool: data.tool,
+            query: data.query,
+            contextText: data.contextText,
+            titleHint: data.titleHint,
+            subjectHint: data.subjectHint,
+            level: data.level,
+            secondaryConcept: data.secondaryConcept,
+            examDate: data.examDate,
+            dailyHours: data.dailyHours,
+            language: data.language,
+            ...route,
+          }),
+        notAi,
+      ),
+    );
   });

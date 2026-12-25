@@ -10,16 +10,19 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { toast } from "sonner";
 
 import { AdminKpiCard } from "@/components/admin/admin-ui";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import type { OfflineBuiltSet } from "@/lib/admin-ai-study-store";
+import { panelState, requestErrorText } from "@/lib/admin-load-state";
 import { getAiQualityDashboardFn } from "@/lib/api/ai-prompts.functions";
+import { describeSource, offlineChapterLines } from "@/lib/aplus/source";
 
 type QualityData = {
   migrationReady: boolean;
+  offlineSets?: OfflineBuiltSet[];
   overview: {
     documentsProcessed: number;
     studySetsTotal: number;
@@ -80,16 +83,66 @@ const fmtPct = (v: number | null) => (v === null ? "—" : `${v}%`);
 const fmtNum = (v: number | null, suffix = "") =>
   v === null ? "—" : `${v.toLocaleString()}${suffix}`;
 
+/** Study sets the offline engine wrote: their content has not been through any AI check. */
+function OfflineBuiltSets({ sets }: { sets: OfflineBuiltSet[] }) {
+  return (
+    <Card className="admin-3d-card rounded-2xl border-amber-500/30 bg-card">
+      <CardHeader className="pb-2">
+        <CardTitle className="text-sm font-bold flex items-center gap-1.5">
+          <AlertTriangle className="size-4 text-amber-600" />
+          Offline-built study sets ({sets.length}
+          {sets.length === 50 ? "+" : ""})
+        </CardTitle>
+        <CardDescription className="text-xs">
+          Built without AI, wholly or partly, and in need of review. The owner can retry with AI
+          from the study set.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="max-h-80 overflow-y-auto p-4 pt-2 space-y-2">
+        {sets.length === 0 ? (
+          <p className="text-xs text-muted-foreground py-4 text-center">
+            No offline-built study sets.
+          </p>
+        ) : (
+          sets.map((set) => (
+            <div key={set.id} className="rounded-xl border border-border p-2.5 text-xs">
+              <p>
+                <span className="font-semibold">{set.title}</span>{" "}
+                <span className="text-muted-foreground">
+                  · {set.ownerName} ({set.ownerEmail}) · {describeSource(set.generation.source)} ·{" "}
+                  {new Date(set.updatedAt).toLocaleDateString()}
+                </span>
+              </p>
+              {offlineChapterLines(set.generation.chapters).map((line) => (
+                <p key={line} className="mt-0.5 break-words text-muted-foreground">
+                  {line}
+                </p>
+              ))}
+            </div>
+          ))
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function AiQualityDashboard() {
   const [data, setData] = useState<QualityData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [loadedAt, setLoadedAt] = useState<Date | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
       const res = await getAiQualityDashboardFn();
-      if (res.ok) setData(res.data);
-      else toast.error(res.error.message || "Could not load quality metrics");
+      if (res.ok) {
+        setData(res.data);
+        setLoadedAt(new Date());
+        setError(null);
+      } else setError(requestErrorText(res.error));
+    } catch (e) {
+      setError(requestErrorText(e));
     } finally {
       setLoading(false);
     }
@@ -99,14 +152,30 @@ export function AiQualityDashboard() {
     void load();
   }, [load]);
 
-  if (loading && !data) {
+  const state = panelState({ hasData: data !== null, loading, error });
+
+  if (state === "failed") {
+    return (
+      <Card
+        role="alert"
+        className="admin-3d-card rounded-2xl p-10 flex flex-col items-center gap-2 text-center text-xs"
+      >
+        <AlertTriangle className="size-5 text-rose-600" />
+        <p className="text-sm font-semibold">Couldn&apos;t load quality metrics</p>
+        <p className="text-muted-foreground">{error}</p>
+        <Button size="sm" variant="outline" onClick={() => void load()} className="h-8 text-xs">
+          Retry
+        </Button>
+      </Card>
+    );
+  }
+  if (!data) {
     return (
       <Card className="admin-3d-card rounded-2xl p-10 flex items-center justify-center gap-2 text-xs text-muted-foreground">
         <Loader2 className="size-4 animate-spin" /> Calculating real SQL quality telemetry…
       </Card>
     );
   }
-  if (!data) return null;
   const o = data.overview;
 
   return (
@@ -132,6 +201,22 @@ export function AiQualityDashboard() {
           Refresh
         </Button>
       </div>
+
+      {state === "stale" && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center gap-2 rounded-2xl border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs"
+        >
+          <AlertTriangle className="size-4 shrink-0 text-rose-600" />
+          <p>
+            <span className="font-semibold">Refresh failed.</span> {error} Showing data from{" "}
+            {loadedAt?.toLocaleTimeString()}.
+          </p>
+          <Button size="sm" variant="outline" onClick={() => void load()} className="h-7 text-xs">
+            Retry
+          </Button>
+        </div>
+      )}
 
       {!data.migrationReady && (
         <div className="flex items-start gap-2 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs text-amber-900 dark:text-amber-200">
@@ -298,6 +383,8 @@ export function AiQualityDashboard() {
           </CardContent>
         </Card>
       </div>
+
+      {data.offlineSets && <OfflineBuiltSets sets={data.offlineSets} />}
 
       {/* Recent Failures */}
       {data.recentFailures.length > 0 && (

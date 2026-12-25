@@ -11,7 +11,8 @@
  */
 import { z } from "zod";
 
-import { AiCallError, streamModel } from "./ai-call.server";
+import { AiCallError, problemOf, streamModel } from "./ai-call.server";
+import type { AiProblem } from "./ai-generate.server";
 import { resolveAiRoutes } from "./ai-call-params.server";
 import { AI_PROVIDERS_META, isAiProviderId } from "./ai-providers";
 import { isOversizedInput } from "./input-bounds";
@@ -35,7 +36,6 @@ import {
   isAmharicText,
   type ChatCompletionResult,
 } from "./ai-study-generation.server";
-import { logAiUsage } from "./ai-usage.server";
 
 export const OFFLINE_CHAT_MODEL = "Studley Ethiopian Curriculum Engine (Local Grounded)";
 
@@ -77,6 +77,8 @@ export interface ChatStreamParams {
   pinned?: boolean;
   /** Set by the server while an administrator has AI paused: its own providers are not used. */
   noServerRoutes?: boolean;
+  /** An administrator testing a model: that one only, never another name in its place. */
+  exactModel?: boolean;
 }
 
 export type ChatStreamEvent =
@@ -96,6 +98,7 @@ export type ChatStreamEvent =
       totalMs: number;
       /** Why the offline engine answered instead of an AI provider. */
       offlineReason?: string;
+      problem?: AiProblem;
     }
   | { type: "error"; message: string; partial: boolean };
 
@@ -214,14 +217,18 @@ export async function* streamChatCompletion(
   /** The longest reply that ended early, kept in case no attempt manages to finish. */
   let bestPartial = "";
 
+  const open = () =>
+    openAttempts(routes).filter((a) => !params.exactModel || a.model === a.route.model);
+  let sent = 0;
+
   const openQueue = async (max: number) => {
-    let attempts = openAttempts(routes);
+    let attempts = open();
     if (!attempts.length && routes.length) {
       // Everything is inside its own per-minute allowance: a short wait beats a canned answer.
       const wait = msUntilOpen(routes);
       if (wait !== null && wait <= 4000) {
         await sleep(wait + 50, signal);
-        attempts = openAttempts(routes);
+        attempts = open();
       }
     }
     return orderAttempts(attempts).slice(0, max);
@@ -238,7 +245,6 @@ export async function* streamChatCompletion(
       if (blockFor(route, model) || slotWaitMs(route) > 0) continue;
       takeSlot(route);
 
-      const attemptStart = Date.now();
       let emitted = false;
       let attemptText = "";
       let ttftMs = 0;
@@ -253,6 +259,8 @@ export async function* streamChatCompletion(
               ? (tuning.lastChanceFirstWordMs ?? LAST_CHANCE_FIRST_WORD_MS)
               : (tuning.firstWordMs ?? FIRST_WORD_MS),
           signal,
+          task: "tutor-chat",
+          attempt: ++sent,
         });
         let step = await gen.next();
         while (!step.done) {
@@ -270,13 +278,6 @@ export async function* streamChatCompletion(
           throw new AiCallError({ kind: "other", message: "the provider sent an empty reply" });
         recordSuccess(route, model);
         slowRoutes.delete(attemptKey(route, model));
-        logAiUsage({
-          provider: route.provider,
-          model,
-          task: "tutor-chat",
-          ok: true,
-          ms: Date.now() - attemptStart,
-        });
         yield {
           type: "done",
           source: "ai",
@@ -300,15 +301,6 @@ export async function* streamChatCompletion(
         recordFailure(route, model, failure);
         if (failure.kind === "network" || failure.kind === "busy")
           markSlow(attemptKey(route, model));
-        logAiUsage({
-          provider: route.provider,
-          model,
-          task: "tutor-chat",
-          ok: false,
-          ms: Date.now() - attemptStart,
-          kind: failure.kind,
-          message: failure.message,
-        });
         if (emitted) {
           if (attemptText.length > bestPartial.length) bestPartial = attemptText;
           // An overloaded provider often stops mid-answer. A few sentences are on screen, so starting
@@ -375,6 +367,7 @@ export async function* streamChatCompletion(
     ttftMs: Date.now() - startedAt,
     totalMs: Date.now() - startedAt,
     offlineReason: redact(reason),
+    ...(lastFailure ? { problem: problemOf(lastFailure) } : {}),
   };
 }
 
@@ -387,16 +380,33 @@ export async function collectChatCompletion(
   let content = "";
   let source: "ai" | "curriculum_engine" = "ai";
   let model: string | undefined;
+  let provider: string | undefined;
   let error: string | undefined;
+  let offlineReason: string | undefined;
+  let problem: AiProblem | undefined;
   for await (const ev of streamChatCompletion(params, signal, tuning)) {
     if (ev.type === "start") {
       source = ev.source;
       model = ev.model;
+      provider = ev.provider;
     } else if (ev.type === "delta") content += ev.text;
     else if (ev.type === "reset") content = "";
     else if (ev.type === "error") error = ev.message;
+    else if (ev.type === "done") {
+      offlineReason = ev.offlineReason;
+      problem = ev.problem;
+    }
   }
-  return { ok: Boolean(content), content, source, modelUsed: model, ...(error ? { error } : {}) };
+  return {
+    ok: Boolean(content),
+    content,
+    source,
+    provider,
+    modelUsed: model,
+    ...(error ? { error } : {}),
+    ...(offlineReason ? { offlineReason } : {}),
+    ...(problem ? { problem } : {}),
+  };
 }
 
 /* ── The HTTP side: POST /api/ai-chat → newline-delimited JSON events ────────────────── */
@@ -431,6 +441,8 @@ const jsonError = (message: string, status: number) =>
 export async function handleChatStreamRequest(
   request: Request,
   server: Pick<ChatStreamParams, "noServerRoutes"> = {},
+  /** Called when a reply ended without anything from an AI provider (and was not stopped). */
+  onNoAnswer?: (info: { problem?: AiProblem; ownKey: boolean }) => Promise<void>,
 ): Promise<Response> {
   // Measured, not read from content-length: the route rewrites the body and drops that header.
   // The largest request the schema allows is about 330,000 characters.
@@ -460,10 +472,20 @@ export async function handleChatStreamRequest(
       };
       // Headers and a first line leave at once, so the browser (and any proxy) starts the stream.
       send({ type: "open" });
+      const ownKey = Boolean(parsed.data.apiKey?.trim());
+      let answered = false;
+      let problem: AiProblem | undefined;
       try {
-        for await (const ev of streamChatCompletion({ ...parsed.data, ...server }, abort.signal))
+        for await (const ev of streamChatCompletion({ ...parsed.data, ...server }, abort.signal)) {
+          if (ev.type === "done") {
+            answered = ev.source === "ai";
+            problem = ev.problem;
+          } else if (ev.type === "error" && ev.partial) answered = true;
           send(ev);
+        }
+        if (!answered && !abort.signal.aborted) await onNoAnswer?.({ problem, ownKey });
       } catch (err) {
+        await onNoAnswer?.({ problem, ownKey });
         send({
           type: "error",
           message: redact(err instanceof Error ? err.message : "The AI Tutor failed."),

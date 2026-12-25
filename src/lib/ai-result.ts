@@ -6,7 +6,8 @@ export const AI_UNAVAILABLE_MESSAGE =
  * has little or nothing to do with the student's material. The endpoints report the failure instead
  * of handing that over, so no screen can present it (or save it) as the AI's work.
  */
-export function requireAiResult<T extends { source?: string }>(result: T): T {
-  if (result.source !== "ai") throw new Error(AI_UNAVAILABLE_MESSAGE);
+export function requireAiResult<T extends { source?: string }>(result: T, reason?: string): T {
+  if (result.source !== "ai")
+    throw new Error(reason ? `AI generation failed: ${reason}` : AI_UNAVAILABLE_MESSAGE);
   return result;
 }

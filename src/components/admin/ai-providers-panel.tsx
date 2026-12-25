@@ -25,7 +25,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { useIntegrations } from "@/hooks/use-integrations";
-import type { AdminAiStudyOverview } from "@/lib/admin-ai-study-store";
+import type { AdminAiStudyOverview, OfflineBuiltSet } from "@/lib/admin-ai-study-store";
+import { requestErrorText as errorText } from "@/lib/admin-load-state";
 import type { AiProvidersView } from "@/lib/ai-providers-admin.server";
 import {
   AI_PROVIDER_IDS,
@@ -45,6 +46,7 @@ import {
 } from "@/lib/api/admin-api-config.functions";
 import { adminAiStudyOverviewFn, adminDeleteAiStudyJobFn } from "@/lib/api/ai-study-db.functions";
 import { offlineFieldsOf } from "@/lib/aplus/concurrency";
+import { describeSource, offlineChapterLines, type ChapterSource } from "@/lib/aplus/source";
 import {
   listJobs,
   loadResults,
@@ -61,7 +63,6 @@ export type { AiProvidersView };
 type Row = AiProvidersView["providers"][number];
 type TestResult = { ok: boolean; message: string };
 
-const errorText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
 const label = (id: string) => (isAiProviderId(id) ? AI_PROVIDERS_META[id].label : id);
 const fieldClass = "rounded-xl text-xs font-mono";
 
@@ -126,58 +127,70 @@ export function AiProvidersPanel({
   const [results, setResults] = useState<Partial<Record<AiProviderId, TestResult>>>({});
   const [platformJobs, setPlatformJobs] = useState<AdminAiStudyOverview["jobs"]>([]);
   const [quotasToday, setQuotasToday] = useState<AdminAiStudyOverview["quotasToday"]>([]);
+  const [offlineSets, setOfflineSets] = useState<OfflineBuiltSet[]>([]);
+
+  const [loadedAt, setLoadedAt] = useState<Date | null>(null);
+  const [jobsLoaded, setJobsLoaded] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const applyOverview = useCallback((data: AdminAiStudyOverview) => {
+    setJobsLoaded(true);
+    setPlatformJobs(Array.isArray(data.jobs) ? data.jobs : []);
+    setQuotasToday(Array.isArray(data.quotasToday) ? data.quotasToday : []);
+    setOfflineSets(Array.isArray(data.offlineSets) ? data.offlineSets : []);
+  }, []);
 
   const apply = useCallback(
     (next: AiProvidersView) => {
       setView(next);
-      setLoadError(null);
       onView?.(next);
     },
     [onView],
   );
 
-  const refresh = useCallback(async () => {
-    try {
-      const [nextView, overviewRes] = await Promise.all([
+  /** Loads the providers, jobs and usage. Returns false when any of it could not be loaded. */
+  const load = useCallback(
+    async (report: boolean): Promise<boolean> => {
+      const [next, overview] = await Promise.allSettled([
         getAiProvidersFn(),
-        adminAiStudyOverviewFn().catch(() => null),
+        adminAiStudyOverviewFn(),
       ]);
-      apply(nextView);
-      if (overviewRes?.ok && overviewRes.data) {
-        setPlatformJobs(Array.isArray(overviewRes.data.jobs) ? overviewRes.data.jobs : []);
-        setQuotasToday(
-          Array.isArray(overviewRes.data.quotasToday) ? overviewRes.data.quotasToday : [],
-        );
+      if (next.status === "fulfilled") apply(next.value);
+      if (overview.status === "fulfilled" && overview.value.ok) {
+        applyOverview(overview.value.data as AdminAiStudyOverview);
       }
-    } catch (e) {
-      setLoadError(errorText(e));
+      const problem =
+        next.status === "rejected"
+          ? errorText(next.reason)
+          : overview.status === "rejected"
+            ? errorText(overview.reason)
+            : overview.value.ok
+              ? null
+              : errorText(overview.value.error);
+      if (!problem) setLoadedAt(new Date());
+      if (!problem || report) setLoadError(problem);
+      return problem === null;
+    },
+    [apply, applyOverview],
+  );
+
+  const refresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await load(true);
+    } finally {
+      setRefreshing(false);
     }
-  }, [apply]);
+  }, [load]);
 
   useEffect(() => {
     let active = true;
     let retryTimer: number | undefined;
     const loadWithRetry = async (attempt = 0) => {
-      try {
-        const [nextView, overviewRes] = await Promise.all([
-          getAiProvidersFn(),
-          adminAiStudyOverviewFn().catch(() => null),
-        ]);
-        if (!active) return;
-        apply(nextView);
-        if (overviewRes?.ok && overviewRes.data) {
-          setPlatformJobs(Array.isArray(overviewRes.data.jobs) ? overviewRes.data.jobs : []);
-          setQuotasToday(
-            Array.isArray(overviewRes.data.quotasToday) ? overviewRes.data.quotasToday : [],
-          );
-        }
-      } catch (e) {
-        if (!active) return;
-        if (attempt < 3) {
-          retryTimer = window.setTimeout(() => void loadWithRetry(attempt + 1), 450);
-        } else {
-          setLoadError(errorText(e));
-        }
+      // early failures are retried quietly: the session may still be starting
+      const ok = await load(attempt >= 3);
+      if (active && !ok && attempt < 3) {
+        retryTimer = window.setTimeout(() => void loadWithRetry(attempt + 1), 450);
       }
     };
     const onSession = () => {
@@ -190,7 +203,7 @@ export function AiProvidersPanel({
       if (retryTimer !== undefined) window.clearTimeout(retryTimer);
       window.removeEventListener(SERVER_SESSION_EVENT, onSession);
     };
-  }, [apply]);
+  }, [load]);
 
   /** Every change returns the new state, so the screen is always what the server holds. */
   const run = async (tag: string, action: () => Promise<AiProvidersView>, done?: string) => {
@@ -257,6 +270,30 @@ export function AiProvidersPanel({
 
   return (
     <div className="space-y-4" data-testid="ai-providers-panel">
+      {loadError && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center gap-2 rounded-2xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-foreground"
+        >
+          <AlertCircle className="size-4 shrink-0 text-rose-500" />
+          <p>
+            <span className="font-semibold">Refresh failed.</span> {loadError}{" "}
+            {loadedAt
+              ? `Showing data last updated at ${loadedAt.toLocaleTimeString()}.`
+              : "Some of this screen has not loaded."}
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-7 text-xs"
+            disabled={refreshing}
+            onClick={() => void refresh()}
+          >
+            Retry
+          </Button>
+        </div>
+      )}
+
       <div
         className={cn(
           "flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-3 text-sm",
@@ -291,9 +328,10 @@ export function AiProvidersPanel({
           size="sm"
           variant="ghost"
           className="h-8 gap-1.5 text-xs"
+          disabled={refreshing}
           onClick={() => void refresh()}
         >
-          <RefreshCw className="size-3.5" /> Refresh
+          <RefreshCw className={cn("size-3.5", refreshing && "animate-spin")} /> Refresh
         </Button>
       </div>
 
@@ -572,7 +610,12 @@ export function AiProvidersPanel({
 
       <Activity compact={compact}>
         <Usage view={view} quotasToday={quotasToday} />
-        <FailedJobs platformJobs={platformJobs} onDismissed={() => void refresh()} />
+        <FailedJobs
+          loaded={jobsLoaded}
+          platformJobs={platformJobs}
+          offlineSets={offlineSets}
+          onDismissed={() => void refresh()}
+        />
       </Activity>
     </div>
   );
@@ -1099,11 +1142,41 @@ function jobOutcome(job: APlusJob, offline: number): string {
   return `finished, ${without}`;
 }
 
+/** What the offline engine wrote, chapter by chapter. */
+function OfflineChapters({ chapters, whole }: { chapters: ChapterSource[]; whole: boolean }) {
+  const lines = offlineChapterLines(chapters);
+  if (!lines.length) {
+    return (
+      <p className="mt-2">
+        {whole
+          ? "The whole set was built without AI."
+          : "Parts of this set were built without AI (no record of which chapters)."}
+      </p>
+    );
+  }
+  return (
+    <div className="mt-2">
+      <p>Written by the offline engine, without AI:</p>
+      <ul className="mt-1 max-h-32 list-disc overflow-y-auto pl-4">
+        {lines.map((line) => (
+          <li key={line} className="break-words">
+            {line}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function FailedJobs({
+  loaded,
   platformJobs,
+  offlineSets,
   onDismissed,
 }: {
+  loaded: boolean;
   platformJobs: AdminAiStudyOverview["jobs"];
+  offlineSets: OfflineBuiltSet[];
   onDismissed: () => void;
 }) {
   const [localRows, setLocalRows] = useState<Array<{ job: APlusJob; offline: number }>>([]);
@@ -1130,8 +1203,14 @@ function FailedJobs({
     };
   }, []);
 
+  const unfinished = (status: string) =>
+    status === "failed" || status === "partial" || status === "running";
   const dbAttentionJobs = platformJobs.filter(
-    (j) => j.status === "failed" || j.status === "partial" || j.status === "running",
+    (j) => unfinished(j.status) || (j.generation && j.generation.source !== "ai"),
+  );
+  // Offline-built sets whose job is not listed above (older sets, or a dismissed job).
+  const otherSets = offlineSets.filter(
+    (set) => !dbAttentionJobs.some((j) => j.studySetId === set.id),
   );
 
   const dismissDbJob = async (jobId: string) => {
@@ -1156,14 +1235,16 @@ function FailedJobs({
           Platform Study Generation Jobs (Postgres &amp; Local)
         </CardTitle>
         <CardDescription className="text-xs">
-          Failed, interrupted, or partial student document pipelines across all accounts (
-          {platformJobs.length} total tracked in Postgres).
+          Failed, interrupted, partial or offline-built student document pipelines across all
+          accounts ({platformJobs.length} total tracked in Postgres).
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-2">
-        {dbAttentionJobs.length === 0 && localRows.length === 0 ? (
+        {dbAttentionJobs.length === 0 && localRows.length === 0 && otherSets.length === 0 ? (
           <p className="text-xs text-muted-foreground">
-            No failed, interrupted or offline-built jobs across the platform.
+            {loaded
+              ? "No failed, interrupted or offline-built jobs or study sets across the platform."
+              : "The job list could not be loaded."}
           </p>
         ) : (
           <>
@@ -1174,6 +1255,9 @@ function FailedJobs({
                     <span className="font-semibold">{j.fileName}</span>{" "}
                     <span className="text-muted-foreground">
                       · {j.ownerName} ({j.ownerEmail}) · {j.status} ({j.percent}%) ·{" "}
+                      {j.generation && j.generation.source !== "ai"
+                        ? `${describeSource(j.generation.source)} · `
+                        : ""}
                       {new Date(j.updatedAt).toLocaleString()}
                     </span>
                   </span>
@@ -1182,6 +1266,12 @@ function FailedJobs({
                   Stage: {j.stage} — {j.message || "In progress"}
                 </p>
                 {j.error && <p className="mt-1 text-rose-600 dark:text-rose-400">{j.error}</p>}
+                {j.generation && j.generation.source !== "ai" && (
+                  <OfflineChapters
+                    chapters={j.generation.chapters}
+                    whole={j.generation.source === "offline"}
+                  />
+                )}
                 {Array.isArray(j.logs) && j.logs.length > 0 && (
                   <ul className="mt-1 max-h-40 overflow-y-auto text-[11px] text-muted-foreground">
                     {j.logs.slice(-10).map((l: { t?: number; msg?: string }, idx: number) => (
@@ -1191,18 +1281,37 @@ function FailedJobs({
                     ))}
                   </ul>
                 )}
-                <div className="mt-2 flex items-center gap-3">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="h-7 text-[11px]"
-                    disabled={dismissingId === j.id}
-                    onClick={() => void dismissDbJob(String(j.id))}
-                  >
-                    {dismissingId === j.id ? "Removing…" : "Dismiss job"}
-                  </Button>
-                </div>
+                {unfinished(j.status) && (
+                  <div className="mt-2 flex items-center gap-3">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 text-[11px]"
+                      disabled={dismissingId === j.id}
+                      onClick={() => void dismissDbJob(String(j.id))}
+                    >
+                      {dismissingId === j.id ? "Removing…" : "Dismiss job"}
+                    </Button>
+                  </div>
+                )}
+              </details>
+            ))}
+
+            {otherSets.map((set) => (
+              <details key={set.id} className="rounded-xl border border-border p-3 text-xs">
+                <summary className="cursor-pointer">
+                  <span className="font-semibold">{set.title}</span>{" "}
+                  <span className="text-muted-foreground">
+                    · {set.ownerName} ({set.ownerEmail}) · study set ·{" "}
+                    {describeSource(set.generation.source)} ·{" "}
+                    {new Date(set.updatedAt).toLocaleString()}
+                  </span>
+                </summary>
+                <OfflineChapters
+                  chapters={set.generation.chapters}
+                  whole={set.generation.source === "offline"}
+                />
               </details>
             ))}
 

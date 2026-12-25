@@ -171,6 +171,28 @@ function callerRoute(input: AiCallerInput): AiRoute | null {
   };
 }
 
+/**
+ * What happens to a model a caller asked for. `configured` is what `resolveAiCallParams` settled on
+ * (the caller's own when they bring a key). `exact` is an administrator testing a model: it is sent
+ * as it is, so the provider accepts or rejects it, and nothing is swapped in. Anyone else gets the
+ * configured model, and is told when that is not the one they asked for.
+ */
+export function chooseModel(input: { requested?: string; configured: string; exact?: boolean }): {
+  model: string;
+  pinned: boolean;
+  note?: string;
+} {
+  const requested = input.requested?.trim();
+  if (!requested || requested === input.configured)
+    return { model: input.configured, pinned: Boolean(input.exact && requested) };
+  if (input.exact) return { model: requested, pinned: true };
+  return {
+    model: input.configured,
+    pinned: false,
+    note: `The model "${requested}" is not available here, so "${input.configured}" was used.`,
+  };
+}
+
 /** One provider for the features that don't fail over: the first one that is not known to be dead. */
 export function resolveAiCallParams(input: AiCallerInput) {
   const routes = resolveAiRoutes(input);

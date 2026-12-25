@@ -38,6 +38,7 @@ import { ApiError } from "../../lib/platform/constants";
 import type { Ctx } from "../auth/ctx.server";
 import { requirePerm } from "../auth/ctx.server";
 import { q, q1, run, tx } from "../db/client.server";
+import { listOfflineBuiltSets } from "./ai-study.server";
 import { audit } from "./audit.server";
 
 const iso = (d: unknown): string | null => {
@@ -248,6 +249,45 @@ export async function ensureSeeded(): Promise<boolean> {
               `update ai_prompts set active_version_id = $1, updated_at = now() where id = $2 and active_version_id is null`,
               [activeId, promptRow.id],
             );
+          }
+        }
+      } else {
+        // Upgrade untouched v1 platform defaults to the latest registry prompt (v2) without touching admin-edited prompts.
+        const activeId = have.get(def.slug);
+        if (activeId) {
+          const cur = await q1<{
+            prompt_id: string;
+            version: number;
+            content: string;
+            change_note: string;
+          }>(
+            `select prompt_id, version, content, change_note from ai_prompt_versions where id = $1`,
+            [activeId],
+          );
+          if (
+            cur &&
+            cur.version === 1 &&
+            cur.change_note === "Initial platform default prompt" &&
+            cur.content !== def.defaultContent
+          ) {
+            const v2 = await q1<{ id: string }>(
+              `insert into ai_prompt_versions
+                 (prompt_id, version, content, status, temperature, max_output_tokens, change_note, created_by_name)
+               values ($1, 2, $2, 'active', $3, $4, 'Study2Earn v2 prompt upgrade', 'Study2Earn System')
+               on conflict (prompt_id, version) do update set content = excluded.content, status = 'active'
+               returning id`,
+              [cur.prompt_id, def.defaultContent, def.defaultTemperature, def.defaultMaxOutputTokens],
+            );
+            if (v2?.id) {
+              await run(
+                `update ai_prompt_versions set status = 'archived' where prompt_id = $1 and id <> $2 and status = 'active'`,
+                [cur.prompt_id, v2.id],
+              );
+              await run(
+                `update ai_prompts set active_version_id = $1, updated_at = now() where id = $2`,
+                [v2.id, cur.prompt_id],
+              );
+            }
           }
         }
       }
@@ -1205,6 +1245,7 @@ export async function runPromptSandboxTest(
       maxTokens: Math.max(256, Math.min(8192, maxTokens)),
       json: expectsJson,
       temperature: Math.max(0, Math.min(2, temp)),
+      task: "prompt-test",
     });
     outputText = reply.text;
     tokensIn = reply.inTokens ?? Math.ceil(renderedOut.rendered.length / 4);
@@ -1330,9 +1371,12 @@ export async function getAiQualityDashboard(ctx: Ctx) {
   const pct = (num: number, den: number): number | null =>
     den > 0 ? Math.round((num / den) * 1000) / 10 : null;
 
+  const offlineSets = await listOfflineBuiltSets(50);
+
   if (!seeded) {
     return {
       migrationReady: false,
+      offlineSets,
       overview: {
         documentsProcessed,
         studySetsTotal,
@@ -1457,6 +1501,7 @@ export async function getAiQualityDashboard(ctx: Ctx) {
 
   return {
     migrationReady: true,
+    offlineSets,
     overview: {
       documentsProcessed,
       studySetsTotal,

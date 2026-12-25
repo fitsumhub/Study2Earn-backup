@@ -15,6 +15,7 @@ import {
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { cardSchedule, previewWaits, readSrsMap, subscribeCoach } from "@/lib/study-coach-store";
 import type { FlashcardMastery, StudySetFlashcard } from "@/lib/study-set-store";
+import { OfflineChip } from "./OfflineNotice";
 import { cn } from "@/lib/utils";
 import { releaseFocusAfterClick } from "./focus";
 import { MasteryBar, masteryCounts } from "./LibraryInsights";
@@ -693,6 +694,7 @@ export function FlashcardDeck({
                     <span className="inline-flex min-w-0 items-center rounded-full border border-slate-500/20 bg-slate-500/10 px-2.5 py-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
                       <span className="truncate">{activeCard.topic || topicTitle}</span>
                     </span>
+                    {activeCard.offline && <OfflineChip />}
                     {badge && (
                       <span
                         className={cn(

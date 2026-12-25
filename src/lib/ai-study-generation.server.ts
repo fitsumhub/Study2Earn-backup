@@ -1,26 +1,16 @@
 // The .server.ts suffix guarantees this module — and everything it imports,
-// including the Anthropic and OpenAI SDKs — is excluded from the client
-// bundle. Do not import this file from anything other than a createServerFn
-// handler.
-import Anthropic from "@anthropic-ai/sdk";
-import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
-import OpenAI from "openai";
-import { AiCallError, callModel, noRedirectFetch } from "./ai-call.server";
-import { AI_PROVIDERS_META, isAiProviderId } from "./ai-providers";
+// including the AI SDKs — is excluded from the client bundle. Do not import
+// this file from anything other than a createServerFn handler. Every provider
+// request goes through ai-call.server.ts, which counts it in the usage log.
+import { AiCallError, callModel } from "./ai-call.server";
 import {
-  blockFor,
-  classifyAiFailure,
-  modelCandidates,
-  recordFailure,
-  recordSuccess,
-  type AiRoute,
-} from "./ai-router.server";
-import { logAiUsage } from "./ai-usage.server";
-// The Anthropic structured-output helper is built against Zod's v4 schema
-// shape — a separate import specifier from the classic v3 API used elsewhere
-// in the app. Both resolve against the single installed `zod` package (3.25+
-// ships the v4-compatible core under this subpath). The same schema is reused
-// for manual validation on the OpenAI-compatible path below.
+  generateValidated,
+  type AiProblem,
+  type GenerationTuning,
+  type Verdict,
+} from "./ai-generate.server";
+import { AI_PROVIDERS_META, isAiProviderId } from "./ai-providers";
+import { modelCandidates, type AiRoute } from "./ai-router.server";
 import { z } from "zod/v4";
 import type {
   StudySetNotes,
@@ -45,7 +35,8 @@ export const AI_STUDY_SUBJECTS = [
 ] as const;
 
 const StudyPackSchema = z.object({
-  subject: z.enum(AI_STUDY_SUBJECTS),
+  // A label such as "economics" is no reason to throw good questions away.
+  subject: z.enum(AI_STUDY_SUBJECTS).catch("general"),
   questions: z
     .array(
       z.object({
@@ -67,8 +58,13 @@ const StudyPackSchema = z.object({
 export type StudyPack = z.infer<typeof StudyPackSchema>;
 
 export type GenerateResult =
-  | { ok: true; data: StudyPack }
-  | { ok: false; reason: "generation_failed" | "api_error"; message?: string };
+  | { ok: true; data: StudyPack; provider?: string; model?: string }
+  | {
+      ok: false;
+      reason: "generation_failed" | "api_error";
+      message?: string;
+      problem?: AiProblem;
+    };
 
 type GenerateInput = {
   text: string;
@@ -175,41 +171,22 @@ export function safeParseJson<T>(raw: string): T | null {
   return null;
 }
 
-export async function runAnthropicGeneration(
+/** The one route for settings a caller has already resolved. */
+export function singleRoute(
+  provider: string,
   apiKey: string,
-  input: GenerateInput,
-): Promise<GenerateResult> {
-  try {
-    const client = new Anthropic({ apiKey });
-    const model = input.model?.trim() || "claude-3-5-sonnet-20241022";
-    const system = input.systemPrompt?.trim() || DEFAULT_SYSTEM_PROMPT;
-
-    const response = await client.messages.parse({
-      model,
-      max_tokens: 8000,
-      system,
-      messages: [{ role: "user", content: buildUserPrompt(input) }],
-      output_config: { format: zodOutputFormat(StudyPackSchema) },
-    });
-
-    if (!response.parsed_output) {
-      return { ok: false, reason: "generation_failed" };
-    }
-
-    return {
-      ok: true,
-      data: {
-        ...response.parsed_output,
-        questions: response.parsed_output.questions.slice(0, input.questionCount),
-      },
-    };
-  } catch (err) {
-    return {
-      ok: false,
-      reason: "api_error",
-      message: err instanceof Error ? err.message : "Unknown error",
-    };
-  }
+  baseUrl?: string,
+  model?: string,
+): AiRoute {
+  const meta = isAiProviderId(provider) ? AI_PROVIDERS_META[provider] : undefined;
+  return {
+    provider,
+    apiKey: apiKey.trim(),
+    baseUrl: baseUrl?.trim() || meta?.baseUrl || "",
+    model: model?.trim() || meta?.defaultModel || "gpt-4o-mini",
+    source: "caller",
+    rpm: 0,
+  };
 }
 
 const JSON_SHAPE_INSTRUCTIONS = `Respond with ONLY a single JSON object — no markdown code fences, no commentary before or after — matching exactly this shape:
@@ -224,56 +201,74 @@ const JSON_SHAPE_INSTRUCTIONS = `Respond with ONLY a single JSON object — no m
   }
 }`;
 
-/** Any OpenAI-compatible Chat Completions endpoint (OpenAI, DeepSeek, Groq, Gemini,
- * Mistral, self-hosted gateway, etc.). */
-export async function runOpenAiCompatibleGeneration(
-  connection: { apiKey: string; baseUrl?: string; model: string },
+function parseStudyPack(text: string): Verdict<StudyPack> {
+  const json = safeParseJson(text);
+  if (!json) return { ok: false, problem: "invalid_json" };
+  const result = StudyPackSchema.safeParse(json);
+  if (result.success) return { ok: true, value: result.data };
+  const issue = result.error.issues[0];
+  return {
+    ok: false,
+    problem: "wrong_shape",
+    detail: `${issue.path.join(".") || "answer"}: ${issue.message}`.slice(0, 160),
+  };
+}
+
+/** The answer arrived but was no use, as opposed to the provider not serving us. */
+const BAD_ANSWER = new Set<AiProblem>(["blocked", "empty", "invalid_json", "wrong_shape"]);
+
+/** Multiple-choice questions and notes from a source text, with any provider. */
+export async function runStudyPackGeneration(
+  routes: AiRoute[],
   input: GenerateInput,
+  opts: { pinModel?: boolean; tuning?: GenerationTuning } = {},
 ): Promise<GenerateResult> {
-  try {
-    const client = new OpenAI({
-      apiKey: connection.apiKey,
-      baseURL: connection.baseUrl?.trim() || undefined,
-      fetch: noRedirectFetch,
-    });
-    const system = input.systemPrompt?.trim() || DEFAULT_SYSTEM_PROMPT;
-
-    const response = await client.chat.completions.create({
-      model: connection.model,
-      temperature: input.temperature ?? 0.3,
-      response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: `${system}\n\n${JSON_SHAPE_INSTRUCTIONS}` },
-        { role: "user", content: buildUserPrompt(input) },
-      ],
-    });
-
-    const content = response.choices[0]?.message?.content;
-    if (!content) {
-      return { ok: false, reason: "generation_failed" };
-    }
-
-    const parsedJson = safeParseJson(content);
-    if (!parsedJson) {
-      return { ok: false, reason: "generation_failed" };
-    }
-
-    const result = StudyPackSchema.safeParse(parsedJson);
-    if (!result.success) {
-      return { ok: false, reason: "generation_failed" };
-    }
-
-    return {
-      ok: true,
-      data: { ...result.data, questions: result.data.questions.slice(0, input.questionCount) },
-    };
-  } catch (err) {
+  const system = input.systemPrompt?.trim() || DEFAULT_SYSTEM_PROMPT;
+  const generated = await generateValidated({
+    routes,
+    task: "study-pack",
+    system: `${system}\n\n${JSON_SHAPE_INSTRUCTIONS}`,
+    prompt: buildUserPrompt(input),
+    temperature: input.temperature ?? 0.3,
+    parse: parseStudyPack,
+    pinModel: opts.pinModel,
+    tuning: opts.tuning,
+  });
+  if (!generated.ok) {
     return {
       ok: false,
-      reason: "api_error",
-      message: err instanceof Error ? err.message : "Unknown error",
+      reason: BAD_ANSWER.has(generated.problem) ? "generation_failed" : "api_error",
+      message: generated.reason,
+      problem: generated.problem,
     };
   }
+  return {
+    ok: true,
+    data: {
+      ...generated.value,
+      questions: generated.value.questions.slice(0, input.questionCount),
+    },
+    provider: generated.provider,
+    model: generated.model,
+  };
+}
+
+/** One connection, exactly as given. */
+export function runOpenAiCompatibleGeneration(
+  connection: { apiKey: string; baseUrl?: string; model: string; provider?: string },
+  input: GenerateInput,
+): Promise<GenerateResult> {
+  return runStudyPackGeneration(
+    [
+      singleRoute(
+        connection.provider ?? "custom",
+        connection.apiKey,
+        connection.baseUrl,
+        connection.model,
+      ),
+    ],
+    input,
+  );
 }
 
 /** Test an AI API key and connection with a minimal probe request */
@@ -284,93 +279,58 @@ export async function runAiConnectionTest(params: {
   model?: string;
 }): Promise<{ ok: boolean; latencyMs: number; message: string }> {
   const start = Date.now();
-  try {
-    if (params.provider === "anthropic") {
-      const client = new Anthropic({ apiKey: params.apiKey });
-      const model = params.model?.trim() || "claude-3-5-haiku-20241022";
-      await client.messages.create({
-        model,
-        max_tokens: 5,
-        messages: [{ role: "user", content: "Ping" }],
-      });
-      const latencyMs = Date.now() - start;
-      return {
-        ok: true,
-        latencyMs,
-        message: `Connected successfully to Anthropic (${model}) in ${latencyMs}ms.`,
-      };
-    }
-
-    // OpenAI, DeepSeek, Groq, Gemini, Custom
-    const resolvedBaseUrl =
-      params.baseUrl?.trim() ||
-      (params.provider === "gemini"
-        ? "https://generativelanguage.googleapis.com/v1beta/openai/"
-        : undefined);
-    const client = new OpenAI({
-      apiKey: params.apiKey,
-      baseURL: resolvedBaseUrl,
-      timeout: 30000,
-      fetch: noRedirectFetch,
-    });
-    const candidateModels =
-      params.provider === "gemini"
-        ? Array.from(
-            new Set(
-              [
-                params.model?.trim(),
-                "gemini-3.5-flash-lite",
-                "gemini-3.8-flash",
-                "gemini-flash-latest",
-                "gemini-flash-lite-latest",
-                "gemini-2.5-flash-lite",
-                "gemini-2.5-flash",
-                "gemini-2.0-flash",
-                "gemini-1.5-flash",
-              ].filter(Boolean) as string[],
-            ),
-          )
-        : [
-            params.model ||
-              (params.provider === "deepseek"
+  const candidateModels =
+    params.provider === "gemini"
+      ? Array.from(
+          new Set(
+            [
+              params.model?.trim(),
+              "gemini-3.5-flash-lite",
+              "gemini-3.8-flash",
+              "gemini-flash-latest",
+              "gemini-flash-lite-latest",
+              "gemini-2.5-flash-lite",
+              "gemini-2.5-flash",
+              "gemini-2.0-flash",
+              "gemini-1.5-flash",
+            ].filter(Boolean) as string[],
+          ),
+        )
+      : [
+          params.model?.trim() ||
+            (params.provider === "anthropic"
+              ? "claude-3-5-haiku-20241022"
+              : params.provider === "deepseek"
                 ? "deepseek-chat"
                 : params.provider === "groq"
                   ? "llama-3.3-70b-versatile"
                   : "gpt-4o-mini"),
-          ];
+        ];
 
-    let lastErr: unknown = null;
-    for (const candidateModel of candidateModels) {
-      try {
-        await client.chat.completions.create({
-          model: candidateModel,
-          max_tokens: 15,
-          messages: [
-            {
-              role: "user",
-              content: "State 1 key exit exam topic in computer science in 5 words.",
-            },
-          ],
-        });
-        const latencyMs = Date.now() - start;
-        return {
-          ok: true,
-          latencyMs,
-          message: `Connected successfully to ${params.provider.toUpperCase()} (${candidateModel}) in ${latencyMs}ms.`,
-        };
-      } catch (err) {
-        lastErr = err;
-      }
+  let message = "Failed to connect to any candidate model";
+  for (const candidateModel of candidateModels) {
+    try {
+      await callModel(
+        singleRoute(params.provider, params.apiKey, params.baseUrl, candidateModel),
+        candidateModel,
+        "State 1 key exit exam topic in computer science in 5 words.",
+        { json: false, maxTokens: 15, timeoutMs: 30_000, task: "test", check: () => null },
+      );
+      const latencyMs = Date.now() - start;
+      const name = params.provider === "anthropic" ? "Anthropic" : params.provider.toUpperCase();
+      return {
+        ok: true,
+        latencyMs,
+        message: `Connected successfully to ${name} (${candidateModel}) in ${latencyMs}ms.`,
+      };
+    } catch (err) {
+      message = err instanceof Error ? err.message : "Unknown connection error";
+      // Another model name cannot fix a rejected key or a used-up quota.
+      if (err instanceof AiCallError && ["auth", "quota"].includes(err.failure.kind)) break;
+      if (Date.now() - start > 45_000) break;
     }
-    throw lastErr || new Error("Failed to connect to any candidate model");
-  } catch (err) {
-    const latencyMs = Date.now() - start;
-    return {
-      ok: false,
-      latencyMs,
-      message: err instanceof Error ? err.message : "Unknown connection error",
-    };
   }
+  return { ok: false, latencyMs: Date.now() - start, message };
 }
 
 export type ChatMessagePayload = {
@@ -395,8 +355,13 @@ export type ChatCompletionResult = {
   ok: boolean;
   content: string;
   source: "ai" | "curriculum_engine";
+  /** The provider and model that wrote the reply. */
+  provider?: string;
   modelUsed?: string;
   error?: string;
+  /** Why the offline engine answered instead of an AI provider. */
+  offlineReason?: string;
+  problem?: AiProblem;
 };
 
 /** Rules an admin's wording can't undo. They come last so they win over everything above. */
@@ -671,92 +636,25 @@ Respond with ONLY valid JSON (no markdown formatting, no code fences) conforming
   }
 }`;
 
-      if (provider === "anthropic") {
-        const client = new Anthropic({ apiKey });
-        const res = await client.messages.create({
-          model: model || "claude-3-5-sonnet-20241022",
-          max_tokens: 8000,
-          messages: [{ role: "user", content: prompt }],
-        });
-        const textOut = res.content[0]?.type === "text" ? res.content[0].text : "";
-        const parsed = safeParseJson<GeneratedStudySetData>(textOut);
-        if (parsed && parsed.flashcards && parsed.quizzes && parsed.notes) {
-          if (parsed.flashcards.length < 10 || parsed.flashcards.length < flashcardTarget) {
-            parsed.flashcards = supplementFlashcardDeck(
-              parsed.flashcards,
-              text,
-              parsed.title || titleHint || "Course Subject",
-              parsed.subject || subjectHint || "General",
-              flashcardTarget,
-            );
-          }
-          return { ok: true, data: { ...parsed, podcast: NO_PODCAST }, source: "ai" };
-        }
-      } else {
-        const resolvedBaseUrl =
-          baseUrl ||
-          (provider === "gemini"
-            ? "https://generativelanguage.googleapis.com/v1beta/openai/"
-            : undefined);
-        const client = new OpenAI({
-          apiKey,
-          baseURL: resolvedBaseUrl,
-          timeout: 60000,
-          fetch: noRedirectFetch,
-        });
-        const candidateModels =
-          provider === "gemini"
-            ? Array.from(
-                new Set(
-                  [
-                    model?.trim(),
-                    "gemini-3.5-flash-lite",
-                    "gemini-3.8-flash",
-                    "gemini-flash-latest",
-                    "gemini-flash-lite-latest",
-                    "gemini-2.5-flash-lite",
-                    "gemini-2.5-flash",
-                    "gemini-2.0-flash",
-                    "gemini-1.5-flash",
-                  ].filter(Boolean) as string[],
-                ),
-              )
-            : [
-                model ||
-                  (provider === "deepseek"
-                    ? "deepseek-chat"
-                    : provider === "groq"
-                      ? "llama-3.3-70b-versatile"
-                      : "gpt-4o-mini"),
-              ];
-
-        for (const candidateModel of candidateModels) {
-          try {
-            const res = await client.chat.completions.create({
-              model: candidateModel,
-              temperature: 0.3,
-              response_format: { type: "json_object" },
-              messages: [{ role: "user", content: prompt }],
-            });
-            const textOut = res.choices[0]?.message?.content || "";
-            const parsed = safeParseJson<GeneratedStudySetData>(textOut);
-            if (parsed && parsed.flashcards && parsed.quizzes && parsed.notes) {
-              if (parsed.flashcards.length < 10 || parsed.flashcards.length < flashcardTarget) {
-                parsed.flashcards = supplementFlashcardDeck(
-                  parsed.flashcards,
-                  text,
-                  parsed.title || titleHint || "Course Subject",
-                  parsed.subject || subjectHint || "General",
-                  flashcardTarget,
-                );
-              }
-              return { ok: true, data: { ...parsed, podcast: NO_PODCAST }, source: "ai" };
-            }
-          } catch (err) {
-            console.warn(`Full set generation model ${candidateModel} failed:`, err);
-          }
-        }
-      }
+      const generated = await generateValidated<GeneratedStudySetData>({
+        routes: [singleRoute(provider || "gemini", apiKey, baseUrl, model)],
+        task: "study-set",
+        prompt,
+        temperature: 0.3,
+        // A whole set is long. Only Gemini is known to accept this much output on every model.
+        maxTokens: (provider || "gemini") === "gemini" ? 16_000 : 8000,
+        parse: (text) => {
+          const parsed = safeParseJson<GeneratedStudySetData>(text);
+          if (!parsed) return { ok: false, problem: "invalid_json" };
+          return Array.isArray(parsed.flashcards) && Array.isArray(parsed.quizzes) && parsed.notes
+            ? { ok: true, value: parsed }
+            : { ok: false, problem: "wrong_shape", detail: "flashcards, quizzes and notes" };
+        },
+        tuning: { attemptTimeoutMs: 60_000, budgetMs: 120_000 },
+      });
+      // What the AI wrote is kept as it is: a short deck is not topped up with templated cards.
+      if (generated.ok)
+        return { ok: true, data: { ...generated.value, podcast: NO_PODCAST }, source: "ai" };
     } catch (err) {
       console.warn("AI generation of full study set failed, switching to smart synthesis:", err);
     }
@@ -1608,7 +1506,9 @@ Grade the student's answer and respond with ONLY a valid JSON object matching th
         model,
         maxTokens: 1500,
         timeoutMs: 30_000,
+        task: "grading",
         accept: (r) => typeof r.scorePct === "number",
+        noRepeat: true,
       });
       if (graded) return { ...graded, source: "ai" };
     } catch (err) {
@@ -1692,11 +1592,8 @@ function evaluateWrittenAnswerHeuristically(
  * ══════════════════════════════════════════════════════════════════════ */
 
 /**
- * One "answer in JSON" request, asked the router's way. It used to walk nine Gemini model names in
- * a row, each with the SDK's hidden retries and a 60 s timeout, so one overloaded model could keep
- * "Generate 5 cards" waiting for minutes. Now: a single try per model, a timeout per try, at most
- * three Gemini names, and a model that is down, out of quota or overloaded is remembered instead
- * of being asked again on every request.
+ * One "answer in JSON" request: a time limit per try, retries only for passing trouble, and at most
+ * three Gemini names. A model that is down or out of quota is remembered (see ai-router.server.ts).
  */
 async function askForJson<T>(params: {
   prompt: string;
@@ -1706,8 +1603,12 @@ async function askForJson<T>(params: {
   model?: string;
   maxTokens?: number;
   timeoutMs?: number;
-  /** Rejects a well-formed answer of the wrong shape, so the next model name gets a try. */
+  /** For the usage log. */
+  task?: string;
+  /** Rejects a well-formed answer of the wrong shape, so it is asked for again. */
   accept?: (value: T) => boolean;
+  /** Ask each model name once and give up: someone is waiting and there is a stand-in. */
+  noRepeat?: boolean;
 }): Promise<T | null> {
   const {
     prompt,
@@ -1717,55 +1618,31 @@ async function askForJson<T>(params: {
     model,
     maxTokens = 8000,
     timeoutMs = 45_000,
+    task = "generate",
     accept,
+    noRepeat,
   } = params;
   if (!apiKey || !apiKey.trim()) return null;
-  const meta = isAiProviderId(provider) ? AI_PROVIDERS_META[provider] : undefined;
-  const route: AiRoute = {
-    provider,
-    apiKey: apiKey.trim(),
-    baseUrl: baseUrl?.trim() || meta?.baseUrl || "",
-    model: model?.trim() || meta?.defaultModel || "gpt-4o-mini",
-    source: "caller",
-    rpm: 0,
-  };
-  for (const candidate of modelCandidates(route)) {
-    if (blockFor(route, candidate)) continue;
-    const started = Date.now();
-    try {
-      const reply = await callModel(route, candidate, prompt, { timeoutMs, maxTokens, json: true });
-      recordSuccess(route, candidate);
-      logAiUsage({
-        provider,
-        model: candidate,
-        task: "generate",
-        ok: true,
-        ms: Date.now() - started,
-      });
-      const parsed = reply.text ? safeParseJson<T>(reply.text) : null;
-      if (parsed && (!accept || accept(parsed))) return parsed;
-    } catch (err) {
-      const failure =
-        err instanceof AiCallError
-          ? err.failure
-          : classifyAiFailure({
-              message: err instanceof Error ? err.message : String(err),
-              apiKey,
-            });
-      recordFailure(route, candidate, failure);
-      logAiUsage({
-        provider,
-        model: candidate,
-        task: "generate",
-        ok: false,
-        ms: Date.now() - started,
-        kind: failure.kind,
-        message: failure.message,
-      });
-      console.warn(`askForJson: ${provider}/${candidate} failed: ${failure.message}`);
-    }
-  }
-  return null;
+  const route = singleRoute(provider, apiKey, baseUrl, model);
+  const generated = await generateValidated<T>({
+    routes: [route],
+    task,
+    prompt,
+    maxTokens,
+    parse: (text) => {
+      const parsed = safeParseJson<T>(text);
+      if (!parsed) return { ok: false, problem: "invalid_json" };
+      return !accept || accept(parsed)
+        ? { ok: true, value: parsed }
+        : { ok: false, problem: "wrong_shape" };
+    },
+    tuning: {
+      attemptTimeoutMs: timeoutMs,
+      budgetMs: Math.max(timeoutMs, 75_000),
+      ...(noRepeat ? { maxAttempts: modelCandidates(route).length } : {}),
+    },
+  });
+  return generated.ok ? generated.value : null;
 }
 
 async function callAiJsonEndpoint<T>(params: {
@@ -1774,9 +1651,18 @@ async function callAiJsonEndpoint<T>(params: {
   apiKey?: string;
   baseUrl?: string;
   model?: string;
+  task?: string;
+  accept?: (value: T) => boolean;
 }): Promise<T | null> {
   return askForJson<T>(params);
 }
+
+/** A non-empty array under `key`: the least every list generator needs. */
+const hasList = (key: string) => (value: unknown) => {
+  const list = (value as Record<string, unknown> | null)?.[key];
+  return Array.isArray(list) && list.length > 0;
+};
+const filled = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0;
 
 /** 1. GENERATE MORE FLASHCARDS ON DEMAND WITH GEMINI */
 export async function runMoreFlashcardsGeneration(params: {
@@ -1822,20 +1708,14 @@ Respond with ONLY valid JSON:
     apiKey,
     baseUrl,
     model,
+    task: "flashcards",
+    accept: hasList("flashcards"),
   });
 
-  if (res?.flashcards && Array.isArray(res.flashcards) && res.flashcards.length > 0) {
-    let rawCards = res.flashcards;
-    if (rawCards.length < targetCount || rawCards.length < 10) {
-      rawCards = supplementFlashcardDeck(
-        rawCards.map((c) => ({ front: c.front, back: c.back, topic: c.topic || topic })),
-        contextText || topic,
-        topic,
-        topic,
-        targetCount,
-      );
-    }
-    const cards = rawCards.map((f, i) => ({
+  // Only whole cards, and only the AI's own: a short answer is not topped up with templated ones.
+  const written = res?.flashcards?.filter((c) => filled(c?.front) && filled(c?.back)) ?? [];
+  if (written.length > 0) {
+    const cards = written.map((f, i) => ({
       id: `fc-ai-${Date.now()}-${i}`,
       front: f.front,
       back: f.back,
@@ -2035,36 +1915,32 @@ Respond with ONLY valid JSON:
     apiKey,
     baseUrl,
     model,
+    task: "quiz",
+    accept: hasList("quizzes"),
   });
 
-  if (res?.quizzes && Array.isArray(res.quizzes) && res.quizzes.length > 0) {
-    let rawQuizzes: QuizGenerationItem[] = res.quizzes.map((q) => ({
+  // A question without four options or a usable answer key is dropped: inventing either would mark
+  // a student wrong for being right.
+  const usable =
+    res?.quizzes?.filter(
+      (q) =>
+        filled(q?.question) &&
+        Array.isArray(q.options) &&
+        q.options.length >= 4 &&
+        Number.isInteger(q.correctIndex) &&
+        q.correctIndex >= 0 &&
+        q.correctIndex <= 3,
+    ) ?? [];
+  if (usable.length > 0) {
+    const qList = usable.slice(0, targetCount).map((q, i) => ({
+      id: `qz-ai-${Date.now()}-${i}`,
       question: q.question,
-      options: (q.options.length >= 4
-        ? q.options.slice(0, 4)
-        : [...q.options, "None of the above", "All of the above"].slice(0, 4)) as [
-        string,
-        string,
-        string,
-        string,
-      ],
-      correctIndex:
-        typeof q.correctIndex === "number" && q.correctIndex >= 0 && q.correctIndex <= 3
-          ? q.correctIndex
-          : 0,
+      options: q.options.slice(0, 4) as [string, string, string, string],
+      correctIndex: q.correctIndex,
       explanation: q.explanation || `Core principle verified in ${topic}.`,
       topic: q.topic || topic,
       difficulty: (q.difficulty || difficulty) as "easy" | "medium" | "hard",
       ...(q.distractorRationale ? { distractorRationale: q.distractorRationale } : {}),
-    }));
-
-    if (rawQuizzes.length < targetCount) {
-      rawQuizzes = supplementQuizDeck(rawQuizzes, contextText, topic, difficulty, targetCount);
-    }
-
-    const qList = rawQuizzes.slice(0, targetCount).map((q, i) => ({
-      id: `qz-ai-${Date.now()}-${i}`,
-      ...q,
     }));
 
     return {
@@ -2142,6 +2018,8 @@ Respond with ONLY valid JSON:
     apiKey,
     baseUrl,
     model,
+    task: "written",
+    accept: hasList("writtenTests"),
   });
 
   if (res?.writtenTests && Array.isArray(res.writtenTests) && res.writtenTests.length > 0) {
@@ -2230,6 +2108,8 @@ Respond with ONLY valid JSON:
     apiKey,
     baseUrl,
     model,
+    task: "fill-blanks",
+    accept: hasList("fillBlanks"),
   });
 
   if (res?.fillBlanks && Array.isArray(res.fillBlanks) && res.fillBlanks.length > 0) {
@@ -2349,6 +2229,8 @@ Respond with ONLY valid JSON:
     apiKey,
     baseUrl,
     model,
+    task: "overview",
+    accept: (v) => Boolean(v?.overview),
   });
 
   if (res?.overview) {
@@ -2561,6 +2443,8 @@ Respond with ONLY valid JSON:
     apiKey,
     baseUrl,
     model,
+    task: "notes",
+    accept: (v) => Boolean(v?.notes),
   });
 
   if (res?.notes) {
@@ -2644,6 +2528,8 @@ Respond with ONLY valid JSON:
     apiKey,
     baseUrl,
     model,
+    task: "cheat-sheet",
+    accept: (v) => Boolean(v?.cheatSheet),
   });
 
   if (res?.cheatSheet) {
@@ -2906,6 +2792,8 @@ Answer the student's question clearly and thoroughly.
           apiKey,
           baseUrl,
           model,
+          task: "deep-learning",
+          accept: (v) => Boolean(v?.quizQuestion),
         });
 
         if (jsonRes?.quizQuestion) {

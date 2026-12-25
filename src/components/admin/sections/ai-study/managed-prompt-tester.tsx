@@ -24,6 +24,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { requestErrorText } from "@/lib/admin-load-state";
 import {
   PROMPT_DEFINITIONS,
   TEMPLATE_VARIABLES,
@@ -246,6 +247,9 @@ export function ManagedPromptTester({
       if (res.data.ok) toast.success(`Tested ${slug} in ${res.data.latencyMs}ms (saved to DB)`);
       else toast.error(res.data.errorMessage || "Model returned an error");
       void loadPrompt(slug, versionId);
+    } catch (e) {
+      setErrorMsg(requestErrorText(e));
+      toast.error(requestErrorText(e));
     } finally {
       setLoading(false);
     }

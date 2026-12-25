@@ -514,6 +514,7 @@ await test("collectChatCompletion returns the old request/response shape", async
     { ok: res.ok, content: res.content, source: res.source, modelUsed: res.modelUsed },
     { ok: true, content: "Hello there.", source: "ai", modelUsed: "steady" },
   );
+  assert.equal(res.provider, "groq", "the reply names who answered");
 });
 await test("a pinned route (already resolved by the caller) is used as given", async () => {
   setProviders([["openrouter", "steady"]]);

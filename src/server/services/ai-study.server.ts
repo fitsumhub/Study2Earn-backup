@@ -7,6 +7,13 @@ import { createHash, randomUUID } from "node:crypto";
 import process from "node:process";
 
 import { RECOMMENDED_TUTOR_PROMPT } from "../../lib/ai-prompt-templates";
+import {
+  sourceOfResults,
+  sourceOfSet,
+  type JobSource,
+  type StoredSet,
+} from "../../lib/aplus/source";
+import type { ChunkResult } from "../../lib/aplus/types";
 import { ApiError, type SessionUser } from "../../lib/platform/constants";
 import type { Ctx } from "../auth/ctx.server";
 import { q, q1, run, tx } from "../db/client.server";
@@ -217,7 +224,13 @@ export async function consumeUserQuota(
   userId: string,
   kind: "ai_call" | "upload",
   tokensEst = 0,
-): Promise<{ callsToday: number; callLimit: number; uploadsToday: number; uploadLimit: number }> {
+): Promise<{
+  day: string;
+  callsToday: number;
+  callLimit: number;
+  uploadsToday: number;
+  uploadLimit: number;
+}> {
   const day = new Date().toISOString().slice(0, 10);
   const { callLimit: callLim, uploadLimit: upLim } = await resolveQuotaLimits();
   const limit = kind === "ai_call" ? callLim : upLim;
@@ -258,11 +271,55 @@ export async function consumeUserQuota(
   );
   if (!row) throw used();
   return {
+    day,
     callsToday: row.ai_calls,
     callLimit: callLim,
     uploadsToday: row.uploads_count,
     uploadLimit: upLim,
   };
+}
+
+/** Gives back one reserved AI call, on the day it was counted. */
+export async function refundAiCall(userId: string, day: string, tokensEst = 0): Promise<void> {
+  await run(
+    `update ai_study_usage_quotas
+        set ai_calls = greatest(ai_calls - 1, 0),
+            tokens_est = greatest(tokens_est - $3, 0),
+            updated_at = now()
+      where user_id = $1 and usage_date = $2::date`,
+    [userId, day, Math.max(0, Math.round(tokensEst))],
+  );
+}
+
+/**
+ * Runs one AI request against the user's daily limit. The call is reserved before the work starts
+ * (so parallel requests cannot all slip under the limit) and given back when it failed through no
+ * fault of the user's: by throwing, or when `refund` says so.
+ */
+export async function chargedAiCall<T>(
+  userId: string,
+  tokensEst: number,
+  work: () => Promise<T>,
+  refund: (result: T) => boolean = () => false,
+  refundThrown: (err: unknown) => boolean = () => true,
+): Promise<T> {
+  const { day } = await consumeUserQuota(userId, "ai_call", tokensEst);
+  const giveBack = () =>
+    refundAiCall(userId, day, tokensEst).catch((err) =>
+      console.warn(
+        "[ai] could not refund a failed call:",
+        err instanceof Error ? err.message : err,
+      ),
+    );
+  let result: T;
+  try {
+    result = await work();
+  } catch (err) {
+    if (refundThrown(err)) await giveBack();
+    throw err;
+  }
+  if (refund(result)) await giveBack();
+  return result;
 }
 
 export async function getUserQuota(userId: string) {
@@ -849,6 +906,7 @@ export async function upsertJob(
     stages?: Record<string, unknown>;
     info?: unknown;
     results?: unknown;
+    generation?: JobSource;
     logs?: unknown[];
     error?: string | null;
   },
@@ -878,14 +936,19 @@ export async function upsertJob(
     if (!d || d.user_id !== user.id) docId = null;
   }
 
+  // Which engine wrote each chapter; worked out here when the sender did not say.
+  const generation =
+    input.generation ??
+    (input.results ? sourceOfResults(input.results as Record<string, ChunkResult>) : null);
+
   await run(
     `insert into ai_study_jobs (
        id, user_id, study_set_id, document_id, fingerprint, file_name, file_size,
        status, stage, percent, message, folder_id, tasks_json, stages_json,
-       info_json, results_json, logs_json, error, created_at, updated_at
+       info_json, results_json, logs_json, error, generation_json, created_at, updated_at
      ) values (
        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14::jsonb,
-       $15::jsonb, $16::jsonb, $17::jsonb, $18, now(), now()
+       $15::jsonb, $16::jsonb, $17::jsonb, $18, $19::jsonb, now(), now()
      )
      on conflict (id) do update set
        study_set_id = coalesce(excluded.study_set_id, ai_study_jobs.study_set_id),
@@ -900,6 +963,7 @@ export async function upsertJob(
        results_json = coalesce(excluded.results_json, ai_study_jobs.results_json),
        logs_json = excluded.logs_json,
        error = excluded.error,
+       generation_json = coalesce(excluded.generation_json, ai_study_jobs.generation_json),
        updated_at = now()
      where ai_study_jobs.user_id = $2`,
     [
@@ -921,6 +985,7 @@ export async function upsertJob(
       input.results !== undefined ? JSON.stringify(input.results) : null,
       JSON.stringify(input.logs ?? []),
       input.error ? input.error.slice(0, 1000) : null,
+      generation ? JSON.stringify(generation) : null,
     ],
   );
   if (studySetId && docId) {
@@ -1426,6 +1491,66 @@ export async function deleteChatSession(user: SessionUser, sessionId: string) {
 
 /* ── Admin Platform Overview & Curriculum Controls (RBAC: settings.manage) ─ */
 
+/** The engine of each chapter's notes, without loading the notes themselves. */
+const NOTE_CHAPTERS_SQL = `(
+  select jsonb_agg(jsonb_build_object('title', c->>'title', 'engine', c->>'engine'))
+    from jsonb_array_elements(
+      case when jsonb_typeof(s.aplus_notes_json->'chapters') = 'array'
+           then s.aplus_notes_json->'chapters' else '[]'::jsonb end
+    ) as c
+)`;
+
+type NoteChapters = Array<{ title: string; engine?: string }>;
+
+/** Saved study sets the offline engine wrote, wholly or partly, newest first. */
+export async function listOfflineBuiltSets(limit = 100) {
+  const rows = await q<{
+    id: string;
+    title: string;
+    description: string;
+    owner_name: string;
+    owner_email: string;
+    updated_at: string;
+    report_engine: string | null;
+    chapter_sources: unknown;
+    note_chapters: unknown;
+  }>(
+    `select s.id, s.title, s.description, u.name as owner_name, u.email as owner_email,
+            s.updated_at, s.data_json->'aplus'->'report'->>'engine' as report_engine,
+            s.data_json->'aplus'->'chapterSources' as chapter_sources,
+            ${NOTE_CHAPTERS_SQL} as note_chapters
+       from ai_study_sets s
+       join users u on u.id = s.user_id
+      where s.data_json->'aplus'->'report'->>'engine' in ('offline', 'mixed')
+         or s.description like 'AI-synthesized comprehensive study set covering %'
+         or s.aplus_notes_json @> '{"chapters": [{"engine": "offline"}]}'::jsonb
+      order by s.updated_at desc
+      limit $1`,
+    [limit],
+  );
+  return rows.flatMap((r) => {
+    const stored: StoredSet = {
+      description: r.description,
+      aplus: {
+        report: { engine: (r.report_engine ?? undefined) as JobSource["source"] | undefined },
+        chapterSources: asJson(r.chapter_sources, undefined),
+      },
+    };
+    const generation = sourceOfSet(stored, asJson<NoteChapters>(r.note_chapters, []));
+    if (!generation || generation.source === "ai") return [];
+    return [
+      {
+        id: r.id,
+        title: r.title,
+        ownerName: r.owner_name,
+        ownerEmail: r.owner_email,
+        updatedAt: iso(r.updated_at),
+        generation,
+      },
+    ];
+  });
+}
+
 export async function adminGetOverview() {
   const day = new Date().toISOString().slice(0, 10);
   const [setRows, docRows, jobRows, srsStats, attemptRows, mistakeRows, quotaRows] =
@@ -1499,10 +1624,14 @@ export async function adminGetOverview() {
         error: string | null;
         created_at: string;
         updated_at: string;
+        generation_json: unknown;
+        results_json: unknown;
       }>(
         `select j.id, j.user_id, j.study_set_id, u.name as owner_name, u.email as owner_email,
                 j.file_name, j.file_size, j.status, j.stage, j.percent, j.message,
-                j.tasks_json, j.stages_json, j.logs_json, j.error, j.created_at, j.updated_at
+                j.tasks_json, j.stages_json, j.logs_json, j.error, j.created_at, j.updated_at,
+                j.generation_json,
+                case when j.generation_json is null then j.results_json end as results_json
          from ai_study_jobs j
          join users u on u.id = j.user_id
          order by j.updated_at desc
@@ -1727,6 +1856,10 @@ export async function adminGetOverview() {
       stages: asJson<Record<string, string>>(j.stages_json, {}),
       logs: asJson<Array<{ t?: number; msg?: string }>>(j.logs_json, []),
       error: j.error ?? undefined,
+      // Saved on newer jobs; older ones are read from what they stored.
+      generation:
+        asJson<JobSource | null>(j.generation_json, null) ??
+        sourceOfResults(asJson<Record<string, ChunkResult>>(j.results_json, {})),
       createdAt: iso(j.created_at),
       updatedAt: iso(j.updated_at),
     })),
@@ -1752,6 +1885,7 @@ export async function adminGetOverview() {
       uploadsCount: r.uploads_count,
       updatedAt: iso(r.updated_at),
     })),
+    offlineSets: await listOfflineBuiltSets(100),
   };
 }
 

@@ -8,6 +8,7 @@ import {
   adminSaveAiStudyPolicyFn,
   adminSaveAiStudySetFn,
 } from "@/lib/api/ai-study-db.functions";
+import type { JobSource, SetSource } from "@/lib/aplus/source";
 import { SERVER_SESSION_EVENT } from "@/lib/platform/legacy-bridge";
 import type { StudySet } from "@/lib/study-set-store";
 
@@ -31,6 +32,16 @@ export interface AdminStudySetRow extends StudySet {
   ownerEmail?: string;
   ownerRole?: string;
   documentsCount?: number;
+}
+
+/** A saved study set the offline engine wrote, wholly or partly. */
+export interface OfflineBuiltSet {
+  id: string;
+  title: string;
+  ownerName: string;
+  ownerEmail: string;
+  updatedAt: string;
+  generation: SetSource;
 }
 
 export interface AdminAiStudyOverview {
@@ -99,7 +110,9 @@ export interface AdminAiStudyOverview {
     error?: string;
     createdAt: string;
     updatedAt: string;
+    generation?: JobSource | null;
   }>;
+  offlineSets?: OfflineBuiltSet[];
   recentAttempts: Array<{
     id: string;
     ownerName: string;
@@ -193,7 +206,7 @@ export function refreshAdminAiStudy(force = false): Promise<void> {
         return;
       }
       state = {
-        overview: ovRes.data as AdminAiStudyOverview,
+        overview: ovRes.data as unknown as AdminAiStudyOverview,
         policy: polRes.ok ? (polRes.data as AdminAiStudyPolicy) : state.policy,
         loading: false,
         error: null,

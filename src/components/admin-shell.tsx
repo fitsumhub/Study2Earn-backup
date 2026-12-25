@@ -533,7 +533,7 @@ export function AdminShell({
               </span>
             </div>
             <div className="flex items-center gap-2 min-w-0">
-              <h1 className="shrink-0 whitespace-nowrap font-serif text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white">
+              <h1 className="min-w-0 truncate font-serif text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white">
                 {title}
               </h1>
               {description && (
@@ -582,7 +582,7 @@ export function AdminShell({
           </div>
 
           {/* Live Filter Search Input + Command Palette Shortcut */}
-          <div className="hidden md:flex items-center relative w-48 lg:w-56 xl:w-64 shrink-0">
+          <div className="hidden md:flex items-center relative w-36 xl:w-56 2xl:w-64 shrink-0">
             <Search className="pointer-events-none absolute left-3 size-3.5 text-slate-400 z-10" />
             <Input
               id="admin-global-filter"
@@ -597,7 +597,7 @@ export function AdminShell({
                     : "Search students, exams, logs…"
               }
               aria-label="Filter admin dashboard"
-              className="h-9 rounded-xl border-slate-200/90 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/90 pl-8 pr-16 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus-visible:ring-sky-500"
+              className="h-9 rounded-xl border-slate-200/90 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/90 pl-8 pr-7 xl:pr-16 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus-visible:ring-sky-500"
             />
             {searchQuery ? (
               <button
@@ -613,7 +613,7 @@ export function AdminShell({
                 type="button"
                 onClick={() => admin.setCommandPaletteOpen(true)}
                 title="Open Command Palette (Ctrl+K)"
-                className="absolute right-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-card dark:bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-500 dark:text-slate-300 hover:border-sky-400 hover:text-sky-600 dark:hover:text-sky-400 transition-colors cursor-pointer"
+                className="absolute right-1.5 hidden xl:block rounded-md border border-slate-200 dark:border-slate-700 bg-card dark:bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-500 dark:text-slate-300 hover:border-sky-400 hover:text-sky-600 dark:hover:text-sky-400 transition-colors cursor-pointer"
               >
                 Ctrl K
               </button>
@@ -636,10 +636,11 @@ export function AdminShell({
               <DropdownMenuTrigger asChild>
                 <Button
                   size="sm"
+                  aria-label="Quick Action"
                   className="admin-3d-btn hidden sm:inline-flex h-9 gap-1.5 rounded-xl bg-gradient-to-r from-sky-600 to-blue-600 hover:brightness-110 text-white text-xs font-semibold cursor-pointer shadow-sm shadow-sky-600/20"
                 >
                   <Plus className="size-3.5" />
-                  <span>Quick Action</span>
+                  <span className="hidden xl:inline">Quick Action</span>
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-52">

@@ -19,6 +19,8 @@ import m020 from "./020_supabase_auth";
 import m021 from "./021_ad_analytics";
 import m022 from "./022_ai_prompt_management";
 import m023 from "./023_content_manager_role";
+import m024 from "./024_ai_usage_events";
+import m025 from "./025_ai_job_generation";
 
 /** Ordered, append-only. Never edit a migration that has shipped — add a new one. */
 export const MIGRATIONS: { version: number; name: string; sql: string }[] = [
@@ -43,4 +45,6 @@ export const MIGRATIONS: { version: number; name: string; sql: string }[] = [
   { version: 21, name: "ad_analytics", sql: m021 },
   { version: 22, name: "ai_prompt_management", sql: m022 },
   { version: 23, name: "content_manager_role", sql: m023 },
+  { version: 24, name: "ai_usage_events", sql: m024 },
+  { version: 25, name: "ai_job_generation", sql: m025 },
 ];

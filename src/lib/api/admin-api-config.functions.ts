@@ -16,6 +16,13 @@ const probe = z.object({
 
 const admin = () => import("../ai-providers-admin.server");
 
+/** The providers as the admin pages show them, with the usage every instance has saved. */
+async function providersView() {
+  const { listAiProviders } = await admin();
+  const { readAiUsageSummary } = await import("../ai-usage.server");
+  return { ...listAiProviders(), usage: await readAiUsageSummary() };
+}
+
 async function assertAdmin() {
   const { getRequest } = await import("@tanstack/react-start/server");
   const { ctxFromRequest, requirePerm } = await import("../../server/auth/ctx.server");
@@ -26,8 +33,7 @@ async function assertAdmin() {
 
 export const getAiProvidersFn = createServerFn({ method: "POST" }).handler(async () => {
   await assertAdmin();
-  const { listAiProviders } = await admin();
-  const view = listAiProviders();
+  const view = await providersView();
   try {
     const { getAiStudyPolicy } = await import("../../server/services/ai-study.server");
     const policy = await getAiStudyPolicy();
@@ -47,27 +53,27 @@ export const saveAiProviderFn = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     await assertAdmin();
-    const { saveAiProvider, listAiProviders } = await admin();
+    const { saveAiProvider } = await admin();
     saveAiProvider(data);
-    return listAiProviders();
+    return providersView();
   });
 
 export const removeAiProviderFn = createServerFn({ method: "POST" })
   .validator(z.object({ id }))
   .handler(async ({ data }) => {
     await assertAdmin();
-    const { removeAiProviderKey, listAiProviders } = await admin();
+    const { removeAiProviderKey } = await admin();
     removeAiProviderKey(data.id);
-    return listAiProviders();
+    return providersView();
   });
 
 export const orderAiProvidersFn = createServerFn({ method: "POST" })
   .validator(z.object({ order: z.array(id).max(20) }))
   .handler(async ({ data }) => {
     await assertAdmin();
-    const { orderAiProviders, listAiProviders } = await admin();
+    const { orderAiProviders } = await admin();
     orderAiProviders(data.order);
-    return listAiProviders();
+    return providersView();
   });
 
 export const saveAiSettingsFn = createServerFn({ method: "POST" })
@@ -79,7 +85,7 @@ export const saveAiSettingsFn = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const ctx = await assertAdmin();
-    const { saveAiSettings, listAiProviders } = await admin();
+    const { saveAiSettings } = await admin();
     if (data.maxAttempts !== undefined || !import.meta.env?.PROD) {
       saveAiSettings(data);
     }
@@ -87,7 +93,7 @@ export const saveAiSettingsFn = createServerFn({ method: "POST" })
       const { saveAiStudyPolicy } = await import("../../server/services/ai-study.server");
       await saveAiStudyPolicy(ctx, ctx.user, { aiEnabled: data.aiEnabled }).catch(() => {});
     }
-    const view = listAiProviders();
+    const view = await providersView();
     return data.aiEnabled !== undefined ? { ...view, aiEnabled: data.aiEnabled } : view;
   });
 

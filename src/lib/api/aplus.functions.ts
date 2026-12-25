@@ -28,16 +28,31 @@ async function routesFor(data: z.infer<z.ZodObject<typeof creds>>) {
   return resolveAiRoutes(data);
 }
 
-async function requireAiSession(costTokens = 0) {
+/**
+ * One A+ request for a signed-in user. It counts against their daily limit before the work starts
+ * and is given back when the provider could not do it.
+ */
+async function chargedRequest<T>(
+  data: { apiKey?: string },
+  tokens: number,
+  work: (userId: string) => Promise<T>,
+): Promise<T> {
   const { getRequest } = await import("@tanstack/react-start/server");
   const { ctxFromRequest, requireUser } = await import("../../server/auth/ctx.server");
   const { enforceRate } = await import("../../server/security/ratelimit.server");
-  const { consumeUserQuota } = await import("../../server/services/ai-study.server");
+  const { chargedAiCall } = await import("../../server/services/ai-study.server");
   const ctx = await ctxFromRequest(getRequest());
   const user = requireUser(ctx);
   enforceRate(`aplus:${user.id}`, 80, 60_000, "A+ generation requests");
-  await consumeUserQuota(user.id, "ai_call", costTokens);
-  return user;
+  const ownKey = Boolean(data.apiKey?.trim());
+  return chargedAiCall(
+    user.id,
+    tokens,
+    () => work(user.id),
+    undefined,
+    // With their own key, a rejected key or a missing model is the caller's setting.
+    (err) => !(ownKey && /AI_UNAVAILABLE\((auth|model)\)/.test(String(err))),
+  );
 }
 
 /** Whether AI can be used right now, and if not, why (never returns a key). */
@@ -82,15 +97,16 @@ export const aplusNotesFn = createServerFn({ method: "POST" })
       previousSummary: z.string().max(600).optional(),
     }),
   )
-  .handler(async ({ data }) => {
-    const user = await requireAiSession(Math.round(data.chunk.text.length / 4));
-    const { genNotes } = await import("../aplus/aplus.server");
-    return genNotes(await routesFor(data), data.chunk, {
-      courseTitle: data.courseTitle,
-      previousSummary: data.previousSummary,
-      userId: user.id,
-    });
-  });
+  .handler(async ({ data }) =>
+    chargedRequest(data, Math.round(data.chunk.text.length / 4), async (userId) => {
+      const { genNotes } = await import("../aplus/aplus.server");
+      return genNotes(await routesFor(data), data.chunk, {
+        courseTitle: data.courseTitle,
+        previousSummary: data.previousSummary,
+        userId,
+      });
+    }),
+  );
 
 export const aplusStudyItemsFn = createServerFn({ method: "POST" })
   .validator(
@@ -101,29 +117,32 @@ export const aplusStudyItemsFn = createServerFn({ method: "POST" })
       questionCount: z.number().int().min(4).max(24),
     }),
   )
-  .handler(async ({ data }) => {
-    const user = await requireAiSession(Math.round(data.chunk.text.length / 4));
-    const { genStudyItems } = await import("../aplus/aplus.server");
-    return genStudyItems(await routesFor(data), data.chunk, data.cardCount, data.questionCount, {
-      userId: user.id,
-    });
-  });
+  .handler(async ({ data }) =>
+    chargedRequest(data, Math.round(data.chunk.text.length / 4), async (userId) => {
+      const { genStudyItems } = await import("../aplus/aplus.server");
+      return genStudyItems(await routesFor(data), data.chunk, data.cardCount, data.questionCount, {
+        userId,
+      });
+    }),
+  );
 
 export const aplusCardsFn = createServerFn({ method: "POST" })
   .validator(z.object({ ...creds, chunk: chunkSchema, count: z.number().int().min(3).max(30) }))
-  .handler(async ({ data }) => {
-    const user = await requireAiSession(Math.round(data.chunk.text.length / 4));
-    const { genCards } = await import("../aplus/aplus.server");
-    return genCards(await routesFor(data), data.chunk, data.count, { userId: user.id });
-  });
+  .handler(async ({ data }) =>
+    chargedRequest(data, Math.round(data.chunk.text.length / 4), async (userId) => {
+      const { genCards } = await import("../aplus/aplus.server");
+      return genCards(await routesFor(data), data.chunk, data.count, { userId });
+    }),
+  );
 
 export const aplusExamFn = createServerFn({ method: "POST" })
   .validator(z.object({ ...creds, chunk: chunkSchema, count: z.number().int().min(4).max(24) }))
-  .handler(async ({ data }) => {
-    const user = await requireAiSession(Math.round(data.chunk.text.length / 4));
-    const { genExam } = await import("../aplus/aplus.server");
-    return genExam(await routesFor(data), data.chunk, data.count, { userId: user.id });
-  });
+  .handler(async ({ data }) =>
+    chargedRequest(data, Math.round(data.chunk.text.length / 4), async (userId) => {
+      const { genExam } = await import("../aplus/aplus.server");
+      return genExam(await routesFor(data), data.chunk, data.count, { userId });
+    }),
+  );
 
 export const aplusVerifyFn = createServerFn({ method: "POST" })
   .validator(
@@ -142,8 +161,9 @@ export const aplusVerifyFn = createServerFn({ method: "POST" })
         .max(30),
     }),
   )
-  .handler(async ({ data }) => {
-    const user = await requireAiSession(Math.round(data.sourceText.length / 4));
-    const { verifyExam } = await import("../aplus/aplus.server");
-    return verifyExam(await routesFor(data), data.sourceText, data.items, { userId: user.id });
-  });
+  .handler(async ({ data }) =>
+    chargedRequest(data, Math.round(data.sourceText.length / 4), async (userId) => {
+      const { verifyExam } = await import("../aplus/aplus.server");
+      return verifyExam(await routesFor(data), data.sourceText, data.items, { userId });
+    }),
+  );

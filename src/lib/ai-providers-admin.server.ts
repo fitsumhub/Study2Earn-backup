@@ -27,7 +27,7 @@ import {
   type AiFailure,
   type AiRoute,
 } from "./ai-router.server";
-import { logAiUsage, readAiUsage } from "./ai-usage.server";
+import { readAiUsage } from "./ai-usage.server";
 
 type Env = { PROD?: boolean } | undefined;
 
@@ -268,18 +268,12 @@ export async function testAiProvider(input: ProbeInput) {
       timeoutMs: 25_000,
       maxTokens: 32,
       json: false,
+      task: "test",
+      // Any reply proves the key and model work; a thinking model may spend all 32 tokens.
+      check: () => null,
     });
     const latencyMs = Date.now() - t0;
     clearRouteHealth(route);
-    logAiUsage({
-      provider: route.provider,
-      model: route.model,
-      task: "test",
-      ok: true,
-      ms: latencyMs,
-      inTokens: reply.inTokens,
-      outTokens: reply.outTokens,
-    });
     return { ok: true, latencyMs, message: `${route.model} answered in ${latencyMs} ms.` };
   } catch (err) {
     const latencyMs = Date.now() - t0;
@@ -288,15 +282,6 @@ export async function testAiProvider(input: ProbeInput) {
         ? err.failure
         : { kind: "other", message: redact(String(err), route.apiKey).slice(0, 200) };
     recordFailure(route, route.model, failure);
-    logAiUsage({
-      provider: route.provider,
-      model: route.model,
-      task: "test",
-      ok: false,
-      ms: latencyMs,
-      kind: failure.kind,
-      message: failure.message,
-    });
     return { ok: false, latencyMs, message: `${ADVICE[failure.kind]} (${failure.message})` };
   }
 }

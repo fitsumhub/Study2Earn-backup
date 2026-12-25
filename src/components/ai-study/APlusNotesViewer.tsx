@@ -813,8 +813,9 @@ export function APlusNotesViewer({
                 {c.engine === "offline" && (
                   <div className="flex flex-wrap items-center gap-3 rounded-xl bg-amber-500/10 px-4 py-2 text-xs text-amber-800 dark:text-amber-300">
                     <p className="min-w-0 flex-1">
-                      The AI was not available when this chapter was written, so it was put together
-                      directly from your document. It is shorter and plainer than AI-written notes.
+                      <strong>Offline-built · needs review.</strong> The AI was not available when
+                      this chapter was written, so it was put together directly from your document.
+                      It is shorter and plainer than AI-written notes.
                     </p>
                     {onUpgrade && (
                       <button

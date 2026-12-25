@@ -182,6 +182,22 @@ export function offlineFieldsOf(r: ChunkResult | undefined): ChunkField[] {
   return r.offline ? present.filter((f) => r.offline!.includes(f)) : present;
 }
 
+/**
+ * What a section gets when the AI gave nothing for it. An earlier AI-written version stays: a
+ * rebuild must never swap it for offline content. Otherwise the offline engine writes it.
+ */
+export function sectionStandIn(
+  field: ChunkField,
+  previous: ChunkResult | undefined,
+  offline: () => ChunkResult,
+): { value: unknown; usedOffline: boolean } {
+  const before = previous?.[field];
+  const written = before !== undefined && !(Array.isArray(before) && before.length === 0);
+  if (written && !offlineFieldsOf(previous).includes(field))
+    return { value: before, usedOffline: false };
+  return { value: offline()[field], usedOffline: true };
+}
+
 /** Rebuild `engine` / `offline` from the set of fields that are still offline-built. */
 function withProvenance(r: ChunkResult, offline: Set<ChunkField>): ChunkResult {
   const next: ChunkResult = { ...r, engine: offline.size ? "offline" : "ai" };

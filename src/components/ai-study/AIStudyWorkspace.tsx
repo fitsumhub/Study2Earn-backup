@@ -38,6 +38,8 @@ import {
 } from "@/lib/api/ai-study-db.functions";
 import { hydrateJobsFromServer } from "@/lib/aplus/jobs";
 import { SERVER_SESSION_EVENT } from "@/lib/platform/legacy-bridge";
+import { setLinkState } from "@/lib/study-set-link";
+import { StudySetUnavailable } from "./StudySetUnavailable";
 import { addSavedResponse } from "@/lib/ai-chat-store";
 import {
   ChatStreamUnavailableError,
@@ -76,6 +78,7 @@ import { CopilotPromptBar } from "./CopilotPromptBar";
 import { CreateStudySetModal, type IngestionTab } from "./CreateStudySetModal";
 import { StudyAutopilot } from "./StudyAutopilot";
 import { getBlob } from "@/lib/aplus/blob";
+import { offlineShare } from "@/lib/aplus/validate";
 import { APlusExam } from "./APlusExam";
 import {
   APlusFlashcardsBar,
@@ -85,6 +88,7 @@ import {
 } from "./APlusFlashcardsBar";
 import { APlusNotesViewer } from "./APlusNotesViewer";
 import { APlusUploader } from "./APlusUploader";
+import { OfflineNotice } from "./OfflineNotice";
 import { ExamQuiz } from "./ExamQuiz";
 import { FlashcardDeck } from "./FlashcardDeck";
 import { MistakesNotebookPanel } from "./MistakesNotebookPanel";
@@ -282,6 +286,10 @@ export function AIStudyWorkspace({
     initialSessionState.activeSessionId,
   );
   const hasHydratedRef = useRef(false);
+  /** The URL's set while it has not arrived yet (it may be on the server only). */
+  const pendingSetRef = useRef<{ setId: string; tab: string | null } | null>(null);
+  const [serverSets, setServerSets] = useState<"pending" | "loaded" | "failed">("pending");
+  const [openedSetId, setOpenedSetId] = useState<string | null>(null);
 
   // Per-session learning progress state (survives tab switching with zero loss)
   const [flashcardProgressMap, setFlashcardProgressMap] = useState<
@@ -414,6 +422,7 @@ export function AIStudyWorkspace({
     if (effectiveSetId) {
       const foundSet =
         hydratedSets.find((s) => s.id === effectiveSetId) ?? getStudySetById(effectiveSetId);
+      if (!foundSet) pendingSetRef.current = { setId: effectiveSetId, tab: effectiveTab };
       if (foundSet) {
         const targetMode = normalizeUrlTab(effectiveTab);
         const existing = loaded.find((s) => s.studySetId === effectiveSetId);
@@ -452,6 +461,7 @@ export function AIStudyWorkspace({
     let cancelled = false;
     let retryTimer: number | undefined;
     let hydratedRemote = false;
+    setServerSets("pending");
 
     const applyServerState = (res: Awaited<ReturnType<typeof listAiStudyStateFn>>) => {
       if (cancelled || !res.ok) return false;
@@ -459,6 +469,7 @@ export function AIStudyWorkspace({
       hydrateStudySetsFromServer(res.data);
       hydrateJobsFromServer(res.data.jobs);
       setStudySets(getStudySets());
+      setServerSets("loaded");
 
       if (res.data.chatSessions?.length) {
         setSessions((prev) => {
@@ -493,14 +504,18 @@ export function AIStudyWorkspace({
       void listAiStudyStateFn()
         .then((res) => {
           if (cancelled) return;
-          if (!applyServerState(res) && attempt < 5) {
-            retryTimer = window.setTimeout(() => fetchServerState(attempt + 1), 450);
+          if (!applyServerState(res)) {
+            if (attempt < 5) {
+              retryTimer = window.setTimeout(() => fetchServerState(attempt + 1), 450);
+            } else setServerSets("failed");
           }
         })
         .catch((err) => {
           console.error("[AIStudyWorkspace] listAiStudyStateFn / hydrate error:", err);
-          if (!cancelled && !hydratedRemote && attempt < 5) {
-            retryTimer = window.setTimeout(() => fetchServerState(attempt + 1), 450);
+          if (!cancelled && !hydratedRemote) {
+            if (attempt < 5) {
+              retryTimer = window.setTimeout(() => fetchServerState(attempt + 1), 450);
+            } else setServerSets("failed");
           }
         });
     };
@@ -531,7 +546,10 @@ export function AIStudyWorkspace({
 
       const foundSet =
         studySets.find((s) => s.id === initialSetId) ?? getStudySetById(initialSetId);
-      if (!foundSet) return;
+      if (!foundSet) {
+        pendingSetRef.current = { setId: initialSetId, tab: initialTab ?? null };
+        return;
+      }
 
       const existing = sessions.find((s) => s.studySetId === initialSetId);
       if (existing) {
@@ -599,9 +617,58 @@ export function AIStudyWorkspace({
     [activeSession, studySets],
   );
 
+  // A link to a set that is not here must say so, never show another set's chat.
+  const urlSetId = useRouterState({
+    select: (s) => {
+      const value = (s.location.search as Record<string, unknown>).set;
+      return value === undefined || value === "" ? null : String(value);
+    },
+  });
+  const urlSetFound =
+    urlSetId !== null &&
+    (studySets.some((s) => s.id === urlSetId) || (mounted && !!getStudySetById(urlSetId)));
+  useEffect(() => {
+    if (urlSetFound) setOpenedSetId(urlSetId);
+  }, [urlSetFound, urlSetId]);
+  useEffect(() => {
+    const pending = pendingSetRef.current;
+    if (!pending) return;
+    const found = studySets.find((s) => s.id === pending.setId);
+    if (!found) return;
+    pendingSetRef.current = null;
+    if (pending.setId !== urlSetId) return;
+    const mode = normalizeUrlTab(pending.tab);
+    const existing = sessions.find((s) => s.studySetId === found.id);
+    if (existing) {
+      setSessions((prev) =>
+        prev.map((s) => (s.id === existing.id ? { ...s, activeMode: mode } : s)),
+      );
+      setActiveSessionId(existing.id);
+    } else {
+      const created = createDefaultSession({
+        title: found.title,
+        studySetId: found.id,
+        activeMode: mode,
+      });
+      setSessions((prev) => [created, ...prev]);
+      setActiveSessionId(created.id);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [studySets]);
+  const linkState = showHome
+    ? null
+    : setLinkState({
+        requested: urlSetId,
+        found: urlSetFound,
+        openedBefore: openedSetId !== null && openedSetId === urlSetId,
+        ready: mounted && authReady,
+        loggedIn,
+        serverSets,
+      });
+
   // Each view (start screen, or a study tab for one set) gets its own scroll container,
   // so it never inherits the previous view's scroll offset.
-  const stageMode = showHome ? "home" : activeSession?.activeMode;
+  const stageMode = showHome ? "home" : linkState ? "unavailable" : activeSession?.activeMode;
   const stageKey = `${stageMode}:${activeStudySet?.id ?? ""}`;
 
   const updateActiveSession = useCallback(
@@ -1477,6 +1544,13 @@ export function AIStudyWorkspace({
     [combinedFlashcards, activeStudySet?.aplus, aplusFilter],
   );
 
+  /** Opens the uploader to rewrite what was built offline; it asks before replacing anything. */
+  const retryWithAi = (setId: string) => {
+    setAplusUpgradeSetId(setId);
+    setAplusRegen(null);
+    setIsAplusOpen(true);
+  };
+
   const combinedQuizzes = useMemo(() => {
     const custom = activeSession.customQuizzes;
     const setQuizzes = activeStudySet?.quizzes ?? [];
@@ -1612,7 +1686,7 @@ export function AIStudyWorkspace({
         isMobileOpen={mobileDrawerOpen}
         onCloseMobile={() => setMobileDrawerOpen(false)}
         studySets={studySets}
-        activeStudySetId={showHome ? null : (activeStudySet?.id ?? null)}
+        activeStudySetId={showHome || linkState ? null : (activeStudySet?.id ?? null)}
         onSelectStudySet={(setId) => handleSelectStudySet(setId)}
         onOpenUploadModal={chooseFile}
         onOpenPasteNotesModal={() => setIsPasteModalOpen(true)}
@@ -1693,14 +1767,14 @@ export function AIStudyWorkspace({
                 )}
 
                 <h1 className="truncate font-serif text-lg sm:text-xl font-bold tracking-tight text-foreground">
-                  {showHome
+                  {showHome || linkState
                     ? "AI Study"
                     : activeStudySet?.title ||
                       activeSession.pastedNote?.title ||
                       "AI Study Workspace"}
                 </h1>
 
-                {!showHome && activeStudySet?.courseCode && (
+                {!showHome && !linkState && activeStudySet?.courseCode && (
                   <span className="hidden sm:inline-flex shrink-0 rounded-full border border-sky-500/25 bg-sky-500/10 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-sky-700 dark:text-sky-300">
                     {activeStudySet.courseCode}
                   </span>
@@ -1719,7 +1793,7 @@ export function AIStudyWorkspace({
                     <span className="hidden sm:inline">Upload</span>
                   </button>
                 )}
-                {!showHome && activeStudySet && (
+                {!showHome && !linkState && activeStudySet && (
                   <button
                     type="button"
                     onClick={() => setExtraToolOpen("sources")}
@@ -1758,7 +1832,7 @@ export function AIStudyWorkspace({
               aria-label="Study workspace modes"
               className={cn(
                 "grid grid-cols-4 sm:inline-flex w-full sm:w-auto items-center rounded-xl border border-border bg-muted/50 p-0.5 xl:order-2 xl:shrink-0",
-                showHome && "hidden sm:hidden",
+                (showHome || linkState) && "hidden sm:hidden",
               )}
             >
               {(
@@ -1889,6 +1963,8 @@ export function AIStudyWorkspace({
               </AIStudyHome>
             )}
 
+            {stageMode === "unavailable" && linkState && <StudySetUnavailable state={linkState} />}
+
             {stageMode === "tutor" && (
               <TutorChat
                 activeStudySet={activeStudySet}
@@ -1932,11 +2008,7 @@ export function AIStudyWorkspace({
               <APlusNotesViewer
                 key={activeStudySet.id}
                 studySet={activeStudySet}
-                onUpgrade={() => {
-                  setAplusUpgradeSetId(activeStudySet.id);
-                  setAplusRegen(null);
-                  setIsAplusOpen(true);
-                }}
+                onUpgrade={() => retryWithAi(activeStudySet.id)}
                 onRegenerate={() => {
                   setAplusRegen({ setId: activeStudySet.id, target: "notes" });
                   setAplusUpgradeSetId(null);
@@ -2003,6 +2075,14 @@ export function AIStudyWorkspace({
             )}
 
             {stageMode === "flashcards" && activeStudySet?.aplus && (
+              <OfflineNotice
+                share={offlineShare(activeStudySet.flashcards, activeStudySet.aplus.report.engine)}
+                what="flashcards"
+                onRetry={() => retryWithAi(activeStudySet.id)}
+              />
+            )}
+
+            {stageMode === "flashcards" && activeStudySet?.aplus && (
               <APlusFlashcardsBar
                 studySet={activeStudySet}
                 filter={aplusFilter}
@@ -2049,6 +2129,7 @@ export function AIStudyWorkspace({
                   setAplusUpgradeSetId(null);
                   setIsAplusOpen(true);
                 }}
+                onRetryWithAi={() => retryWithAi(activeStudySet.id)}
                 onPracticeWeakWithAi={(topics) =>
                   void handleSendPrompt(
                     `Generate additional targeted practice questions and clear explanations for my weak topics: ${topics.join(", ")}. Ground every question strictly in the uploaded material.`,
@@ -2086,7 +2167,7 @@ export function AIStudyWorkspace({
         </div>
 
         {/* Sticky Bottom Copilot Prompt Bar */}
-        {!showHome && (
+        {!showHome && !linkState && (
           <CopilotPromptBar
             activeMode={activeSession.activeMode}
             activeStudySet={activeStudySet}
@@ -2270,17 +2351,51 @@ export function AIStudyWorkspace({
             )}
 
             {extraToolOpen === "written" && extraToolStudySet && (
-              <StudySetWrittenTab
-                studySet={extraToolStudySet}
-                onStudySetUpdated={() => setStudySets(getStudySets())}
-              />
+              <>
+                <OfflineNotice
+                  share={offlineShare(
+                    extraToolStudySet.writtenTests,
+                    extraToolStudySet.aplus?.report.engine,
+                  )}
+                  what="questions"
+                  onRetry={
+                    extraToolStudySet.aplus
+                      ? () => {
+                          setExtraToolOpen(null);
+                          retryWithAi(extraToolStudySet.id);
+                        }
+                      : undefined
+                  }
+                />
+                <StudySetWrittenTab
+                  studySet={extraToolStudySet}
+                  onStudySetUpdated={() => setStudySets(getStudySets())}
+                />
+              </>
             )}
 
             {extraToolOpen === "fillblanks" && extraToolStudySet && (
-              <StudySetFillBlanksTab
-                studySet={extraToolStudySet}
-                onStudySetUpdated={() => setStudySets(getStudySets())}
-              />
+              <>
+                <OfflineNotice
+                  share={offlineShare(
+                    extraToolStudySet.fillBlanks,
+                    extraToolStudySet.aplus?.report.engine,
+                  )}
+                  what="questions"
+                  onRetry={
+                    extraToolStudySet.aplus
+                      ? () => {
+                          setExtraToolOpen(null);
+                          retryWithAi(extraToolStudySet.id);
+                        }
+                      : undefined
+                  }
+                />
+                <StudySetFillBlanksTab
+                  studySet={extraToolStudySet}
+                  onStudySetUpdated={() => setStudySets(getStudySets())}
+                />
+              </>
             )}
           </div>
         </DialogContent>

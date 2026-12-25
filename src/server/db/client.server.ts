@@ -316,6 +316,9 @@ export async function getDb(): Promise<Db> {
   return db;
 }
 
+/** True once this process has a database, so optional bookkeeping never opens one by itself. */
+export const isDbOpen = () => Boolean(g.__s2eDb);
+
 export function dbInfo() {
   return g.__s2eDbInfo ?? null;
 }

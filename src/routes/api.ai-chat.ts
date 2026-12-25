@@ -12,15 +12,21 @@ export const Route = createFileRoute("/api/ai-chat")({
         const { assertSameOrigin, ctxFromRequest, requireUser } =
           await import("@/server/auth/ctx.server");
         const { enforceRate } = await import("@/server/security/ratelimit.server");
-        const { buildPolicySystemInstruction, consumeUserQuota, getAiStudyPolicy } =
+        const { buildPolicySystemInstruction, consumeUserQuota, getAiStudyPolicy, refundAiCall } =
           await import("@/server/services/ai-study.server");
         const { ApiError } = await import("@/lib/platform/constants");
+        // Counted before the reply starts, given back when no AI provider could answer.
+        let refund: () => Promise<void>;
         try {
           assertSameOrigin(request);
           const ctx = await ctxFromRequest(request);
           const user = requireUser(ctx);
           enforceRate(`ai-chat:${user.id}`, 30, 60_000, "AI Tutor messages");
-          await consumeUserQuota(user.id, "ai_call");
+          const { day } = await consumeUserQuota(user.id, "ai_call");
+          refund = () =>
+            refundAiCall(user.id, day).catch((err) =>
+              console.error("[ai-chat] couldn't refund a failed message:", err),
+            );
         } catch (err) {
           // Only our own refusals are shown; anything else is a fault on our side, not a sign-in.
           const known = err instanceof ApiError;
@@ -47,6 +53,7 @@ export const Route = createFileRoute("/api/ai-chat")({
             const hasOwnKey = typeof raw.apiKey === "string" && raw.apiKey.trim().length > 0;
             noServerRoutes = !policy.aiEnabled && !hasOwnKey;
             if (noServerRoutes && policy.fallbackMode === "strict_error") {
+              await refund();
               return new Response(
                 JSON.stringify({ error: "AI Tutor is temporarily paused by administrator." }),
                 {
@@ -76,7 +83,10 @@ export const Route = createFileRoute("/api/ai-chat")({
           }
         }
         const { handleChatStreamRequest } = await import("@/lib/ai-chat-stream.server");
-        return handleChatStreamRequest(forwardRequest, { noServerRoutes });
+        const { isRefundable } = await import("@/lib/ai-generate.server");
+        return handleChatStreamRequest(forwardRequest, { noServerRoutes }, async (info) => {
+          if (isRefundable(info.problem, info.ownKey)) await refund();
+        });
       },
     },
   },
