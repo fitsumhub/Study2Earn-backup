@@ -4,8 +4,9 @@
  */
 import { isWorkers } from "../../lib/platform/runtime";
 import { requirePerm, type Ctx } from "../auth/ctx.server";
+import { googleEnabled } from "../auth/google.server";
 import { q1 } from "../db/client.server";
-import { env } from "../env.server";
+import { env, supabaseAuthEnabled } from "../env.server";
 import { s3ConfigFromEnv, storageInfo } from "../storage/adapter.server";
 import { getSetting } from "./settings.server";
 
@@ -34,6 +35,7 @@ export type AdminSystemHealth = {
   };
   services: {
     googleOAuth: boolean;
+    googleViaSupabase: boolean;
     geminiAi: boolean;
     emailResend: boolean;
     appSecret: boolean;
@@ -123,7 +125,8 @@ export async function getAdminSystemHealth(ctx: Ctx): Promise<AdminSystemHealth>
       driver: sInfo.driver,
     },
     services: {
-      googleOAuth: Boolean(env("GOOGLE_CLIENT_ID") && env("GOOGLE_CLIENT_SECRET")),
+      googleOAuth: googleEnabled(),
+      googleViaSupabase: supabaseAuthEnabled(),
       geminiAi: Boolean(env("GEMINI_API_KEY")),
       emailResend: Boolean(env("RESEND_API_KEY")),
       appSecret: Boolean(env("APP_SECRET")),

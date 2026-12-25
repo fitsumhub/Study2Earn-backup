@@ -16,7 +16,7 @@ import {
   Trash2,
   Zap,
 } from "lucide-react";
-import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -110,7 +110,14 @@ function ResultLine({ result }: { result: TestResult }) {
   );
 }
 
-export function AiProvidersPanel({ onView }: { onView?: (view: AiProvidersView) => void }) {
+export function AiProvidersPanel({
+  onView,
+  compact = false,
+}: {
+  onView?: (view: AiProvidersView) => void;
+  /** Folds the setup notes, usage and job logs away until asked for. */
+  compact?: boolean;
+}) {
   const [view, setView] = useState<AiProvidersView | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -290,7 +297,7 @@ export function AiProvidersPanel({ onView }: { onView?: (view: AiProvidersView) 
         </Button>
       </div>
 
-      {!writable && (
+      {!writable && !compact && (
         <p className="flex items-start gap-2 rounded-2xl border border-sky-500/30 bg-sky-500/10 px-4 py-3 text-xs text-foreground">
           <ShieldCheck className="mt-0.5 size-4 shrink-0 text-sky-600" />
           <span>
@@ -303,6 +310,20 @@ export function AiProvidersPanel({ onView }: { onView?: (view: AiProvidersView) 
             <code className="font-mono">gemini,groq,openrouter</code>) to choose the order.
           </span>
         </p>
+      )}
+
+      {!writable && compact && (
+        <details className="rounded-2xl border border-border px-4 py-3 text-xs">
+          <summary className="cursor-pointer font-semibold">How to add or change an AI key</summary>
+          <p className="mt-2 text-muted-foreground">
+            Keys cannot be typed into the live site. Add them as server environment variables (
+            <code className="font-mono">
+              {AI_PROVIDER_IDS.map((id) => AI_PROVIDERS_META[id].envVar).join(", ")}
+            </code>
+            ), then redeploy. Set <code className="font-mono">AI_PROVIDER_ORDER</code> (for example{" "}
+            <code className="font-mono">gemini,groq,openrouter</code>) to choose the order.
+          </p>
+        </details>
       )}
 
       {writable && <BrowserKeys view={view} onSaved={apply} />}
@@ -549,9 +570,21 @@ export function AiProvidersPanel({ onView }: { onView?: (view: AiProvidersView) 
         </CardContent>
       </Card>
 
-      <Usage view={view} quotasToday={quotasToday} />
-      <FailedJobs platformJobs={platformJobs} onDismissed={() => void refresh()} />
+      <Activity compact={compact}>
+        <Usage view={view} quotasToday={quotasToday} />
+        <FailedJobs platformJobs={platformJobs} onDismissed={() => void refresh()} />
+      </Activity>
     </div>
+  );
+}
+
+function Activity({ compact, children }: { compact: boolean; children: ReactNode }) {
+  if (!compact) return <>{children}</>;
+  return (
+    <details className="rounded-2xl border border-border px-4 py-3">
+      <summary className="cursor-pointer text-sm font-semibold">Usage, errors and jobs</summary>
+      <div className="mt-3 space-y-4">{children}</div>
+    </details>
   );
 }
 
