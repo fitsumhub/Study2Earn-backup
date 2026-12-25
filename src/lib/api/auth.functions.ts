@@ -138,6 +138,13 @@ export const forgotPasswordFn = createServerFn({ method: "POST" })
     });
   });
 
+export const verifyResetTokenFn = createServerFn({ method: "GET" })
+  .validator(input<{ token: string }>())
+  .handler(async ({ data }) => {
+    const { apiRun, users } = await mods();
+    return apiRun(async () => users.verifyResetToken(data.token));
+  });
+
 export const resetPasswordFn = createServerFn({ method: "POST" })
   .validator(input<{ token?: string; password: string }>())
   .handler(async ({ data }) => {

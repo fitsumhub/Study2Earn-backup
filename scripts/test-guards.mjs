@@ -124,6 +124,7 @@ const EXPECT = {
     updateProfileFn: "user",
     changePasswordFn: "user",
     forgotPasswordFn: "public",
+    verifyResetTokenFn: "public",
     resetPasswordFn: "public",
     adminListUsersFn: "staff",
     adminUpdateUserFn: "staff",

@@ -160,6 +160,7 @@ export function AuthShell({
   const [forgotView, setForgotView] = useState(false);
   const [forgotEmail, setForgotEmail] = useState("");
   const [forgotBusy, setForgotBusy] = useState(false);
+  const [forgotCooldown, setForgotCooldown] = useState(0);
   const [forgotError, setForgotError] = useState<string | null>(null);
   const [forgotSentInfo, setForgotSentInfo] = useState<{
     message: string;
@@ -214,9 +215,15 @@ export function AuthShell({
     }, 240);
   };
 
+  useEffect(() => {
+    if (forgotCooldown <= 0) return;
+    const t = window.setTimeout(() => setForgotCooldown((s) => Math.max(0, s - 1)), 1000);
+    return () => window.clearTimeout(t);
+  }, [forgotCooldown]);
+
   const trimmedEmailVal = email.trim();
   const emailError =
-    emailTouched || submitAttempted
+    submitAttempted
       ? trimmedEmailVal.length === 0
         ? c.emailEmptyError
         : !EMAIL_REGEX.test(trimmedEmailVal)
@@ -289,7 +296,7 @@ export function AuthShell({
 
   const handleForgotSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (forgotBusy) return;
+    if (forgotBusy || forgotCooldown > 0) return;
     setForgotError(null);
     setForgotSentInfo(null);
 
@@ -302,17 +309,14 @@ export function AuthShell({
     setForgotBusy(true);
     try {
       const res = await unwrap(forgotPasswordFn({ data: { email: clean } }));
+      setForgotCooldown(60);
       setForgotSentInfo({
         message: res.devLink
           ? "Recovery link generated for development testing."
-          : "If an account matches that email, a one-hour reset link has been sent to your inbox.",
+          : "If an account matches that email, a reset link has been sent.",
         devLink: res.devLink,
       });
-      toast.success("Password reset requested", {
-        description: res.devLink
-          ? "Development reset link is ready below."
-          : "Check your email inbox for reset instructions.",
-      });
+      toast.success("If an account matches that email, a reset link has been sent.");
     } catch (err) {
       setForgotError(errorMessage(err));
     } finally {
@@ -669,7 +673,7 @@ export function AuthShell({
 
                     <button
                       type="submit"
-                      disabled={forgotBusy}
+                      disabled={forgotBusy || forgotCooldown > 0}
                       className="s2e-nav-cta relative flex w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 py-3 text-sm font-bold text-white shadow-lg shadow-sky-500/25 transition-all hover:-translate-y-0.5 hover:brightness-110 active:scale-[0.99] disabled:opacity-70 cursor-pointer"
                     >
                       <span
@@ -682,6 +686,8 @@ export function AuthShell({
                             <Loader2 className="size-4 animate-spin" />
                             <span>Sending recovery link…</span>
                           </>
+                        ) : forgotCooldown > 0 ? (
+                          <span>Resend in {forgotCooldown}s</span>
                         ) : (
                           <>
                             <span>Send reset link</span>

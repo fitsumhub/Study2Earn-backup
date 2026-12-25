@@ -1,8 +1,9 @@
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { CheckCircle2, Eye, EyeOff, KeyRound, Loader2 } from "lucide-react";
 import { useState } from "react";
 
-import { resetPasswordFn } from "@/lib/api/auth.functions";
+import { resetPasswordFn, verifyResetTokenFn } from "@/lib/api/auth.functions";
 import { errorMessage, unwrap } from "@/lib/api/client";
 import { LIMITS } from "@/lib/platform/constants";
 import { buildSeoHead } from "@/lib/seo-metadata";
@@ -30,7 +31,16 @@ export const Route = createFileRoute("/reset-password")({
 
 function ResetPasswordPage() {
   const { token, recovery } = Route.useSearch();
-  const canReset = Boolean(token || recovery);
+  const tokenCheck = useQuery({
+    queryKey: ["reset-token-check", token],
+    queryFn: () => unwrap(verifyResetTokenFn({ data: { token: token! } })),
+    enabled: Boolean(token && !recovery),
+    staleTime: 0,
+    retry: false,
+  });
+  const canReset = Boolean(recovery || (token && tokenCheck.data?.valid));
+  const checkingToken = Boolean(token && !recovery && tokenCheck.isPending);
+  const invalidToken = Boolean(token && !recovery && (tokenCheck.isError || (tokenCheck.isSuccess && !tokenCheck.data.valid)));
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [showPwd, setShowPwd] = useState(false);
@@ -74,17 +84,26 @@ function ResetPasswordPage() {
                 </Link>
               </Button>
             </div>
-          ) : !canReset ? (
+          ) : checkingToken ? (
+            <div className="py-8 text-center">
+              <Loader2 className="mx-auto size-8 animate-spin text-sky-600" />
+              <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">
+                Checking your reset link…
+              </p>
+            </div>
+          ) : !canReset || invalidToken ? (
             <div className="text-center">
               <KeyRound className="mx-auto size-10 text-slate-400" />
-              <h1 className="mt-3 font-serif text-2xl font-bold">This link is incomplete</h1>
+              <h1 className="mt-3 font-serif text-2xl font-bold">
+                This link is invalid or has expired
+              </h1>
               <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-                Open the link from the email exactly as it was sent, or ask for a new one from the
-                sign-in window (“Forgot password?”).
+                Open the link from the email exactly as it was sent, or request a new one from the
+                sign-in page (“Forgot password?”).
               </p>
               <Button className="mt-6" asChild>
                 <Link to="/login" search={{ redirect: undefined, ref: undefined }}>
-                  Open sign-in
+                  Request a new link
                 </Link>
               </Button>
             </div>

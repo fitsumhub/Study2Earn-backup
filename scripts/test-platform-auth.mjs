@@ -499,12 +499,42 @@ await check(
 await check("password reset: expired links are rejected", async () => {
   const known = await users.requestPasswordReset(ctx(), "forgot@example.com");
   const token = new URL(known.devLink).searchParams.get("token");
+  eq((await users.verifyResetToken(token)).valid, true, "valid token before expiry");
+  eq((await users.verifyResetToken("totally-wrong-token-value")).valid, false, "invalid token");
   await run("update password_resets set expires_at = now() - interval '1 minute'");
+  eq((await users.verifyResetToken(token)).valid, false, "expired token");
   await rejects(
     () => users.resetPassword(ctx(), { token, password: "yet-another-pass-1" }),
     "invalid_token",
     400,
   );
+});
+
+await check("password reset: Google-only account can set a password and keep google_sub", async () => {
+  const email = "googleonly.reset@example.com";
+  await run(
+    `insert into users (email, name, role, google_sub, email_verified)
+     values ($1, 'Google Only', 'student', 'google-sub-reset-1', true)`,
+    [email],
+  );
+  const res = await users.requestPasswordReset(ctx(), `  ${email.toUpperCase()}  `);
+  const token = new URL(res.devLink).searchParams.get("token");
+  eq((await users.verifyResetToken(token)).valid, true, "verifyResetToken does not consume");
+  await users.resetPassword(ctx(), { token, password: "new-google-pass-1" });
+  eq((await users.verifyResetToken(token)).valid, false, "reused token is invalid");
+  const row = await q1(`select google_sub from users where lower(email) = $1`, [email]);
+  eq(row.google_sub, "google-sub-reset-1", "google_sub preserved");
+  const loggedIn = await users.login(ctx(), { email, password: "new-google-pass-1" });
+  eq(loggedIn.user.email, email);
+});
+
+await check("password reset: per-email rate limit blocks rapid repeats across IPs", async () => {
+  const email = "ratelimit.reset@example.com";
+  await users.register(ctx(), { name: "Rate User", email, password: "password-123" });
+  for (let i = 0; i < 3; i++) {
+    await users.requestPasswordReset(ctx(), email);
+  }
+  await rejects(() => users.requestPasswordReset(ctx(), email), "rate_limited", 429);
 });
 
 await check("admin: list/filter/paginate users with content counts", async () => {

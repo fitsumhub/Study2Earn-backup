@@ -24,7 +24,7 @@ import {
 } from "../auth/session.server";
 import { createSupabaseAdminClient } from "../auth/supabase.server";
 import { getDb, q, q1, run } from "../db/client.server";
-import { hashValue, isProd, siteUrl } from "../env.server";
+import { env, hashValue, isProd, siteUrl } from "../env.server";
 import { plainText } from "../html/sanitize.server";
 import { enforceRate } from "../security/ratelimit.server";
 import { audit } from "./audit.server";
@@ -468,26 +468,40 @@ export async function requestPasswordReset(
   enforceRate(`reset:${ctx.ipHash}`, 5, 3_600_000, "reset requests");
   const email = normalizeEmail(emailRaw);
   if (!EMAIL_RE.test(email)) return {};
-  if (ctx.supabase) {
-    await ctx.supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${isProd() ? siteUrl() : ctx.origin}/auth/callback?next=/reset-password`,
-    });
-    return {};
-  }
-  const user = await q1<{ id: string; name: string }>(
-    `select id, name from users where lower(email) = $1 and status = 'active'`,
+  enforceRate(`reset-email:${hashValue(email)}`, 3, 3_600_000, "reset requests for this email");
+
+  const user = await q1<{ id: string; name: string; supabase_uid: string | null }>(
+    `select id, name, supabase_uid from users where lower(email) = $1 and status = 'active'`,
     [email],
   );
   if (!user) return {};
+
+  const baseUrl = isProd() ? siteUrl() : ctx.origin;
+
+  // Use Supabase recovery email only when Supabase Auth is active, no Resend key is configured,
+  // and the user already has a Supabase Auth record; otherwise issue a 1-hour single-use token
+  // (which also lets Google-only accounts set a password while keeping Google sign-in working).
+  if (ctx.supabase && !env("RESEND_API_KEY") && user.supabase_uid) {
+    const { error } = await ctx.supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: `${baseUrl}/auth/callback?next=/reset-password`,
+    });
+    if (error) {
+      console.error(
+        "[auth/reset] supabase resetPasswordForEmail failed:",
+        error.code ?? "unknown",
+        error.message,
+      );
+    }
+    return {};
+  }
+
   const token = randomBytes(32).toString("base64url");
   await run(`delete from password_resets where user_id = $1`, [user.id]);
   await run(
     `insert into password_resets (token_hash, user_id, expires_at) values ($1, $2, now() + interval '1 hour')`,
     [sha256(token), user.id],
   );
-  // ctx.origin comes from request headers, which a caller can forge to point the emailed link
-  // at their own site, so production uses the configured address.
-  const link = `${isProd() ? siteUrl() : ctx.origin}/reset-password?token=${token}`;
+  const link = `${baseUrl}/reset-password?token=${token}`;
   const mail = await sendMail({
     to: email,
     subject: "Reset your Study2Earn password",
@@ -495,6 +509,17 @@ export async function requestPasswordReset(
   });
   // In development with no mail provider, hand the link back so the flow can be exercised.
   return !mail.delivered && process.env.NODE_ENV !== "production" ? { devLink: link } : {};
+}
+
+/** Read-only check on /reset-password load; never consumes the token. */
+export async function verifyResetToken(token: string): Promise<{ valid: boolean }> {
+  const clean = String(token ?? "").trim();
+  if (clean.length < 10 || clean.length > 200) return { valid: false };
+  const row = await q1<{ user_id: string }>(
+    `select user_id from password_resets where token_hash = $1 and used_at is null and expires_at > now()`,
+    [sha256(clean)],
+  );
+  return { valid: Boolean(row) };
 }
 
 export async function resetPassword(
@@ -506,6 +531,10 @@ export async function resetPassword(
   if (ctx.supabase && !input.token && ctx.user) {
     const { error } = await ctx.supabase.auth.updateUser({ password: input.password });
     if (error) throw new ApiError(400, "invalid_token", error.message);
+    await run(`update users set password_hash = $2, updated_at = now() where id = $1`, [
+      ctx.user.id,
+      await hashPassword(input.password),
+    ]);
     await destroyUserSessions(ctx.user.id);
     await ctx.supabase.auth.signOut();
     await ctxAudit(
@@ -521,15 +550,43 @@ export async function resetPassword(
     `select user_id from password_resets where token_hash = $1 and used_at is null and expires_at > now()`,
     [sha256(String(input.token ?? ""))],
   );
-  if (!row) throw new ApiError(400, "invalid_token", "This reset link is invalid or has expired.");
+  if (!row) throw new ApiError(400, "invalid_token", "This link is invalid or has expired.");
+  const pwHash = await hashPassword(input.password);
   await run(`update users set password_hash = $2, updated_at = now() where id = $1`, [
     row.user_id,
-    await hashPassword(input.password),
+    pwHash,
   ]);
   await run(`update password_resets set used_at = now() where token_hash = $1`, [
     sha256(input.token!),
   ]);
   await destroyUserSessions(row.user_id);
+
+  // Sync new password to Supabase Auth if configured so Google-only / Supabase users can also
+  // sign in with email+password while keeping Google sign-in intact.
+  const supaRow = await q1<{ supabase_uid: string | null; email: string; name: string }>(
+    `select supabase_uid, email, name from users where id = $1`,
+    [row.user_id],
+  );
+  const admin = createSupabaseAdminClient();
+  if (admin && supaRow) {
+    if (supaRow.supabase_uid) {
+      await admin.auth.admin.updateUserById(supaRow.supabase_uid, { password: input.password });
+    } else {
+      const created = await admin.auth.admin.createUser({
+        email: supaRow.email,
+        password: input.password,
+        email_confirm: true,
+        user_metadata: { name: supaRow.name },
+      });
+      if (created.data.user) {
+        await run(
+          `update users set supabase_uid = $2, email_verified = true, updated_at = now() where id = $1 and supabase_uid is null`,
+          [row.user_id, created.data.user.id],
+        );
+      }
+    }
+  }
+
   await ctxAudit(
     ctx.ipHash,
     null,
