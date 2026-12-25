@@ -1,10 +1,18 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useHydrated, useRouter } from "@tanstack/react-router";
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 
 import { getSessionFn, loginFn, logoutFn, registerFn } from "@/lib/api/auth.functions";
 import { unwrap } from "@/lib/api/client";
-import { isStaffRole, roleCan, type Permission, type SessionUser } from "@/lib/platform/constants";
+import {
+  isStaffRole,
+  permissionsVersion,
+  roleCan,
+  setPermissionOverrides,
+  watchPermissions,
+  type Permission,
+  type SessionUser,
+} from "@/lib/platform/constants";
 import { SERVER_SESSION_EVENT, endMirroredSession } from "@/lib/platform/legacy-bridge";
 
 /**
@@ -16,7 +24,11 @@ export const SESSION_KEY = ["platform", "session"] as const;
 
 export const sessionQueryOptions = {
   queryKey: SESSION_KEY,
-  queryFn: async () => (await unwrap(getSessionFn())).user,
+  queryFn: async () => {
+    const session = await unwrap(getSessionFn());
+    setPermissionOverrides(session.permissions);
+    return session.user;
+  },
   staleTime: 5 * 60_000,
   refetchOnWindowFocus: true,
   retry: false,
@@ -85,7 +97,13 @@ export function usePlatformSession() {
     await afterChange(null);
   }, [afterChange]);
 
-  const can = useCallback((perm: Permission) => roleCan(user?.role, perm), [user?.role]);
+  // Redraw when the Permissions Matrix changes, even though the user didn't.
+  const matrix = useSyncExternalStore(watchPermissions, permissionsVersion, () => 0);
+  const can = useCallback(
+    (perm: Permission) => roleCan(user?.role, perm),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [user?.role, matrix],
+  );
 
   return {
     user,

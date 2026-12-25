@@ -39,7 +39,7 @@ export const getCmsBadgesFn = createServerFn({ method: "POST" }).handler(async (
   const dash = await import("../../server/services/dashboard.server");
   return apiRun(async (ctx) => {
     const user = ctxMod.requireUser(ctx);
-    if (!dash.canUseStudio(user)) return { access: false as const };
+    if (!(await dash.canUseStudio(user))) return { access: false as const };
     return { access: true as const, ...(await dash.getCmsBadges(user)) };
   });
 });

@@ -91,11 +91,16 @@ export function AuthDialogHost() {
     try {
       if (mode === "forgot") {
         const res = await unwrap(forgotPasswordFn({ data: { email } }));
-        setInfo(
-          res.devLink
-            ? `Development mode — no email is sent. Open this link to reset: ${res.devLink}`
-            : "If that email has an account, a reset link is on its way. Check your inbox.",
-        );
+        if (res.unavailable)
+          setError(
+            "Password reset by email isn't set up on this site yet. Please contact support.",
+          );
+        else
+          setInfo(
+            res.devLink
+              ? `Development mode — no email is sent. Open this link to reset: ${res.devLink}`
+              : "If that email has an account, a reset link is on its way. Check your inbox.",
+          );
       } else if (mode === "signin") {
         settle(await session.signIn(email, password));
       } else {

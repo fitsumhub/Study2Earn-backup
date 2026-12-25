@@ -222,6 +222,74 @@ await check("a suspended account cannot get in with Google", async () => {
   eq(token, undefined, "no session");
 });
 
+await check("a Google-only account can set its first password without current, then change requires it", async () => {
+  const { token } = await signIn({
+    sub: "google-sub-pw",
+    email: "pwtest@example.com",
+    picture: "https://lh3.googleusercontent.com/a/photo-123=s96-c",
+  });
+  const googleUser = await resolveSession(token);
+  eq(googleUser?.hasGoogle, true, "hasGoogle true");
+  eq(googleUser?.hasPassword, false, "hasPassword false");
+  eq(
+    googleUser?.avatarUrl,
+    "https://lh3.googleusercontent.com/a/photo-123=s96-c",
+    "Google avatar saved",
+  );
+  const { unlinkGoogle } = await import("@/server/services/google-accounts.server");
+  const ctx = await ctxFromRequest(get("/", { cookie: `s2e_session=${token}` }));
+  let blockedUnlink = false;
+  try {
+    await unlinkGoogle(ctx, googleUser);
+  } catch (e) {
+    blockedUnlink = e?.code === "password_required";
+  }
+  eq(blockedUnlink, true, "cannot disconnect Google without a password");
+  await users.changePassword(ctx, googleUser, { next: "new-password-123" });
+  const afterSet = await resolveSession(token);
+  eq(afterSet?.hasPassword, true, "hasPassword true after set");
+  let threwMissing = false;
+  try {
+    await users.changePassword(ctx, afterSet, { next: "another-password-456" });
+  } catch (e) {
+    threwMissing = e?.code === "wrong_password";
+  }
+  eq(threwMissing, true, "missing current rejected once password exists");
+  await users.changePassword(ctx, afterSet, {
+    current: "new-password-123",
+    next: "another-password-456",
+  });
+  await unlinkGoogle(ctx, afterSet);
+  const afterUnlink = await resolveSession(token);
+  eq(afterUnlink?.hasGoogle, false, "Google disconnected once password exists");
+  const loginRes = await users.login(await ctxFromRequest(get("/")), {
+    email: "pwtest@example.com",
+    password: "another-password-456",
+  });
+  eq(loginRes.user.id, googleUser.id, "login with new password works");
+});
+
+await check("untrusted Google avatar URLs are ignored and existing custom avatars are preserved", async () => {
+  const { safeGoogleAvatarUrl } = await import("@/server/auth/google.server");
+  eq(safeGoogleAvatarUrl("https://lh3.googleusercontent.com/a/ok"), "https://lh3.googleusercontent.com/a/ok", "google host allowed");
+  eq(safeGoogleAvatarUrl("http://lh3.googleusercontent.com/a/http"), null, "http rejected");
+  eq(safeGoogleAvatarUrl("https://evil.example/a/bad.png"), null, "non-google host rejected");
+  const { token } = await signIn({
+    sub: "google-sub-avatar",
+    email: "avatar@example.com",
+    picture: "https://evil.example/track.png",
+  });
+  const user = await resolveSession(token);
+  eq(user?.avatarUrl, null, "untrusted avatar not saved");
+  await run("update users set avatar_url = '/api/files/custom-1' where id = $1", [user.id]);
+  await signIn({
+    sub: "google-sub-avatar",
+    email: "avatar@example.com",
+    picture: "https://lh3.googleusercontent.com/a/new-pic",
+  });
+  eq((await resolveSession(token))?.avatarUrl, "/api/files/custom-1", "custom avatar preserved");
+});
+
 await check("closed registration still lets existing people in", async () => {
   const { setSetting } = await import("@/server/services/settings.server");
   await setSetting("features", { registrationOpen: false }, null);

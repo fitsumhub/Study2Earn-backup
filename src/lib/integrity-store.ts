@@ -11,8 +11,9 @@
  * logged here. The other rules are platform policies surfaced for configuration
  * (their enforcement points live in the exam / withdrawal / decay flows).
  *
- * NOTE: client-side demo store — values live in the browser and are editable —
- * treat counts as illustrative, not authoritative.
+ * The rules and events kept here live in the browser and can be edited there, so enforcement
+ * that matters is on the server. The admin log also lists the exam passes the server refused XP
+ * for (see admin-stats.server.ts); those come from the database.
  */
 
 export type IntegrityRuleId =
@@ -304,6 +305,63 @@ export function readIntegrityEvents(): IntegrityEvent[] {
   }
 }
 
+/* ── Server records ────────────────────────────────────────────── */
+
+/** A rushed or tab-switched exam pass, as the server recorded it (admin-stats.server.ts). */
+export type ServerExamRecord = {
+  id: string;
+  student: string;
+  exam: string;
+  score: number;
+  reason: "too_fast" | "tab_switches";
+  at: string;
+  xpWithheld: number;
+};
+
+const REVIEWS_KEY = "study2earn-integrity-reviews";
+
+/** The admin's review marks on server records; the records themselves are never changed here. */
+export function readServerReviews(): Record<string, IntegrityStatus> {
+  if (typeof window === "undefined") return {};
+  try {
+    const parsed = JSON.parse(localStorage.getItem(REVIEWS_KEY) ?? "{}");
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function markServerEvents(ids: string[], status: IntegrityStatus) {
+  if (typeof window === "undefined" || !ids.length) return;
+  const next = readServerReviews();
+  for (const id of ids) next[id] = status;
+  localStorage.setItem(REVIEWS_KEY, JSON.stringify(next));
+  broadcast();
+}
+
+export function serverExamEvent(
+  record: ServerExamRecord,
+  status: IntegrityStatus = "auto",
+): IntegrityEvent {
+  const rushed = record.reason === "too_fast";
+  const what = rushed ? "Finished under the minimum time" : "Switched away from the exam";
+  return {
+    id: `srv-${record.id}`,
+    rule: rushed ? "examRush" : "tabSwitchProctor",
+    student: record.student,
+    detail: `${what}: ${record.exam} (${record.score}%), XP withheld`,
+    penalty: record.xpWithheld,
+    severity: rushed ? "high" : "medium",
+    at: new Date(record.at).toLocaleString("en-US", {
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    }),
+    status,
+  };
+}
+
 function writeIntegrityEvents(events: IntegrityEvent[]) {
   if (typeof window === "undefined") return;
   localStorage.setItem(EVENTS_KEY, JSON.stringify(events));
@@ -352,9 +410,8 @@ export function clearIntegrityEvents() {
   writeIntegrityEvents([]);
 }
 
-export function downloadIntegrityAuditCsv() {
+export function downloadIntegrityAuditCsv(events: IntegrityEvent[] = readIntegrityEvents()) {
   if (typeof window === "undefined") return;
-  const events = readIntegrityEvents();
   const rows = [
     [
       "Event ID",

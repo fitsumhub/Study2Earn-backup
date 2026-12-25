@@ -57,13 +57,13 @@ export const profileSchema = z.object({
 });
 
 export const changePasswordSchema = z.object({
-  current: z.string().min(1, "Enter your current password.").max(200),
+  current: z.string().max(200).optional(),
   next: passwordField,
 });
 
 export const forgotPasswordSchema = z.object({ email: emailField });
 export const resetPasswordSchema = z.object({
-  token: z.string().min(10).max(200).optional(),
+  token: z.string().min(10).max(200),
   password: passwordField,
 });
 
@@ -100,6 +100,8 @@ export const startUploadSchema = z.object({
 export const finalizeUploadSchema = z.object({
   token: z.string().min(20).max(2000),
   alt: z.string().trim().max(200).nullish(),
+  /** A PDF's page count, read by the browser (used where the server can't open PDFs). */
+  pages: z.number().int().min(1).max(10_000).nullish(),
 });
 
 // ── shared field kinds ──────────────────────────────────────────────────────

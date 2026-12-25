@@ -96,7 +96,9 @@ export function StudySetOverviewTab({
       }
     } catch (err) {
       console.error("Overview generation error:", err);
-      toast.error("Failed to generate overview. Please check your Gemini API key.");
+      toast.error(
+        err instanceof Error && err.message ? err.message : "Failed to generate overview.",
+      );
     } finally {
       setIsGenerating(false);
     }

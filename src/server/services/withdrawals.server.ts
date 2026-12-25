@@ -11,6 +11,22 @@ import { enforceRate } from "../security/ratelimit.server";
 import { audit } from "./audit.server";
 import { assertCanSpend, credit, lockUser } from "./ledger.server";
 import { payoutRules } from "./money-settings.server";
+import { getSetting } from "./settings.server";
+
+async function assertPaymentConsoleEnabled(ctx: Ctx) {
+  const actor = requirePerm(ctx, "payments.manage");
+  if (actor.role === "payment_manager") {
+    const policy = await getSetting("rbac.policy");
+    if (policy.consoleAccess?.payment_manager === false) {
+      throw new ApiError(
+        403,
+        "role_console_disabled",
+        "Payment Manager console access is currently paused by a Superadmin.",
+      );
+    }
+  }
+  return actor;
+}
 
 export type WithdrawalStatus = "pending" | "approved" | "paid" | "rejected";
 
@@ -190,7 +206,7 @@ export async function myWithdrawals(ctx: Ctx): Promise<Withdrawal[]> {
 }
 
 export async function adminListWithdrawals(ctx: Ctx): Promise<Withdrawal[]> {
-  requirePerm(ctx, "users.manage");
+  await assertPaymentConsoleEnabled(ctx);
   const rows = await q(`${SELECT} order by w.requested_at desc limit 1000`);
   return rows.map(toWithdrawal);
 }
@@ -211,7 +227,7 @@ export async function adminSetWithdrawalStatus(
     transactionReference?: string | null;
   },
 ): Promise<{ updated: string[]; skipped: string[] }> {
-  const actor = requirePerm(ctx, "users.manage");
+  const actor = await assertPaymentConsoleEnabled(ctx);
   const from = FROM[input.status];
   if (!from) throw bad("bad_status", "Unknown status.");
   const ids = Array.isArray(input.ids) ? input.ids.slice(0, 200).map(String) : [];

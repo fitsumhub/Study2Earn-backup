@@ -39,9 +39,14 @@ import {
 } from "recharts";
 
 import { useAuth } from "@/hooks/use-auth";
+import { useAdminAccess } from "@/hooks/use-admin-access";
+import { sectionMeta } from "@/lib/admin-types";
+import { firstAllowedAdminSection } from "@/lib/platform/admin-access";
+import { ROLE_LABELS } from "@/lib/platform/constants";
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { AdminStatCard } from "@/components/admin-shell";
+import { AdminActionQueue } from "@/components/admin/admin-action-queue";
 import {
   AdminEmptyState,
   AdminKpiCard,
@@ -79,6 +84,21 @@ const ThemeStudio = lazy(() =>
 );
 const AdsSection = lazy(() =>
   import("@/components/admin/sections/ads-section").then((m) => ({ default: m.AdsSection })),
+);
+const InquiriesSection = lazy(() =>
+  import("@/components/admin/sections/inquiries-section").then((m) => ({
+    default: m.InquiriesSection,
+  })),
+);
+const RolesSection = lazy(() =>
+  import("@/components/admin/sections/roles-section").then((m) => ({
+    default: m.RolesSection,
+  })),
+);
+const BroadcastsSection = lazy(() =>
+  import("@/components/admin/sections/broadcasts-section").then((m) => ({
+    default: m.BroadcastsSection,
+  })),
 );
 const CategoriesSection = lazy(() =>
   import("@/components/admin/sections/categories-section").then((m) => ({
@@ -170,9 +190,33 @@ import { computeAnalytics, deltaLabel } from "@/lib/admin-analytics";
 import { cn } from "@/lib/utils";
 
 export function AdminPanel({ admin }: { admin: AdminDashboardState }) {
-  const { section } = admin;
+  const { section, setSection } = admin;
+  const { role, canAccess } = useAdminAccess();
 
   const renderSection = () => {
+    if (!canAccess(section)) {
+      return (
+        <Card className="rounded-2xl max-w-xl">
+          <CardHeader>
+            <CardTitle className="font-serif flex items-center gap-2">
+              <ShieldAlert className="size-5 text-amber-500" />
+              Access Restricted
+            </CardTitle>
+            <CardDescription>
+              Your current role (
+              <strong>{role ? ROLE_LABELS[role].en : "Guest"}</strong>) does not have permission to
+              open this section. Ask an administrator if you need elevated access.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex gap-2">
+            <Button size="sm" onClick={() => setSection(firstAllowedAdminSection(role))}>
+              Back to {sectionMeta[firstAllowedAdminSection(role)].title}
+            </Button>
+          </CardContent>
+        </Card>
+      );
+    }
+
     switch (section) {
       case "students":
         return <StudentsSection admin={admin} full />;
@@ -183,7 +227,9 @@ export function AdminPanel({ admin }: { admin: AdminDashboardState }) {
       case "siteContent":
         return <SiteContentSection />;
       case "exams":
-        return <ExamsSection admin={admin} />;
+        return <ExamsSection admin={admin} mode="mock" />;
+      case "exitExams":
+        return <ExamsSection admin={admin} mode="exit" />;
       case "aiStudy":
         return <AiStudySection admin={admin} />;
       case "rewards":
@@ -198,6 +244,12 @@ export function AdminPanel({ admin }: { admin: AdminDashboardState }) {
         return <CertificatesAdminSection />;
       case "ads":
         return <AdsSection />;
+      case "inquiries":
+        return <InquiriesSection />;
+      case "roles":
+        return <RolesSection />;
+      case "broadcasts":
+        return <BroadcastsSection />;
       case "integrations":
         return <IntegrationsSection admin={admin} />;
       case "withdrawals":
@@ -929,6 +981,9 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
           />
         ))}
       </div>
+
+      {/* Unified Action Queue & Quick Ops Launchpad */}
+      <AdminActionQueue admin={admin} />
 
       {/* Operations Queue / Action Center */}
       {totalPendingOps > 0 ? (

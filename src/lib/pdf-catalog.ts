@@ -20,6 +20,12 @@ export interface PdfAssetEntry {
   bytes: number;
   /** Exact alternate/mirror files in `/public/pdfs/` that hold the same work. */
   alternateFilenames?: string[];
+  /**
+   * A commercial textbook the site has no confirmed right to publish. The file is left off the
+   * deployment (.assetsignore, .vercelignore) and the book shows as "Coming soon" instead of as a
+   * broken link. Remove the flag, and the ignore lines, once the right to publish is confirmed.
+   */
+  withheld?: boolean;
 }
 
 export const PDF_RESOURCE_KIND_META: Record<
@@ -146,6 +152,7 @@ export const PDF_ASSETS: PdfAssetEntry[] = [
     kind: "textbook",
     pages: 750,
     bytes: 6_753_388,
+    withheld: true,
   },
   {
     bookId: "bk-hurley-answers",
@@ -156,6 +163,7 @@ export const PDF_ASSETS: PdfAssetEntry[] = [
     kind: "solutions",
     pages: 68,
     bytes: 601_875,
+    withheld: true,
   },
   {
     bookId: "bk-fitness",
@@ -227,6 +235,7 @@ export const PDF_ASSETS: PdfAssetEntry[] = [
     kind: "solutions",
     pages: 418,
     bytes: 12_622_055,
+    withheld: true,
   },
   {
     bookId: "bk-serway-instructor",
@@ -237,6 +246,7 @@ export const PDF_ASSETS: PdfAssetEntry[] = [
     kind: "solutions",
     pages: 2437,
     bytes: 45_787_506,
+    withheld: true,
   },
 ];
 

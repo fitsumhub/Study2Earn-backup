@@ -6,16 +6,19 @@
  *              bucket URL in production — so large PDFs never pass through a serverless function)
  *   finalize → the server reads what arrived, decides what it REALLY is from its bytes, inspects
  *              it (PDF: pages + text; image: re-encode to WebP and drop metadata) and only then
- *              registers it. Anything unexpected is deleted, never kept.
+ *              registers it. Anything unexpected is deleted, never kept. A Cloudflare Worker reads
+ *              only a PDF's first bytes and has the store copy the file into place.
  */
 import { createHash, randomUUID } from "node:crypto";
 
 import { ApiError, LIMITS, roleCan, type SessionUser } from "../../lib/platform/constants";
 import type { Ctx } from "../auth/ctx.server";
 import { q, q1, run } from "../db/client.server";
-import { enforceRate } from "../security/ratelimit.server";
+import { isWorkers } from "../../lib/platform/runtime";
+import { enforceSharedRate } from "../security/ratelimit.server";
 import { signToken, verifyToken } from "../security/tokens.server";
-import { getStorage } from "../storage/adapter.server";
+import { getStorage, type StorageAdapter } from "../storage/adapter.server";
+import { imageSize } from "../storage/image-size.server";
 import { safeFileName, sniff } from "../storage/sniff.server";
 import { audit } from "./audit.server";
 import { getSetting } from "./settings.server";
@@ -138,9 +141,9 @@ export async function startUpload(
     throw new ApiError(403, "forbidden", "You don't have permission to upload this.");
   const staff = roleCan(user.role, "media.manage");
   if (input.purpose === "exam-photo") {
-    enforceRate(`upload-photo:${user.id}`, staff ? 300 : 120, 3_600_000, "uploads");
+    await enforceSharedRate(`upload-photo:${user.id}`, staff ? 300 : 120, 3_600_000, "uploads");
   } else {
-    enforceRate(`upload:${user.id}`, staff ? 300 : 25, 3_600_000, "uploads");
+    await enforceSharedRate(`upload:${user.id}`, staff ? 300 : 25, 3_600_000, "uploads");
   }
 
   const max = rule.kind === "pdf" ? LIMITS.pdfMaxBytes : LIMITS.imageMaxBytes;
@@ -254,48 +257,44 @@ async function readPdf(bytes: Uint8Array): Promise<{ pages: number; excerpt: str
 
 async function processImage(
   bytes: Uint8Array,
-): Promise<{ data: Uint8Array; width: number; height: number }> {
+): Promise<{ data: Uint8Array; width: number; height: number; reencoded: boolean }> {
+  if (isWorkers()) {
+    // sharp can't run in a Worker. The browser has already resized and re-encoded the picture
+    // (which drops its metadata); here only its size is read, from the header.
+    const size = imageSize(bytes);
+    if (!size || Math.max(size.width, size.height) > 4096) throw new Error("unreadable or too big");
+    return { data: bytes, ...size, reencoded: false };
+  }
   const sharp = (await import("sharp")).default;
   const out = await sharp(Buffer.from(bytes), { failOn: "error", limitInputPixels: 60_000_000 })
     .rotate() // honour EXIF orientation, then drop all metadata (GPS etc.)
     .resize({ width: 2000, height: 2000, fit: "inside", withoutEnlargement: true })
     .webp({ quality: 82 })
     .toBuffer({ resolveWithObject: true });
-  return { data: new Uint8Array(out.data), width: out.info.width, height: out.info.height };
+  const data = new Uint8Array(out.data);
+  return { data, width: out.info.width, height: out.info.height, reencoded: true };
 }
 
-export async function finalizeUpload(
-  ctx: Ctx,
-  user: SessionUser,
-  input: { token: string; alt?: string | null },
-): Promise<FileInfo> {
-  const slot = verifyToken<Slot>("upload", input.token);
-  if (!slot || slot.uid !== user.id)
-    throw new ApiError(403, "bad_token", "This upload link is invalid or has expired.");
-  const rule = PURPOSES[slot.purpose];
-  if (!rule) throw new ApiError(400, "invalid_purpose", "Unknown upload type.");
+/** What arrived in a slot, once checked, and how to put it in its final place. */
+type Received = {
+  size: number;
+  /** sha256 of the stored bytes; for a file a Worker never reads in full, the store's own tag. */
+  fingerprint: string;
+  mime: string;
+  ext: string;
+  width: number | null;
+  height: number | null;
+  pageCount: number | null;
+  excerpt: string | null;
+  store(key: string): Promise<void>;
+};
 
-  // Idempotent: a retried finalize returns the same file.
-  const done = await q1<FileRow>(`select * from files where id = $1`, [slot.id]);
-  if (done) return toInfo(done);
+type Reject = (code: string, message: string) => Promise<never>;
 
-  const storage = getStorage();
-  const max = slot.kind === "pdf" ? LIMITS.pdfMaxBytes : LIMITS.imageMaxBytes;
-  const raw = await storage.getBytes(slot.key, max);
-  if (!raw) {
-    await storage.delete(slot.key).catch(() => {});
-    throw new ApiError(
-      400,
-      "upload_missing",
-      "The file didn't arrive (or was too large). Please try again.",
-    );
-  }
-  const reject = async (code: string, message: string): Promise<never> => {
-    await storage.delete(slot.key).catch(() => {});
-    throw new ApiError(400, code, message);
-  };
+const MISSING = "The file didn't arrive (or was too large). Please try again.";
 
-  const seen = sniff(raw);
+function identify(slot: Slot, head: Uint8Array, reject: Reject) {
+  const seen = sniff(head);
   if (!seen)
     return reject(
       "bad_type",
@@ -307,6 +306,46 @@ export async function finalizeUpload(
       slot.kind === "pdf" ? "That isn't a PDF file." : "That isn't an image file.",
     );
   }
+  return seen;
+}
+
+/** A PDF on Cloudflare: only its first bytes are read, and the store does the copying. */
+async function receiveInPlace(
+  storage: StorageAdapter,
+  slot: Slot,
+  pages: number | null,
+  reject: Reject,
+): Promise<Received> {
+  const found = await storage.peek(slot.key, 1024);
+  if (!found || found.size > LIMITS.pdfMaxBytes) return reject("upload_missing", MISSING);
+  const seen = await identify(slot, found.bytes, reject);
+  const tag = found.etag.replace(/^W\/|"/g, "");
+  return {
+    size: found.size,
+    // Without a tag nothing may be taken for a copy of anything else.
+    fingerprint: tag ? `etag:${tag}:${found.size}` : `upload:${slot.id}`,
+    mime: seen.mime,
+    ext: seen.ext,
+    width: null,
+    height: null,
+    // pdf.js needs far more CPU than a Worker allows. The browser counted the pages (and refused
+    // locked or damaged files) before uploading.
+    pageCount: pages,
+    excerpt: null,
+    store: (key) => storage.copy(slot.key, key, seen.mime, found.etag || undefined),
+  };
+}
+
+/** Read the whole file, so it can be opened (PDF) or measured and re-encoded (picture). */
+async function receiveWhole(
+  storage: StorageAdapter,
+  slot: Slot,
+  reject: Reject,
+): Promise<Received> {
+  const max = slot.kind === "pdf" ? LIMITS.pdfMaxBytes : LIMITS.imageMaxBytes;
+  const raw = await storage.getBytes(slot.key, max);
+  if (!raw) return reject("upload_missing", MISSING);
+  const seen = await identify(slot, raw, reject);
 
   let data: Uint8Array = raw;
   let mime = seen.mime;
@@ -328,29 +367,67 @@ export async function finalizeUpload(
           : "It looks damaged.";
       return reject("bad_pdf", `We couldn't read that PDF. ${why}`);
     }
-    if (pageCount < 1) return reject("bad_pdf", "That PDF has no pages.");
+    if (pageCount! < 1) return reject("bad_pdf", "That PDF has no pages.");
   } else {
     try {
       const img = await processImage(raw);
       data = img.data;
       width = img.width;
       height = img.height;
-      mime = "image/webp";
-      ext = "webp";
+      if (img.reencoded) {
+        mime = "image/webp";
+        ext = "webp";
+      }
     } catch {
       return reject("bad_image", "We couldn't read that image. Try saving it again as JPG or PNG.");
     }
   }
 
-  const sha = createHash("sha256").update(data).digest("hex");
+  return {
+    size: data.byteLength,
+    fingerprint: createHash("sha256").update(data).digest("hex"),
+    mime,
+    ext,
+    width,
+    height,
+    pageCount,
+    excerpt,
+    store: (key) => storage.put(key, data, mime),
+  };
+}
 
-  // Identical content already stored → reuse it instead of storing a second copy. Only reuse a
-  // file this user could already see (their own, or a public one): someone else's private
-  // submission must never be handed to a different uploader.
+export async function finalizeUpload(
+  ctx: Ctx,
+  user: SessionUser,
+  input: { token: string; alt?: string | null; pages?: number | null },
+): Promise<FileInfo> {
+  const slot = verifyToken<Slot>("upload", input.token);
+  if (!slot || slot.uid !== user.id)
+    throw new ApiError(403, "bad_token", "This upload link is invalid or has expired.");
+  const rule = PURPOSES[slot.purpose];
+  if (!rule) throw new ApiError(400, "invalid_purpose", "Unknown upload type.");
+
+  // Idempotent: a retried finalize returns the same file.
+  const done = await q1<FileRow>(`select * from files where id = $1`, [slot.id]);
+  if (done) return toInfo(done);
+
+  const storage = getStorage();
+  const reject: Reject = async (code, message) => {
+    await storage.delete(slot.key).catch(() => {});
+    throw new ApiError(400, code, message);
+  };
+  const file =
+    slot.kind === "pdf" && isWorkers()
+      ? await receiveInPlace(storage, slot, input.pages ?? null, reject)
+      : await receiveWhole(storage, slot, reject);
+
+  // This user already stored identical content → reuse it instead of storing a second copy. Never
+  // someone else's file, even a public one: attaching an upload (a past paper) requires owning it,
+  // so they would be refused their own upload instead of being told the paper already exists.
   const dupe = await q1<FileRow>(
-    `select * from files where sha256 = $1 and kind = $2 and (visibility = 'public' or uploaded_by = $3)
+    `select * from files where sha256 = $1 and kind = $2 and uploaded_by = $3
       order by (visibility = 'public') desc, created_at limit 1`,
-    [sha, slot.kind, user.id],
+    [file.fingerprint, slot.kind, user.id],
   );
   if (dupe) {
     await storage.delete(slot.key).catch(() => {});
@@ -360,12 +437,12 @@ export async function finalizeUpload(
   }
 
   const now = new Date();
-  const finalKey = `${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/${slot.id}.${ext}`;
-  await storage.put(finalKey, data, mime);
+  const finalKey = `${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/${slot.id}.${file.ext}`;
+  await file.store(finalKey);
   await storage.delete(slot.key).catch(() => {});
 
   const displayName =
-    slot.kind === "image" ? slot.name.replace(/\.[^.]+$/, "") + ".webp" : slot.name;
+    slot.kind === "image" ? `${slot.name.replace(/\.[^.]+$/, "")}.${file.ext}` : slot.name;
   const row = await q1<FileRow>(
     `insert into files (id, storage_key, original_name, mime, size_bytes, sha256, kind, visibility, width, height, page_count, text_excerpt, alt, uploaded_by)
      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) returning *`,
@@ -373,15 +450,15 @@ export async function finalizeUpload(
       slot.id,
       finalKey,
       displayName,
-      mime,
-      data.byteLength,
-      sha,
+      file.mime,
+      file.size,
+      file.fingerprint,
       slot.kind,
       rule.visibility,
-      width,
-      height,
-      pageCount,
-      excerpt,
+      file.width,
+      file.height,
+      file.pageCount,
+      file.excerpt,
       input.alt ? String(input.alt).slice(0, 200) : null,
       user.id,
     ],

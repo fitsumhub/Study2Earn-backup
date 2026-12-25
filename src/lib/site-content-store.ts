@@ -80,7 +80,10 @@ export type SiteContent = {
 // Default homepage copy matching the actual user-side homepage (/). /login reads the same FAQ.
 export const DEFAULT_SITE_CONTENT: SiteContent = {
   hero: {
-    eyebrow: `${getEthiopianYear()} E.C. Exit Exam prep`,
+    // A getter: a Worker reads 1970 while its code loads, so the year is worked out on each read.
+    get eyebrow() {
+      return `${getEthiopianYear()} E.C. Exit Exam prep`;
+    },
     eyebrowFlash: "Based on the MoE freshman curriculum",
     headline: "Master Your Exit Exams.",
     headlineAccent: "Earn Real Ethiopian Birr.",

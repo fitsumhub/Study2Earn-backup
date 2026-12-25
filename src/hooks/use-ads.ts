@@ -3,6 +3,8 @@ import { useCallback, useEffect, useState } from "react";
 import {
   activeAdsFor,
   DEFAULT_ADS,
+  DRAFT_AD_TEMPLATES,
+  isDraftTemplate,
   readAds,
   slugifyAd,
   subscribeAds,
@@ -183,7 +185,48 @@ export function useAds() {
     persist(DEFAULT_ADS);
   }, [persist]);
 
-  return { ads, addAd, updateAd, deleteAd, duplicateAd, toggleActive, resetStats, resetToDefaults };
+  /** Adds missing customizable draft templates as paused drafts without touching existing ads. */
+  const loadDraftTemplates = useCallback(
+    (templateId?: string) => {
+      const current = readAds();
+      const existingIds = new Set(current.map((a) => a.id));
+      const pool = templateId
+        ? DRAFT_AD_TEMPLATES.filter((t) => t.id === templateId)
+        : DRAFT_AD_TEMPLATES;
+      const toAdd = pool
+        .filter((t) => !existingIds.has(t.id))
+        .map((t) => ({ ...t, active: false, impressions: 0, clicks: 0, daily: {} }));
+      if (toAdd.length === 0) {
+        return { added: 0, total: current.length };
+      }
+      const next = [...current, ...toAdd];
+      persist(next);
+      return { added: toAdd.length, total: next.length };
+    },
+    [persist],
+  );
+
+  /** Removes paused draft templates (live/customized active campaigns are preserved). */
+  const removeDraftTemplates = useCallback(() => {
+    const current = readAds();
+    const remaining = current.filter((a) => !(isDraftTemplate(a) && !a.active));
+    const removed = current.length - remaining.length;
+    if (removed > 0) persist(remaining);
+    return removed;
+  }, [persist]);
+
+  return {
+    ads,
+    addAd,
+    updateAd,
+    deleteAd,
+    duplicateAd,
+    toggleActive,
+    resetStats,
+    resetToDefaults,
+    loadDraftTemplates,
+    removeDraftTemplates,
+  };
 }
 
 /** Live-synced active ads for a single placement (the slot rotates through them). */

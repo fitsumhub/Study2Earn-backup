@@ -9,6 +9,7 @@
  * In production the local adapter is refused unless S2E_STORAGE=local is set explicitly, because a
  * serverless filesystem is ephemeral and files would silently vanish.
  */
+import { createHash } from "node:crypto";
 import {
   createReadStream,
   createWriteStream,
@@ -36,9 +37,31 @@ export type StoredObject = {
   partial: boolean;
 };
 
+export type Peek = {
+  /** The object's first bytes (all of it when it is no longer than asked for). */
+  bytes: Uint8Array;
+  size: number;
+  /** The store's tag for this version of the object; "" if it gives none. */
+  etag: string;
+};
+
+const changed = () =>
+  new ApiError(
+    409,
+    "upload_changed",
+    "The file changed while it was being checked. Please upload it again.",
+  );
+
 export interface StorageAdapter {
   readonly kind: "local" | "s3";
   put(key: string, data: Uint8Array, mime: string): Promise<void>;
+  /** The first `length` bytes, the size and the tag, in one request. null if missing or empty. */
+  peek(key: string, length: number): Promise<Peek | null>;
+  /**
+   * Copy inside the store, so the bytes never pass through the server (a Cloudflare Worker has
+   * neither the CPU nor the memory for a large one). With `ifEtag`, refused if the source changed.
+   */
+  copy(from: string, to: string, mime: string, ifEtag?: string): Promise<void>;
   /** Whole object in memory (used while validating/processing uploads); null if missing or over `maxBytes`. */
   getBytes(key: string, maxBytes: number): Promise<Uint8Array | null>;
   stream(key: string, range?: ByteRange): Promise<StoredObject | null>;
@@ -129,6 +152,27 @@ class LocalStorage implements StorageAdapter {
   async head(key: string) {
     const p = this.path(key);
     return existsSync(p) ? { size: statSync(p).size } : null;
+  }
+
+  private async tag(p: string) {
+    return createHash("md5")
+      .update(await fsp.readFile(p))
+      .digest("hex");
+  }
+
+  async peek(key: string, length: number): Promise<Peek | null> {
+    const p = this.path(key);
+    if (!existsSync(p) || !statSync(p).size) return null;
+    const data = new Uint8Array(await fsp.readFile(p));
+    return { bytes: data.subarray(0, length), size: data.byteLength, etag: await this.tag(p) };
+  }
+
+  async copy(from: string, to: string, _mime: string, ifEtag?: string) {
+    const source = this.path(from);
+    const target = this.path(to);
+    if (ifEtag && (await this.tag(source)) !== ifEtag) throw changed();
+    mkdirSync(dirname(target), { recursive: true });
+    await fsp.copyFile(source, target);
   }
 
   async stream(key: string, range?: ByteRange): Promise<StoredObject | null> {
@@ -250,6 +294,38 @@ class S3Storage implements StorageAdapter {
     if (res.status === 404) return null;
     if (!res.ok) throw new Error(`S3 HEAD ${res.status}`);
     return { size: Number(res.headers.get("content-length") ?? 0) };
+  }
+
+  async peek(key: string, length: number): Promise<Peek | null> {
+    const res = await this.fetch(this.url(key), { headers: { range: `bytes=0-${length - 1}` } });
+    // 416: there is nothing in it to give.
+    if (res.status === 404 || res.status === 416) {
+      await res.body?.cancel();
+      return null;
+    }
+    if (!res.ok) throw new Error(`S3 GET ${res.status}`);
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    const total = /\/(\d+)$/.exec(res.headers.get("content-range") ?? "");
+    const size = total ? Number(total[1]) : bytes.byteLength;
+    if (!size) return null;
+    return { bytes: bytes.subarray(0, length), size, etag: res.headers.get("etag") ?? "" };
+  }
+
+  async copy(from: string, to: string, mime: string, ifEtag?: string) {
+    assertKey(from);
+    const source = from.split("/").map(encodeURIComponent).join("/");
+    const headers: Record<string, string> = {
+      "x-amz-copy-source": `/${this.cfg.bucket}/${source}`,
+      "x-amz-metadata-directive": "REPLACE",
+      "content-type": mime,
+    };
+    if (ifEtag) headers["x-amz-copy-source-if-match"] = ifEtag;
+    const res = await this.fetch(this.url(to), { method: "PUT", headers });
+    const body = await res.text();
+    if (res.status === 412) throw changed();
+    // S3 can report a failed copy inside a 200 answer.
+    if (!res.ok || body.includes("<Error>"))
+      throw new Error(`S3 COPY ${res.status}: ${body.slice(0, 200)}`);
   }
 
   async stream(key: string, range?: ByteRange): Promise<StoredObject | null> {

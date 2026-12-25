@@ -6,10 +6,13 @@
 import { createHash, randomBytes } from "node:crypto";
 
 import { RULES } from "../../lib/business-rules";
+import { isConsoleRole } from "../../lib/platform/admin-access";
 import {
   ApiError,
   LIMITS,
   ROLES,
+  ROLE_LABELS,
+  roleCan,
   type Lang,
   type Role,
   type SessionUser,
@@ -26,10 +29,10 @@ import { createSupabaseAdminClient } from "../auth/supabase.server";
 import { getDb, q, q1, run } from "../db/client.server";
 import { env, hashValue, isProd, siteUrl } from "../env.server";
 import { plainText } from "../html/sanitize.server";
-import { enforceRate } from "../security/ratelimit.server";
+import { enforceRate, enforceSharedRate } from "../security/ratelimit.server";
 import { audit } from "./audit.server";
 import { credit } from "./ledger.server";
-import { sendMail } from "./mail.server";
+import { buildResetPasswordEmail, mailConfigured, sendMail } from "./mail.server";
 import { creditSignup } from "./referrals.server";
 import { getSetting } from "./settings.server";
 
@@ -346,6 +349,104 @@ export async function login(
   return res;
 }
 
+export async function staffLogin(
+  ctx: Ctx,
+  input: { email: string; password: string },
+): Promise<AuthResult> {
+  const email = normalizeEmail(input.email);
+  if (!email || !input.password) {
+    throw new ApiError(400, "invalid_credentials", "Enter your email and password.");
+  }
+  const STAFF_WINDOW_MIN = 15;
+  await enforceSharedRate(`staff-login:${ctx.ipHash}`, 10, STAFF_WINDOW_MIN * 60_000, "staff sign-in attempts");
+  const emailHash = hashValue(email);
+  const byEmail = await q1<{ n: number }>(
+    `select count(*)::int as n from login_attempts
+      where email_hash = $1 and ok = false and created_at > now() - ($2 || ' minutes')::interval`,
+    [emailHash, String(STAFF_WINDOW_MIN)],
+  );
+  const byIp = await q1<{ n: number }>(
+    `select count(*)::int as n from login_attempts
+      where ip_hash = $1 and ok = false and created_at > now() - ($2 || ' minutes')::interval`,
+    [ctx.ipHash, String(STAFF_WINDOW_MIN)],
+  );
+  if ((byEmail?.n ?? 0) >= 5 || (byIp?.n ?? 0) >= 15) {
+    throw new ApiError(
+      429,
+      "locked",
+      `Too many failed staff sign-in attempts. Try again in ${STAFF_WINDOW_MIN} minutes.`,
+    );
+  }
+
+  const user = await q1<UserRow & { password_hash: string | null }>(
+    `select ${USER_COLS}, password_hash from users where lower(email) = $1`,
+    [email],
+  );
+  const ok = user
+    ? await verifyPassword(input.password, user.password_hash)
+    : await verifyAgainstDummy(input.password);
+  await run(`insert into login_attempts (email_hash, ip_hash, ok) values ($1, $2, $3)`, [
+    emailHash,
+    ctx.ipHash,
+    Boolean(user && ok && isConsoleRole(user.role) && user.status === "active"),
+  ]);
+  if (Math.random() < 0.02)
+    await run(`delete from login_attempts where created_at < now() - interval '2 days'`);
+
+  if (!user || !ok) {
+    await audit(
+      { user: null, ipHash: ctx.ipHash },
+      "auth.staff_login_failed",
+      user ? { type: "user", id: user.id } : null,
+      "Failed staff portal sign-in attempt",
+    );
+    throw new ApiError(401, "invalid_credentials", "Incorrect email or password.");
+  }
+  if (user.status !== "active") {
+    throw new ApiError(403, "suspended", "This account has been suspended. Contact support.");
+  }
+  if (!isConsoleRole(user.role)) {
+    await audit(
+      { user: toSessionUser(user), ipHash: ctx.ipHash },
+      "auth.staff_login_denied",
+      { type: "user", id: user.id },
+      `Non-staff role (${user.role}) blocked at staff login portal`,
+    );
+    throw new ApiError(
+      403,
+      "not_staff",
+      "This account does not have staff or administrator permissions. Request access from your Profile page.",
+    );
+  }
+  if (user.role !== "superadmin") {
+    const policy = await getSetting("rbac.policy");
+    const roleKey = user.role as keyof typeof policy.consoleAccess;
+    if (policy.consoleAccess && policy.consoleAccess[roleKey] === false) {
+      await audit(
+        { user: toSessionUser(user), ipHash: ctx.ipHash },
+        "auth.staff_login_denied",
+        { type: "user", id: user.id },
+        `${user.role} console access is currently paused by Superadmin`,
+      );
+      throw new ApiError(
+        403,
+        "role_console_disabled",
+        `${ROLE_LABELS[user.role].en} console access is currently paused by a Superadmin.`,
+      );
+    }
+  }
+  await run(`delete from login_attempts where email_hash = $1 and ok = false`, [emailHash]);
+  const res = await startSession(ctx, user.id);
+  await ctxAudit(
+    ctx.ipHash,
+    res.user,
+    "auth.staff_login",
+    { type: "user", id: user.id },
+    `Staff portal sign-in (${user.role})`,
+  );
+  return res;
+}
+
 export async function updateProfile(
   ctx: Ctx,
   user: SessionUser,
@@ -398,12 +499,21 @@ export async function updateProfile(
 export async function changePassword(
   ctx: Ctx,
   user: SessionUser,
-  input: { current: string; next: string },
+  input: { current?: string; next: string },
 ): Promise<void> {
   enforceRate(`pwchange:${user.id}`, 8, 3_600_000, "password change attempts");
   validatePassword(input.next);
 
-  if (ctx.supabase) {
+  const row = await q1<{ password_hash: string | null }>(
+    `select password_hash from users where id = $1`,
+    [user.id],
+  );
+  const settingFirst = !row?.password_hash;
+
+  if (ctx.supabase && !settingFirst) {
+    if (!input.current) {
+      throw new ApiError(400, "wrong_password", "Your current password is incorrect.");
+    }
     const check = await ctx.supabase.auth.signInWithPassword({
       email: user.email,
       password: input.current,
@@ -426,12 +536,10 @@ export async function changePassword(
     return;
   }
 
-  const row = await q1<{ password_hash: string | null }>(
-    `select password_hash from users where id = $1`,
-    [user.id],
-  );
-  if (!(await verifyPassword(input.current, row?.password_hash ?? null))) {
-    throw new ApiError(400, "wrong_password", "Your current password is incorrect.");
+  if (!settingFirst) {
+    if (!input.current || !(await verifyPassword(input.current, row.password_hash))) {
+      throw new ApiError(400, "wrong_password", "Your current password is incorrect.");
+    }
   }
   await run(`update users set password_hash = $2, updated_at = now() where id = $1`, [
     user.id,
@@ -464,11 +572,16 @@ const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 export async function requestPasswordReset(
   ctx: Ctx,
   emailRaw: string,
-): Promise<{ devLink?: string }> {
-  enforceRate(`reset:${ctx.ipHash}`, 5, 3_600_000, "reset requests");
+): Promise<{ devLink?: string; unavailable?: boolean }> {
+  await enforceSharedRate(`reset:${ctx.ipHash}`, 5, 3_600_000, "reset requests");
   const email = normalizeEmail(emailRaw);
   if (!EMAIL_RE.test(email)) return {};
-  enforceRate(`reset-email:${hashValue(email)}`, 3, 3_600_000, "reset requests for this email");
+  if (isProd() && !mailConfigured() && !ctx.supabase) return { unavailable: true };
+  try {
+    await enforceSharedRate(`reset-email:${hashValue(email)}`, 3, 3_600_000, "reset requests");
+  } catch {
+    return {};
+  }
 
   const user = await q1<{ id: string; name: string; supabase_uid: string | null }>(
     `select id, name, supabase_uid from users where lower(email) = $1 and status = 'active'`,
@@ -481,7 +594,7 @@ export async function requestPasswordReset(
   // Use Supabase recovery email only when Supabase Auth is active, no Resend key is configured,
   // and the user already has a Supabase Auth record; otherwise issue a 1-hour single-use token
   // (which also lets Google-only accounts set a password while keeping Google sign-in working).
-  if (ctx.supabase && !env("RESEND_API_KEY") && user.supabase_uid) {
+  if (ctx.supabase && !mailConfigured() && user.supabase_uid) {
     const { error } = await ctx.supabase.auth.resetPasswordForEmail(email, {
       redirectTo: `${baseUrl}/auth/callback?next=/reset-password`,
     });
@@ -502,13 +615,16 @@ export async function requestPasswordReset(
     [sha256(token), user.id],
   );
   const link = `${baseUrl}/reset-password?token=${token}`;
-  const mail = await sendMail({
-    to: email,
-    subject: "Reset your Study2Earn password",
-    text: `Hi ${user.name},\n\nUse this link within one hour to choose a new password:\n${link}\n\nIf you didn't ask for this, you can ignore this email — your password stays the same.`,
-  });
-  // In development with no mail provider, hand the link back so the flow can be exercised.
-  return !mail.delivered && process.env.NODE_ENV !== "production" ? { devLink: link } : {};
+  const mailPayload = buildResetPasswordEmail({ name: user.name, link });
+  const mail = await sendMail({ to: email, ...mailPayload });
+  await ctxAudit(
+    ctx.ipHash,
+    null,
+    "auth.password_reset_requested",
+    { type: "user", id: user.id },
+    "Password reset link requested",
+  );
+  return !mail.delivered ? (isProd() ? { unavailable: true } : { devLink: link }) : {};
 }
 
 /** Read-only check on /reset-password load; never consumes the token. */
@@ -659,18 +775,39 @@ export async function adminUpdateUser(
   if (target.id === actor.id && (patch.role || patch.status === "suspended")) {
     throw new ApiError(400, "self_change", "You can't change your own role or suspend yourself.");
   }
+  const actorIsSuper = roleCan(actor.role, "rbac.manage");
+  if (
+    !actorIsSuper &&
+    (target.role === "superadmin" ||
+      target.role === "admin" ||
+      patch.role === "superadmin" ||
+      patch.role === "admin")
+  ) {
+    throw new ApiError(
+      403,
+      "forbidden",
+      "Only a Superadmin can promote, demote, or modify Administrator or Superadmin accounts.",
+    );
+  }
   if (patch.role) {
     if (!(ROLES as readonly string[]).includes(patch.role))
       throw new ApiError(400, "invalid_role", "Unknown role.");
-    // Never allow the last administrator to be demoted.
-    if (target.role === "admin" && patch.role !== "admin") {
+    if (target.role === "superadmin" && patch.role !== "superadmin") {
+      const supers = await q1<{ n: number }>(
+        `select count(*)::int as n from users where role = 'superadmin' and status = 'active'`,
+      );
+      if ((supers?.n ?? 0) <= 1)
+        throw new ApiError(400, "last_superadmin", "At least one active Superadmin is required.");
+    }
+    if (target.role === "admin" && patch.role !== "admin" && patch.role !== "superadmin") {
       const admins = await q1<{ n: number }>(
-        `select count(*)::int as n from users where role = 'admin' and status = 'active'`,
+        `select count(*)::int as n from users where role in ('admin','superadmin') and status = 'active'`,
       );
       if ((admins?.n ?? 0) <= 1)
         throw new ApiError(400, "last_admin", "At least one active administrator is required.");
     }
     await run(`update users set role = $2, updated_at = now() where id = $1`, [userId, patch.role]);
+    if (patch.role !== target.role) await destroyUserSessions(userId);
     await ctxAudit(
       ctx.ipHash,
       actor,
@@ -680,6 +817,13 @@ export async function adminUpdateUser(
     );
   }
   if (patch.status) {
+    if (target.role === "superadmin" && patch.status === "suspended") {
+      const supers = await q1<{ n: number }>(
+        `select count(*)::int as n from users where role = 'superadmin' and status = 'active'`,
+      );
+      if ((supers?.n ?? 0) <= 1)
+        throw new ApiError(400, "last_superadmin", "At least one active Superadmin is required.");
+    }
     await run(`update users set status = $2, updated_at = now() where id = $1`, [
       userId,
       patch.status,

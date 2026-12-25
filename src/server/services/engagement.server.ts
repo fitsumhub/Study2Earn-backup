@@ -19,7 +19,7 @@ import type { CommentDto, Paged, ReportDto } from "../../lib/platform/types";
 import type { Ctx } from "../auth/ctx.server";
 import { q, q1, run, tx, type Row } from "../db/client.server";
 import { plainMultiline, plainText } from "../html/sanitize.server";
-import { enforceRate } from "../security/ratelimit.server";
+import { enforceRate, enforceSharedRate } from "../security/ratelimit.server";
 import { audit } from "./audit.server";
 import { invalidateCache } from "./cache.server";
 import { notifyStaff, notifyUser } from "./notifications.server";
@@ -97,7 +97,7 @@ export async function addComment(
   const policy = await getSetting("comments.policy");
   if (!policy.enabled)
     throw new ApiError(403, "comments_closed", "Comments are turned off right now.");
-  enforceRate(`comment:${user.id}`, 20, 3_600_000, "comments");
+  await enforceSharedRate(`comment:${user.id}`, 20, 3_600_000, "comments");
 
   const body = plainMultiline(input.body, LIMITS.commentMax).trim();
   if (body.length < LIMITS.commentMin)
@@ -449,7 +449,7 @@ export async function createReport(
     details?: string | null;
   },
 ): Promise<{ ok: true }> {
-  enforceRate(`report:${user.id}`, 20, 3_600_000, "reports");
+  await enforceSharedRate(`report:${user.id}`, 20, 3_600_000, "reports");
   const table = REPORT_TABLE[input.entityType];
   if (!table) throw new ApiError(400, "bad_entity", "You can't report that.");
   const target = await q1<{ title?: string; body?: string; slug?: string }>(

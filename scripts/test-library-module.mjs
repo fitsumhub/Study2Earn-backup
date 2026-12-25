@@ -194,11 +194,26 @@ await test("seeded books without a file are not 'available'; real files and the 
   assert.equal(store.isBookAvailable({ id: "x", pdfUrl: "" }), false);
   assert.equal(store.isBookAvailable({ id: "x", pdfUrl: "/pdfs/sample-textbook.pdf" }), false);
 });
+await test("commercial textbooks left off the site show as not available", () => {
+  const by = (id) => libraryBooks.find((b) => b.id === id);
+  const withheld = [
+    "bk-hurley-logic",
+    "bk-hurley-answers",
+    "bk-serway-student",
+    "bk-serway-instructor",
+  ];
+  for (const id of withheld) assert.equal(store.isBookAvailable(by(id)), false, id);
+  // An admin who holds the rights can attach an upload of their own.
+  assert.equal(
+    store.isBookAvailable({ ...by("bk-hurley-logic"), pdfUrl: "local:pdf-own-copy" }),
+    true,
+  );
+});
 await test("catalog split: exactly the books without a file are flagged", () => {
   const none = libraryBooks.filter((b) => !store.isBookAvailable(b));
   const have = libraryBooks.filter((b) => store.isBookAvailable(b));
   assert.equal(none.length + have.length, libraryBooks.length);
-  assert.ok(have.length >= 18, `only ${have.length} readable books`);
+  assert.ok(have.length >= 14, `only ${have.length} readable books`);
 });
 
 console.log("\nStore — 'last read' text");

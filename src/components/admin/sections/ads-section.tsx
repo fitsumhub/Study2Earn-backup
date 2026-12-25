@@ -2,12 +2,15 @@ import {
   AlertTriangle,
   ArrowUpRight,
   CalendarClock,
+  CheckCircle2,
   Clapperboard,
+  Cloud,
   Code2,
   Copy,
   Download,
   ExternalLink,
   Eye,
+  FileText,
   Image as ImageIcon,
   LayoutGrid,
   Link2,
@@ -16,9 +19,12 @@ import {
   MousePointerClick,
   Pencil,
   Plus,
+  RefreshCw,
   Repeat,
   RotateCcw,
+  Save,
   Search,
+  Sparkles,
   Sun,
   Table2,
   Trash2,
@@ -27,7 +33,7 @@ import {
   Loader2,
   Upload,
 } from "lucide-react";
-import { useEffect, useMemo, useState, useRef } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import { toast } from "sonner";
 
@@ -91,11 +97,13 @@ import {
   AD_FORMATS,
   AD_PLACEMENTS,
   AD_STATUS_META,
+  DRAFT_AD_TEMPLATES,
   ROTATE_UNITS,
   adCtr,
   adStatus,
   dailyPerformance,
   formatLabel,
+  isDraftTemplate,
   placementLabel,
   rotateLabel,
   withUtm,
@@ -112,6 +120,10 @@ import {
   saveLocalFileDurable,
 } from "@/lib/media-store";
 import { DropZone } from "@/components/studio/drop-zone";
+import { getSponsorAdStatsFn, resetSponsorAdStatsFn } from "@/lib/api/ads.functions";
+import { errorMessage, unwrap } from "@/lib/api/client";
+import { saveChanges, usePublishState } from "@/lib/publish-client";
+import type { SponsorAdStatsMap } from "@/server/services/ad-analytics.server";
 import { cn, safeHref } from "@/lib/utils";
 
 type EditState =
@@ -236,14 +248,74 @@ function UploadAd({ onReady }: { onReady: (draft: Partial<AdInput>) => void }) {
 }
 
 export function AdsSection() {
-  const { ads, addAd, updateAd, deleteAd, duplicateAd, toggleActive, resetStats, resetToDefaults } =
-    useAds();
+  const {
+    ads,
+    addAd,
+    updateAd,
+    deleteAd,
+    duplicateAd,
+    toggleActive,
+    resetStats,
+    resetToDefaults,
+    loadDraftTemplates,
+    removeDraftTemplates,
+  } = useAds();
   const [editState, setEditState] = useState<EditState>(null);
   const [previewAd, setPreviewAd] = useState<SponsorAd | null>(null);
   const [previewTheme, setPreviewTheme] = useState<"light" | "dark">("light");
   const [pendingDelete, setPendingDelete] = useState<SponsorAd | null>(null);
   const [pendingResetStats, setPendingResetStats] = useState<SponsorAd | "all" | null>(null);
   const [confirmResetDefaults, setConfirmResetDefaults] = useState(false);
+  const [showTemplates, setShowTemplates] = useState(false);
+  const [templateFormat, setTemplateFormat] = useState<AdFormat | "all">("all");
+  const [confirmClearDrafts, setConfirmClearDrafts] = useState(false);
+  const { changed: publishChanged, saving: publishing } = usePublishState();
+  const adsUnsaved = publishChanged.includes("ads");
+
+  // Server-backed cross-student delivery stats from Postgres (`sponsor_ad_daily_stats`)
+  const [serverStats, setServerStats] = useState<SponsorAdStatsMap | null>(null);
+  const [statsLoading, setStatsLoading] = useState(false);
+
+  const loadServerStats = useCallback(async (showToast = false) => {
+    setStatsLoading(true);
+    try {
+      const res = await unwrap(getSponsorAdStatsFn({ data: { days: 14 } }));
+      setServerStats(res.byAd);
+      if (showToast) toast.success("Refreshed server-verified ad stats");
+    } catch {
+      // Keep local fallback counts if stats table/API isn't reachable yet
+      if (showToast) toast.error("Could not load server ad stats");
+    } finally {
+      setStatsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadServerStats(false);
+  }, [loadServerStats]);
+
+  /** Overlay server-verified Postgres stats onto the campaign list when available. */
+  const displayAds = useMemo(() => {
+    if (!serverStats) return ads;
+    return ads.map((ad) => {
+      const s = serverStats[ad.id];
+      return {
+        ...ad,
+        impressions: s?.impressions ?? 0,
+        clicks: s?.clicks ?? 0,
+        daily: s?.daily ?? {},
+      };
+    });
+  }, [ads, serverStats]);
+
+  async function handlePublishAds() {
+    try {
+      await saveChanges();
+      toast.success("Sponsor Ads published to Cloudflare DB — live for all students");
+    } catch (err) {
+      toast.error("Could not publish to Cloudflare DB", { description: errorMessage(err) });
+    }
+  }
 
   const [search, setSearch] = useState("");
   const [placementFilter, setPlacementFilter] = useState<AdPlacement | "all">("all");
@@ -254,7 +326,7 @@ export function AdsSection() {
 
   const statusCounts = useMemo(() => {
     const counts = { live: 0, scheduled: 0, paused: 0, ended: 0, needsCreative: 0 };
-    for (const ad of ads) {
+    for (const ad of displayAds) {
       const st = adStatus(ad);
       if (st === "live") counts.live += 1;
       else if (st === "scheduled") counts.scheduled += 1;
@@ -263,28 +335,93 @@ export function AdsSection() {
       else if (st === "needs-creative") counts.needsCreative += 1;
     }
     return counts;
-  }, [ads]);
+  }, [displayAds]);
 
-  const totalImpressions = useMemo(() => ads.reduce((sum, a) => sum + a.impressions, 0), [ads]);
-  const totalClicks = useMemo(() => ads.reduce((sum, a) => sum + a.clicks, 0), [ads]);
+  const totalImpressions = useMemo(
+    () => displayAds.reduce((sum, a) => sum + a.impressions, 0),
+    [displayAds],
+  );
+  const totalClicks = useMemo(() => displayAds.reduce((sum, a) => sum + a.clicks, 0), [displayAds]);
   const overallCtr = totalImpressions > 0 ? (totalClicks / totalImpressions) * 100 : 0;
-  const perf = useMemo(() => dailyPerformance(ads, 14), [ads]);
+  const perf = useMemo(() => dailyPerformance(displayAds, 14), [displayAds]);
   const hasPerf = perf.some((d) => d.impressions > 0 || d.clicks > 0);
   const attention = useMemo(
-    () => ads.filter((a) => ["capped", "expired", "needs-creative"].includes(adStatus(a))),
+    () => displayAds.filter((a) => ["capped", "expired", "needs-creative"].includes(adStatus(a))),
+    [displayAds],
+  );
+  const loadedDraftIds = useMemo(
+    () => new Set(ads.filter(isDraftTemplate).map((a) => a.id)),
     [ads],
   );
+  const missingDraftCount = useMemo(
+    () => DRAFT_AD_TEMPLATES.filter((t) => !loadedDraftIds.has(t.id)).length,
+    [loadedDraftIds],
+  );
+  const pausedDraftCount = useMemo(
+    () => ads.filter((a) => isDraftTemplate(a) && !a.active).length,
+    [ads],
+  );
+  const visibleTemplates = useMemo(
+    () =>
+      templateFormat === "all"
+        ? DRAFT_AD_TEMPLATES
+        : DRAFT_AD_TEMPLATES.filter((t) => t.format === templateFormat),
+    [templateFormat],
+  );
+
+  function handleLoadAllDrafts() {
+    const { added } = loadDraftTemplates();
+    if (added > 0) {
+      toast.success(
+        `Loaded ${added} draft sponsor ad${added !== 1 ? "s" : ""} (paused — safe to customize)`,
+      );
+    } else {
+      toast.info("All 13 draft templates are already in your campaigns list");
+    }
+  }
+
+  function handleLoadOneDraft(template: SponsorAd) {
+    const { added } = loadDraftTemplates(template.id);
+    if (added > 0) {
+      toast.success(`Added "${template.sponsor}" as a paused draft`);
+    } else {
+      toast.info(`"${template.sponsor}" is already loaded in your list`);
+    }
+  }
+
+  function handleCustomizeTemplate(template: SponsorAd) {
+    setShowTemplates(false);
+    setEditState({
+      mode: "create",
+      draft: {
+        sponsor: template.sponsor,
+        title: template.title,
+        body: template.body,
+        format: template.format,
+        imageUrl: template.imageUrl ?? "",
+        videoUrl: template.videoUrl ?? "",
+        adCode: template.adCode ?? "",
+        ctaLabel: template.ctaLabel,
+        ctaUrl: template.ctaUrl,
+        placement: template.placement,
+        active: false,
+        rotateEvery: template.rotateEvery,
+        rotateUnit: template.rotateUnit,
+        notes: template.notes ?? "",
+      },
+    });
+  }
 
   const placementStats = useMemo(
     () =>
       AD_PLACEMENTS.map((p) => {
-        const slotAds = ads.filter((a) => a.placement === p.value);
+        const slotAds = displayAds.filter((a) => a.placement === p.value);
         const live = slotAds.filter((a) => adStatus(a) === "live").length;
         const impressions = slotAds.reduce((s, a) => s + a.impressions, 0);
         const clicks = slotAds.reduce((s, a) => s + a.clicks, 0);
         return { ...p, total: slotAds.length, live, impressions, clicks };
       }),
-    [ads],
+    [displayAds],
   );
 
   function exportCsv() {
@@ -307,7 +444,7 @@ export function AdsSection() {
         "CTA URL",
         "Notes",
       ],
-      ...ads.map((a) => [
+      ...displayAds.map((a) => [
         a.id,
         a.sponsor,
         a.title,
@@ -338,7 +475,7 @@ export function AdsSection() {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const list = ads.filter((ad) => {
+    const list = displayAds.filter((ad) => {
       const st = adStatus(ad);
       if (placementFilter !== "all" && ad.placement !== placementFilter) return false;
       if (formatFilter !== "all" && ad.format !== formatFilter) return false;
@@ -360,7 +497,7 @@ export function AdsSection() {
     else if (sortKey === "ctr") list.sort((a, b) => adCtr(b) - adCtr(a));
     else if (sortKey === "sponsor") list.sort((a, b) => a.sponsor.localeCompare(b.sponsor));
     return list;
-  }, [ads, search, placementFilter, formatFilter, statusFilter, sortKey]);
+  }, [displayAds, search, placementFilter, formatFilter, statusFilter, sortKey]);
 
   const hasFilters =
     search.trim() !== "" ||
@@ -410,10 +547,30 @@ export function AdsSection() {
             <span className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold text-slate-200 tabular-nums">
               {overallCtr.toFixed(2)}% Overall CTR
             </span>
+            <span
+              className={cn(
+                "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold",
+                adsUnsaved
+                  ? "border-amber-300/40 bg-amber-400/20 text-amber-100"
+                  : "border-emerald-400/30 bg-emerald-400/15 text-emerald-200",
+              )}
+            >
+              <Cloud className="size-3" />
+              {adsUnsaved ? "Unsaved changes" : "Synced to Cloudflare DB"}
+            </span>
           </>
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-9 gap-2 rounded-xl border-amber-300/40 bg-amber-400/20 text-amber-50 hover:bg-amber-400/30 hover:text-white cursor-pointer"
+              onClick={() => setShowTemplates(true)}
+            >
+              <Sparkles className="size-3.5" />
+              Draft Templates ({DRAFT_AD_TEMPLATES.length})
+            </Button>
             <Button
               variant="outline"
               size="sm"
@@ -447,6 +604,94 @@ export function AdsSection() {
 
       <UploadAd onReady={(draft) => setEditState({ mode: "create", draft })} />
 
+      {adsUnsaved && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sky-500/35 bg-sky-500/10 px-4 py-3 text-sm text-sky-950 dark:text-sky-100">
+          <div className="flex items-start gap-2.5">
+            <Cloud className="size-4 shrink-0 mt-0.5 text-sky-600 dark:text-sky-300" />
+            <div className="text-xs">
+              <p className="font-bold">Sponsor Ad edits are staged in this browser</p>
+              <p className="text-muted-foreground">
+                Publish to Cloudflare DB so every student sees your updated campaigns and drafts.
+                View/click counts remain local browser telemetry.
+              </p>
+            </div>
+          </div>
+          <Button
+            size="sm"
+            className="h-8 gap-1.5 rounded-lg bg-sky-600 text-white hover:bg-sky-500 text-xs font-semibold cursor-pointer"
+            disabled={publishing}
+            onClick={() => void handlePublishAds()}
+          >
+            {publishing ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : (
+              <Save className="size-3.5" />
+            )}
+            {publishing ? "Publishing…" : "Publish to Cloudflare"}
+          </Button>
+        </div>
+      )}
+
+      {/* Draft Templates Library Strip */}
+      <div className="admin-3d-card flex flex-col gap-3 rounded-2xl border border-amber-500/25 bg-gradient-to-r from-amber-500/10 via-sky-500/5 to-transparent px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-start gap-3">
+          <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300">
+            <FileText className="size-4" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-sm font-bold text-foreground">
+                {DRAFT_AD_TEMPLATES.length} customizable draft sponsor templates
+              </p>
+              <Badge className={cn("text-[10px]", statusTone.amber)}>
+                {missingDraftCount === 0
+                  ? "All loaded"
+                  : `${DRAFT_AD_TEMPLATES.length - missingDraftCount}/${DRAFT_AD_TEMPLATES.length} loaded`}
+              </Badge>
+            </div>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Covers all 5 formats (Banner, Image, Video, Full screen, Google) across Library,
+              Dashboard, and Home — all paused with placeholder names so nothing fake goes live.
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {pausedDraftCount > 0 && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-8 gap-1.5 text-xs text-muted-foreground hover:text-destructive cursor-pointer"
+              onClick={() => setConfirmClearDrafts(true)}
+            >
+              <Trash2 className="size-3.5" />
+              Clear paused ({pausedDraftCount})
+            </Button>
+          )}
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 gap-1.5 rounded-lg text-xs cursor-pointer"
+            onClick={() => setShowTemplates(true)}
+          >
+            <Eye className="size-3.5" />
+            Browse library
+          </Button>
+          {missingDraftCount > 0 && (
+            <Button
+              size="sm"
+              className="h-8 gap-1.5 rounded-lg bg-amber-500 text-slate-950 hover:bg-amber-400 font-semibold text-xs cursor-pointer"
+              onClick={handleLoadAllDrafts}
+            >
+              <Plus className="size-3.5" />
+              Load {missingDraftCount === DRAFT_AD_TEMPLATES.length
+                ? "all 13"
+                : missingDraftCount}{" "}
+              as drafts
+            </Button>
+          )}
+        </div>
+      </div>
+
       {/* KPI Row */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <AdminKpiCard
@@ -459,7 +704,7 @@ export function AdsSection() {
         <AdminKpiCard
           label="Impressions"
           value={totalImpressions.toLocaleString()}
-          sub="1s+ visible on screen (local)"
+          sub={serverStats ? "Cross-student server count" : "1s+ visible on screen (local)"}
           icon={Eye}
           accent="violet"
         />
@@ -562,25 +807,43 @@ export function AdsSection() {
         <CardHeader className="pb-2">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <CardTitle className="font-serif text-slate-900 dark:text-white">
-                14-day delivery &amp; engagement
+              <CardTitle className="font-serif flex flex-wrap items-center gap-2 text-slate-900 dark:text-white">
+                <span>14-day delivery &amp; engagement</span>
+                <Badge
+                  className={cn("text-[10px]", serverStats ? statusTone.emerald : statusTone.amber)}
+                >
+                  {serverStats ? "Server-verified (Postgres)" : "Local fallback"}
+                </Badge>
               </CardTitle>
               <CardDescription>
-                Daily impressions and clicks across all placements. Counts are illustrative
-                browser-side telemetry, not audited ad-server billing.
+                {serverStats
+                  ? "Bot-filtered, rate-limited impressions and clicks aggregated across all students in Cloudflare DB."
+                  : "Showing local browser counts until server analytics table is reachable."}
               </CardDescription>
             </div>
-            {hasPerf && (
+            <div className="flex items-center gap-2">
               <Button
                 variant="outline"
                 size="sm"
                 className="h-8 gap-1.5 text-xs cursor-pointer"
-                onClick={() => setPendingResetStats("all")}
+                disabled={statsLoading}
+                onClick={() => void loadServerStats(true)}
               >
-                <RotateCcw className="size-3" />
-                Reset all stats
+                <RefreshCw className={cn("size-3", statsLoading && "animate-spin")} />
+                Refresh stats
               </Button>
-            )}
+              {hasPerf && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-8 gap-1.5 text-xs cursor-pointer"
+                  onClick={() => setPendingResetStats("all")}
+                >
+                  <RotateCcw className="size-3" />
+                  Reset all stats
+                </Button>
+              )}
+            </div>
           </div>
         </CardHeader>
         <CardContent>
@@ -819,7 +1082,14 @@ export function AdsSection() {
                         onClick={() => setEditState({ mode: "edit", ad })}
                         className="text-left hover:underline cursor-pointer"
                       >
-                        <p className="font-bold text-foreground">{ad.sponsor}</p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="font-bold text-foreground">{ad.sponsor}</p>
+                          {isDraftTemplate(ad) && (
+                            <Badge className={cn("text-[9px] px-1.5 py-0", statusTone.amber)}>
+                              Draft template
+                            </Badge>
+                          )}
+                        </div>
                         <p className="max-w-xs truncate text-[11px] text-muted-foreground">
                           {ad.title || "Untitled"}
                         </p>
@@ -949,6 +1219,14 @@ export function AdsSection() {
                         <p className="truncate text-xs font-semibold text-muted-foreground">
                           {ad.sponsor}
                         </p>
+                        {isDraftTemplate(ad) && (
+                          <Badge
+                            title="Draft template — customize sponsor name, link, and creative before switching ON."
+                            className={cn("shrink-0 text-[10px]", statusTone.amber)}
+                          >
+                            Draft template
+                          </Badge>
+                        )}
                         <Badge
                           title={statusMeta.hint}
                           className={cn("shrink-0 text-[10px]", statusTone[statusMeta.tone])}
@@ -1239,14 +1517,21 @@ export function AdsSection() {
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => {
-                if (pendingResetStats === "all") {
-                  resetStats();
-                  toast.success("All campaign stats reset");
-                } else if (pendingResetStats) {
-                  resetStats(pendingResetStats.id);
-                  toast.success(`Stats reset for ${pendingResetStats.sponsor}`);
-                }
+                const target = pendingResetStats;
                 setPendingResetStats(null);
+                if (target === "all") {
+                  resetStats();
+                  void unwrap(resetSponsorAdStatsFn({ data: { adId: null } }))
+                    .then(() => loadServerStats(false))
+                    .catch(() => {});
+                  toast.success("All campaign stats reset");
+                } else if (target) {
+                  resetStats(target.id);
+                  void unwrap(resetSponsorAdStatsFn({ data: { adId: target.id } }))
+                    .then(() => loadServerStats(false))
+                    .catch(() => {});
+                  toast.success(`Stats reset for ${target.sponsor}`);
+                }
               }}
             >
               Reset stats
@@ -1280,6 +1565,232 @@ export function AdsSection() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Clear Paused Draft Templates Confirmation */}
+      <AlertDialog open={confirmClearDrafts} onOpenChange={setConfirmClearDrafts}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Remove {pausedDraftCount} paused draft template{pausedDraftCount !== 1 ? "s" : ""}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Only paused draft templates will be removed. Any campaign you switched ON or created
+              from scratch stays untouched.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-white hover:bg-destructive/90"
+              onClick={() => {
+                const removed = removeDraftTemplates();
+                setConfirmClearDrafts(false);
+                toast.success(
+                  `Removed ${removed} paused draft template${removed !== 1 ? "s" : ""}`,
+                );
+              }}
+            >
+              Remove paused drafts
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Draft Templates Library Dialog */}
+      <Dialog open={showTemplates} onOpenChange={setShowTemplates}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
+          <DialogHeader>
+            <div className="flex flex-wrap items-start justify-between gap-3 pr-6">
+              <div>
+                <DialogTitle className="flex items-center gap-2">
+                  <Sparkles className="size-4.5 text-amber-500" />
+                  Draft Sponsor Ad Templates ({DRAFT_AD_TEMPLATES.length})
+                </DialogTitle>
+                <DialogDescription className="mt-1">
+                  Pick any starter template to customize immediately, or load all 13 into your
+                  campaigns list as paused drafts. Replace placeholder names, links, and media
+                  before switching any ad Live.
+                </DialogDescription>
+              </div>
+              <Button
+                size="sm"
+                className="h-9 gap-1.5 rounded-xl bg-amber-500 text-slate-950 hover:bg-amber-400 font-semibold cursor-pointer"
+                onClick={handleLoadAllDrafts}
+                disabled={missingDraftCount === 0}
+              >
+                {missingDraftCount === 0 ? (
+                  <>
+                    <CheckCircle2 className="size-3.5" />
+                    All 13 loaded
+                  </>
+                ) : (
+                  <>
+                    <Plus className="size-3.5" />
+                    Load All {DRAFT_AD_TEMPLATES.length} as Drafts
+                    {missingDraftCount < DRAFT_AD_TEMPLATES.length
+                      ? ` (${missingDraftCount} new)`
+                      : ""}
+                  </>
+                )}
+              </Button>
+            </div>
+          </DialogHeader>
+
+          {/* Format filter chips */}
+          <div className="flex flex-wrap items-center gap-1.5 border-y border-border py-2.5">
+            {(
+              [
+                { value: "all", label: `All (${DRAFT_AD_TEMPLATES.length})` },
+                ...AD_FORMATS.map((f) => ({
+                  value: f.value,
+                  label: `${f.label} (${DRAFT_AD_TEMPLATES.filter((t) => t.format === f.value).length})`,
+                })),
+              ] as { value: AdFormat | "all"; label: string }[]
+            ).map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => setTemplateFormat(opt.value)}
+                className={cn(
+                  "rounded-full border px-3 py-1 text-xs font-semibold transition cursor-pointer",
+                  templateFormat === opt.value
+                    ? "border-sky-500 bg-sky-500/10 text-sky-700 dark:text-sky-300"
+                    : "border-border text-muted-foreground hover:bg-muted hover:text-foreground",
+                )}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid gap-3 py-1 md:grid-cols-2">
+            {visibleTemplates.map((template) => {
+              const Icon = formatIcon[template.format];
+              const slotMeta = AD_PLACEMENTS.find((p) => p.value === template.placement);
+              const isLoaded = loadedDraftIds.has(template.id);
+              return (
+                <div
+                  key={template.id}
+                  className="flex flex-col justify-between gap-3 rounded-2xl border border-border bg-card p-4 transition hover:border-sky-500/40"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#0e1d38] to-sky-600 text-white">
+                          <Icon className="size-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-bold text-foreground">
+                            {template.sponsor}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                            <Badge variant="secondary" className="text-[9px] px-1.5 py-0">
+                              {formatLabel(template.format)}
+                            </Badge>
+                            <Badge
+                              className={cn(
+                                "text-[9px] px-1.5 py-0",
+                                slotMeta?.mounted ? statusTone.emerald : statusTone.amber,
+                              )}
+                            >
+                              {placementLabel(template.placement)}
+                              {slotMeta && !slotMeta.mounted ? " (reserved)" : ""}
+                            </Badge>
+                            <Badge className={cn("text-[9px] px-1.5 py-0", statusTone.slate)}>
+                              {rotateLabel(template)}
+                            </Badge>
+                          </div>
+                        </div>
+                      </div>
+                      <Badge className={cn("shrink-0 text-[9px] px-1.5 py-0", statusTone.amber)}>
+                        {isLoaded ? "Added" : "DRAFT"}
+                      </Badge>
+                    </div>
+
+                    <div>
+                      <p className="text-sm font-bold leading-snug text-foreground">
+                        {template.title}
+                      </p>
+                      <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
+                        {template.body}
+                      </p>
+                    </div>
+
+                    {template.ctaLabel && (
+                      <p className="text-[10px] text-muted-foreground">
+                        CTA button:{" "}
+                        <span className="font-semibold text-foreground">{template.ctaLabel}</span> ·{" "}
+                        <span className="font-mono">{template.ctaUrl}</span>
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 gap-1 px-2 text-xs cursor-pointer"
+                      onClick={() => setPreviewAd(template)}
+                    >
+                      <Eye className="size-3.5" />
+                      Preview
+                    </Button>
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-7 gap-1 rounded-lg px-2.5 text-xs cursor-pointer"
+                        disabled={isLoaded}
+                        onClick={() => handleLoadOneDraft(template)}
+                      >
+                        {isLoaded ? (
+                          <>
+                            <CheckCircle2 className="size-3" />
+                            Added
+                          </>
+                        ) : (
+                          <>
+                            <Plus className="size-3" />
+                            Add Draft
+                          </>
+                        )}
+                      </Button>
+                      <Button
+                        size="sm"
+                        className="h-7 gap-1 rounded-lg px-2.5 text-xs bg-sky-600 text-white hover:bg-sky-500 cursor-pointer"
+                        onClick={() => handleCustomizeTemplate(template)}
+                      >
+                        Use &amp; Customize
+                        <ArrowUpRight className="size-3" />
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setShowTemplates(false)}>
+              Close
+            </Button>
+            {missingDraftCount > 0 && (
+              <Button
+                className="bg-amber-500 text-slate-950 hover:bg-amber-400 font-semibold"
+                onClick={() => {
+                  handleLoadAllDrafts();
+                  setShowTemplates(false);
+                }}
+              >
+                <Plus className="size-4 mr-1" />
+                Load{" "}
+                {missingDraftCount === DRAFT_AD_TEMPLATES.length ? "All 13" : missingDraftCount} as
+                Drafts
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -1303,7 +1814,7 @@ function AdDialog({
   const key =
     state?.mode === "edit"
       ? state.ad.id
-      : `${state?.mode ?? "closed"}:${draft?.videoUrl ?? draft?.imageUrl ?? ""}`;
+      : `${state?.mode ?? "closed"}:${draft?.sponsor ?? ""}:${draft?.title ?? ""}:${draft?.videoUrl ?? draft?.imageUrl ?? ""}`;
   useEffect(() => {
     if (editing) {
       setForm({

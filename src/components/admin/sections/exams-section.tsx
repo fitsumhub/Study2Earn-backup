@@ -9,7 +9,9 @@ import {
   ClipboardList,
   Copy,
   Eye,
+  GraduationCap,
   LayoutList,
+  Loader2,
   Pencil,
   Plus,
   Search,
@@ -32,7 +34,10 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { AdminEmptyState, AdminKpiCard, AdminSectionBanner } from "@/components/admin/admin-ui";
+import { AdminEmptyState } from "@/components/admin/admin-ui";
+import { ExitBlueprintGuide } from "@/components/admin/exit-blueprint-card";
+import { ExitProgramsDirectory } from "@/components/admin/exit-programs-directory";
+import { getExitBlueprint } from "@/lib/exit-exam-blueprints";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -56,6 +61,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { AdminDashboardState } from "@/hooks/use-admin-dashboard";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import {
   buildRealExamStats,
   EXAM_DIFFICULTIES,
@@ -134,11 +140,18 @@ function patchExamForm(
 
 // ─── main section ─────────────────────────────────────────────────────────────
 
-export function ExamsSection({ admin }: { admin: AdminDashboardState }) {
+export function ExamsSection({
+  admin,
+  mode = "mock",
+}: {
+  admin: AdminDashboardState;
+  mode?: "mock" | "exit";
+}) {
   const {
-    exams,
+    exams: allExams,
     searchQuery,
     setSearchQuery,
+    setSection,
     toggleExamPublished,
     openExamManager,
     duplicateExam,
@@ -147,16 +160,83 @@ export function ExamsSection({ admin }: { admin: AdminDashboardState }) {
     updateExam,
   } = admin;
 
+  const isExitMode = mode === "exit";
+  const coursePool = useMemo(
+    () => examCourses.filter((c) => (isExitMode ? c.level === "exit" : c.level !== "exit")),
+    [isExitMode],
+  );
+  const exams = useMemo(
+    () =>
+      allExams.filter((e) => {
+        const isExit = getCourseById(e.courseId)?.level === "exit";
+        return isExitMode ? isExit : !isExit;
+      }),
+    [allExams, isExitMode],
+  );
+
+  const openNewExam = () => {
+    if (isExitMode && coursePool[0]) {
+      const c = coursePool[0];
+      openExamManager(undefined, {
+        courseId: c.id,
+        subject: c.category,
+        duration: String(c.durationMinutes),
+        questions: String(c.questionsPerExam),
+      });
+    } else {
+      openExamManager();
+    }
+  };
+
   const [statusFilter, setStatusFilter] = useState<"all" | "published" | "draft">("all");
-  const [subjectFilter, setSubjectFilter] = useState<string>("all");
+  const [categoryTab, setCategoryTab] = useState<string>("all");
+  const [yearFilter, setYearFilter] = useState<string>("all");
   const [difficultyFilter, setDifficultyFilter] = useState<string>("all");
+  const { debounced: debouncedSearch, pending: isSearchPending } = useDebouncedValue(
+    searchQuery,
+    250,
+    { immediateEmpty: true },
+  );
   const [expandedCourses, setExpandedCourses] = useState<Set<string>>(
-    () => new Set(examCourses.slice(0, 3).map((c) => c.id)),
+    () => new Set(coursePool.slice(0, isExitMode ? 6 : 3).map((c) => c.id)),
   );
   const [viewMode, setViewMode] = useState<"grouped" | "table">("grouped");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [confirmDelete, setConfirmDelete] = useState<AdminExam | null>(null);
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+
+  const categoryTabs = useMemo(() => {
+    const labelOf = (e: AdminExam) => {
+      const course = getCourseById(e.courseId);
+      return isExitMode ? (course?.department ?? "Other") : (course?.category ?? e.subject ?? "Common");
+    };
+    const counts = new Map<string, number>();
+    for (const e of exams) {
+      const key = labelOf(e);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    const order = isExitMode
+      ? ["Computing", "Engineering", "Business", "Law", "Health", "Other"]
+      : ["Natural Science", "Social Science", "Common"];
+    const ordered = [...counts.entries()].sort((a, b) => {
+      const ia = order.indexOf(a[0]);
+      const ib = order.indexOf(b[0]);
+      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib) || a[0].localeCompare(b[0]);
+    });
+    return [{ key: "all", label: "All", count: exams.length }, ...ordered.map(([k, count]) => ({ key: k, label: k, count }))];
+  }, [exams, isExitMode]);
+
+  const exitYears = useMemo(
+    () =>
+      [
+        ...new Set(
+          coursePool
+            .flatMap((c) => c.chapters.map((ch) => ch.yearEc))
+            .filter((y): y is number => typeof y === "number"),
+        ),
+      ].sort((a, b) => b - a),
+    [coursePool],
+  );
 
   // ── derived ────────────────────────────────────────────────────────────────
   // Real attempt analytics from actual student attempt records (read once per mount)
@@ -173,7 +253,9 @@ export function ExamsSection({ admin }: { admin: AdminDashboardState }) {
     const totalQuestions = exams.reduce((sum, e) => sum + (e.questionBank?.length ?? 0), 0);
     let totalAttempts = 0;
     let totalPassed = 0;
-    for (const s of realStats.values()) {
+    for (const e of exams) {
+      const s = realStats.get(realStatsKey(e));
+      if (!s) continue;
       totalAttempts += s.attempts;
       totalPassed += Math.round((s.passRate / 100) * s.attempts);
     }
@@ -182,47 +264,83 @@ export function ExamsSection({ admin }: { admin: AdminDashboardState }) {
       total: exams.length,
       published,
       drafts: exams.length - published,
-      courses: examCourses.length,
+      courses: coursePool.length,
       totalQuestions,
       totalAttempts,
       passRate: totalAttempts > 0 ? Math.round((totalPassed / totalAttempts) * 100) : null,
       withIssues,
     };
-  }, [exams, realStats, healthById]);
+  }, [exams, realStats, healthById, coursePool.length]);
 
   const filtered = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = debouncedSearch.trim().toLowerCase();
+    const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
     return exams.filter((e) => {
       if (statusFilter === "published" && !e.published) return false;
       if (statusFilter === "draft" && e.published) return false;
-      if (subjectFilter !== "all" && e.subject !== subjectFilter) return false;
       if (difficultyFilter !== "all" && e.difficulty !== difficultyFilter) return false;
-      if (!q) return true;
-      return (
-        e.title.toLowerCase().includes(q) ||
-        e.chapterTitle.toLowerCase().includes(q) ||
-        e.courseId.toLowerCase().includes(q) ||
-        e.subject.toLowerCase().includes(q)
-      );
+      const course = getCourseById(e.courseId);
+      const catKey = isExitMode
+        ? (course?.department ?? "Other")
+        : (course?.category ?? e.subject ?? "Common");
+      if (categoryTab !== "all" && catKey !== categoryTab) return false;
+      if (isExitMode && yearFilter !== "all") {
+        const matchCh = course?.chapters.find((ch) => ch.id === e.chapterId);
+        const yearStr = String(matchCh?.yearEc ?? "");
+        if (yearStr !== yearFilter && !e.chapterTitle.includes(yearFilter)) return false;
+      }
+      if (tokens.length === 0) return true;
+      const haystack = [
+        e.title,
+        e.chapterTitle,
+        e.courseId,
+        e.subject,
+        course?.department ?? "",
+        course?.courseCode ?? "",
+        course?.name ?? "",
+      ]
+        .join(" ")
+        .toLowerCase();
+      return tokens.every((t) => haystack.includes(t));
     });
-  }, [exams, statusFilter, subjectFilter, difficultyFilter, searchQuery]);
+  }, [exams, statusFilter, categoryTab, yearFilter, difficultyFilter, debouncedSearch, isExitMode]);
 
-  const grouped = useMemo(() => {
-    const map = new Map<string, AdminExam[]>();
+  const groupedByCategory = useMemo(() => {
+    const catMap = new Map<string, Map<string, AdminExam[]>>();
     for (const exam of filtered) {
-      const key = exam.courseId || "uncategorized";
-      const list = map.get(key) ?? [];
+      const course = getCourseById(exam.courseId);
+      const catKey = isExitMode
+        ? (course?.department ?? "Other")
+        : (course?.category ?? exam.subject ?? "Common");
+      const courseId = exam.courseId || "uncategorized";
+      let courseMap = catMap.get(catKey);
+      if (!courseMap) {
+        courseMap = new Map<string, AdminExam[]>();
+        catMap.set(catKey, courseMap);
+      }
+      const list = courseMap.get(courseId) ?? [];
       list.push(exam);
-      map.set(key, list);
+      courseMap.set(courseId, list);
     }
-    return [...map.entries()].sort((a, b) => {
-      const nameA = getCourseById(a[0])?.name ?? a[0];
-      const nameB = getCourseById(b[0])?.name ?? b[0];
-      return nameA.localeCompare(nameB);
-    });
-  }, [filtered]);
-
-  const subjects = useMemo(() => [...new Set(exams.map((e) => e.subject))].sort(), [exams]);
+    const order = isExitMode
+      ? ["Computing", "Engineering", "Business", "Law", "Health", "Other"]
+      : ["Natural Science", "Social Science", "Common"];
+    return [...catMap.entries()]
+      .sort((a, b) => {
+        const ia = order.indexOf(a[0]);
+        const ib = order.indexOf(b[0]);
+        return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib) || a[0].localeCompare(b[0]);
+      })
+      .map(([cat, courseMap]) => ({
+        category: cat,
+        courses: [...courseMap.entries()].sort((a, b) => {
+          const nameA = getCourseById(a[0])?.name ?? a[0];
+          const nameB = getCourseById(b[0])?.name ?? b[0];
+          return nameA.localeCompare(nameB);
+        }),
+        examCount: [...courseMap.values()].reduce((s, list) => s + list.length, 0),
+      }));
+  }, [filtered, isExitMode]);
 
   // ── table-view sorting ─────────────────────────────────────────────────────
   const [sortKey, setSortKey] = useState<ExamSortKey | null>(null);
@@ -346,84 +464,199 @@ export function ExamsSection({ admin }: { admin: AdminDashboardState }) {
   };
 
   return (
-    <div className="space-y-6">
-      <AdminSectionBanner
-        variant="navy"
-        eyebrow="Assessment Engine"
-        eyebrowIcon={ClipboardList}
-        title="Mock Exams & Question Bank Studio"
-        description="Manage curriculum courses, audit question bank health, adjust XP/ETB rewards, and publish live exam simulations."
-        badges={
-          <>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-400/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-200">
-              {stats.published}/{stats.total} Published
-            </span>
+    <div className="space-y-5">
+      {/* ── Clean Executive Header ── */}
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-border/70 pb-4">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h2 className="font-serif text-2xl font-bold tracking-tight text-foreground">
+              {isExitMode ? "National Exit Exams" : "Freshman Mock Exams"}
+            </h2>
             {stats.withIssues > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/30 bg-amber-400/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-200">
+              <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
                 <AlertTriangle className="size-3" />
-                {stats.withIssues} Needs Question Review
+                {stats.withIssues} need review
               </span>
             )}
-          </>
-        }
-        actions={
+          </div>
+          <p className="text-sm text-muted-foreground">
+            {isExitMode
+              ? "Degree exit exam programs, E.C. year sittings, and question banks."
+              : "Chapter-based freshman mock exams, difficulty levels, and question banks."}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {/* Calm segmented switcher between Mock & Exit Exams */}
+          <div
+            role="tablist"
+            aria-label="Exam category"
+            className="inline-flex h-9 items-center rounded-lg border border-border bg-muted/40 p-0.5"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!isExitMode}
+              onClick={() => setSection("exams")}
+              className={cn(
+                "inline-flex h-full items-center gap-1.5 rounded-md px-3 text-xs font-medium transition cursor-pointer",
+                !isExitMode
+                  ? "bg-background text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <ClipboardList className="size-3.5" />
+              Mock Exams
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={isExitMode}
+              onClick={() => setSection("exitExams")}
+              className={cn(
+                "inline-flex h-full items-center gap-1.5 rounded-md px-3 text-xs font-medium transition cursor-pointer",
+                isExitMode
+                  ? "bg-background text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <GraduationCap className="size-3.5" />
+              Exit Exams
+            </button>
+          </div>
+
           <Button
             size="sm"
-            className="admin-3d-btn h-9 gap-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:brightness-110 text-white font-semibold cursor-pointer"
-            onClick={() => openExamManager()}
+            className="h-9 gap-1.5 rounded-lg bg-slate-900 text-white hover:bg-slate-800 dark:bg-white dark:text-slate-950 dark:hover:bg-slate-200 px-3.5 text-xs font-semibold shadow-xs cursor-pointer"
+            onClick={openNewExam}
           >
-            <Plus className="size-4" />
-            New exam
+            <Plus className="size-3.5" />
+            {isExitMode ? "New exit exam" : "New mock exam"}
           </Button>
-        }
-      />
-
-      {/* ── stat cards ── */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <AdminKpiCard
-          label="Chapter exams"
-          value={stats.total}
-          sub={`${stats.courses} curriculum courses`}
-          icon={ClipboardList}
-          accent="blue"
-        />
-        <AdminKpiCard
-          label="Published"
-          value={stats.published}
-          sub={`${stats.drafts} unpublished drafts`}
-          icon={Check}
-          accent="emerald"
-        />
-        <AdminKpiCard
-          label="Question bank"
-          value={stats.totalQuestions.toLocaleString()}
-          sub={
-            stats.withIssues > 0
-              ? `${stats.withIssues} exam${stats.withIssues !== 1 ? "s" : ""} needing review`
-              : "All question banks healthy"
-          }
-          icon={Zap}
-          accent="amber"
-        />
-        <AdminKpiCard
-          label="Student attempts"
-          value={stats.totalAttempts.toLocaleString()}
-          sub={stats.passRate !== null ? `${stats.passRate}% avg pass rate` : "No attempts yet"}
-          icon={Eye}
-          accent="violet"
-        />
+        </div>
       </div>
 
-      {/* ── toolbar ── */}
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="relative max-w-md flex-1">
-          <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+      {/* ── Calm Single-Strip Summary Metrics ── */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 rounded-xl border border-border bg-card divide-y sm:divide-y-0 sm:divide-x divide-border overflow-hidden">
+        <div className="p-4">
+          <p className="text-xs font-medium text-muted-foreground">
+            {isExitMode ? "Exit exam sittings" : "Chapter exams"}
+          </p>
+          <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums text-foreground">
+            {stats.total}
+          </p>
+          <p className="mt-0.5 text-[11px] text-muted-foreground">
+            {stats.courses} {isExitMode ? "degree programs" : "courses"}
+          </p>
+        </div>
+        <div className="p-4">
+          <p className="text-xs font-medium text-muted-foreground">Published</p>
+          <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums text-foreground">
+            {stats.published}
+          </p>
+          <p className="mt-0.5 text-[11px] text-muted-foreground">
+            {stats.drafts} draft{stats.drafts !== 1 ? "s" : ""}
+          </p>
+        </div>
+        <div className="p-4">
+          <p className="text-xs font-medium text-muted-foreground">Question bank</p>
+          <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums text-foreground">
+            {stats.totalQuestions.toLocaleString()}
+          </p>
+          <p className="mt-0.5 text-[11px] text-muted-foreground">
+            {stats.withIssues > 0
+              ? `${stats.withIssues} needing review`
+              : "All banks healthy"}
+          </p>
+        </div>
+        <div className="p-4">
+          <p className="text-xs font-medium text-muted-foreground">Attempts</p>
+          <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums text-foreground">
+            {stats.totalAttempts.toLocaleString()}
+          </p>
+          <p className="mt-0.5 text-[11px] text-muted-foreground">
+            {stats.passRate !== null ? `${stats.passRate}% avg pass rate` : "No attempts yet"}
+          </p>
+        </div>
+      </div>
+
+      {/* ── MoE National Exit Exam Blueprint Reference (Exit Exams only) ── */}
+      {isExitMode && <ExitBlueprintGuide />}
+
+      {/* ── Category Tabs ── */}
+      <div
+        role="tablist"
+        aria-label={isExitMode ? "Exit exam departments" : "Mock exam tracks"}
+        className="flex flex-wrap items-center gap-1.5 border-b border-border pb-3"
+      >
+        {categoryTabs.map((tab) => {
+          const active = categoryTab === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setCategoryTab(tab.key)}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition cursor-pointer",
+                active
+                  ? "border-slate-900 bg-slate-900 text-white dark:border-white dark:bg-white dark:text-slate-950"
+                  : "border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted/60",
+              )}
+            >
+              <span>{tab.label}</span>
+              <span
+                className={cn(
+                  "rounded px-1 font-mono text-[10px] tabular-nums",
+                  active
+                    ? "bg-white/20 text-white dark:bg-slate-900/15 dark:text-slate-950"
+                    : "bg-muted text-muted-foreground",
+                )}
+              >
+                {tab.count}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* ── Clean Filter Toolbar ── */}
+      <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+        <div className="relative max-w-sm flex-1">
+          {isSearchPending ? (
+            <Loader2 className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 animate-spin text-muted-foreground" />
+          ) : (
+            <Search className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          )}
           <Input
-            placeholder="Search exams, chapters, courses…"
-            className="pl-9 bg-card border-border h-9 text-xs"
+            type="search"
+            aria-busy={isSearchPending}
+            placeholder={
+              isExitMode
+                ? "Search degree, department, year…"
+                : "Search mock exams, chapters…"
+            }
+            className="pl-9 pr-8 bg-card border-border h-9 text-xs rounded-lg"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape" && searchQuery) {
+                e.preventDefault();
+                setSearchQuery("");
+              }
+            }}
           />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              aria-label="Clear search"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+            >
+              <X className="size-3.5" />
+            </button>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Select
@@ -439,19 +672,21 @@ export function ExamsSection({ admin }: { admin: AdminDashboardState }) {
               <SelectItem value="draft">Drafts</SelectItem>
             </SelectContent>
           </Select>
-          <Select value={subjectFilter} onValueChange={setSubjectFilter}>
-            <SelectTrigger className="w-36 h-9 bg-card border-border text-xs">
-              <SelectValue placeholder="Subject" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All tracks</SelectItem>
-              {subjects.map((s) => (
-                <SelectItem key={s} value={s}>
-                  {s}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          {isExitMode && (
+            <Select value={yearFilter} onValueChange={setYearFilter}>
+              <SelectTrigger className="w-32 h-9 bg-card border-border text-xs rounded-lg">
+                <SelectValue placeholder="E.C. Year" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All years</SelectItem>
+                {exitYears.map((y) => (
+                  <SelectItem key={y} value={String(y)}>
+                    {y} E.C.
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
           <Select value={difficultyFilter} onValueChange={setDifficultyFilter}>
             <SelectTrigger className="w-36 h-9 bg-card border-border text-xs">
               <SelectValue placeholder="Difficulty" />
@@ -467,16 +702,16 @@ export function ExamsSection({ admin }: { admin: AdminDashboardState }) {
           </Select>
 
           {/* View toggle */}
-          <div className="flex rounded-xl border border-border bg-card h-9 p-0.5">
+          <div className="flex rounded-lg border border-border bg-muted/40 h-9 p-0.5">
             <button
               type="button"
               title="Grouped view"
               onClick={() => setViewMode("grouped")}
               className={cn(
-                "flex items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition cursor-pointer focus-visible:rounded-lg",
+                "flex items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition cursor-pointer",
                 viewMode === "grouped"
-                  ? "bg-gradient-to-r from-sky-600 to-blue-600 text-white shadow-xs"
-                  : "text-slate-600 dark:text-slate-300 hover:bg-muted",
+                  ? "bg-background text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground",
               )}
             >
               <LayoutList className="size-3.5" /> Grouped
@@ -486,22 +721,15 @@ export function ExamsSection({ admin }: { admin: AdminDashboardState }) {
               title="Table view"
               onClick={() => setViewMode("table")}
               className={cn(
-                "flex items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition cursor-pointer focus-visible:rounded-lg",
+                "flex items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition cursor-pointer",
                 viewMode === "table"
-                  ? "bg-gradient-to-r from-sky-600 to-blue-600 text-white shadow-xs"
-                  : "text-slate-600 dark:text-slate-300 hover:bg-muted",
+                  ? "bg-background text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground",
               )}
             >
               <Table2 className="size-3.5" /> Table
             </button>
           </div>
-
-          <Button
-            className="h-9 gap-1.5 rounded-xl bg-gradient-to-r from-sky-600 to-blue-600 hover:brightness-110 text-white font-semibold shadow-sm cursor-pointer"
-            onClick={() => openExamManager()}
-          >
-            <Plus className="size-4" /> New exam
-          </Button>
         </div>
       </div>
 
@@ -544,8 +772,18 @@ export function ExamsSection({ admin }: { admin: AdminDashboardState }) {
       )}
 
       <p className="text-sm text-muted-foreground">
-        Showing {filtered.length} of {exams.length} chapter exams
-        {searchQuery ? ` matching "${searchQuery}"` : ""}
+        {isSearchPending ? (
+          <span className="inline-flex items-center gap-1.5">
+            <Loader2 className="size-3.5 animate-spin text-sky-500" />
+            Searching {isExitMode ? "exit exams" : "mock exams"}…
+          </span>
+        ) : (
+          <>
+            Showing {filtered.length} of {exams.length}{" "}
+            {isExitMode ? "exit exam sittings" : "chapter mock exams"}
+            {debouncedSearch.trim() ? ` matching "${debouncedSearch.trim()}"` : ""}
+          </>
+        )}
       </p>
 
       {/* ══ TABLE VIEW ══ */}
@@ -772,159 +1010,207 @@ export function ExamsSection({ admin }: { admin: AdminDashboardState }) {
           </Card>
         ))}
 
-      {/* ══ GROUPED VIEW ══ */}
+      {/* ══ GROUPED BY CATEGORY VIEW ══ */}
       {viewMode === "grouped" &&
-        (grouped.length === 0 ? (
+        (groupedByCategory.length === 0 ? (
           <AdminEmptyState
             icon={ClipboardList}
             title="No exams match your filters"
-            description="Try clearing the search query or adjusting the track or difficulty filters."
+            description="Try clearing the search query or picking a different category."
           />
         ) : (
-          <div className="space-y-4">
-            {grouped.map(([courseId, courseExams]) => {
-              const course = getCourseById(courseId);
-              const expanded = expandedCourses.has(courseId);
-              const publishedCount = courseExams.filter((e) => e.published).length;
-              const courseSelCount = courseExams.filter((e) => selected.has(e.id)).length;
-              const courseAllSelected =
-                courseExams.length > 0 && courseSelCount === courseExams.length;
+          <div className="space-y-6">
+            {groupedByCategory.map((group) => (
+              <section key={group.category} className="space-y-2.5">
+                <div className="flex items-center justify-between px-0.5">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    {group.category}
+                  </h3>
+                  <span className="text-xs text-muted-foreground tabular-nums">
+                    {group.courses.length} {isExitMode ? "program" : "course"}
+                    {group.courses.length !== 1 ? "s" : ""} · {group.examCount}{" "}
+                    {isExitMode ? "sittings" : "exams"}
+                  </span>
+                </div>
+                <div className="space-y-2.5">
+                  {group.courses.map(([courseId, courseExams]) => {
+                    const course = getCourseById(courseId);
+                    const expanded = expandedCourses.has(courseId);
+                    const publishedCount = courseExams.filter((e) => e.published).length;
+                    const courseSelCount = courseExams.filter((e) => selected.has(e.id)).length;
+                    const courseAllSelected =
+                      courseExams.length > 0 && courseSelCount === courseExams.length;
 
-              return (
-                <Card key={courseId} className="admin-3d-card bg-card rounded-2xl overflow-hidden">
-                  {/* div (not button) — the action buttons inside would otherwise
-                      nest interactive elements, which is invalid HTML */}
-                  <div className="flex w-full flex-col gap-3 border-b border-border bg-muted/40 px-5 py-4 text-left transition hover:bg-muted/60 sm:flex-row sm:items-center">
-                    <div className="flex min-w-0 flex-1 items-center gap-3">
-                      <Checkbox
-                        checked={courseAllSelected || (courseSelCount > 0 && "indeterminate")}
-                        onCheckedChange={(v) =>
-                          setSelected((prev) => {
-                            const next = new Set(prev);
-                            for (const e of courseExams) {
-                              if (v === true) next.add(e.id);
-                              else next.delete(e.id);
-                            }
-                            return next;
-                          })
-                        }
-                        aria-label={`Select all exams in ${course?.name ?? "this course"}`}
-                        className="shrink-0"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => toggleCourse(courseId)}
-                        aria-expanded={expanded}
-                        className="flex min-w-0 flex-1 items-center gap-3 text-left cursor-pointer focus-visible:rounded-lg"
+                    return (
+                      <Card
+                        key={courseId}
+                        className="rounded-xl border border-border bg-card shadow-none overflow-hidden"
                       >
-                        {expanded ? (
-                          <ChevronDown className="size-5 shrink-0 text-sky-600 dark:text-sky-400" />
-                        ) : (
-                          <ChevronRight className="size-5 shrink-0 text-slate-500 dark:text-slate-400" />
-                        )}
-                        <span className="min-w-0 flex-1">
-                          <span className="block font-serif text-lg font-bold text-slate-900 dark:text-white">
-                            {course?.name ?? "Other"}
-                          </span>
-                          <span className="block text-xs text-muted-foreground">
-                            {courseExams.length} chapters · {publishedCount} published ·{" "}
-                            {course?.category ?? "—"}
-                            {courseSelCount > 0 && (
-                              <span className="ml-2 font-semibold text-sky-600 dark:text-sky-400">
-                                · {courseSelCount} selected
+                        <div className="flex w-full flex-col gap-3 border-b border-border/70 bg-muted/25 px-4 py-3 text-left transition hover:bg-muted/45 sm:flex-row sm:items-center">
+                          <div className="flex min-w-0 flex-1 items-center gap-3">
+                            <Checkbox
+                              checked={courseAllSelected || (courseSelCount > 0 && "indeterminate")}
+                              onCheckedChange={(v) =>
+                                setSelected((prev) => {
+                                  const next = new Set(prev);
+                                  for (const e of courseExams) {
+                                    if (v === true) next.add(e.id);
+                                    else next.delete(e.id);
+                                  }
+                                  return next;
+                                })
+                              }
+                              aria-label={`Select all exams in ${course?.name ?? "this course"}`}
+                              className="shrink-0"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => toggleCourse(courseId)}
+                              aria-expanded={expanded}
+                              className="flex min-w-0 flex-1 items-center gap-2.5 text-left cursor-pointer focus-visible:rounded-lg"
+                            >
+                              {expanded ? (
+                                <ChevronDown className="size-4 shrink-0 text-foreground/70" />
+                              ) : (
+                                <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                              )}
+                              <span className="min-w-0 flex-1">
+                                <span className="flex flex-wrap items-center gap-2 text-sm font-semibold text-foreground">
+                                  <span>{course?.name ?? "Other"}</span>
+                                  {course?.courseCode && (
+                                    <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground">
+                                      {course.courseCode}
+                                    </span>
+                                  )}
+                                </span>
+                                <span className="block text-xs text-muted-foreground tabular-nums">
+                                  {courseExams.length} {isExitMode ? "sittings" : "chapters"} ·{" "}
+                                  {publishedCount} published
+                                  {courseSelCount > 0 && (
+                                    <span className="ml-2 font-medium text-foreground">
+                                      · {courseSelCount} selected
+                                    </span>
+                                  )}
+                                </span>
                               </span>
-                            )}
-                          </span>
-                        </span>
-                      </button>
-                    </div>
-                    <div className="flex flex-wrap gap-2 sm:shrink-0">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => publishCourseExams(courseId)}
-                        disabled={publishedCount === courseExams.length}
-                      >
-                        Publish all
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() =>
-                          openExamManager(undefined, {
-                            courseId,
-                            subject: course?.category ?? "Common",
-                            duration: String(course?.durationMinutes ?? 25),
-                            questions: String(course?.questionsPerExam ?? 10),
-                          })
-                        }
-                      >
-                        <Plus className="size-3.5 mr-1" /> Add chapter
-                      </Button>
-                    </div>
-                  </div>
+                            </button>
+                          </div>
+                          <div className="flex flex-wrap gap-2 sm:shrink-0">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-8 text-xs rounded-lg"
+                              onClick={() => publishCourseExams(courseId)}
+                              disabled={publishedCount === courseExams.length}
+                            >
+                              Publish all
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-8 text-xs rounded-lg"
+                              onClick={() =>
+                                openExamManager(undefined, {
+                                  courseId,
+                                  subject: course?.category ?? "Common",
+                                  duration: String(course?.durationMinutes ?? 25),
+                                  questions: String(course?.questionsPerExam ?? 10),
+                                })
+                              }
+                            >
+                              <Plus className="mr-1 size-3.5" /> Add
+                            </Button>
+                          </div>
+                        </div>
 
-                  {expanded && (
-                    <CardContent className="divide-y p-0">
-                      {courseExams.map((exam) => (
-                        <ExamRow
-                          key={exam.id}
-                          exam={exam}
-                          real={realStats.get(realStatsKey(exam))}
-                          health={healthById.get(exam.id)}
-                          selected={selected.has(exam.id)}
-                          onSelect={() => toggleSelect(exam.id)}
-                          onEdit={() => openExamManager(exam)}
-                          onPreview={() => openExamManager(exam, undefined, "preview")}
-                          onToggle={() => publishToggleWithCheck(exam)}
-                          onDuplicate={() => duplicateExam(exam.id)}
-                          onDelete={() => setConfirmDelete(exam)}
-                          onQuickSave={(patch) => handleQuickSave(exam, patch)}
-                        />
-                      ))}
-                    </CardContent>
-                  )}
-                </Card>
-              );
-            })}
+                        {expanded && (
+                          <CardContent className="divide-y p-0">
+                            {isExitMode &&
+                              (() => {
+                                const bp = getExitBlueprint(courseId);
+                                if (!bp) return null;
+                                return (
+                                  <div className="flex flex-wrap items-center gap-1.5 bg-muted/15 px-4 py-2 text-[11px] text-muted-foreground">
+                                    <span className="font-medium text-foreground/80">
+                                      MoE domains:
+                                    </span>
+                                    {bp.themes.map((t) => (
+                                      <span
+                                        key={t.name}
+                                        className="rounded border border-border bg-background px-1.5 py-0.5 text-[10.5px]"
+                                      >
+                                        {t.name}
+                                        {typeof t.approxWeightPct === "number"
+                                          ? ` (~${t.approxWeightPct}%)`
+                                          : ""}
+                                      </span>
+                                    ))}
+                                  </div>
+                                );
+                              })()}
+                            {courseExams.map((exam) => (
+                              <ExamRow
+                                key={exam.id}
+                                exam={exam}
+                                real={realStats.get(realStatsKey(exam))}
+                                health={healthById.get(exam.id)}
+                                selected={selected.has(exam.id)}
+                                onSelect={() => toggleSelect(exam.id)}
+                                onEdit={() => openExamManager(exam)}
+                                onPreview={() => openExamManager(exam, undefined, "preview")}
+                                onToggle={() => publishToggleWithCheck(exam)}
+                                onDuplicate={() => duplicateExam(exam.id)}
+                                onDelete={() => setConfirmDelete(exam)}
+                                onQuickSave={(patch) => handleQuickSave(exam, patch)}
+                              />
+                            ))}
+                          </CardContent>
+                        )}
+                      </Card>
+                    );
+                  })}
+                </div>
+              </section>
+            ))}
           </div>
         ))}
 
-      {/* ── quick-tip card ── */}
-      <Card className="border-dashed border-border bg-card rounded-2xl">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 font-serif text-slate-900 dark:text-white">
-            <ClipboardList className="size-5 text-sky-600 dark:text-sky-400" /> CRUD reference
-          </CardTitle>
-          <CardDescription className="space-y-1 text-sm">
-            <span className="block">
-              <kbd className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-mono text-foreground">
-                New exam
-              </kbd>{" "}
-              — create a chapter exam with full question bank editor.
-            </span>
-            <span className="block">
-              <kbd className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-mono text-foreground">
-                Manage / Edit
-              </kbd>{" "}
-              — edit metadata, questions, and preview before publishing.
-            </span>
-            <span className="block">
-              <kbd className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-mono text-foreground">
-                Quick edit
-              </kbd>{" "}
-              — click any XP or Pass% value in the table to edit inline.
-            </span>
-            <span className="block">
-              Student route:{" "}
-              <code className="rounded bg-muted px-1 text-xs text-foreground">
-                /exams/&#123;course&#125;/&#123;chapter&#125;
-              </code>
-              . Publish an exam to make it visible to students.
-            </span>
-          </CardDescription>
-        </CardHeader>
-      </Card>
+      {/* ── All Ethiopia Exit Exam Programs Directory (Exit Exams only) ── */}
+      {isExitMode && (
+        <ExitProgramsDirectory
+          liveCountsByCourseId={
+            new Map(
+              coursePool.map((c) => [
+                c.id,
+                exams.filter((e) => e.courseId === c.id).length,
+              ]),
+            )
+          }
+          onFocusLiveCourse={(courseId) => {
+            setCategoryTab("all");
+            setExpandedCourses((prev) => new Set(prev).add(courseId));
+            setViewMode("grouped");
+          }}
+          onCreateProgramExam={(prog) => {
+            openExamManager(undefined, {
+              title: `${prog.degree} ${prog.name} — Practice Set`,
+              subject: prog.track,
+              duration: "120",
+              questions: "100",
+              passScore: "50",
+              description: `Practice set aligned to MoE ${prog.name} (${prog.code}) competency areas: ${prog.coreAreas.join(", ")}.`,
+            });
+          }}
+        />
+      )}
+
+      {/* ── minimal tip line ── */}
+      <p className="text-xs text-muted-foreground pt-1">
+        Tip: Click any XP or Pass % value to edit inline. Student path:{" "}
+        <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px] text-foreground">
+          /exams/&#123;course&#125;/&#123;chapter&#125;
+        </code>
+      </p>
 
       {/* ── delete single confirmation ── */}
       <AlertDialog open={!!confirmDelete} onOpenChange={(v) => !v && setConfirmDelete(null)}>

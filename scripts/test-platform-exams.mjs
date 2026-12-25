@@ -576,6 +576,16 @@ await check("verify: published, files public, indexed, submitter told, slug stab
 });
 
 await check(
+  "duplicates: another member uploading a published paper is told it is already in the archive",
+  async () => {
+    const theirs = await up(other, "e1-paper-v2", 3);
+    assert(theirs.id !== f1.id, "their own upload, not the published paper's file record");
+    const e = await rejects(() => submit(other, base(theirs)), "duplicate_exam", 409);
+    eq(e.data?.slug, e1.slug, "the published paper is named");
+  },
+);
+
+await check(
   "a verified paper is locked for its submitter (use Report); staff can still edit",
   async () => {
     await rejects(() => S.updateExam(ctx(student), student.user, e1.id, base(f1)), "locked", 409);

@@ -6,7 +6,7 @@ import { pull } from "@/lib/publish-client";
 
 export function PublishSync() {
   const { loading, can } = usePlatformSession();
-  const editor = can("settings.manage");
+  const editor = can("settings.manage") || can("academics.manage");
 
   useEffect(() => {
     if (loading) return;

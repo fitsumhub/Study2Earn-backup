@@ -83,11 +83,12 @@ export const aplusNotesFn = createServerFn({ method: "POST" })
     }),
   )
   .handler(async ({ data }) => {
-    await requireAiSession(Math.round(data.chunk.text.length / 4));
+    const user = await requireAiSession(Math.round(data.chunk.text.length / 4));
     const { genNotes } = await import("../aplus/aplus.server");
     return genNotes(await routesFor(data), data.chunk, {
       courseTitle: data.courseTitle,
       previousSummary: data.previousSummary,
+      userId: user.id,
     });
   });
 
@@ -101,25 +102,27 @@ export const aplusStudyItemsFn = createServerFn({ method: "POST" })
     }),
   )
   .handler(async ({ data }) => {
-    await requireAiSession(Math.round(data.chunk.text.length / 4));
+    const user = await requireAiSession(Math.round(data.chunk.text.length / 4));
     const { genStudyItems } = await import("../aplus/aplus.server");
-    return genStudyItems(await routesFor(data), data.chunk, data.cardCount, data.questionCount);
+    return genStudyItems(await routesFor(data), data.chunk, data.cardCount, data.questionCount, {
+      userId: user.id,
+    });
   });
 
 export const aplusCardsFn = createServerFn({ method: "POST" })
   .validator(z.object({ ...creds, chunk: chunkSchema, count: z.number().int().min(3).max(30) }))
   .handler(async ({ data }) => {
-    await requireAiSession(Math.round(data.chunk.text.length / 4));
+    const user = await requireAiSession(Math.round(data.chunk.text.length / 4));
     const { genCards } = await import("../aplus/aplus.server");
-    return genCards(await routesFor(data), data.chunk, data.count);
+    return genCards(await routesFor(data), data.chunk, data.count, { userId: user.id });
   });
 
 export const aplusExamFn = createServerFn({ method: "POST" })
   .validator(z.object({ ...creds, chunk: chunkSchema, count: z.number().int().min(4).max(24) }))
   .handler(async ({ data }) => {
-    await requireAiSession(Math.round(data.chunk.text.length / 4));
+    const user = await requireAiSession(Math.round(data.chunk.text.length / 4));
     const { genExam } = await import("../aplus/aplus.server");
-    return genExam(await routesFor(data), data.chunk, data.count);
+    return genExam(await routesFor(data), data.chunk, data.count, { userId: user.id });
   });
 
 export const aplusVerifyFn = createServerFn({ method: "POST" })
@@ -140,7 +143,7 @@ export const aplusVerifyFn = createServerFn({ method: "POST" })
     }),
   )
   .handler(async ({ data }) => {
-    await requireAiSession(Math.round(data.sourceText.length / 4));
+    const user = await requireAiSession(Math.round(data.sourceText.length / 4));
     const { verifyExam } = await import("../aplus/aplus.server");
-    return verifyExam(await routesFor(data), data.sourceText, data.items);
+    return verifyExam(await routesFor(data), data.sourceText, data.items, { userId: user.id });
   });

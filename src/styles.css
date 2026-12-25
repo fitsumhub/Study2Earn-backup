@@ -2826,10 +2826,129 @@ html.dark .s2e-nav--scrolled {
   animation-delay: calc(var(--rise-i, 0) * 70ms);
 }
 
+/* 3D tactile step cards & animated flow in SignInHero */
+@keyframes s2e-hero-flow {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
+}
+
+@keyframes s2e-hero-float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -6px, 0);
+  }
+}
+
+.s2e-hero-float {
+  animation: s2e-hero-float 6s ease-in-out infinite;
+}
+
+.s2e-hero-flow-line {
+  background-size: 200% 100%;
+  animation: s2e-hero-flow 3.2s linear infinite;
+}
+
+.s2e-hero-stage {
+  perspective: 1000px;
+}
+
+.s2e-hero-step-3d {
+  position: relative;
+  overflow: hidden;
+  transform-style: preserve-3d;
+  transition:
+    transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 240ms ease;
+  box-shadow:
+    0 3px 0 0 rgba(148, 163, 184, 0.32),
+    0 12px 24px -12px rgba(15, 23, 42, 0.14);
+}
+
+.dark .s2e-hero-step-3d {
+  box-shadow:
+    0 3px 0 0 rgba(255, 255, 255, 0.08),
+    0 14px 28px -12px rgba(0, 0, 0, 0.55);
+}
+
+.s2e-hero-step-3d:hover {
+  transform: translate3d(0, -6px, 14px) rotateX(5deg) rotateY(-2deg);
+  box-shadow:
+    0 8px 0 0 rgba(148, 163, 184, 0.25),
+    0 22px 38px -14px rgba(14, 116, 144, 0.22);
+}
+
+.dark .s2e-hero-step-3d:hover {
+  box-shadow:
+    0 8px 0 0 rgba(255, 255, 255, 0.09),
+    0 24px 40px -12px rgba(0, 0, 0, 0.75);
+}
+
+.s2e-hero-step-3d:active {
+  transform: translate3d(0, 1px, 0) scale(0.99);
+}
+
+.s2e-hero-step-3d::after {
+  content: "";
+  position: absolute;
+  inset: -40% -60%;
+  pointer-events: none;
+  background: linear-gradient(
+    115deg,
+    transparent 35%,
+    rgba(255, 255, 255, 0.55) 50%,
+    transparent 65%
+  );
+  transform: translateX(-110%) rotate(8deg);
+  transition: transform 650ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dark .s2e-hero-step-3d::after {
+  background: linear-gradient(
+    115deg,
+    transparent 35%,
+    rgba(255, 255, 255, 0.14) 50%,
+    transparent 65%
+  );
+}
+
+.s2e-hero-step-3d:hover::after {
+  transform: translateX(110%) rotate(8deg);
+}
+
+.s2e-hero-pill-3d {
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 240ms ease,
+    border-color 240ms ease;
+  box-shadow: 0 2px 0 0 rgba(148, 163, 184, 0.25);
+}
+
+.s2e-hero-pill-3d:hover {
+  transform: translate3d(0, -2px, 0);
+  box-shadow:
+    0 4px 0 0 rgba(148, 163, 184, 0.25),
+    0 10px 18px -10px rgba(15, 23, 42, 0.18);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .s2e-auth-bg-image,
   .s2e-auth-ticker-enter,
   .s2e-hero-rise,
+  .s2e-hero-float,
+  .s2e-hero-flow-line,
+  .s2e-hero-step-3d,
+  .s2e-hero-step-3d:hover,
+  .s2e-hero-step-3d::after,
+  .s2e-hero-pill-3d,
+  .s2e-hero-pill-3d:hover,
   .s2e-3d-card,
   .s2e-3d-card:hover,
   .s2e-3d-hero-card,
@@ -3153,5 +3272,419 @@ html.dark .s2e-nav--scrolled {
   .s2e-ad-line,
   .s2e-ad-glow {
     animation: none;
+  }
+}
+
+/* ── 3D Animated Staff & Admin Portal (/admin/login) ──────────────────────── */
+
+.s2ea-perspective {
+  perspective: 1200px;
+}
+
+.s2ea-preserve {
+  transform-style: preserve-3d;
+}
+
+.s2ea-tilt-stage {
+  transform: perspective(1200px) rotateY(calc(var(--mx, 0) * 6deg)) rotateX(calc(var(--my, 0) * -4.5deg));
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.s2ea-tilt-card {
+  transform: perspective(1200px) rotateY(calc(var(--cx, 0) * 2.4deg)) rotateX(calc(var(--cy, 0) * -2deg));
+  transition:
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 260ms ease;
+}
+
+.s2ea-parallax {
+  transform: translate3d(
+    calc(var(--mx, 0) * var(--d, 10) * 1px),
+    calc(var(--my, 0) * var(--d, 10) * 0.7px),
+    calc(var(--z, 0) * 1px)
+  );
+  transition: transform 260ms ease-out;
+}
+
+.s2ea-glare {
+  background: radial-gradient(
+    420px circle at calc(50% + var(--cx, 0) * 42%) calc(50% + var(--cy, 0) * 42%),
+    rgba(56, 189, 248, 0.16),
+    rgba(251, 191, 36, 0.06) 38%,
+    transparent 65%
+  );
+}
+
+.s2ea-float {
+  animation: s2eaFloat var(--ft, 7s) ease-in-out infinite alternate;
+}
+
+.s2ea-cube-float {
+  animation: s2eaCubeFloat 6.2s ease-in-out infinite alternate;
+}
+
+.s2ea-orbit-a {
+  animation: s2eaOrbitA 18s linear infinite;
+}
+
+.s2ea-orbit-b {
+  animation: s2eaOrbitB 24s linear infinite reverse;
+}
+
+.s2ea-orb-drift {
+  animation: s2eaOrbDrift var(--ot, 16s) ease-in-out infinite alternate;
+}
+
+.s2ea-card-flip-in {
+  animation: s2eaCardFlipIn 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.s2ea-role-card {
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 220ms ease,
+    background-color 220ms ease,
+    box-shadow 220ms ease;
+}
+
+.s2ea-role-card:hover {
+  transform: translateY(-3px) translateZ(14px);
+}
+
+@keyframes s2eaFloat {
+  from {
+    transform: translate3d(0, -8px, 0) rotate(var(--fr, -8deg)) rotateY(-18deg);
+  }
+  to {
+    transform: translate3d(0, 10px, 0) rotate(calc(var(--fr, -8deg) * -0.45)) rotateY(22deg);
+  }
+}
+
+@keyframes s2eaCubeFloat {
+  from {
+    transform: translateY(-5px) rotateX(6deg) rotateZ(-1.5deg);
+  }
+  to {
+    transform: translateY(7px) rotateX(-4deg) rotateZ(1.5deg);
+  }
+}
+
+@keyframes s2eaOrbitA {
+  from {
+    transform: rotateX(68deg) rotateY(-14deg) rotateZ(0deg);
+  }
+  to {
+    transform: rotateX(68deg) rotateY(-14deg) rotateZ(360deg);
+  }
+}
+
+@keyframes s2eaOrbitB {
+  from {
+    transform: rotateX(62deg) rotateY(28deg) rotateZ(0deg);
+  }
+  to {
+    transform: rotateX(62deg) rotateY(28deg) rotateZ(360deg);
+  }
+}
+
+@keyframes s2eaOrbDrift {
+  from {
+    transform: translate3d(-16px, -10px, 0) scale(0.96);
+  }
+  to {
+    transform: translate3d(20px, 16px, 0) scale(1.08);
+  }
+}
+
+@keyframes s2eaCardFlipIn {
+  from {
+    opacity: 0;
+    transform: perspective(1000px) rotateY(-10deg) translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: perspective(1000px) rotateY(0deg) translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .s2ea-tilt-stage,
+  .s2ea-tilt-card,
+  .s2ea-parallax,
+  .s2ea-role-card {
+    transition: none;
+    transform: none !important;
+  }
+  .s2ea-float,
+  .s2ea-cube-float,
+  .s2ea-orbit-a,
+  .s2ea-orbit-b,
+  .s2ea-orb-drift,
+  .s2ea-card-flip-in {
+    animation: none !important;
+  }
+}
+
+/* ── Homepage University Trust Marquee & 3D Animated Stat Cards ───────────── */
+
+.s2et-marquee-wrap {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent,
+    black 5%,
+    black 95%,
+    transparent
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    black 5%,
+    black 95%,
+    transparent
+  );
+}
+
+.s2et-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: s2etMarquee 32s linear infinite;
+}
+
+.s2et-marquee-wrap:hover .s2et-marquee-track,
+.s2et-marquee-wrap:focus-within .s2et-marquee-track {
+  animation-play-state: paused;
+}
+
+.s2et-stat-card {
+  transform: perspective(1000px)
+    rotateY(calc(var(--sx, 0) * 5deg))
+    rotateX(calc(var(--sy, 0) * -4deg))
+    translateY(var(--lift, 0px));
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 260ms ease,
+    border-color 240ms ease;
+  transform-style: preserve-3d;
+}
+
+.s2et-stat-card:hover {
+  --lift: -5px;
+}
+
+.s2et-stat-glare {
+  background: radial-gradient(
+    260px circle at calc(50% + var(--sx, 0) * 45%) calc(50% + var(--sy, 0) * 45%),
+    var(--s2et-glow, rgba(14, 165, 233, 0.16)),
+    transparent 68%
+  );
+}
+
+.s2et-icon-float {
+  animation: s2etIconFloat var(--ift, 5.2s) ease-in-out infinite alternate;
+  animation-delay: var(--ifd, 0s);
+}
+
+.s2et-sheen {
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.55) 48%,
+    transparent 74%
+  );
+  transform: translateX(-120%) skewX(-18deg);
+  animation: s2etSheen 7.5s ease-in-out infinite;
+  animation-delay: var(--sd, 0s);
+}
+
+html.dark .s2et-sheen {
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgba(125, 211, 252, 0.16) 48%,
+    transparent 74%
+  );
+}
+
+.s2et-reveal {
+  opacity: 0;
+  transform: translateY(18px) scale(0.975);
+  transition:
+    opacity 560ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 560ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition-delay: var(--rv-d, 0ms);
+}
+
+.s2et-reveal[data-visible="true"] {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+@keyframes s2etMarquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes s2etIconFloat {
+  from {
+    transform: translateY(-2.5px) translateZ(16px);
+  }
+  to {
+    transform: translateY(3px) translateZ(16px);
+  }
+}
+
+@keyframes s2etSheen {
+  0%,
+  72% {
+    transform: translateX(-120%) skewX(-18deg);
+  }
+  100% {
+    transform: translateX(240%) skewX(-18deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .s2et-marquee-wrap {
+    overflow-x: auto;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .s2et-marquee-track,
+  .s2et-icon-float,
+  .s2et-sheen {
+    animation: none !important;
+  }
+  .s2et-marquee-track {
+    width: auto;
+    flex-wrap: wrap;
+  }
+  .s2et-marquee-clone {
+    display: none !important;
+  }
+  .s2et-stat-card {
+    transition: none;
+    transform: none !important;
+  }
+  .s2et-reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+}
+
+/* ── XP → Birr & USDT Fintech Simulator ───────────────────────────────────── */
+
+.s2ec-card-tilt {
+  transform: perspective(1050px)
+    rotateY(calc(var(--cx, 0) * 5deg))
+    rotateX(calc(var(--cy, 0) * -4deg));
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  transform-style: preserve-3d;
+}
+
+.s2ec-glare {
+  background: radial-gradient(
+    300px circle at calc(50% + var(--cx, 0) * 44%) calc(50% + var(--cy, 0) * 44%),
+    rgba(251, 191, 36, 0.16),
+    rgba(56, 189, 248, 0.1) 42%,
+    transparent 70%
+  );
+}
+
+.s2ec-pop {
+  animation: s2ecPop 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes s2ecPop {
+  from {
+    opacity: 0.45;
+    transform: translateY(4px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.s2ec-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 10px;
+  border-radius: 9999px;
+  outline: none;
+}
+
+.s2ec-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  background: linear-gradient(135deg, #ffffff 0%, #fef3c7 100%);
+  border: 3px solid #f59e0b;
+  box-shadow:
+    0 2px 10px rgba(245, 158, 11, 0.45),
+    0 0 0 4px rgba(245, 158, 11, 0.16);
+  cursor: pointer;
+  transition:
+    transform 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.s2ec-slider::-webkit-slider-thumb:hover,
+.s2ec-slider:focus-visible::-webkit-slider-thumb {
+  transform: scale(1.14);
+  box-shadow:
+    0 4px 14px rgba(245, 158, 11, 0.55),
+    0 0 0 6px rgba(245, 158, 11, 0.24);
+}
+
+.s2ec-slider::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  background: linear-gradient(135deg, #ffffff 0%, #fef3c7 100%);
+  border: 3px solid #f59e0b;
+  box-shadow:
+    0 2px 10px rgba(245, 158, 11, 0.45),
+    0 0 0 4px rgba(245, 158, 11, 0.16);
+  cursor: pointer;
+  transition:
+    transform 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.s2ec-slider-sky::-webkit-slider-thumb {
+  border-color: #0284c7;
+  box-shadow:
+    0 2px 10px rgba(2, 132, 199, 0.45),
+    0 0 0 4px rgba(14, 165, 233, 0.18);
+}
+
+.s2ec-slider-sky::-webkit-slider-thumb:hover,
+.s2ec-slider-sky:focus-visible::-webkit-slider-thumb {
+  box-shadow:
+    0 4px 14px rgba(2, 132, 199, 0.55),
+    0 0 0 6px rgba(14, 165, 233, 0.26);
+}
+
+.s2ec-slider-sky::-moz-range-thumb {
+  border-color: #0284c7;
+  box-shadow:
+    0 2px 10px rgba(2, 132, 199, 0.45),
+    0 0 0 4px rgba(14, 165, 233, 0.18);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .s2ec-card-tilt {
+    transition: none;
+    transform: none !important;
+  }
+  .s2ec-pop {
+    animation: none !important;
   }
 }

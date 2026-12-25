@@ -10,6 +10,7 @@ import { adminRecordsFn } from "@/lib/api/admin-stats.functions";
 import { adminListUsersFn } from "@/lib/api/auth.functions";
 import { unwrap } from "@/lib/api/client";
 import { adminListBalancesFn } from "@/lib/api/money.functions";
+import { roleCan } from "@/lib/platform/constants";
 
 /** Under ["platform"], so anything that already refreshes platform data refreshes these too. */
 export const ADMIN_KEY = ["platform", "admin"] as const;
@@ -53,7 +54,7 @@ export function useAdminStudents() {
   const query = useQuery({
     queryKey: [...ADMIN_KEY, "students"],
     queryFn: loadStudents,
-    enabled: user?.role === "admin",
+    enabled: roleCan(user?.role, "users.manage"),
     staleTime: 30_000,
     refetchOnWindowFocus: true,
   });
@@ -71,7 +72,7 @@ export function useAdminRecords() {
   const query = useQuery({
     queryKey: [...ADMIN_KEY, "records"],
     queryFn: () => unwrap(adminRecordsFn()),
-    enabled: user?.role === "admin",
+    enabled: roleCan(user?.role, "users.manage"),
     staleTime: 30_000,
     refetchInterval: 60_000,
   });

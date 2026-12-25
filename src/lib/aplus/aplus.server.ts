@@ -208,6 +208,20 @@ export function pickArray<T>(out: unknown, preferred: string[]): T[] {
   return [];
 }
 
+export interface CallMeta {
+  provider: string;
+  model: string;
+  inTokens: number;
+  outTokens: number;
+  latencyMs: number;
+}
+
+export interface CompleteJsonOpts {
+  temperature?: number;
+  maxTokens?: number;
+  timeoutMs?: number;
+}
+
 /**
  * One JSON completion, trying the next provider/model when one fails; throws so the client can
  * retry — or, when nothing can work (`AI_UNAVAILABLE`), stop.
@@ -217,10 +231,12 @@ export async function completeJson<T>(
   task: string,
   prompt: string,
   shape: JsonShape = {},
-): Promise<{ data: T; via: string }> {
+  opts: CompleteJsonOpts = {},
+): Promise<{ data: T; via: string; meta: CallMeta }> {
   const routes = routesOf(target);
   if (!routes.length) throw new Error("NO_AI_KEY");
   const started = Date.now();
+  const perModelTimeout = opts.timeoutMs ?? PER_MODEL_TIMEOUT_MS;
 
   // Every provider is waiting for its per-minute window: sit it out if it is short.
   while (!openAttempts(routes).length) {
@@ -245,21 +261,36 @@ export async function completeJson<T>(
       takeSlot(route);
       try {
         const reply = await callModel(route, model, prompt, {
-          timeoutMs: Math.min(PER_MODEL_TIMEOUT_MS, left),
+          timeoutMs: Math.min(perModelTimeout, left),
+          ...(opts.maxTokens ? { maxTokens: opts.maxTokens } : {}),
+          ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}),
         });
         recordSuccess(route, model);
         const parsed = parseModelJson<T>(reply.text, shape);
+        const latencyMs = Date.now() - t0;
         logAiUsage({
           provider: route.provider,
           model,
           task,
           ok: !!parsed,
-          ms: Date.now() - t0,
+          ms: latencyMs,
           inTokens: reply.inTokens,
           outTokens: reply.outTokens,
           ...(parsed ? {} : { kind: "other", message: "Answer was not usable JSON" }),
         });
-        if (parsed) return { data: parsed, via: `${route.provider} · ${model}` };
+        if (parsed) {
+          return {
+            data: parsed,
+            via: `${route.provider} · ${model}`,
+            meta: {
+              provider: route.provider,
+              model,
+              inTokens: reply.inTokens ?? Math.ceil(prompt.length / 4),
+              outTokens: reply.outTokens ?? Math.ceil(reply.text.length / 4),
+              latencyMs,
+            },
+          };
+        }
         const head = reply.text.slice(0, 60).replace(/\s+/g, " ");
         failures.push(
           `${model}: malformed JSON (finish=${reply.finish ?? "?"}, ${reply.text.length} chars${head ? `, starts "${head}"` : ""})`,
@@ -290,52 +321,134 @@ export async function completeJson<T>(
   );
 }
 
-const SOURCE_RULES = `RULES
-- Ground everything in the SOURCE below. Page/slide markers look like [Slide 4] or [Page 12]; cite only markers that appear in it.
-- Never invent facts, numbers or formulas that contradict the source.
-- Keep technical terminology exactly as the source uses it.
-- Write in the same language as the SOURCE (an Amharic lecture gets Amharic answers).`;
+const promptSvc = () => import("../../server/services/ai-prompts.server");
+
+const langLabel = (lang: string | undefined) =>
+  lang === "am" ? "Amharic" : lang === "en" ? "English" : "same language as the SOURCE";
+
+function formatNotesDirectives(cfg: import("../ai-prompt-registry").SmartNotesConfig): string {
+  const required = Object.entries(cfg.sections)
+    .filter(([, m]) => m === "required")
+    .map(([k]) => k);
+  const disabled = Object.entries(cfg.sections)
+    .filter(([, m]) => m === "disabled")
+    .map(([k]) => k);
+  const lines = [
+    `ACTIVE ADMIN NOTES CONFIGURATION (preset=${cfg.preset}):`,
+    `- Writing style: ${cfg.writingStyle} | Depth: ${cfg.explanationDepth} (level ${cfg.detailLevel}/5) | Paragraphs: ${cfg.paragraphLength} | Bullets: ${cfg.bulletUsage}`,
+    `- Examples per topic: ${cfg.examplesPerTopic} | Tables: ${cfg.includeTables ? "yes" : "no"} | Diagrams: ${cfg.includeDiagrams ? "yes" : "no"} | Practical applications: ${cfg.includePracticalApps ? "yes" : "no"}`,
+    `- Source page/slide references: ${cfg.includePageRefs ? "include exact citations" : "optional"} | Strict source grounding: ${cfg.strictSourceGrounding ? "MANDATORY" : "allow brief framing"}`,
+    cfg.labelAddedExplanations
+      ? `- Label any supplementary explanation with a single-line '> **Added explanation:**'.`
+      : "",
+    required.length ? `- Required sections: ${required.join(", ")}` : "",
+    disabled.length ? `- Omit disabled sections: ${disabled.join(", ")}` : "",
+  ];
+  return lines.filter(Boolean).join("\n");
+}
+
+function formatFlashcardDirectives(cfg: import("../ai-prompt-registry").FlashcardsConfig): string {
+  return [
+    `ACTIVE ADMIN FLASHCARDS CONFIGURATION:`,
+    `- Enabled card types: ${cfg.enabledTypes.join(", ")}`,
+    `- Complexity: ${cfg.complexity} | Answer length: ${cfg.answerLength} | Explanation length: ${cfg.explanationLength}`,
+    `- Cognitive distribution target: ${cfg.cognitiveDist.foundational}% foundational / ${cfg.cognitiveDist.conceptual}% conceptual / ${cfg.cognitiveDist.application}% application`,
+    `- Difficulty distribution target: ${cfg.difficultyDist.easy}% easy / ${cfg.difficultyDist.medium}% medium / ${cfg.difficultyDist.hard}% hard`,
+    `- Duplicate prevention: ${cfg.duplicatePrevention ? "strict" : "normal"} | Source-grounded only: ${cfg.sourceGroundedOnly ? "yes" : "allow supplementary"}`,
+  ].join("\n");
+}
+
+function formatExamDirectives(
+  cfg: import("../ai-prompt-registry").ExamQuizConfig,
+  count: number,
+): string {
+  const dist = cfg.difficultyDist;
+  const totalPct = dist.easy + dist.medium + dist.hard + dist.expert || 100;
+  const easy = Math.round((count * dist.easy) / totalPct);
+  const medium = Math.round((count * dist.medium) / totalPct);
+  const expert = Math.round((count * dist.expert) / totalPct);
+  const hard = Math.max(0, count - easy - medium - expert);
+  const types = cfg.strictMcqCompatibility ? ["mcq"] : cfg.enabledTypes;
+  return [
+    `ACTIVE ADMIN EXAM QUIZ CONFIGURATION (style=${cfg.examStyle}):`,
+    `- Exact difficulty quota for ${count} items: ${easy} easy, ${medium} medium, ${hard} hard, ${expert} expert`,
+    `- Allowed question types: ${types.join(", ")}${cfg.strictMcqCompatibility ? " (STRICT MCQ COMPATIBILITY MODE — output ONLY mcq)" : ""}`,
+    `- Answer choices per MCQ: ${cfg.answerChoices} | Marks/question: ${cfg.marksPerQuestion} | Explanation required: ${cfg.requireExplanation ? "yes" : "no"} | Explain why distractors fail: ${cfg.requireDistractorRationale ? "yes" : "no"}`,
+  ].join("\n");
+}
+
+/** Prefer prompt-configured provider/model if target is an array of server routes. */
+function orderRoutesForPrompt(target: AiTarget, preferredProvider?: string | null): AiTarget {
+  if (!preferredProvider || !Array.isArray(target) || target.length <= 1) return target;
+  const matching = target.filter((r) => r.provider === preferredProvider);
+  if (!matching.length) return target;
+  const rest = target.filter((r) => r.provider !== preferredProvider);
+  return [...matching, ...rest];
+}
 
 export async function genNotes(
   c: AiTarget,
   chunk: ChunkInput,
-  ctx: { courseTitle: string; previousSummary?: string },
-): Promise<{ markdown: string; via: string }> {
-  const prompt = `You are an experienced university lecturer writing complete, exam-oriented lecture notes.
-Course: ${ctx.courseTitle}
-Chapter: ${chunk.chapterTitle} (${chunk.range})
-${ctx.previousSummary ? `Previous section covered: ${ctx.previousSummary}\n` : ""}
-${SOURCE_RULES}
-
-Write the notes for this part of the chapter in Markdown. Cover EVERY topic in the source; never skip or shorten important explanations. Use these sections where the material supports them (omit a section only if truly not applicable):
-## ${chunk.chapterTitle}
-### Learning objectives
-### Introduction and background
-### Detailed explanation (use #### subtopic headings, step-by-step reasoning, and cite the slide/page like "(Slide 4)")
-### Key definitions and terminology  (table: Term | Definition | Source)
-### Formulas and calculations  (show every formula; include a worked example when the source has numbers)
-### Examples and real-world applications
-### Comparisons  (Markdown table when concepts differ)
-### Advantages and disadvantages
-### Principles and theories
-### Common misconceptions and mistakes
-### Diagram descriptions  (describe each diagram/figure in words; use a simple ASCII/Markdown flow if helpful)
-### Key points to remember
-### Section summary
-### Important examination topics
-### Potential examination questions  (4-6, mixed difficulty)
-
-Anything you add that is NOT in the source must be placed in a blockquote starting with "> **Added explanation:**" so students can tell source material from supplementary teaching. Keep each blockquote to ONE line (one paragraph); never continue it on the next line. Put multi-line diagrams, worked calculations and code in a fenced code block (three backticks), not in a blockquote.
-
-SOURCE:
-${chunk.text}
-
-Respond with ONLY JSON: {"markdown": "<the notes>"}`;
-  const { data, via } = await completeJson<{ markdown?: string }>(c, "notes", prompt, {
-    textKey: "markdown",
+  ctx: { courseTitle: string; previousSummary?: string; userId?: string },
+): Promise<{ markdown: string; via: string; promptVersion: number }> {
+  const { resolveActivePrompt, resolveFeatureConfigs, recordGenerationMetric } =
+    await promptSvc();
+  const cfgs = await resolveFeatureConfigs();
+  const resolved = await resolveActivePrompt("smart_notes", {
+    document_title: ctx.courseTitle,
+    course_name: ctx.courseTitle,
+    chapter_title: chunk.chapterTitle,
+    chapter_content: chunk.text,
+    source_pages: chunk.range,
+    learning_objectives: "",
+    academic_level: cfgs.notes.academicLevel,
+    language: langLabel(cfgs.notes.language),
+    previously_generated_content: ctx.previousSummary ?? "None (first section)",
+    output_format: "JSON",
   });
-  if (!data.markdown || data.markdown.length < 200) throw new Error("Notes too short");
-  return { markdown: data.markdown, via };
+  const prompt = `${resolved.rendered}\n\n${formatNotesDirectives(cfgs.notes)}`;
+  const t0 = Date.now();
+  try {
+    const { data, via, meta } = await completeJson<{ markdown?: string }>(
+      orderRoutesForPrompt(c, resolved.provider),
+      "notes",
+      prompt,
+      { textKey: "markdown" },
+      {
+        temperature: resolved.temperature,
+        maxTokens: Math.max(resolved.maxOutputTokens, 2048),
+        timeoutMs: cfgs.shared.requestTimeoutMs,
+      },
+    );
+    if (!data.markdown || data.markdown.length < 200) throw new Error("Notes too short");
+    void recordGenerationMetric({
+      userId: ctx.userId,
+      feature: "notes",
+      promptSlug: "smart_notes",
+      promptVersion: resolved.version,
+      provider: meta.provider,
+      model: meta.model,
+      ok: true,
+      latencyMs: meta.latencyMs,
+      tokensIn: meta.inTokens,
+      tokensOut: meta.outTokens,
+      itemsGenerated: 1,
+      sourceChars: chunk.text.length,
+    });
+    return { markdown: data.markdown, via, promptVersion: resolved.version };
+  } catch (err) {
+    void recordGenerationMetric({
+      userId: ctx.userId,
+      feature: "notes",
+      promptSlug: "smart_notes",
+      promptVersion: resolved.version,
+      ok: false,
+      latencyMs: Date.now() - t0,
+      sourceChars: chunk.text.length,
+      errorMessage: err instanceof Error ? err.message : String(err),
+    });
+    throw err;
+  }
 }
 
 type RawCard = { front: string; back: string; kind?: string; sourceRef?: string };
@@ -344,43 +457,8 @@ export type RawQuestion = {
   [k: string]: JsonPrim | JsonPrim[] | Array<{ [k: string]: JsonPrim }> | undefined;
 };
 
-const cardTask = (
-  count: number,
-) => `Write ${count} flashcards that test UNDERSTANDING, not sentence recall. Mix: definitions, key concepts, terminology, formulas (front names the situation, back gives the formula and what each symbol means), differences between related concepts, applications, cause-and-effect, "why/how" conceptual questions, and facts likely to be examined.
-- Front: a clear self-contained question or prompt. Never copy a sentence from the source as the front.
-- Back: complete but concise (1-4 sentences).
-- No duplicates. Every card must be answerable from the SOURCE.`;
-
-/** Per-chunk quota for the document-wide 30/40/30 target. */
-function difficultyQuota(count: number, key: string) {
-  // Medium gets its 40% first; the odd question out goes to easy or hard depending on the chunk, so
-  // small chunks average out instead of always skewing the same way.
-  const medium = Math.round(count * 0.4);
-  const rest = count - medium;
-  const parity = [...key].reduce((n, ch) => n + ch.charCodeAt(0), 0) % 2;
-  const easy = Math.floor(rest / 2) + (rest % 2 ? parity : 0);
-  return { easy, medium, hard: rest - easy };
-}
-
-const examTask = (count: number, key: string) => {
-  const { easy, medium, hard } = difficultyQuota(count, key);
-  return `Write exactly ${count} questions: ${easy} easy (fundamental recall), ${medium} medium (conceptual understanding), ${hard} hard (application, analysis, critical thinking).
-Use a MIX of types: "mcq" (most), "true-false", "fill-blank", "short-answer", "matching", "scenario" (a short realistic case with 4 options), and "calculation" if the source has numbers/formulas.
-Rules:
-- mcq/scenario: exactly 4 options, EXACTLY ONE correct, three plausible distractors built from real misconceptions or near-miss concepts; never "all/none of the above"; correctIndex is 0-3.
-- true-false: options ["True","False"], correctIndex 0 or 1.
-- fill-blank: put "____" in the sentence; "answer" is the missing term; "acceptable" lists other correct spellings/synonyms.
-- matching: "pairs" with 4 {left,right} items, all distinct.
-- short-answer/calculation: "answer" is a complete model answer (calculation shows steps).
-- Every question needs an "explanation" saying why the answer is right and, for mcq, why the key distractors are wrong.
-- No duplicate or near-duplicate questions. Every question must be answerable from the SOURCE.`;
-};
-
 const CARD_JSON = `"cards":[{"front":string,"back":string,"kind":"definition|concept|term|formula|difference|cause-effect|conceptual|exam-fact","sourceRef":"Slide 4"}]`;
 const QUESTION_JSON = `"questions":[{"type":"mcq","difficulty":"easy|medium|hard","question":string,"options":[string],"correctIndex":number,"answer":string,"acceptable":[string],"pairs":[{"left":string,"right":string}],"explanation":string,"sourceRef":"Slide 4"}]`;
-
-const chapterHead = (chunk: ChunkInput) =>
-  `Chapter: ${chunk.chapterTitle} (${chunk.range})\n${SOURCE_RULES}`;
 
 const validCards = (list: RawCard[]) =>
   list.filter((x) => x && typeof x.front === "string" && typeof x.back === "string");
@@ -389,73 +467,250 @@ export async function genCards(
   c: AiTarget,
   chunk: ChunkInput,
   count: number,
-): Promise<{ cards: RawCard[]; via: string }> {
-  const prompt = `You are a university examination specialist writing active-recall flashcards.
-${chapterHead(chunk)}
-
-${cardTask(count)}
-
-SOURCE:
-${chunk.text}
-
-Respond with ONLY JSON: {${CARD_JSON}}`;
-  const { data, via } = await completeJson<unknown>(c, "flashcards", prompt, { arrayKey: "cards" });
-  return { cards: validCards(pickArray<RawCard>(data, ["cards", "flashcards"])), via };
+  opts: { userId?: string; courseTitle?: string } = {},
+): Promise<{ cards: RawCard[]; via: string; promptVersion: number }> {
+  const { resolveActivePrompt, resolveFeatureConfigs, recordGenerationMetric } =
+    await promptSvc();
+  const cfgs = await resolveFeatureConfigs();
+  const resolved = await resolveActivePrompt("flashcards", {
+    document_title: opts.courseTitle ?? chunk.chapterTitle,
+    course_name: opts.courseTitle ?? chunk.chapterTitle,
+    chapter_title: chunk.chapterTitle,
+    chapter_content: chunk.text,
+    source_pages: chunk.range,
+    card_count: count,
+    academic_level: cfgs.flashcards.academicLevel,
+    language: langLabel(cfgs.flashcards.language),
+    output_format: "JSON",
+  });
+  const prompt = `${resolved.rendered}\n\n${formatFlashcardDirectives(cfgs.flashcards)}`;
+  const t0 = Date.now();
+  try {
+    const { data, via, meta } = await completeJson<unknown>(
+      orderRoutesForPrompt(c, resolved.provider),
+      "flashcards",
+      prompt,
+      { arrayKey: "cards" },
+      {
+        temperature: resolved.temperature,
+        maxTokens: resolved.maxOutputTokens,
+        timeoutMs: cfgs.shared.requestTimeoutMs,
+      },
+    );
+    const cards = validCards(pickArray<RawCard>(data, ["cards", "flashcards"]));
+    void recordGenerationMetric({
+      userId: opts.userId,
+      feature: "flashcards",
+      promptSlug: "flashcards",
+      promptVersion: resolved.version,
+      provider: meta.provider,
+      model: meta.model,
+      ok: true,
+      latencyMs: meta.latencyMs,
+      tokensIn: meta.inTokens,
+      tokensOut: meta.outTokens,
+      itemsGenerated: cards.length,
+      sourceChars: chunk.text.length,
+    });
+    return { cards, via, promptVersion: resolved.version };
+  } catch (err) {
+    void recordGenerationMetric({
+      userId: opts.userId,
+      feature: "flashcards",
+      promptSlug: "flashcards",
+      promptVersion: resolved.version,
+      ok: false,
+      latencyMs: Date.now() - t0,
+      sourceChars: chunk.text.length,
+      errorMessage: err instanceof Error ? err.message : String(err),
+    });
+    throw err;
+  }
 }
 
 export async function genExam(
   c: AiTarget,
   chunk: ChunkInput,
   count: number,
-): Promise<{ questions: RawQuestion[]; via: string }> {
-  const prompt = `You are an experienced university examiner writing an exam from a lecture.
-${chapterHead(chunk)}
-
-${examTask(count, chunk.key)}
-
-SOURCE:
-${chunk.text}
-
-Respond with ONLY JSON: {${QUESTION_JSON}}`;
-  const { data, via } = await completeJson<unknown>(c, "exam", prompt, { arrayKey: "questions" });
-  return { questions: pickArray<RawQuestion>(data, ["questions", "exam", "items"]), via };
+  opts: { userId?: string; courseTitle?: string } = {},
+): Promise<{ questions: RawQuestion[]; via: string; promptVersion: number }> {
+  const { resolveActivePrompt, resolveFeatureConfigs, recordGenerationMetric } =
+    await promptSvc();
+  const cfgs = await resolveFeatureConfigs();
+  const resolved = await resolveActivePrompt("exam_mcq", {
+    document_title: opts.courseTitle ?? chunk.chapterTitle,
+    course_name: opts.courseTitle ?? chunk.chapterTitle,
+    chapter_title: chunk.chapterTitle,
+    chapter_content: chunk.text,
+    source_pages: chunk.range,
+    question_count: count,
+    difficulty_level: `${cfgs.exam.difficultyDist.easy}% easy / ${cfgs.exam.difficultyDist.medium}% medium / ${cfgs.exam.difficultyDist.hard}% hard / ${cfgs.exam.difficultyDist.expert}% expert`,
+    academic_level: cfgs.exam.academicLevel,
+    language: langLabel(cfgs.exam.language),
+    output_format: "JSON",
+  });
+  const prompt = `${resolved.rendered}\n\n${formatExamDirectives(cfgs.exam, count)}`;
+  const t0 = Date.now();
+  try {
+    const { data, via, meta } = await completeJson<unknown>(
+      orderRoutesForPrompt(c, resolved.provider),
+      "exam",
+      prompt,
+      { arrayKey: "questions" },
+      {
+        temperature: resolved.temperature,
+        maxTokens: resolved.maxOutputTokens,
+        timeoutMs: cfgs.shared.requestTimeoutMs,
+      },
+    );
+    const questions = pickArray<RawQuestion>(data, ["questions", "exam", "items"]);
+    void recordGenerationMetric({
+      userId: opts.userId,
+      feature: "exam",
+      promptSlug: "exam_mcq",
+      promptVersion: resolved.version,
+      provider: meta.provider,
+      model: meta.model,
+      ok: true,
+      latencyMs: meta.latencyMs,
+      tokensIn: meta.inTokens,
+      tokensOut: meta.outTokens,
+      itemsGenerated: questions.length,
+      sourceChars: chunk.text.length,
+    });
+    return { questions, via, promptVersion: resolved.version };
+  } catch (err) {
+    void recordGenerationMetric({
+      userId: opts.userId,
+      feature: "exam",
+      promptSlug: "exam_mcq",
+      promptVersion: resolved.version,
+      ok: false,
+      latencyMs: Date.now() - t0,
+      sourceChars: chunk.text.length,
+      errorMessage: err instanceof Error ? err.message : String(err),
+    });
+    throw err;
+  }
 }
 
 /**
- * Flashcards and exam questions for one chunk in a single request — a third fewer requests per
- * lecture, which is what a free tier counts. Either list can come back empty (cut-off answer); the
- * caller then asks for that one on its own.
+ * Flashcards and exam questions for one chunk in a single request — resolves BOTH active DB
+ * prompts independently so editing Flashcards never alters Exam Quiz instructions.
  */
 export async function genStudyItems(
   c: AiTarget,
   chunk: ChunkInput,
   cardCount: number,
   questionCount: number,
-): Promise<{ cards: RawCard[]; questions: RawQuestion[]; via: string }> {
-  const prompt = `You are a university examination specialist preparing revision material from a lecture.
-${chapterHead(chunk)}
+  opts: { userId?: string; courseTitle?: string } = {},
+): Promise<{
+  cards: RawCard[];
+  questions: RawQuestion[];
+  via: string;
+  promptVersions: { flashcards: number; exam: number };
+}> {
+  const { resolveActivePrompt, resolveFeatureConfigs, recordGenerationMetric } =
+    await promptSvc();
+  const cfgs = await resolveFeatureConfigs();
+  const [cardPrompt, examPrompt] = await Promise.all([
+    resolveActivePrompt("flashcards", {
+      document_title: opts.courseTitle ?? chunk.chapterTitle,
+      course_name: opts.courseTitle ?? chunk.chapterTitle,
+      chapter_title: chunk.chapterTitle,
+      chapter_content: chunk.text,
+      source_pages: chunk.range,
+      card_count: cardCount,
+      academic_level: cfgs.flashcards.academicLevel,
+      language: langLabel(cfgs.flashcards.language),
+      output_format: "JSON",
+    }),
+    resolveActivePrompt("exam_mcq", {
+      document_title: opts.courseTitle ?? chunk.chapterTitle,
+      course_name: opts.courseTitle ?? chunk.chapterTitle,
+      chapter_title: chunk.chapterTitle,
+      chapter_content: chunk.text,
+      source_pages: chunk.range,
+      question_count: questionCount,
+      difficulty_level: `${cfgs.exam.difficultyDist.easy}% easy / ${cfgs.exam.difficultyDist.medium}% medium / ${cfgs.exam.difficultyDist.hard}% hard / ${cfgs.exam.difficultyDist.expert}% expert`,
+      academic_level: cfgs.exam.academicLevel,
+      language: langLabel(cfgs.exam.language),
+      output_format: "JSON",
+    }),
+  ]);
+  const prompt = `Produce BOTH flashcards and exam questions for this single lecture excerpt in one combined JSON response.
 
-PART 1 — FLASHCARDS
-${cardTask(cardCount)}
+PART 1 — FLASHCARDS (follow strictly)
+${cardPrompt.rendered}
+${formatFlashcardDirectives(cfgs.flashcards)}
 
-PART 2 — EXAM QUESTIONS
-${examTask(questionCount, chunk.key)}
-
-SOURCE:
-${chunk.text}
+PART 2 — EXAM QUESTIONS (follow strictly)
+${examPrompt.rendered}
+${formatExamDirectives(cfgs.exam, questionCount)}
 
 Respond with ONLY JSON: {${CARD_JSON},${QUESTION_JSON}}`;
-  const { data, via } = await completeJson<{ cards?: RawCard[]; questions?: RawQuestion[] }>(
-    c,
-    "cards+exam",
-    prompt,
-    { arrayKeys: ["cards", "questions"] },
-  );
-  return {
-    cards: Array.isArray(data.cards) ? validCards(data.cards) : [],
-    questions: Array.isArray(data.questions) ? data.questions : [],
-    via,
-  };
+  const t0 = Date.now();
+  try {
+    const { data, via, meta } = await completeJson<{ cards?: RawCard[]; questions?: RawQuestion[] }>(
+      orderRoutesForPrompt(c, examPrompt.provider ?? cardPrompt.provider),
+      "cards+exam",
+      prompt,
+      { arrayKeys: ["cards", "questions"] },
+      {
+        temperature: Math.min(cardPrompt.temperature, examPrompt.temperature),
+        maxTokens: Math.max(cardPrompt.maxOutputTokens, examPrompt.maxOutputTokens),
+        timeoutMs: cfgs.shared.requestTimeoutMs,
+      },
+    );
+    const cards = Array.isArray(data.cards) ? validCards(data.cards) : [];
+    const questions = Array.isArray(data.questions) ? data.questions : [];
+    void recordGenerationMetric({
+      userId: opts.userId,
+      feature: "flashcards",
+      promptSlug: "flashcards",
+      promptVersion: cardPrompt.version,
+      provider: meta.provider,
+      model: meta.model,
+      ok: true,
+      latencyMs: meta.latencyMs,
+      tokensIn: Math.round(meta.inTokens / 2),
+      tokensOut: Math.round(meta.outTokens / 2),
+      itemsGenerated: cards.length,
+      sourceChars: chunk.text.length,
+    });
+    void recordGenerationMetric({
+      userId: opts.userId,
+      feature: "exam",
+      promptSlug: "exam_mcq",
+      promptVersion: examPrompt.version,
+      provider: meta.provider,
+      model: meta.model,
+      ok: true,
+      latencyMs: meta.latencyMs,
+      tokensIn: Math.round(meta.inTokens / 2),
+      tokensOut: Math.round(meta.outTokens / 2),
+      itemsGenerated: questions.length,
+      sourceChars: chunk.text.length,
+    });
+    return {
+      cards,
+      questions,
+      via,
+      promptVersions: { flashcards: cardPrompt.version, exam: examPrompt.version },
+    };
+  } catch (err) {
+    void recordGenerationMetric({
+      userId: opts.userId,
+      feature: "flashcards+exam",
+      promptSlug: "exam_mcq",
+      promptVersion: examPrompt.version,
+      ok: false,
+      latencyMs: Date.now() - t0,
+      sourceChars: chunk.text.length,
+      errorMessage: err instanceof Error ? err.message : String(err),
+    });
+    throw err;
+  }
 }
 
 /** Independent answer-key check: the model answers each question from the source alone. */
@@ -463,26 +718,69 @@ export async function verifyExam(
   c: AiTarget,
   sourceText: string,
   items: Array<{ id: string; question: string; options: string[] }>,
+  opts: { userId?: string } = {},
 ): Promise<{
   results: Array<{ id: string; answerIndex: number; supported: boolean; ambiguous: boolean }>;
   via: string;
+  promptVersion: number;
 }> {
-  const prompt = `You are a strict exam moderator. Using ONLY the SOURCE, independently answer each multiple-choice question.
-For each question return: the index (0-based) of the single best answer, whether the source supports a clear answer ("supported"), and whether more than one option could reasonably be correct ("ambiguous").
-
-SOURCE:
-${sourceText}
-
-QUESTIONS:
-${JSON.stringify(items)}
-
-Respond with ONLY JSON: {"results":[{"id":string,"answerIndex":number,"supported":boolean,"ambiguous":boolean}]}`;
-  const { data, via } = await completeJson<unknown>(c, "verify", prompt, { arrayKey: "results" });
-  return {
-    results: pickArray<{ id: string; answerIndex: number; supported: boolean; ambiguous: boolean }>(
-      data,
-      ["results", "answers"],
-    ),
-    via,
-  };
+  const { resolveActivePrompt, resolveFeatureConfigs, recordGenerationMetric } =
+    await promptSvc();
+  const cfgs = await resolveFeatureConfigs();
+  const resolved = await resolveActivePrompt("answer_verification", {
+    chapter_content: sourceText,
+    previously_generated_content: JSON.stringify(items),
+    output_format: "JSON",
+  });
+  const t0 = Date.now();
+  try {
+    const { data, via, meta } = await completeJson<unknown>(
+      orderRoutesForPrompt(c, resolved.provider),
+      "verify",
+      resolved.rendered,
+      { arrayKey: "results" },
+      {
+        temperature: resolved.temperature,
+        maxTokens: resolved.maxOutputTokens,
+        timeoutMs: cfgs.shared.requestTimeoutMs,
+      },
+    );
+    const results = pickArray<{
+      id: string;
+      answerIndex: number;
+      supported: boolean;
+      ambiguous: boolean;
+    }>(data, ["results", "answers"]);
+    const verified = results.filter((r) => r && r.supported && !r.ambiguous).length;
+    const flagged = Math.max(0, results.length - verified);
+    void recordGenerationMetric({
+      userId: opts.userId,
+      feature: "verify",
+      promptSlug: "answer_verification",
+      promptVersion: resolved.version,
+      provider: meta.provider,
+      model: meta.model,
+      ok: true,
+      latencyMs: meta.latencyMs,
+      tokensIn: meta.inTokens,
+      tokensOut: meta.outTokens,
+      itemsGenerated: results.length,
+      itemsVerified: verified,
+      itemsFlagged: flagged,
+      sourceChars: sourceText.length,
+    });
+    return { results, via, promptVersion: resolved.version };
+  } catch (err) {
+    void recordGenerationMetric({
+      userId: opts.userId,
+      feature: "verify",
+      promptSlug: "answer_verification",
+      promptVersion: resolved.version,
+      ok: false,
+      latencyMs: Date.now() - t0,
+      sourceChars: sourceText.length,
+      errorMessage: err instanceof Error ? err.message : String(err),
+    });
+    throw err;
+  }
 }

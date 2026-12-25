@@ -33,6 +33,7 @@ import loginCampusBg from "@/assets/login-campus-bg.jpg";
 import { GoogleButton } from "@/components/auth/google-button";
 import { HowPayoutsModal } from "@/components/auth/HowPayoutsModal";
 import { SignInHero } from "@/components/auth/sign-in-hero";
+import { UniversityPicker } from "@/components/university-picker";
 import { LandingPage } from "@/components/landing/LandingPage";
 import { formatLoginText, getLoginCopy } from "@/content/loginI18n";
 import { useAuth } from "@/hooks/use-auth";
@@ -40,7 +41,7 @@ import { useLang } from "@/hooks/use-lang";
 import { useReferralControl } from "@/hooks/use-referral-control";
 import { useRewardsControl } from "@/hooks/use-rewards-control";
 import { useTheme } from "@/hooks/use-theme";
-import { forgotPasswordFn, resendVerificationFn } from "@/lib/api/auth.functions";
+import { forgotPasswordFn } from "@/lib/api/auth.functions";
 import { errorMessage, unwrap } from "@/lib/api/client";
 import type { StudyTrack } from "@/lib/auth-data";
 import { getRedirectContext } from "@/lib/auth-redirect";
@@ -160,7 +161,6 @@ export function AuthShell({
   const [forgotView, setForgotView] = useState(false);
   const [forgotEmail, setForgotEmail] = useState("");
   const [forgotBusy, setForgotBusy] = useState(false);
-  const [forgotCooldown, setForgotCooldown] = useState(0);
   const [forgotError, setForgotError] = useState<string | null>(null);
   const [forgotSentInfo, setForgotSentInfo] = useState<{
     message: string;
@@ -215,15 +215,9 @@ export function AuthShell({
     }, 240);
   };
 
-  useEffect(() => {
-    if (forgotCooldown <= 0) return;
-    const t = window.setTimeout(() => setForgotCooldown((s) => Math.max(0, s - 1)), 1000);
-    return () => window.clearTimeout(t);
-  }, [forgotCooldown]);
-
   const trimmedEmailVal = email.trim();
   const emailError =
-    submitAttempted
+    emailTouched || submitAttempted
       ? trimmedEmailVal.length === 0
         ? c.emailEmptyError
         : !EMAIL_REGEX.test(trimmedEmailVal)
@@ -266,20 +260,7 @@ export function AuthShell({
           ? `${c.wrongCredentials} ${c.browserOnlyHint}`
           : c.wrongCredentials;
       setFormError(msg);
-      if (res.code === "email_not_verified") {
-        toast.error(msg, {
-          action: {
-            label: "Resend email",
-            onClick: () => {
-              void unwrap(resendVerificationFn({ data: { email: trimmedEmail } }))
-                .then(() => toast.success("Verification email sent. Check your inbox."))
-                .catch((err) => toast.error(errorMessage(err)));
-            },
-          },
-        });
-      } else {
-        toast.error(msg);
-      }
+      toast.error(msg);
       return;
     }
 
@@ -296,7 +277,7 @@ export function AuthShell({
 
   const handleForgotSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (forgotBusy || forgotCooldown > 0) return;
+    if (forgotBusy) return;
     setForgotError(null);
     setForgotSentInfo(null);
 
@@ -309,14 +290,23 @@ export function AuthShell({
     setForgotBusy(true);
     try {
       const res = await unwrap(forgotPasswordFn({ data: { email: clean } }));
-      setForgotCooldown(60);
+      if (res.unavailable) {
+        setForgotError(
+          "Password reset by email isn't set up on this site yet. Contact Support to recover access.",
+        );
+        return;
+      }
       setForgotSentInfo({
         message: res.devLink
           ? "Recovery link generated for development testing."
-          : "If an account matches that email, a reset link has been sent.",
+          : "If an account matches that email, a one-hour reset link has been sent to your inbox.",
         devLink: res.devLink,
       });
-      toast.success("If an account matches that email, a reset link has been sent.");
+      toast.success("Password reset requested", {
+        description: res.devLink
+          ? "Development reset link is ready below."
+          : "Check your email inbox for reset instructions.",
+      });
     } catch (err) {
       setForgotError(errorMessage(err));
     } finally {
@@ -643,10 +633,21 @@ export function AuthShell({
                     {forgotError && (
                       <div
                         role="alert"
-                        className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700 animate-in fade-in duration-150 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+                        className="space-y-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700 animate-in fade-in duration-150 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
                       >
-                        <AlertCircle className="mt-0.5 size-4 shrink-0" />
-                        <span>{forgotError}</span>
+                        <div className="flex items-start gap-2">
+                          <AlertCircle className="mt-0.5 size-4 shrink-0" />
+                          <span>{forgotError}</span>
+                        </div>
+                        {/isn't set up/i.test(forgotError) && (
+                          <Link
+                            to="/contact"
+                            search={{ topic: "support", placement: undefined }}
+                            className="inline-flex items-center gap-1 font-bold text-sky-700 hover:underline dark:text-sky-300"
+                          >
+                            Contact Support →
+                          </Link>
+                        )}
                       </div>
                     )}
 
@@ -673,7 +674,7 @@ export function AuthShell({
 
                     <button
                       type="submit"
-                      disabled={forgotBusy || forgotCooldown > 0}
+                      disabled={forgotBusy}
                       className="s2e-nav-cta relative flex w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 py-3 text-sm font-bold text-white shadow-lg shadow-sky-500/25 transition-all hover:-translate-y-0.5 hover:brightness-110 active:scale-[0.99] disabled:opacity-70 cursor-pointer"
                     >
                       <span
@@ -686,8 +687,6 @@ export function AuthShell({
                             <Loader2 className="size-4 animate-spin" />
                             <span>Sending recovery link…</span>
                           </>
-                        ) : forgotCooldown > 0 ? (
-                          <span>Resend in {forgotCooldown}s</span>
                         ) : (
                           <>
                             <span>Send reset link</span>
@@ -1075,18 +1074,6 @@ function SimpleRegisterFlow({
       toast.error(res.error);
       return;
     }
-    if (res.needsEmailVerification) {
-      setSubmitting(false);
-      setCreatedSuccess(true);
-      toast.success("Account created — verify your email!", {
-        description: `We sent a verification link to ${email.trim()}. Open it to sign in.`,
-        duration: 8000,
-      });
-      setTimeout(() => {
-        void navigate({ to: "/login", search: { redirect: redirectTo, ref: referralCode } });
-      }, 600);
-      return;
-    }
     setCreatedSuccess(true);
     toast.success("Account created — Welcome to Study2Earn!", {
       description: "Your welcome XP is in your wallet.",
@@ -1189,112 +1176,112 @@ function SimpleRegisterFlow({
           key="register-step-1"
           className="space-y-3.5 animate-in fade-in slide-in-from-left-2 duration-200"
         >
-          <div className="space-y-3 empty:hidden">
+          <>
             <GoogleButton
               label="Continue with Google"
               redirectTo={redirectTo}
               referralCode={referralCode}
               dividerLabel="or continue with email"
             />
-          </div>
-          <form className="space-y-3" onSubmit={handleStep1Submit} noValidate>
-            <AuthField
-              label="Full Name"
-              name="full-name"
-              type="text"
-              placeholder="Abebe Balcha"
-              icon={User}
-              autoComplete="name"
-              autoFocus
-              required
-              value={name}
-              valid={name.trim().length >= 3}
-              onChange={(v) => {
-                setName(v);
-                if (step1Error) setStep1Error(null);
-              }}
-            />
-
-            <div className="space-y-1">
+            <form className="space-y-3" onSubmit={handleStep1Submit} noValidate>
               <AuthField
-                label="Email Address"
-                name="register-email"
-                type="email"
-                placeholder="you@university.edu.et or personal email"
-                icon={Mail}
-                autoComplete="email"
+                label="Full Name"
+                name="full-name"
+                type="text"
+                placeholder="Abebe Balcha"
+                icon={User}
+                autoComplete="name"
+                autoFocus
                 required
-                value={email}
-                valid={emailValid}
+                value={name}
+                valid={name.trim().length >= 3}
                 onChange={(v) => {
-                  setEmail(v);
+                  setName(v);
                   if (step1Error) setStep1Error(null);
                 }}
               />
-              {emailValid && isEduEt && (
-                <p className="flex items-center gap-1 text-[11px] font-semibold text-emerald-600 animate-in fade-in duration-150 dark:text-emerald-400">
-                  <BadgeCheck className="size-3.5" /> Ethiopian university email recognized
-                  (.edu.et)
-                </p>
-              )}
-            </div>
 
-            <PasswordInput
-              label="Password"
-              name="register-password"
-              placeholder="Create a strong password (8+ recommended)"
-              autoComplete="new-password"
-              showStrength
-              required
-              value={pwd}
-              onChange={(v) => {
-                setPwd(v);
-                if (step1Error) setStep1Error(null);
-              }}
-            />
-
-            <div className="space-y-1.5">
-              <label
-                htmlFor="reg-confirm-password"
-                className="block text-xs font-semibold text-slate-700 dark:text-slate-200"
-              >
-                Confirm Password
-              </label>
-              <ConfirmPasswordInput
-                id="reg-confirm-password"
-                password={pwd}
-                value={confirmPwd}
-                onChange={(v) => {
-                  setConfirmPwd(v);
-                  if (step1Error) setStep1Error(null);
-                }}
-              />
-            </div>
-
-            {step1Error && (
-              <div
-                role="alert"
-                className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700 animate-in fade-in slide-in-from-top-1 duration-150 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
-              >
-                <AlertCircle className="mt-0.5 size-4 shrink-0" />
-                <span>{step1Error}</span>
+              <div className="space-y-1">
+                <AuthField
+                  label="Email Address"
+                  name="register-email"
+                  type="email"
+                  placeholder="you@university.edu.et or personal email"
+                  icon={Mail}
+                  autoComplete="email"
+                  required
+                  value={email}
+                  valid={emailValid}
+                  onChange={(v) => {
+                    setEmail(v);
+                    if (step1Error) setStep1Error(null);
+                  }}
+                />
+                {emailValid && isEduEt && (
+                  <p className="flex items-center gap-1 text-[11px] font-semibold text-emerald-600 animate-in fade-in duration-150 dark:text-emerald-400">
+                    <BadgeCheck className="size-3.5" /> Ethiopian university email recognized
+                    (.edu.et)
+                  </p>
+                )}
               </div>
-            )}
 
-            <button
-              type="submit"
-              className="s2e-nav-cta relative mt-1 flex w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 py-3 text-sm font-bold text-white shadow-lg shadow-sky-500/25 transition-all hover:-translate-y-0.5 hover:brightness-110 active:scale-[0.99] cursor-pointer"
-            >
-              <span
-                aria-hidden="true"
-                className="s2e-nav-sheen pointer-events-none absolute inset-0"
+              <PasswordInput
+                label="Password"
+                name="register-password"
+                placeholder="Create a strong password (8+ recommended)"
+                autoComplete="new-password"
+                showStrength
+                required
+                value={pwd}
+                onChange={(v) => {
+                  setPwd(v);
+                  if (step1Error) setStep1Error(null);
+                }}
               />
-              <span className="relative z-10 inline-flex items-center gap-2">
-                <span>Next: Choose Study Track</span>
-                <ArrowRight className="size-4" />
-              </span>
-            </button>
-          </form>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="reg-confirm-password"
+                  className="block text-xs font-semibold text-slate-700 dark:text-slate-200"
+                >
+                  Confirm Password
+                </label>
+                <ConfirmPasswordInput
+                  id="reg-confirm-password"
+                  password={pwd}
+                  value={confirmPwd}
+                  onChange={(v) => {
+                    setConfirmPwd(v);
+                    if (step1Error) setStep1Error(null);
+                  }}
+                />
+              </div>
+
+              {step1Error && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700 animate-in fade-in slide-in-from-top-1 duration-150 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+                >
+                  <AlertCircle className="mt-0.5 size-4 shrink-0" />
+                  <span>{step1Error}</span>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                className="s2e-nav-cta relative mt-1 flex w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 py-3 text-sm font-bold text-white shadow-lg shadow-sky-500/25 transition-all hover:-translate-y-0.5 hover:brightness-110 active:scale-[0.99] cursor-pointer"
+              >
+                <span
+                  aria-hidden="true"
+                  className="s2e-nav-sheen pointer-events-none absolute inset-0"
+                />
+                <span className="relative z-10 inline-flex items-center gap-2">
+                  <span>Next: Choose Study Track</span>
+                  <ArrowRight className="size-4" />
+                </span>
+              </button>
+            </form>
+          </>
 
           <p className="text-center text-xs text-slate-500 dark:text-slate-400">
             Already have an account?{" "}
@@ -1392,25 +1379,12 @@ function SimpleRegisterFlow({
               >
                 University <span className="font-normal text-slate-400">(optional)</span>
               </label>
-              <div className="relative">
-                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
-                  <GraduationCap className="size-4" />
-                </div>
-                <input
-                  id="reg-university"
-                  type="text"
-                  list="reg-uni-list"
-                  placeholder="e.g. AAU, ASTU, JU"
-                  value={university}
-                  onChange={(e) => setUniversity(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 transition focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20 dark:border-slate-800 dark:bg-slate-950/60 dark:text-white"
-                />
-                <datalist id="reg-uni-list">
-                  {ETHIOPIAN_UNIVERSITIES.map((u) => (
-                    <option key={u} value={u} />
-                  ))}
-                </datalist>
-              </div>
+              <UniversityPicker
+                id="reg-university"
+                value={university}
+                onChange={setUniversity}
+                placeholder="Choose Ethiopian university"
+              />
             </div>
 
             <div className="space-y-1.5">

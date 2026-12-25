@@ -167,7 +167,7 @@ export function ExamsScreen() {
         }
       />
 
-      {!!user && roleCan(user.role, "settings.manage") && <ExamControlsPanel />}
+      {!!user && roleCan(user.role, "academics.manage") && <ExamControlsPanel />}
 
       <TabBar
         value={status}

@@ -89,7 +89,9 @@ export function StudySetWrittenTab({
       }
     } catch (err) {
       console.error(err);
-      toast.error("Failed to generate written tests. Please check your Gemini API key.");
+      toast.error(
+        err instanceof Error && err.message ? err.message : "Failed to generate written tests.",
+      );
     } finally {
       setIsAiGenerating(false);
     }
@@ -172,6 +174,7 @@ export function StudySetWrittenTab({
         whatWasMissing: res.whatWasMissing,
         whatWasIncorrect: res.whatWasIncorrect,
         aiFeedback: res.aiFeedback,
+        keywordCheckOnly: res.source !== "ai",
         evaluatedAt: new Date().toISOString(),
       });
       onStudySetUpdated?.();
@@ -218,11 +221,12 @@ export function StudySetWrittenTab({
             ? ["Response is very concise; provide step-by-step reasoning for maximum score."]
             : [],
         aiFeedback:
-          "Graded using university exit exam rubric dimensions. Study the model answer points below to refine conceptual depth.",
+          "Keyword check only (the grading service could not be reached): the score counts the rubric's key words in your answer and cannot judge whether it is correct. Compare it with the model answer.",
+        keywordCheckOnly: true,
         evaluatedAt: new Date().toISOString(),
       });
       onStudySetUpdated?.();
-      toast.info("Graded using course rubric benchmark.");
+      toast.info("AI grading is unavailable: showing a keyword check instead.");
       setIsEvaluating(false);
     }
   };
@@ -415,17 +419,23 @@ export function StudySetWrittenTab({
                 </div>
                 <div>
                   <h4 className="font-serif text-base font-bold text-slate-900 dark:text-white">
-                    {evalResult.scorePct >= 80
-                      ? "Exemplary Academic Answer"
-                      : evalResult.scorePct >= 50
-                        ? "Proficient with Minor Omissions"
-                        : "Needs Conceptual Revision"}
+                    {evalResult.keywordCheckOnly
+                      ? "Keyword check, not an AI grade"
+                      : evalResult.scorePct >= 80
+                        ? "Exemplary Academic Answer"
+                        : evalResult.scorePct >= 50
+                          ? "Proficient with Minor Omissions"
+                          : "Needs Conceptual Revision"}
                   </h4>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Evaluated against collegiate exit exam rubrics ·{" "}
+                    {evalResult.keywordCheckOnly
+                      ? "Counts the rubric's key words"
+                      : "Evaluated against collegiate exit exam rubrics"}{" "}
+                    ·{" "}
                     <span className="font-semibold text-amber-600 dark:text-amber-400">
-                      AI grading is an automated formative estimate, not an official university
-                      grade.
+                      {evalResult.keywordCheckOnly
+                        ? "It cannot tell whether your answer is correct."
+                        : "AI grading is an automated formative estimate, not an official university grade."}
                     </span>
                   </p>
                 </div>

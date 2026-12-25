@@ -101,7 +101,7 @@ type SectionTab = "all" | "hero" | "proof" | "sections" | "reviews" | "faqs";
 export function SiteContentSection() {
   const { user, loading } = usePlatformSession();
   if (loading) return <p className="text-sm text-muted-foreground">Loading…</p>;
-  if (user && roleCan(user.role, "settings.manage")) return <SiteContentEditor />;
+  if (user && roleCan(user.role, "academics.manage")) return <SiteContentEditor />;
   return (
     <Card className="rounded-2xl">
       <CardHeader>

@@ -689,6 +689,8 @@ export type CmsBadgesDto = {
   scheduledArticles: number;
   pendingComments: number;
   openReports: number;
+  newInquiries?: number;
+  pendingRoleRequests?: number;
 };
 
 export type AuditEntryDto = {

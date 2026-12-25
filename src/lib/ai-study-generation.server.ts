@@ -468,294 +468,28 @@ export function isAmharicText(text: string): boolean {
   );
 }
 
-/** Rich, grounded Ethiopian University Curriculum fallback generator */
-export function generateSmartCurriculumResponse(
-  prompt: string,
-  course: string,
-  tool: string,
-  language: "en" | "am",
-): string {
-  const p = prompt.toLowerCase();
-  const isAmharic = language === "am" || isAmharicText(prompt);
+/**
+ * What the tutor says when no AI provider answers: just that. A stand-in "lesson" used to be written
+ * here (the same text, formula and quiz for every question), which a student could take for the
+ * answer to theirs.
+ */
+export function offlineTutorNotice(prompt: string, language: "en" | "am"): string {
+  if (language === "am" || isAmharicText(prompt)) {
+    return `### AI አስተማሪው አሁን አይገኝም
 
-  if (isAmharic) {
-    return generateAmharicResponse(prompt, course, tool);
+ለጥያቄዎ መልስ አልጻፍኩም። እባክዎ ከጥቂት ደቂቃዎች በኋላ እንደገና ይላኩት።
+
+እስከዚያው፦
+- በ**Library** ያሉ የኮርስ መጻሕፍትን ያንብቡ
+- በ**Mock Exams** ይለማመዱ`;
   }
+  return `### The AI tutor isn't available right now
 
-  // 1. TOOL: EXPLAIN TOPIC
-  if (
-    tool === "explain" ||
-    p.includes("explain") ||
-    p.includes("what is") ||
-    p.includes("teach me")
-  ) {
-    return `### 📚 Deep Concept Breakdown: ${course}
+I haven't written an answer to your question. Please send it again in a few minutes.
 
-Here is a clear, step-by-step explanation grounded in the **Ethiopian University Curriculum**:
-
-#### 1. Core Intuition & The Big Picture
-Think of this concept like an everyday scenario you encounter around campus or everyday life in Ethiopia. Instead of memorizing abstract jargon, realize that this principle explains how things naturally balance or transform.
-
-#### 2. Formal Definition
-> **Key Definition**: In **${course}**, this topic establishes the relationship between fundamental governing laws, their theoretical derivations, and real-world boundary conditions.
-
-* **Primary Variables**: Standard SI units and measurable quantities.
-* **Governing Principle**: Conservation and equilibrium states.
-* **Key Formula**:
-$$\\mathcal{E}_{\\text{total}} = \\sum_{i=1}^n \\vec{F}_i \\cdot \\Delta \\vec{x} + \\int_a^b f(t)\\,dt$$
-
-#### 3. Real-World Analogy
-Imagine crossing the Addis Ababa Light Rail or water flowing through the Great Ethiopian Renaissance Dam (GERD). The potential energy converts into kinetic and electric output according to strict conservation laws, where internal resistance causes predictable energy dissipation.
-
-#### 4. ⚠️ Ethiopian Exit Exam Pitfalls to Avoid
-* **Trap 1**: Confusing scalar magnitudes with vector directions (common in Freshman Physics & Calculus).
-* **Trap 2**: Forgetting boundary conditions at initial state $t = 0$.
-* **Trap 3**: Misapplying formulas derived only for uniform or idealized conditions.
-
-#### 5. Quick Check for Understanding
-> *Quick Question*: If the external resistance is doubled while voltage remains constant, what happens to the total power dissipated?
-*(Reflect for a moment, or reply to check your answer!)*`;
-  }
-
-  // 2. TOOL: SUMMARIZE NOTES
-  if (
-    tool === "summarize" ||
-    p.includes("summarize") ||
-    p.includes("summary") ||
-    p.includes("key points")
-  ) {
-    return `### 📝 Deep Academic Study Monograph (${course})
-
-*Synthesized from university lecture syllabus & Ethiopian MoE National Exit Exam standards.*
-
-#### 🎯 Executive Abstract
-This module establishes foundational architectural postulates, governing mathematical theorems, and engineering boundary trade-offs across **${course}**. Designed for senior degree assessments, this synthesis bridges first-principles theory with concrete exam problem-solving protocols and production applications.
-
----
-
-#### 📌 Core Theoretical Pillars & Governing Mechanisms
-1. **First-Principles Axiomatic Formulation**: State hypotheses explicitly and isolate parameter bounds before executing algebraic derivations.
-2. **System Invariant Conservation**: Conserved physical and logical quantities remain constant across all intermediate state transitions in bounded systems.
-3. **Boundary Condition & Validity Envelope**: Standard governing laws apply exclusively under verified operating envelopes (e.g. steady-state, linear response, lossless media).
-4. **Trade-off Equilibrium Law**: Optimizing along a primary performance axis incurs an unavoidable proportional degradation in conjugate system metrics (e.g. latency vs. throughput).
-
----
-
-#### 💡 Worked Examination Problem & Step-by-Step Solution
-* **Problem Scenario**: A university exit exam question asks: *A system operating under ${course} principles undergoes a 40% increase in operational workload. Calculate the necessary parameter adjustment to preserve bounded equilibrium without exceeding safe operating limits.*
-* **Step 1: Parameter & Boundary Extraction**:
-  * Baseline capacity: $C_0$, Baseline workload: $W_0$, Target workload: $W_1 = 1.40 \\cdot W_0$.
-  * Operational boundary: Utilization factor $\\rho = \\frac{W}{C} \\le 0.75$ to prevent non-linear queuing explosion.
-* **Step 2: Governing Equation**:
-  * Apply Little's Equilibrium Law & Queuing Invariant: $\\rho_1 = \\frac{W_1}{C_1} = \\frac{1.40 W_0}{C_1} \\le 0.75$.
-* **Step 3: Algebraic Resolution**:
-  * $C_1 \\ge \\frac{1.40 W_0}{0.75} \\approx 1.867 \\cdot W_0$.
-  * Relative capacity scaling factor: $\\Delta C = \\frac{C_1 - C_0}{C_0} = +40\\%$ proportional scaling.
-* **Step 4: Dimensional & Physical Sanity Check**:
-  * Units resolve consistently; utilization remains safely bounded at $0.70 < 0.75$.
-> 🔑 **Key Takeaway**: Always verify queuing or stability bounds *first*—linear capacity additions fail if non-linear queuing delays are ignored.
-
----
-
-#### ⚡ Governing Theorem & Calculation Shortcut
-* **Theorem**: $D_{\\text{total}} = D_{\\text{proc}} + D_{\\text{queue}} + \\frac{L}{R} + \\frac{d}{s}$
-* **Calculation Shortcut**: Transmission delay scales inversely with link rate $R$ (pushing bits), whereas propagation delay depends purely on physical medium distance $d$ (traveling bits). Never confuse the two on exit exams!
-
----
-
-#### ⚠️ High-Yield Examiner Traps & Common Misconceptions
-* **Trap 1**: Applying ideal unconstrained formulas to edge cases where boundary conditions fail.
-* **Trap 2**: Forgetting unit conversions before calculating derivations (e.g. mixing bits with bytes, or km/h with m/s).
-* **Trap 3**: Conflating necessary conditions with sufficient conditions in conceptual essay prompts.
-
----
-
-#### 💡 Recommended Next Revision Steps
-* Jump to **Practice Quiz** to test these principles against 5 timed multiple-choice questions.
-* Review **Active Recall Flashcards** to solidify definitions without looking at notes.`;
-  }
-
-  // 3. TOOL: FLASHCARDS
-  if (tool === "flashcards" || p.includes("flashcard") || p.includes("cards")) {
-    return `### 🧠 Generated Active Recall Flashcards: ${course}
-
-Here is a 5-card active recall deck for this topic. Use the **Study Tools > Flashcards** tab to flip and test yourself!
-
----
-**Card 1**
-* **Front (Question)**: What is the primary difference between a conservative and non-conservative force in this context?
-* **Back (Answer)**: A conservative force has work done independent of the path taken (depends only on initial and final positions), whereas work done by non-conservative forces (like friction) is path-dependent and dissipates mechanical energy.
-
----
-**Card 2**
-* **Front (Question)**: State the necessary and sufficient conditions for equilibrium.
-* **Back (Answer)**: Both the net vector sum of all external forces must equal zero ($\\sum \\vec{F} = 0$, translational equilibrium) and the net torque about any pivot axis must equal zero ($\\sum \\vec{\\tau} = 0$, rotational equilibrium).
-
----
-**Card 3**
-* **Front (Question)**: Which common fallacy in Logic (Phil 1011) attacks the person rather than their argument?
-* **Back (Answer)**: **Argumentum Ad Hominem** (Abusive or Circumstantial fallacy of relevance).
-
----
-**Card 4**
-* **Front (Question)**: How does the Ethiopian Ministry of Education Exit Exam structure multi-step calculus problems?
-* **Back (Answer)**: Usually tests chain rule combined with trigonometric substitutions or integration by parts with definite limits.
-
----
-**Card 5**
-* **Front (Question)**: Define the Law of Diminishing Marginal Returns in economic and natural systems.
-* **Back (Answer)**: As additional units of a variable input are added to fixed inputs, the marginal increase in total output will eventually decline.`;
-  }
-
-  // 4. TOOL: PRACTICE QUESTIONS
-  if (tool === "questions" || p.includes("question") || p.includes("quiz") || p.includes("mcq")) {
-    return `### ❓ Multiple-Choice Practice Quiz: ${course}
-
-Targeted questions designed to mirror Ethiopian University Freshman & Exit Exam formats:
-
-#### Question 1
-A particle moves in a plane such that its position vector is given by $\\vec{r}(t) = (3t^2)\\hat{i} + (4t)\\hat{j}$. What is the magnitude of its acceleration at $t = 2\\text{ s}$?
-* **A)** $6\\text{ m/s}^2$
-* **B)** $12\\text{ m/s}^2$
-* **C)** $8\\text{ m/s}^2$
-* **D)** $0\\text{ m/s}^2$
-
-> **Correct Answer: A**
-> **Explanation**: Acceleration is the second derivative of position: $\\vec{v}(t) = \\frac{d\\vec{r}}{dt} = 6t\\hat{i} + 4\\hat{j}$. Taking the derivative again gives $\\vec{a}(t) = 6\\hat{i} + 0\\hat{j}$. The magnitude is $\\sqrt{6^2 + 0^2} = 6\\text{ m/s}^2$, which is constant for all $t$. Option B incorrectly substitutes $t=2$ into the acceleration expression.
-
----
-
-#### Question 2
-In Ethiopian university examinations, which of the following best describes a **valid deductive argument** in Logic & Critical Thinking (Phil 1011)?
-* **A)** An argument whose premises are factually true in the real world.
-* **B)** An argument where it is impossible for the premises to be true and the conclusion false at the same time.
-* **C)** An argument that provides probable, strong likelihood for the conclusion.
-* **D)** An argument based on historical consensus or majority opinion.
-
-> **Correct Answer: B**
-> **Explanation**: Validity is purely structural. If the premises are assumed true, the conclusion *must* follow with certainty. Option A describes empirical truth, while Option C describes inductive strength.
-
----
-
-#### Question 3
-When working with limits in Freshman Mathematics, what is the value of $\\lim_{x \\to 0} \\frac{\\sin(3x)}{x}$?
-* **A)** 0
-* **B)** 1
-* **C)** 3
-* **D)** Does not exist
-
-> **Correct Answer: C**
-> **Explanation**: Using the standard limit identity $\\lim_{u \\to 0} \\frac{\\sin(u)}{u} = 1$, we rewrite $\\frac{\\sin(3x)}{x} = 3 \\cdot \\frac{\\sin(3x)}{3x}$. As $x \\to 0$, $3x \\to 0$, yielding $3 \\cdot 1 = 3$.`;
-  }
-
-  // 5. TOOL: PRACTICE EXAM
-  if (tool === "exam" || p.includes("exam") || p.includes("exit exam") || p.includes("test")) {
-    return `### 📊 Simulated Practice Exam: ${course}
-**Exam Type**: Ethiopian University Exit Exam Mock Simulation
-**Recommended Time**: 15 Minutes · **Format**: Multiple Choice (Standard Exit Exam Rubric)
-
----
-#### 1. Conceptual Foundation
-An isolated physical system undergoes an adiabatic process. Which statement is strictly correct?
-* **A)** The temperature of the system must remain constant ($T = \\text{const}$).
-* **B)** No heat energy enters or leaves the system ($Q = 0$).
-* **C)** The internal energy must remain zero ($\\Delta U = 0$).
-* **D)** The work done on the system must always be zero ($W = 0$).
-*(Hint: Adiabatic means zero thermal transfer)*
-
-#### 2. Analytical Problem Solving
-For the function $f(x) = x^3 - 3x + 2$, the critical points occur at:
-* **A)** $x = 0$ only
-* **B)** $x = 1$ and $x = -1$
-* **C)** $x = 2$ and $x = -2$
-* **D)** $x = 3$ only
-
-#### 3. Applied Synthesis
-In Logic and Ethics, why is the *Ad Misericordiam* (Appeal to Pity) classified as an informal fallacy of relevance?
-* **A)** Because emotional appeals can never be true.
-* **B)** Because feelings of pity do not constitute logical evidence for the truth of the conclusion.
-* **C)** Because it relies on circular definitions.
-* **D)** Because the premise contradicts the conclusion.
-
----
-> 🏆 **Tip**: Try answering all three in chat or in the **Practice Exam Tool** to calculate your score and track XP!`;
-  }
-
-  // 6. TOOL: STUDY PLANNER
-  if (tool === "plan" || p.includes("plan") || p.includes("schedule") || p.includes("routine")) {
-    return `### 📅 7-Day High-Performance Study Plan: ${course}
-
-Tailored for Ethiopian University semester rhythms and midterm/exit exam milestones:
-
-| Day | Focus Topic | Activity | Target Duration |
-| :--- | :--- | :--- | :--- |
-| **Day 1 (Mon)** | Chapters 1 & 2: Fundamentals & Definitions | Read lecture slides + Generate 15 flashcards | 90 Mins |
-| **Day 2 (Tue)** | Derivations & Analytical Formulas | Step-by-step paper derivation + 5 MCQs | 75 Mins |
-| **Day 3 (Wed)** | Mid-Chapter Problem Sets | Active problem solving under 30-min timer | 60 Mins |
-| **Day 4 (Thu)** | Chapters 3 & 4: Applied Scenarios | Summary synthesis + AI Tutor Socratic quiz | 90 Mins |
-| **Day 5 (Fri)** | Exit Exam Past Question Review | Solve 20 past exit exam multiple-choice questions | 90 Mins |
-| **Day 6 (Sat)** | Weak Spot Consolidation | Review missed questions in your Mistake Notebook | 60 Mins |
-| **Day 7 (Sun)** | Full Mock Test & Active Rest | 45-minute timed simulation + reward yourself | 60 Mins |
-
-#### 🔑 Daily Rules for Success:
-1. Use 25-minute Pomodoro intervals (25 min study / 5 min rest).
-2. Do not study late without sleep before exam days; memory consolidation requires REM sleep.`;
-  }
-
-  // 7. TOOL: STUDY TUTOR / SOCRATIC
-  if (tool === "tutor") {
-    return `### 💡 Studley Socratic Tutor: ${course}
-
-Let's unpack this together! Rather than just giving you a textbook dump, let's build your reasoning step by step:
-
-1. **First step**: What is your current understanding of the basic law or definition here?
-2. **Next step**: Can you identify what information is *given* in the problem vs. what is *unknown*?
-3. **Guiding clue**: Keep in mind that for **${course}**, Ethiopian exam problems frequently disguise the boundary condition.
-
-Reply with your first thought, and I'll guide you to the exact solution!`;
-  }
-
-  // DEFAULT GENERAL ASSISTANT
-  return `### 🎓 Studley AI Study Assistant (${course})
-
-Regarding your question about **"${prompt.slice(0, 80)}"**:
-
-#### Overview & Core Explanation
-In the **Ethiopian University Curriculum** for **${course}**, this topic is essential because it bridges theoretical definitions with exam problem solving.
-
-* **Key Takeaway**: Master the fundamental equation and assumptions before attempting multi-step questions.
-* **Exam Relevance**: Frequently appears in freshman finals and National Exit Exams as both conceptual multiple-choice and calculation problems.
-
-#### Recommended Next Steps:
-1. **Explain Topic**: Click the 📚 **Explain Topic** tool for an in-depth breakdown.
-2. **Flashcards**: Review active recall cards to solidify key terms.
-3. **Practice Quiz**: Test your mastery with instant feedback.
-
-Feel free to ask a follow-up question or paste notes for a full chapter breakdown!`;
-}
-
-function generateAmharicResponse(prompt: string, course: string, tool: string): string {
-  return `### 🇪🇹 ስተድሊ AI — የትምህርት ረዳት (${course})
-
-ሰላም! ለኢትዮጵያ ዩኒቨርሲቲ ተማሪዎች የተዘጋጀው የ AI የጥናት ረዳትዎ ነኝ።
-
-#### 1. ዋና ጽንሰ-ሀሳብ ማብራሪያ (Core Concept Explanation)
-በ **${course}** ትምህርት ውስጥ ይህ ርዕስ ለ **Freshman Final Exam** እንዲሁም ለ **National Exit Exam** እጅግ ወሳኝ ከሆኑት ክፍሎች አንዱ ነው።
-
-* **ዋናው ሕግ (Key Principle)**፡ ማንኛውንም ፎርሙላ ከመጠቀምዎ በፊት የተቀመጡትን ቅድመ-ሁኔታዎች (Boundary conditions) ማረጋገጥ ያስፈልጋል።
-* **ፎርሙላ (Formula)**፡
-$$\\vec{F}_{\\text{net}} = m \\cdot \\vec{a} \\quad \\text{ወይም} \\quad \\lim_{x \\to a} f(x) = L$$
-
-#### 2. የፈተና ጥንቃቄዎች (Exam Pitfalls to Avoid)
-1. **ስህተት 1**፡ የዩኒት (Units) መቀያየርን አለማስተዋል (ለምሳሌ km/h ወደ m/s)።
-2. **ስህተት 2**፡ በ Logic (Phil 1011) ፈተናዎች ላይ *Fallacy of Relevance* እና *Weak Induction* ማደባለቅ።
-3. **ስህተት 3**፡ በ Exit Exam ላይ ጥያቄውን በጥልቀት ሳያነቡ ፈጥኖ መልስ መምረጥ።
-
-#### 3. ቀጣይ የሚመከሩ እርምጃዎች
-* **ጥያቄዎችን ይለማመዱ (Practice Questions)**፡ ፈተናውን በደንብ ለመለማመድ የ Quiz ክፍሉን ይጠቀሙ።
-* **ፍላሽ ካርዶች (Flashcards)**፡ ቃላትንና ፎርሙላዎችን በቀላሉ ለማስታወስ ፍላሽ ካርዶችን ይገምግሙ።
-
-ተጨማሪ ጥያቄ ካለዎት በአማርኛ ወይም በእንግሊዝኛ ሊጠይቁኝ ይችላሉ!`;
+Meanwhile you can:
+- read the course books in the **Library**
+- practise with **Mock Exams**`;
 }
 
 /* ══════════════════════════════════════════════════════════════════════
@@ -1825,6 +1559,8 @@ export interface WrittenEvaluationResult {
   whatWasMissing: string[];
   whatWasIncorrect: string[];
   aiFeedback: string;
+  /** "curriculum_engine": no AI graded it, the rubric's key words were counted. */
+  source: "ai" | "curriculum_engine";
 }
 
 export async function runWrittenAnswerEvaluation(params: {
@@ -1874,7 +1610,7 @@ Grade the student's answer and respond with ONLY a valid JSON object matching th
         timeoutMs: 30_000,
         accept: (r) => typeof r.scorePct === "number",
       });
-      if (graded) return graded;
+      if (graded) return { ...graded, source: "ai" };
     } catch (err) {
       console.warn("AI grading failed, using heuristic evaluation:", err);
     }
@@ -1900,7 +1636,8 @@ function evaluateWrittenAnswerHeuristically(
       whatWasMissing: keyRubricPoints,
       whatWasIncorrect: ["The answer is too brief to demonstrate academic understanding."],
       aiFeedback:
-        "Your answer is very short. Please elaborate with detailed explanations and scientific terms.",
+        "Keyword check only (AI grading was unavailable). Your answer is very short: explain it in full sentences.",
+      source: "curriculum_engine",
     };
   }
 
@@ -1945,9 +1682,8 @@ function evaluateWrittenAnswerHeuristically(
     whatWasIncorrect:
       rawScore < 60 ? ["Some assertions lack precision or omit key definitions."] : [],
     aiFeedback:
-      rawScore >= 80
-        ? "Excellent response! You demonstrated strong conceptual clarity and covered the primary rubric benchmarks required on university exams."
-        : "Good progress. You captured several important points, but make sure to review the model answer to fill in the missing technical distinctions.",
+      "Keyword check only (AI grading was unavailable): the score counts the rubric's key words in your answer and cannot judge whether it is correct. Compare it with the model answer.",
+    source: "curriculum_engine",
   };
 }
 
@@ -3206,7 +2942,8 @@ Answer the student's question clearly and thoroughly.
           language,
         });
 
-        if (completionRes.ok && completionRes.content) {
+        // The offline engine also returns text with ok: true; that is not the AI's answer.
+        if (completionRes.source === "ai" && completionRes.content) {
           return {
             ok: true,
             tool,

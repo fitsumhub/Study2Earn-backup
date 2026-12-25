@@ -87,6 +87,7 @@ const footerColumns: FooterColumn[] = [
     title: txt("Help", "እገዛ"),
     links: [
       { label: txt("Help center", "የእገዛ ማዕከል"), href: "/help" },
+      { label: txt("Contact & Promote", "ያግኙን እና ማስታወቂያ"), href: "/contact" },
       { label: txt("Terms", "ውሎች"), href: "/terms" },
       { label: txt("Privacy", "ግላዊነት"), href: "/privacy" },
     ],

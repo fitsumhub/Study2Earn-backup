@@ -1185,7 +1185,9 @@ export function StudySetNotesTab({
         }
       } catch (err) {
         console.error("Summarization error:", err);
-        toast.error("Failed to summarize notes with Gemini. Please try again.");
+        toast.error(
+          err instanceof Error && err.message ? err.message : "Failed to summarize notes.",
+        );
       } finally {
         setIsSummarizing(false);
       }

@@ -10,51 +10,79 @@ import type { AuditEntryDto, CmsBadgesDto, DashboardDto } from "../../lib/platfo
 import { q, q1 } from "../db/client.server";
 import { listAudit, type AuditRow } from "./audit.server";
 import { zeroResultQueries } from "./search.server";
+import { getSetting } from "./settings.server";
 
 const n = async (sql: string, params: unknown[] = []) =>
   (await q1<{ n: number }>(sql, params))?.n ?? 0;
 
-/** True if the user can open the studio at all. */
-export function canUseStudio(user: SessionUser | null): boolean {
+/** True if the user can open the studio at all (respects Superadmin console ON/OFF switch). */
+export async function canUseStudio(user: SessionUser | null): Promise<boolean> {
   // Students can submit articles, but from /blog/write — not from the staff screens.
   if (!user || user.role === "student") return false;
+  if (user.role !== "superadmin") {
+    const policy = await getSetting("rbac.policy");
+    const roleKey = user.role as keyof typeof policy.consoleAccess;
+    if (policy.consoleAccess && policy.consoleAccess[roleKey] === false) return false;
+  }
   return (
     roleCan(user.role, "article.submit") ||
     roleCan(user.role, "article.write") ||
     roleCan(user.role, "exam.manage") ||
     roleCan(user.role, "submissions.review") ||
     roleCan(user.role, "comment.moderate") ||
+    roleCan(user.role, "payments.manage") ||
     roleCan(user.role, "users.manage")
   );
 }
 
 export async function getCmsBadges(user: SessionUser): Promise<CmsBadgesDto> {
   const can = (p: Parameters<typeof roleCan>[1]) => roleCan(user.role, p);
-  const [pendingExams, pendingArticles, scheduledArticles, pendingComments, openReports] =
-    await Promise.all([
-      can("exam.manage") || can("submissions.review")
-        ? n(
-            `select count(*)::int as n from exams where verification_status = 'pending' and deleted_at is null`,
-          )
-        : 0,
-      can("article.manage")
-        ? n(
-            `select count(*)::int as n from articles a where a.deleted_at is null and (a.status = 'pending' or exists (select 1 from article_edits e where e.article_id = a.id and e.status = 'pending'))`,
-          )
-        : 0,
-      can("article.manage")
-        ? n(
-            `select count(*)::int as n from articles where status = 'scheduled' and deleted_at is null`,
-          )
-        : 0,
-      can("comment.moderate")
-        ? n(`select count(*)::int as n from comments where status = 'pending'`)
-        : 0,
-      can("report.manage")
-        ? n(`select count(*)::int as n from reports where status in ('open', 'reviewing')`)
-        : 0,
-    ]);
-  return { pendingExams, pendingArticles, scheduledArticles, pendingComments, openReports };
+  const [
+    pendingExams,
+    pendingArticles,
+    scheduledArticles,
+    pendingComments,
+    openReports,
+    newInquiries,
+    pendingRoleRequests,
+  ] = await Promise.all([
+    can("exam.manage") || can("submissions.review")
+      ? n(
+          `select count(*)::int as n from exams where verification_status = 'pending' and deleted_at is null`,
+        )
+      : 0,
+    can("article.manage")
+      ? n(
+          `select count(*)::int as n from articles a where a.deleted_at is null and (a.status = 'pending' or exists (select 1 from article_edits e where e.article_id = a.id and e.status = 'pending'))`,
+        )
+      : 0,
+    can("article.manage")
+      ? n(
+          `select count(*)::int as n from articles where status = 'scheduled' and deleted_at is null`,
+        )
+      : 0,
+    can("comment.moderate")
+      ? n(`select count(*)::int as n from comments where status = 'pending'`)
+      : 0,
+    can("report.manage")
+      ? n(`select count(*)::int as n from reports where status in ('open', 'reviewing')`)
+      : 0,
+    can("promo.manage") || can("users.manage")
+      ? n(`select count(*)::int as n from contact_inquiries where status = 'new'`)
+      : 0,
+    can("users.manage")
+      ? n(`select count(*)::int as n from role_requests where status = 'pending'`)
+      : 0,
+  ]);
+  return {
+    pendingExams,
+    pendingArticles,
+    scheduledArticles,
+    pendingComments,
+    openReports,
+    newInquiries,
+    pendingRoleRequests,
+  };
 }
 
 export function toAuditEntry(r: AuditRow): AuditEntryDto {
@@ -80,7 +108,7 @@ export async function listAuditEntries(
 }
 
 export async function getDashboard(user: SessionUser, daysRaw?: number): Promise<DashboardDto> {
-  if (!canUseStudio(user))
+  if (!(await canUseStudio(user)))
     throw new ApiError(403, "forbidden", "You don't have access to the studio.");
   const days = [7, 30, 90].includes(Number(daysRaw)) ? Number(daysRaw) : 30;
   const out: DashboardDto = { days, badges: await getCmsBadges(user) };

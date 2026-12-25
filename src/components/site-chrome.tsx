@@ -53,7 +53,7 @@ import { useCosmetics } from "@/hooks/use-cosmetics";
 import { useSiteContent } from "@/hooks/use-site-content";
 import { useTheme } from "@/hooks/use-theme";
 import { useWallet } from "@/hooks/use-wallet";
-import { isAdminUser } from "@/lib/auth-data";
+import { isStaffUser } from "@/lib/auth-data";
 import { DEFAULT_AVATAR_RING, GLOW_STYLES } from "@/lib/cosmetics-store";
 import { resolveMediaUrl } from "@/lib/media-store";
 import { cn, formatCompact, safeHref } from "@/lib/utils";
@@ -204,7 +204,7 @@ export function SiteHeader() {
   const displayXp = showLoggedIn ? wallet.balance : 0;
   const animatedXp = useAnimatedNumber(displayXp, 580);
   const displayEtb = rates.toEtb(animatedXp);
-  const showAdmin = showLoggedIn && isAdminUser(showUser);
+  const showAdmin = showLoggedIn && isStaffUser(showUser);
   const { isDark, toggleTheme } = useTheme();
   const showDark = mounted && isDark;
   const glow = mounted && activeGlow ? GLOW_STYLES[activeGlow] : null;
@@ -1111,6 +1111,13 @@ export function SiteFooter() {
               <ul className="space-y-2 text-xs">
                 {[
                   { to: "/help" as const, label: "Help Center" },
+                  {
+                    to: "/contact" as const,
+                    label: "Contact & Promote",
+                    badge: "ADS",
+                    badgeClass:
+                      "bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-500/30",
+                  },
                   { to: "/terms" as const, label: "Terms of Service" },
                   { to: "/privacy" as const, label: "Privacy Policy" },
                 ].map((item) => (
@@ -1120,6 +1127,16 @@ export function SiteFooter() {
                       className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-400 hover:text-sky-600 dark:hover:text-sky-300 transition-colors font-medium"
                     >
                       <span>{item.label}</span>
+                      {item.badge && (
+                        <span
+                          className={cn(
+                            "rounded border px-1 py-px text-[9px] font-bold",
+                            item.badgeClass,
+                          )}
+                        >
+                          {item.badge}
+                        </span>
+                      )}
                     </Link>
                   </li>
                 ))}

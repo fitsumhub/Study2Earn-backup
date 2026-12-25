@@ -371,21 +371,36 @@ function HelpPage() {
                   Still need help?
                 </p>
                 <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-300">
-                  Email us at{" "}
+                  Use our{" "}
+                  <Link
+                    to="/contact"
+                    className="font-semibold text-sky-600 dark:text-sky-400 hover:underline"
+                  >
+                    contact &amp; promotion form
+                  </Link>{" "}
+                  or email{" "}
                   <SupportLink className="font-semibold text-sky-600 dark:text-sky-400 hover:underline" />
                   .
                 </p>
               </div>
             </div>
-            {!showLoggedIn && (
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
               <Link
-                to="/register"
-                search={{ ref: undefined, redirect: undefined }}
-                className="shrink-0 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 px-5 py-2.5 text-sm font-bold text-white hover:brightness-110 transition shadow-sm"
+                to="/contact"
+                className="rounded-xl border border-sky-300 dark:border-sky-700 bg-white dark:bg-slate-900 px-4 py-2.5 text-sm font-bold text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-slate-800 transition shadow-2xs"
               >
-                Create free account
+                Contact / Promote
               </Link>
-            )}
+              {!showLoggedIn && (
+                <Link
+                  to="/register"
+                  search={{ ref: undefined, redirect: undefined }}
+                  className="rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 px-5 py-2.5 text-sm font-bold text-white hover:brightness-110 transition shadow-sm"
+                >
+                  Create free account
+                </Link>
+              )}
+            </div>
           </div>
         </div>
       </main>

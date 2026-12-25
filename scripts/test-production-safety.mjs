@@ -47,6 +47,41 @@ await check("real reference data is still seeded", async () => {
   assert.ok((await q1(`select count(*)::int as n from universities`)).n > 0);
 });
 
+await check("only a database on this computer may get the demo accounts", async () => {
+  const { isLocalDatabase } = await import("@/server/env.server");
+  for (const url of [
+    "postgresql://postgres:x@db.abc.supabase.co:5432/postgres",
+    "postgresql://u:x@aws-0-eu-central-1.pooler.supabase.com:6543/postgres?sslmode=require",
+    "postgresql://u:x@127.0.0.1.example.test/db",
+    "postgresql://localhost:x@db.example.test/db",
+    "postgresql:///db?host=/var/run/postgresql",
+    "not a url",
+  ])
+    assert.equal(isLocalDatabase(url), false, url);
+  for (const url of [
+    "postgresql://postgres:postgres@127.0.0.1:5433/postgres?sslmode=disable",
+    "postgres://u:p@localhost/db",
+    "postgresql://u@[::1]:5432/db",
+  ])
+    assert.equal(isLocalDatabase(url), true, url);
+});
+
+await check("a dev server pointed at a real database adds no demo data to it", async () => {
+  const count = async (table) => (await q1(`select count(*)::int as n from ${table}`)).n;
+  const users = await count("users");
+  process.env.NODE_ENV = "development";
+  // Only its host matters here: seeding goes to the database passed in.
+  process.env.DATABASE_URL = "postgresql://postgres:x@db.example.test:5432/postgres";
+  try {
+    await seedIfNeeded(db);
+    assert.equal(await count("users"), users, "demo accounts were added");
+    assert.equal(await examCount(), 0, "sample past papers were added");
+  } finally {
+    process.env.NODE_ENV = "production";
+    delete process.env.DATABASE_URL;
+  }
+});
+
 console.log("[2] Emailed links never come from request headers");
 const { requestPasswordReset } = await import("@/server/services/users.server");
 await db.query(
@@ -88,6 +123,11 @@ await check("without SITE_URL it uses the Vercel production domain", async () =>
 });
 globalThis.fetch = realFetch;
 delete process.env.RESEND_API_KEY;
+await check("with no mail provider a reset says so, alike for every address", async () => {
+  const known = await requestPasswordReset(forged(3), "reset.test@example.test");
+  assert.deepEqual(known, { unavailable: true });
+  assert.deepEqual(await requestPasswordReset(forged(4), "nobody@example.test"), known);
+});
 
 console.log("[3] Rate limits use an address the visitor cannot forge");
 const { clientIp } = await import("@/server/auth/ctx.server");
@@ -131,6 +171,96 @@ console.log("[6] Search engines are pointed at the live address");
 await check("pages name a real address as canonical, not study2earn.et", async () => {
   const { SITE_URL } = await import("@/lib/seo-metadata");
   assert.equal(SITE_URL, "https://study2earn.vercel.app");
+});
+
+console.log("[7] The database commands");
+await check(
+  "admin:promote makes an existing account an administrator, and records it",
+  async () => {
+    const { startPgliteServer } = await import("./lib/pglite-server.mjs");
+    const { execFile } = await import("node:child_process");
+    const pg = (await import("pg")).default;
+    const server = await startPgliteServer(); // on this computer, thrown away afterwards
+    const env = { ...process.env, DATABASE_URL: server.url };
+    delete env.S2E_DB;
+    const script = [
+      "--experimental-strip-types",
+      "--import",
+      "./scripts/register-loader.mjs",
+      "scripts/admin.mjs",
+    ];
+    const promote = (email) =>
+      new Promise((resolve) =>
+        execFile(process.execPath, [...script, email], { env }, (error, stdout, stderr) =>
+          resolve({ code: error?.code ?? 0, stdout, stderr }),
+        ),
+      );
+    const query = async (sql) => {
+      const client = new pg.Client({ connectionString: server.url });
+      await client.connect();
+      try {
+        return (await client.query(sql)).rows;
+      } finally {
+        await client.end();
+      }
+    };
+    try {
+      const nobody = await promote("nobody@example.test"); // also creates the tables
+      assert.equal(nobody.code, 1, nobody.stderr);
+      await query(
+        "insert into users (email, name, password_hash, role) values ('boss@example.test', 'Boss', 'x', 'student')",
+      );
+      const done = await promote("Boss@Example.test");
+      assert.equal(done.code, 0, done.stderr);
+      const [boss] = await query("select role from users where email = 'boss@example.test'");
+      assert.equal(boss.role, "admin");
+      const [log] = await query(
+        "select count(*)::int as n from audit_logs where action = 'user.role_changed'",
+      );
+      assert.equal(log.n, 1);
+    } finally {
+      await server.close();
+    }
+  },
+);
+
+await check("the database commands encrypt the connection to a database elsewhere", async () => {
+  const net = await import("node:net");
+  const { execFile } = await import("node:child_process");
+  // 127.0.0.2 is this computer, but not one of the names that count as local. The listener keeps the
+  // first four bytes after the length, which say whether an encrypted connection was asked for.
+  const seen = [];
+  const listener = net.createServer((socket) => {
+    socket.once("data", (data) => {
+      seen.push(data.readInt32BE(4));
+      socket.destroy();
+    });
+    socket.on("error", () => {});
+  });
+  await new Promise((resolve) => listener.listen(0, "127.0.0.2", resolve));
+  const env = {
+    ...process.env,
+    DATABASE_URL: `postgresql://u:p@127.0.0.2:${listener.address().port}/postgres`,
+  };
+  delete env.S2E_DB;
+  delete env.DATABASE_SSL;
+  const run = (args) =>
+    new Promise((resolve) =>
+      execFile(
+        process.execPath,
+        ["--experimental-strip-types", "--import", "./scripts/register-loader.mjs", ...args],
+        { env, timeout: 60_000 },
+        resolve,
+      ),
+    );
+  try {
+    await run(["scripts/db-migrate.mjs"]);
+    await run(["scripts/admin.mjs", "someone@example.test"]);
+  } finally {
+    listener.close();
+  }
+  const sslRequest = 80877103;
+  assert.deepEqual(seen, [sslRequest, sslRequest]);
 });
 
 console.log(`\n${passes} passed, ${failures} failed`);

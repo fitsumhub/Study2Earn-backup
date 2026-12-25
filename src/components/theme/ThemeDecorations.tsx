@@ -713,7 +713,7 @@ export function Particles({
     <div
       className={cn(
         "pointer-events-none overflow-hidden motion-reduce:hidden print:hidden",
-        contained ? "absolute inset-0 z-10" : "fixed inset-0 z-30",
+        contained ? "absolute inset-0 z-10" : "fixed inset-0 z-0 opacity-75",
       )}
       aria-hidden="true"
     >
@@ -783,8 +783,8 @@ export function ThemeGlobalDecor() {
                 : "opacity-60",
           )}
         >
-          <Motif id={config.motif} className="fixed bottom-2 left-1 z-20 w-[72px]" />
-          <Motif id={config.motif} className="fixed bottom-14 right-1 z-20 w-[72px] -scale-x-100" />
+          <Motif id={config.motif} className="fixed bottom-2 left-1 z-0 w-[52px] opacity-65 sm:w-[72px]" />
+          <Motif id={config.motif} className="fixed bottom-14 right-1 z-0 w-[52px] -scale-x-100 opacity-65 sm:w-[72px]" />
         </div>
       )}
       {d.particles.enabled && config.animation.enabled && (

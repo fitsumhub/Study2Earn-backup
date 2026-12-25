@@ -9,7 +9,7 @@
  */
 import { countWords, htmlToText, readingMinutes, slugify } from "../../../lib/platform/text";
 import { hashPassword } from "../../auth/password.server";
-import { env, isProd } from "../../env.server";
+import { databaseUrl, env, isLocalDatabase, isProd } from "../../env.server";
 import { markdownToHtml } from "../../html/sanitize.server";
 import { reindexAll } from "../../services/search-index.server";
 import type { Db } from "../client.server";
@@ -147,7 +147,7 @@ type DevUser = {
   email: string;
   name: string;
   password: string;
-  role: "admin" | "editor" | "author" | "contributor" | "student";
+  role: "admin" | "editor" | "content_manager" | "author" | "contributor" | "student";
   university?: string;
   department?: string;
 };
@@ -201,6 +201,12 @@ const DEV_USERS: DevUser[] = [
     department: "Medicine",
   },
   { email: "editor@study2earn.et", name: "Test Editor", password: "editor123", role: "editor" },
+  {
+    email: "content@study2earn.et",
+    name: "Test Content Manager",
+    password: "content123",
+    role: "content_manager",
+  },
   { email: "author@study2earn.et", name: "Test Author", password: "author123", role: "author" },
   {
     email: "contributor@study2earn.et",
@@ -226,7 +232,7 @@ async function seedDevUsers(db: Db) {
         u.legacyId ?? null,
         u.email,
         u.name,
-        await hashPassword(u.password),
+        await hashPassword(u.password, db),
         u.role,
         u.university ?? null,
         u.department ?? null,
@@ -271,7 +277,7 @@ async function ensureBootstrapAdmin(db: Db) {
   }
   await db.query(
     `insert into users (email, name, password_hash, role, email_verified) values ($1, $2, $3, 'admin', true)`,
-    [email, env("ADMIN_NAME") ?? "Administrator", await hashPassword(password)],
+    [email, env("ADMIN_NAME") ?? "Administrator", await hashPassword(password, db)],
   );
   console.log(`[seed] Created administrator ${email}`);
 }
@@ -290,14 +296,18 @@ export async function seedIfNeeded(db: Db) {
     await writeVersion(db, "editorial");
     changed = true;
   }
-  if (!isProd() && demoEnabled() && (done.devUsers ?? 0) < SEED_VERSIONS.devUsers) {
+  // Demo and sample data go into the embedded database or one on this computer only, never into a
+  // real one that a dev server happens to be pointed at.
+  const url = databaseUrl();
+  const throwaway = !isProd() && (!url || isLocalDatabase(url));
+  if (throwaway && demoEnabled() && (done.devUsers ?? 0) < SEED_VERSIONS.devUsers) {
     await seedDevUsers(db);
     await writeVersion(db, "devUsers");
   }
   // The sample past papers are invented (generated images, made-up uploaders and view counts), so
   // they are for local development only and must never appear on the public site.
   if (
-    !isProd() &&
+    throwaway &&
     env("S2E_DB") !== "memory" &&
     !env("S2E_NO_SAMPLE_EXAMS") &&
     (done.pastExams ?? 0) < SEED_VERSIONS.pastExams

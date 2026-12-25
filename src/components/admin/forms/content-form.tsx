@@ -275,7 +275,7 @@ export function ContentForm({
                       <SelectItem value="custom" className="text-xs text-slate-500">
                         Custom URL / uploaded file ({form.pdfUrl || "none"})
                       </SelectItem>
-                      {PDF_ASSETS.map((asset) => (
+                      {PDF_ASSETS.filter((asset) => !asset.withheld).map((asset) => (
                         <SelectItem key={asset.bookId} value={asset.pdfUrl} className="text-xs">
                           {asset.filename} · {asset.pages} pp ({formatPdfBytes(asset.bytes)})
                         </SelectItem>

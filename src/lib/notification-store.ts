@@ -4,6 +4,7 @@ export type NotificationPrefs = {
   newExam: boolean;
   leaderboard: boolean;
   rewards: boolean;
+  sound: boolean;
 };
 
 export const defaultNotificationPrefs: NotificationPrefs = {
@@ -12,11 +13,14 @@ export const defaultNotificationPrefs: NotificationPrefs = {
   newExam: false,
   leaderboard: false,
   rewards: true,
+  sound: true,
 };
 
 const PREFS_KEY = "study2earn-notif-prefs";
 const WITHDRAWAL_SEEN_KEY = "study2earn-withdrawal-seen";
 const STREAK_WARNED_KEY = "study2earn-streak-warned";
+const POPPED_IDS_KEY = "study2earn-notif-popped";
+const POPPED_SEEDED_KEY = "study2earn-notif-popped-seeded";
 
 export function readNotificationPrefs(): NotificationPrefs {
   if (typeof window === "undefined") return defaultNotificationPrefs;
@@ -92,4 +96,26 @@ export function wasStreakWarnedToday(): boolean {
 export function markStreakWarnedToday() {
   if (typeof window === "undefined") return;
   localStorage.setItem(STREAK_WARNED_KEY, new Date().toISOString().slice(0, 10));
+}
+
+/** Tracks server notification IDs already popped up in this browser (caps at 200). */
+export function readPoppedNotificationIds(): { seeded: boolean; ids: string[] } {
+  if (typeof window === "undefined") return { seeded: true, ids: [] };
+  try {
+    const seeded = localStorage.getItem(POPPED_SEEDED_KEY) === "1";
+    const raw = localStorage.getItem(POPPED_IDS_KEY);
+    const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+    const ids = Array.isArray(parsed)
+      ? parsed.filter((x): x is string => typeof x === "string")
+      : [];
+    return { seeded, ids };
+  } catch {
+    return { seeded: false, ids: [] };
+  }
+}
+
+export function writePoppedNotificationIds(ids: string[]) {
+  if (typeof window === "undefined") return;
+  localStorage.setItem(POPPED_SEEDED_KEY, "1");
+  localStorage.setItem(POPPED_IDS_KEY, JSON.stringify([...new Set(ids)].slice(-200)));
 }

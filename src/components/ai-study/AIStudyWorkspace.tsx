@@ -1012,19 +1012,8 @@ export function AIStudyWorkspace({
           },
         });
 
+        // Without an AI the request fails above, so existing notes are never overwritten.
         if (res?.data) {
-          const hasRichCuratedNotes =
-            Boolean(activeStudySet && !overrideNote) &&
-            (activeStudySet?.notes?.keyConcepts?.length ?? 0) >= 3 &&
-            Boolean(activeStudySet?.notes?.classificationsAndCategories?.length);
-
-          if (res.source !== "ai" && hasRichCuratedNotes) {
-            toast.info(
-              "Live AI provider key is not configured — keeping your curated syllabus monograph intact. Add a Gemini/OpenAI key in Settings (sliders icon) to customize with AI.",
-            );
-            return;
-          }
-
           if (activeStudySet && !overrideNote) {
             updateStudySet(activeStudySet.id, { notes: res.data });
             setStudySets(getStudySets());

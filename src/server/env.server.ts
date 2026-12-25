@@ -14,6 +14,20 @@ export function env(name: string): string | undefined {
 
 export const isProd = () => process.env.NODE_ENV === "production";
 
+export function isLocalDatabase(url: string): boolean {
+  try {
+    return ["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+
+export function requireTls(url: string): string {
+  if (isLocalDatabase(url) || env("DATABASE_SSL") === "disable" || /[?&]sslmode=/.test(url))
+    return url;
+  return `${url}${url.includes("?") ? "&" : "?"}sslmode=require`;
+}
+
 /** Where the embedded dev database, uploads and caches live. Override with S2E_DATA_DIR. */
 export function dataDir(): string {
   const dir = env("S2E_DATA_DIR") ?? join(process.cwd(), ".data");

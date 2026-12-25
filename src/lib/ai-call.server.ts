@@ -191,9 +191,9 @@ export async function callModel(
   route: AiRoute,
   model: string,
   prompt: string,
-  opts: { timeoutMs?: number; maxTokens?: number; json?: boolean } = {},
+  opts: { timeoutMs?: number; maxTokens?: number; json?: boolean; temperature?: number } = {},
 ): Promise<AiReply> {
-  const { timeoutMs = 60_000, maxTokens = 8000, json = true } = opts;
+  const { timeoutMs = 60_000, maxTokens = 8000, json = true, temperature = 0.2 } = opts;
   let body: string | undefined;
   let retryAfter: string | null = null;
   const capture: typeof fetch = async (input, init) => {
@@ -219,6 +219,7 @@ export async function callModel(
       const res = await client.messages.create({
         model,
         max_tokens: maxTokens,
+        temperature,
         messages: [{ role: "user", content: prompt }],
       });
       return {
@@ -240,7 +241,7 @@ export async function callModel(
     const send = (asJson: boolean) =>
       client.chat.completions.create({
         model,
-        temperature: 0.2,
+        temperature,
         max_tokens: maxTokens,
         ...(asJson ? { response_format: { type: "json_object" as const } } : {}),
         messages: [{ role: "user", content: prompt }],

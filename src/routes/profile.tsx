@@ -6,21 +6,28 @@ import {
   Bell,
   BookMarked,
   BookOpen,
+  Building2,
   Camera,
   Check,
   CheckCircle2,
   Clock,
   Coins,
+  Compass,
   Copy,
+  FileText,
+  Hash,
   Loader2,
   LogOut,
+  Mail,
   Medal,
   Pencil,
   Shield,
   Sparkles,
   Star,
+  Target,
   Trophy,
   User,
+  Volume2,
   X,
   XCircle,
   Zap,
@@ -49,8 +56,11 @@ import { useAuth } from "@/hooks/use-auth";
 import { useCosmetics } from "@/hooks/use-cosmetics";
 import { useExamProgress } from "@/hooks/use-exam-progress";
 import { useNotificationPrefs } from "@/hooks/use-notification-prefs";
+import { usePlatformSession } from "@/hooks/use-platform-session";
 import { errorMessage, unwrap } from "@/lib/api/client";
-import { changePasswordFn } from "@/lib/api/auth.functions";
+import { changePasswordFn, unlinkGoogleFn, updateProfileFn } from "@/lib/api/auth.functions";
+import { UniversityBadge, UniversityPicker } from "@/components/university-picker";
+import { findUniversity } from "@/lib/ethiopian-universities";
 import { LIMITS } from "@/lib/platform/constants";
 import { STUDY_TRACK_LABELS, type StudyTrack } from "@/lib/auth-data";
 import { DEFAULT_AVATAR_RING, GLOW_STYLES } from "@/lib/cosmetics-store";
@@ -71,6 +81,7 @@ import { ProfileFrameAvatar } from "@/components/frames/ProfileFrameAvatar";
 import { DefaultStudentAvatar } from "@/components/frames/DefaultStudentAvatar";
 import { cn } from "@/lib/utils";
 import { AppearancePreference } from "@/components/theme/AppearancePreference";
+import { RoleRequestCard } from "@/components/role-request-card";
 
 export const Route = createFileRoute("/profile")({
   head: () => ({
@@ -189,6 +200,9 @@ function formatBadgeProgress(badge: Badge) {
 function ProfileContent() {
   const rates = useLiveRates();
   const { user, signOut, updateProfile } = useAuth();
+  const { user: sessionUser, refresh: refreshSession } = usePlatformSession();
+  const hasPassword = sessionUser?.hasPassword !== false;
+  const hasGoogle = !!sessionUser?.hasGoogle;
   const navigate = useNavigate();
   const { getOverallStats, getRecentAttempts } = useExamProgress();
   const readingTime = useReadingTime();
@@ -204,6 +218,7 @@ function ProfileContent() {
   const [idCopied, setIdCopied] = useState(false);
 
   const [editingAccount, setEditingAccount] = useState(false);
+  const [savingAccount, setSavingAccount] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
   const [universityDraft, setUniversityDraft] = useState("");
   const [departmentDraft, setDepartmentDraft] = useState("");
@@ -215,6 +230,8 @@ function ProfileContent() {
   const [newPwd, setNewPwd] = useState("");
   const [confirmPwd, setConfirmPwd] = useState("");
   const [savingPassword, setSavingPassword] = useState(false);
+  const [confirmUnlinkGoogle, setConfirmUnlinkGoogle] = useState(false);
+  const [unlinkingGoogle, setUnlinkingGoogle] = useState(false);
   const nationalRank = useLeaderboard("weekly").me?.rank ?? null;
 
   if (!user) return null;
@@ -288,29 +305,52 @@ function ProfileContent() {
 
   function startEditAccount() {
     setNameDraft(user!.name);
-    setUniversityDraft(user!.university);
+    setUniversityDraft(findUniversity(user!.university)?.name ?? user!.university);
     setDepartmentDraft(user!.department ?? "");
     setTrackDraft(user!.studyTrack ?? "none");
     setBioDraft(user!.bio ?? "");
     setEditingAccount(true);
   }
 
-  function saveAccount() {
+  async function saveAccount() {
     const name = nameDraft.trim();
-    const university = universityDraft.trim();
+    const rawUniversity = universityDraft.trim();
+    const university = findUniversity(rawUniversity)?.name ?? rawUniversity;
+    const department = departmentDraft.trim() || undefined;
+    const bio = bioDraft.trim() || undefined;
     if (!name || !university) {
       toast.error("Name and university can't be empty");
       return;
     }
-    updateProfile({
-      name,
-      university,
-      department: departmentDraft.trim() || undefined,
-      studyTrack: trackDraft === "none" ? undefined : trackDraft,
-      bio: bioDraft.trim() || undefined,
-    });
-    setEditingAccount(false);
-    toast.success("Profile updated");
+    setSavingAccount(true);
+    try {
+      if (sessionUser) {
+        await unwrap(
+          updateProfileFn({
+            data: {
+              name,
+              university,
+              department: department ?? null,
+              bio: bio ?? null,
+            },
+          }),
+        );
+        void refreshSession();
+      }
+      updateProfile({
+        name,
+        university,
+        department,
+        studyTrack: trackDraft === "none" ? undefined : trackDraft,
+        bio,
+      });
+      setEditingAccount(false);
+      toast.success("Profile updated", { description: university });
+    } catch (e) {
+      toast.error("Could not save profile", { description: errorMessage(e) });
+    } finally {
+      setSavingAccount(false);
+    }
   }
 
   function startChangePassword() {
@@ -320,9 +360,13 @@ function ProfileContent() {
     setChangingPassword(true);
   }
 
-  // The password lives only on the server, which checks the current one and signs out
+  // The password lives only on the server, which checks the current one (when set) and signs out
   // other devices.
   async function saveChangePassword() {
+    if (hasPassword && !currentPwd) {
+      toast.error("Enter your current password");
+      return;
+    }
     if (newPwd.length < LIMITS.passwordMin) {
       toast.error(`New password must be at least ${LIMITS.passwordMin} characters`);
       return;
@@ -331,15 +375,21 @@ function ProfileContent() {
       toast.error("New passwords don't match");
       return;
     }
-    if (newPwd === currentPwd) {
+    if (hasPassword && newPwd === currentPwd) {
       toast.error("New password must be different from your current password");
       return;
     }
     setSavingPassword(true);
     try {
-      await unwrap(changePasswordFn({ data: { current: currentPwd, next: newPwd } }));
+      await unwrap(
+        changePasswordFn({
+          data: hasPassword ? { current: currentPwd, next: newPwd } : { next: newPwd },
+        }),
+      );
     } catch (e) {
-      toast.error("Password not changed", { description: errorMessage(e) });
+      toast.error(hasPassword ? "Password not changed" : "Password not set", {
+        description: errorMessage(e),
+      });
       return;
     } finally {
       setSavingPassword(false);
@@ -348,7 +398,28 @@ function ProfileContent() {
     setCurrentPwd("");
     setNewPwd("");
     setConfirmPwd("");
-    toast.success("Password updated", { description: "Other devices have been signed out." });
+    void refreshSession();
+    toast.success(hasPassword ? "Password updated" : "Password set", {
+      description: hasPassword
+        ? "Other devices have been signed out."
+        : "You can now sign in with email and password too.",
+    });
+  }
+
+  async function handleUnlinkGoogle() {
+    setUnlinkingGoogle(true);
+    try {
+      await unwrap(unlinkGoogleFn());
+      setConfirmUnlinkGoogle(false);
+      void refreshSession();
+      toast.success("Google sign-in disconnected", {
+        description: "You can keep signing in with your email and password.",
+      });
+    } catch (e) {
+      toast.error("Could not disconnect Google", { description: errorMessage(e) });
+    } finally {
+      setUnlinkingGoogle(false);
+    }
   }
 
   const withdrawableEtb = rates.toEtb(wallet.balance);
@@ -913,9 +984,12 @@ function ProfileContent() {
           {/* ── Account info ── */}
           <Card title="Account" icon={User}>
             {editingAccount ? (
-              <div className="space-y-3.5 pt-1 pb-1">
+              <div className="space-y-4 pt-1 pb-1">
                 <div className="space-y-1.5">
-                  <Label htmlFor="profile-name" className="text-xs font-semibold text-slate-500">
+                  <Label
+                    htmlFor="profile-name"
+                    className="text-xs font-semibold text-slate-600 dark:text-slate-300"
+                  >
                     Full name
                   </Label>
                   <Input
@@ -923,26 +997,32 @@ function ProfileContent() {
                     value={nameDraft}
                     onChange={(e) => setNameDraft(e.target.value)}
                     placeholder="Your full name"
+                    className="rounded-xl"
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label
-                    htmlFor="profile-university"
-                    className="text-xs font-semibold text-slate-500"
-                  >
-                    University
-                  </Label>
-                  <Input
+                  <div className="flex items-center justify-between gap-2">
+                    <Label
+                      htmlFor="profile-university"
+                      className="text-xs font-semibold text-slate-600 dark:text-slate-300"
+                    >
+                      University
+                    </Label>
+                    <span className="text-[10.5px] font-medium text-slate-400">
+                      All Ethiopian universities
+                    </span>
+                  </div>
+                  <UniversityPicker
                     id="profile-university"
                     value={universityDraft}
-                    onChange={(e) => setUniversityDraft(e.target.value)}
-                    placeholder="Your university"
+                    onChange={setUniversityDraft}
+                    showQuickChips
                   />
                 </div>
                 <div className="space-y-1.5">
                   <Label
                     htmlFor="profile-department"
-                    className="text-xs font-semibold text-slate-500"
+                    className="text-xs font-semibold text-slate-600 dark:text-slate-300"
                   >
                     Department / Major
                   </Label>
@@ -951,15 +1031,18 @@ function ProfileContent() {
                     value={departmentDraft}
                     onChange={(e) => setDepartmentDraft(e.target.value)}
                     placeholder="e.g. Software Engineering, Medicine, Pre-Engineering"
+                    className="rounded-xl"
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold text-slate-500">Study track</Label>
+                  <Label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    Study track
+                  </Label>
                   <Select
                     value={trackDraft}
                     onValueChange={(v) => setTrackDraft(v as StudyTrack | "none")}
                   >
-                    <SelectTrigger>
+                    <SelectTrigger className="rounded-xl">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -970,7 +1053,10 @@ function ProfileContent() {
                   </Select>
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="profile-bio" className="text-xs font-semibold text-slate-500">
+                  <Label
+                    htmlFor="profile-bio"
+                    className="text-xs font-semibold text-slate-600 dark:text-slate-300"
+                  >
                     Bio / Goal
                   </Label>
                   <Input
@@ -978,45 +1064,120 @@ function ProfileContent() {
                     value={bioDraft}
                     onChange={(e) => setBioDraft(e.target.value)}
                     placeholder="Short academic bio or study goal"
+                    className="rounded-xl"
                   />
                 </div>
                 <div className="flex items-center gap-2 pt-1">
-                  <Button size="sm" onClick={saveAccount} className="gap-1.5">
+                  <Button
+                    size="sm"
+                    onClick={() => void saveAccount()}
+                    disabled={savingAccount}
+                    className="gap-1.5 rounded-xl"
+                  >
                     <Check className="size-3.5" />
-                    Save
+                    {savingAccount ? "Saving…" : "Save changes"}
                   </Button>
-                  <Button size="sm" variant="outline" onClick={() => setEditingAccount(false)}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={savingAccount}
+                    onClick={() => setEditingAccount(false)}
+                    className="rounded-xl"
+                  >
                     Cancel
                   </Button>
                 </div>
               </div>
             ) : (
-              <>
-                <Field label="Full name" value={user.name} />
-                <Field label="Email" value={user.email} />
-                <Field label="University" value={user.university} />
-                <Field label="Department / Major" value={user.department ?? "General Freshman"} />
-                <Field
-                  label="Study track"
-                  value={user.studyTrack ? STUDY_TRACK_LABELS[user.studyTrack] : "Not set"}
-                />
-                {user.bio && <Field label="Bio" value={user.bio} />}
-                <Field label="Student ID" value={user.id} />
-                <div className="flex items-center justify-between py-3 border-b border-slate-100 last:border-0">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                    Study goal
+              <div className="relative z-10">
+                <AccountRow icon={User} label="Full name">
+                  <span className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+                    {user.name}
                   </span>
-                  <span className="text-sm font-medium text-slate-700">60 min / day</span>
-                </div>
+                </AccountRow>
+
+                <AccountRow icon={Mail} label="Email">
+                  <div className="flex flex-wrap items-center justify-end gap-1.5">
+                    <span className="truncate text-sm font-medium text-slate-800 dark:text-slate-100">
+                      {user.email}
+                    </span>
+                    {sessionUser?.emailVerified && (
+                      <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+                        <CheckCircle2 className="size-2.5" />
+                        Verified
+                      </span>
+                    )}
+                  </div>
+                </AccountRow>
+
+                <AccountRow icon={Building2} label="University">
+                  <UniversityBadge value={user.university} />
+                </AccountRow>
+
+                <AccountRow icon={BookOpen} label="Department / Major">
+                  <span className="text-sm font-medium text-slate-800 dark:text-slate-100">
+                    {user.department ?? "General Freshman"}
+                  </span>
+                </AccountRow>
+
+                <AccountRow icon={Compass} label="Study track">
+                  {user.studyTrack ? (
+                    <span
+                      className={cn(
+                        "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold",
+                        user.studyTrack === "natural"
+                          ? "border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300"
+                          : "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300",
+                      )}
+                    >
+                      {STUDY_TRACK_LABELS[user.studyTrack]}
+                    </span>
+                  ) : (
+                    <span className="text-sm italic text-slate-400">Not set</span>
+                  )}
+                </AccountRow>
+
+                {user.bio && (
+                  <AccountRow icon={FileText} label="Bio">
+                    <span className="text-sm text-slate-700 dark:text-slate-200">{user.bio}</span>
+                  </AccountRow>
+                )}
+
+                <AccountRow icon={Hash} label="Student ID">
+                  <div className="flex items-center justify-end gap-1.5">
+                    <code className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                      {user.id}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={handleCopyId}
+                      aria-label="Copy Student ID"
+                      className="inline-flex size-7 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-500 transition hover:border-sky-300 hover:bg-sky-50 hover:text-sky-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                    >
+                      {idCopied ? (
+                        <Check className="size-3.5 text-emerald-600" />
+                      ) : (
+                        <Copy className="size-3.5" />
+                      )}
+                    </button>
+                  </div>
+                </AccountRow>
+
+                <AccountRow icon={Target} label="Study goal" last>
+                  <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                    60 min / day
+                  </span>
+                </AccountRow>
+
                 <button
                   type="button"
                   onClick={startEditAccount}
-                  className="mt-3 flex items-center gap-1.5 text-xs font-semibold text-brand-navy hover:underline"
+                  className="mt-4 flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50/80 px-4 py-2.5 text-xs font-semibold text-brand-navy transition hover:border-sky-300 hover:bg-sky-50 dark:border-slate-700 dark:bg-slate-800/70 dark:text-sky-200 dark:hover:border-sky-600"
                 >
                   <Pencil className="size-3.5" />
-                  Edit profile
+                  Edit profile &amp; university
                 </button>
-              </>
+              </div>
             )}
           </Card>
 
@@ -1034,6 +1195,7 @@ function ProfileContent() {
                 ["newExam", "New exam released"],
                 ["leaderboard", "Leaderboard rank changes"],
                 ["rewards", "Withdrawal & reward updates"],
+                ["sound", "Popup sound alerts"],
               ] as [keyof typeof notifs, string][]
             ).map(([key, label]) => (
               <label
@@ -1063,30 +1225,100 @@ function ProfileContent() {
                 </button>
               </label>
             ))}
+            <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-100">
+              <p className="text-xs text-slate-500">
+                Plays a soft chime when new broadcasts or reward alerts arrive.
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="shrink-0 gap-1.5 text-xs"
+                onClick={() => {
+                  void import("@/lib/notification-sound").then(({ playNotificationSound }) => {
+                    const played = playNotificationSound("chime");
+                    if (!played) toast.info("Click again to enable browser sound playback");
+                    else toast.success("Played notification chime");
+                  });
+                }}
+              >
+                <Volume2 className="size-3.5" />
+                Test chime
+              </Button>
+            </div>
           </Card>
 
           {/* ── Security ── */}
           <Card title="Security" icon={Shield}>
+            {hasGoogle && (
+              <div className="py-3 border-b border-slate-100 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-sm">
+                  <span className="font-medium text-slate-700">Google sign-in</span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] font-bold uppercase tracking-wide bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded">
+                      Connected
+                    </span>
+                    {hasPassword && !confirmUnlinkGoogle && (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmUnlinkGoogle(true)}
+                        className="text-xs font-semibold text-slate-500 hover:text-red-600 transition-colors"
+                      >
+                        Disconnect
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {!hasPassword && (
+                  <p className="text-[11px] text-slate-400">
+                    Set a password below before disconnecting Google so you keep access.
+                  </p>
+                )}
+                {confirmUnlinkGoogle && (
+                  <div className="flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 p-2.5 text-xs text-slate-600">
+                    <span className="flex-1">Disconnect Google sign-in from this account?</span>
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      disabled={unlinkingGoogle}
+                      onClick={() => void handleUnlinkGoogle()}
+                    >
+                      {unlinkingGoogle ? "Removing…" : "Confirm"}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={unlinkingGoogle}
+                      onClick={() => setConfirmUnlinkGoogle(false)}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
             {changingPassword ? (
               <div className="space-y-3.5 py-3 border-b border-slate-100">
-                <div className="space-y-1.5">
-                  <Label
-                    htmlFor="current-password"
-                    className="text-xs font-semibold text-slate-500"
-                  >
-                    Current password
-                  </Label>
-                  <Input
-                    id="current-password"
-                    type="password"
-                    autoComplete="current-password"
-                    value={currentPwd}
-                    onChange={(e) => setCurrentPwd(e.target.value)}
-                  />
-                </div>
+                {hasPassword && (
+                  <div className="space-y-1.5">
+                    <Label
+                      htmlFor="current-password"
+                      className="text-xs font-semibold text-slate-500"
+                    >
+                      Current password
+                    </Label>
+                    <Input
+                      id="current-password"
+                      type="password"
+                      autoComplete="current-password"
+                      value={currentPwd}
+                      onChange={(e) => setCurrentPwd(e.target.value)}
+                    />
+                  </div>
+                )}
                 <div className="space-y-1.5">
                   <Label htmlFor="new-password" className="text-xs font-semibold text-slate-500">
-                    New password
+                    {hasPassword ? "New password" : "Set a password"}
                   </Label>
                   <Input
                     id="new-password"
@@ -1102,7 +1334,7 @@ function ProfileContent() {
                     htmlFor="confirm-new-password"
                     className="text-xs font-semibold text-slate-500"
                   >
-                    Confirm new password
+                    {hasPassword ? "Confirm new password" : "Confirm password"}
                   </Label>
                   <Input
                     id="confirm-new-password"
@@ -1120,7 +1352,7 @@ function ProfileContent() {
                     className="gap-1.5"
                   >
                     <Check className="size-3.5" />
-                    {savingPassword ? "Saving…" : "Update password"}
+                    {savingPassword ? "Saving…" : hasPassword ? "Update password" : "Save password"}
                   </Button>
                   <Button size="sm" variant="outline" onClick={() => setChangingPassword(false)}>
                     Cancel
@@ -1133,7 +1365,7 @@ function ProfileContent() {
                 onClick={startChangePassword}
                 className="flex w-full items-center justify-between py-3 border-b border-slate-100 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors rounded-lg px-2 -mx-2"
               >
-                <span>Change password</span>
+                <span>{hasPassword ? "Change password" : "Set password"}</span>
                 <ArrowRight className="size-3.5 text-slate-400" />
               </button>
             )}
@@ -1167,9 +1399,39 @@ function ProfileContent() {
               </span>
             </button>
           </Card>
+
+          {/* ── Role & Staff Access ── */}
+          <RoleRequestCard />
         </div>
       </div>
     </main>
+  );
+}
+
+function AccountRow({
+  icon: Icon,
+  label,
+  last = false,
+  children,
+}: {
+  icon: typeof User;
+  label: string;
+  last?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className={cn(
+        "flex items-center justify-between gap-4 py-3",
+        !last && "border-b border-slate-100 dark:border-slate-800/80",
+      )}
+    >
+      <span className="flex shrink-0 items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-400">
+        <Icon className="size-3.5 text-slate-300 dark:text-slate-500" />
+        {label}
+      </span>
+      <div className="min-w-0 flex-1 text-right">{children}</div>
+    </div>
   );
 }
 
@@ -1183,12 +1445,12 @@ function Card({
   children: ReactNode;
 }) {
   return (
-    <div className="rounded-2xl bg-white border border-slate-100 p-6 shadow-sm hover:shadow-md transition-shadow">
+    <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 p-6 shadow-sm hover:shadow-md transition-shadow">
       <div className="flex items-center gap-2 mb-5">
-        <div className="size-8 rounded-lg bg-brand-navy/5 grid place-items-center">
-          <Icon className="size-4 text-brand-navy" />
+        <div className="size-8 rounded-lg bg-brand-navy/5 dark:bg-sky-500/15 grid place-items-center">
+          <Icon className="size-4 text-brand-navy dark:text-sky-300" />
         </div>
-        <h2 className="font-serif text-xl font-bold text-brand-navy">{title}</h2>
+        <h2 className="font-serif text-xl font-bold text-brand-navy dark:text-white">{title}</h2>
       </div>
       <div>{children}</div>
     </div>

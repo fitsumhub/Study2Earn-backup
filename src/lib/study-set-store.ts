@@ -108,6 +108,8 @@ export interface StudySetQuizQuestion {
 }
 
 export interface WrittenEvaluation {
+  /** No AI graded this: the score only counts the rubric's key words. */
+  keywordCheckOnly?: boolean;
   scorePct: number;
   whatWasCorrect: string[];
   whatWasMissing: string[];

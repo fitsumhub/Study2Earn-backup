@@ -39,7 +39,21 @@ export function SaveChangesBar() {
   const names = [
     ...new Set(PUBLISH_SLICES.filter((s) => changed.includes(s.id)).map((s) => s.label)),
   ];
-  const allowed = can("settings.manage");
+  const PAYMENT_SLICES = new Set<string>(["admin.settings", "rewards-control"]);
+  const ACADEMIC_SLICES = new Set<string>([
+    "library",
+    "library-deleted",
+    "categories",
+    "admin.content",
+    "admin.exams",
+  ]);
+  const allowed =
+    can("settings.manage") ||
+    changed.every(
+      (id) =>
+        (can("academics.manage") && ACADEMIC_SLICES.has(id)) ||
+        (can("payments.manage") && PAYMENT_SLICES.has(id)),
+    );
 
   const save = async () => {
     try {

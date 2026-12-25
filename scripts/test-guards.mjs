@@ -40,13 +40,6 @@ const taxonomy = { kind: "university" };
 
 /** name → class, or [class, sample input that passes the validators]. */
 const EXPECT = {
-  "admin-stats": {
-    adminRecordsFn: "staff",
-    adminMessageStudentFn: [
-      "staff",
-      { userId: "00000000-0000-4000-8000-000000000000", message: "hi" },
-    ],
-  },
   "admin-api-config": {
     getAiProvidersFn: "staff",
     saveAiProviderFn: ["staff", probe],
@@ -55,6 +48,30 @@ const EXPECT = {
     saveAiSettingsFn: "staff",
     testAiProviderFn: ["staff", probe],
     listAiModelsFn: ["staff", probe],
+  },
+  "admin-stats": {
+    adminRecordsFn: "staff",
+    adminWithheldExamsFn: "staff",
+    adminMessageStudentFn: ["staff", { userId: uuid, message: "Hello" }],
+    adminSystemHealthFn: "staff",
+  },
+  ads: {
+    trackSponsorAdFn: ["public", { adId: "ad-test-1", event: "impression" }],
+    getSponsorAdStatsFn: ["staff", { days: 14 }],
+    resetSponsorAdStatsFn: ["staff", { adId: "ad-test-1" }],
+  },
+  "ai-prompts": {
+    listAiPromptsFn: "staff",
+    getAiPromptDetailFn: ["staff", { slug: "smart_notes" }],
+    saveAiPromptDraftFn: ["staff", { slug: "smart_notes", content: "Sample draft prompt with {{chapter_title}} and {{chapter_content}}" }],
+    publishAiPromptVersionFn: ["staff", { slug: "smart_notes", versionId: uuid }],
+    rollbackAiPromptFn: ["staff", { slug: "smart_notes", targetVersionId: uuid }],
+    duplicateAiPromptVersionFn: ["staff", { slug: "smart_notes", versionId: uuid }],
+    getAiGenerationConfigsFn: "staff",
+    saveAiGenerationConfigFn: ["staff", { feature: "notes", config: {} }],
+    listAiPromptTestRunsFn: ["staff", { slug: "smart_notes" }],
+    runAiPromptSandboxTestFn: ["staff", { slug: "smart_notes", variables: { chapter_title: "T", chapter_content: "C" } }],
+    getAiQualityDashboardFn: "staff",
   },
   "ai-study-db": {
     listAiStudyStateFn: "user",
@@ -118,13 +135,14 @@ const EXPECT = {
     getSessionFn: "public",
     authProvidersFn: "public",
     registerFn: "public",
-    resendVerificationFn: "public",
     loginFn: "public",
+    staffLoginFn: "public",
     logoutFn: "public",
     updateProfileFn: "user",
     changePasswordFn: "user",
+    unlinkGoogleFn: "user",
     forgotPasswordFn: "public",
-    verifyResetTokenFn: "public",
+    verifyResetTokenFn: ["public", { token: "invalid-probe-token" }],
     resetPasswordFn: "public",
     adminListUsersFn: "staff",
     adminUpdateUserFn: "staff",
@@ -175,6 +193,71 @@ const EXPECT = {
     listMediaFn: "staff",
     updateMediaAltFn: "staff",
     deleteMediaFn: "staff",
+  },
+  broadcasts: {
+    previewBroadcastFn: ["staff", { audience: "all" }],
+    listBroadcastsFn: "staff",
+    sendBroadcastFn: [
+      "staff",
+      {
+        title: "Guard test",
+        body: "Testing broadcast permission guard holds.",
+        category: "announcement",
+        audience: "all",
+      },
+    ],
+    deleteBroadcastFn: ["staff", { id: uuid }],
+  },
+  contact: {
+    submitInquiryFn: [
+      "public",
+      {
+        topic: "other",
+        name: "Test User",
+        email: "test@example.com",
+        subject: "Guard check message",
+        message: "This message is long enough to pass inquiry validation.",
+      },
+    ],
+    listInquiriesFn: "staff",
+    getInquiryCountsFn: "staff",
+    updateInquiryFn: ["staff", { id: uuid, status: "replied" }],
+    deleteInquiryFn: ["staff", { id: uuid }],
+  },
+  roles: {
+    submitRoleRequestFn: [
+      "user",
+      {
+        requestedRole: "contributor",
+        reason: "I want to contribute verified past exam papers for my university.",
+      },
+    ],
+    getMyRoleRequestsFn: "user",
+    cancelRoleRequestFn: ["user", { id: uuid }],
+    listRoleRequestsFn: "staff",
+    reviewRoleRequestFn: ["staff", { id: uuid, decision: "rejected" }],
+    savePermissionMatrixFn: ["staff", { changes: [] }],
+    getRbacPolicyFn: "public",
+    saveRbacPolicyFn: [
+      "staff",
+      {
+        roleRequestsEnabled: true,
+        roleRequestsClosedMessage: "Paused for maintenance.",
+        requestableRoles: {
+          contributor: true,
+          author: true,
+          payment_manager: true,
+          editor: true,
+          admin: true,
+        },
+        consoleAccess: {
+          admin: true,
+          editor: true,
+          payment_manager: true,
+          author: true,
+        },
+      },
+    ],
   },
   content: {
     getSiteContentFn: "public",

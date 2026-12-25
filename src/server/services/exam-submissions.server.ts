@@ -45,7 +45,7 @@ import type {
 import type { Ctx } from "../auth/ctx.server";
 import { q, q1, run, tx, getDb, type Db, type Row } from "../db/client.server";
 import { plainMultiline, plainText } from "../html/sanitize.server";
-import { enforceRate } from "../security/ratelimit.server";
+import { enforceSharedRate } from "../security/ratelimit.server";
 import { audit } from "./audit.server";
 import { invalidateCache } from "./cache.server";
 import { EXAM_COLS, EXAM_FROM, generateExamTitle, mapExamCard } from "./exams.server";
@@ -579,7 +579,7 @@ export async function submitExam(
       );
     }
   }
-  enforceRate(`exam-submit:${user.id}`, manager ? 120 : 10, 3_600_000, "submissions");
+  await enforceSharedRate(`exam-submit:${user.id}`, manager ? 120 : 10, 3_600_000, "submissions");
 
   const db = await getDb();
   const r = await resolveInput(db, user, input, manager, null);
@@ -754,7 +754,7 @@ export async function updateExam(
         "This paper has already been published. Use “Report” to ask the team for a correction.",
       );
     }
-    enforceRate(`exam-submit:${user.id}`, 20, 3_600_000, "edits");
+    await enforceSharedRate(`exam-submit:${user.id}`, 20, 3_600_000, "edits");
   }
 
   const db = await getDb();

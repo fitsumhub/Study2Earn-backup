@@ -83,10 +83,10 @@ const st = {};
 // ── access ──────────────────────────────────────────────────────────────────
 
 await check("studio access: students can't open it; contributors+ can", async () => {
-  eq(D.canUseStudio(student.user), false);
-  eq(D.canUseStudio(null), false);
+  eq(await D.canUseStudio(student.user), false);
+  eq(await D.canUseStudio(null), false);
   for (const who of [contributor, author, editor, admin])
-    eq(D.canUseStudio(who.user), true, who.user.role);
+    eq(await D.canUseStudio(who.user), true, who.user.role);
   await rejects(() => D.getDashboard(student.user, 30), "forbidden", 403);
 });
 
@@ -802,6 +802,16 @@ await check(
     eq(res.headers.get("strict-transport-security"), null, "no HSTS on plain http / localhost");
   },
 );
+
+await check("server entry: a missing build file or book is a plain 404", async () => {
+  const entry = (await import("../src/server.ts")).default;
+  for (const path of ["/pdfs/Not%20There.pdf", "/assets/old-chunk.js"]) {
+    const res = await entry.fetch(new Request(`http://localhost${path}`), {}, {});
+    eq(res.status, 404, path);
+    eq(await res.text(), "Not found", path);
+    eq(res.headers.get("x-content-type-options"), "nosniff", path);
+  }
+});
 
 // ── media ───────────────────────────────────────────────────────────────────
 

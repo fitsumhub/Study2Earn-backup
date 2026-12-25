@@ -29,7 +29,8 @@ function freshId() {
 
 /** Make the browser-side session describe the signed-in server user. */
 export function mirrorToLegacy(u: SessionUser) {
-  const serverAdmin = u.role === "admin";
+  const serverAdmin = u.role === "admin" || u.role === "superadmin";
+  const serverRole = u.role;
   const current = readAuth();
 
   if (
@@ -37,15 +38,19 @@ export function mirrorToLegacy(u: SessionUser) {
     current.user &&
     current.user.email.toLowerCase() === u.email.toLowerCase()
   ) {
-    // Same person already signed in here: keep their browser record, but never let it claim admin
-    // power the server doesn't back.
+    // Same person already signed in here: keep their browser record, but never let it claim higher
+    // power than the server backs.
     const cu = current.user;
-    const claimsAdmin = cu.role === "admin" || cu.role === "developer" || PRIVILEGED_IDS.has(cu.id);
-    if (claimsAdmin && !serverAdmin) {
+    const claimsAdmin =
+      cu.role === "superadmin" ||
+      cu.role === "admin" ||
+      cu.role === "developer" ||
+      PRIVILEGED_IDS.has(cu.id);
+    if ((claimsAdmin && !serverAdmin) || cu.role !== serverRole) {
       const fixed: AuthUser = {
         ...cu,
-        role: "student",
-        id: PRIVILEGED_IDS.has(cu.id) ? freshId() : cu.id,
+        role: serverRole,
+        id: PRIVILEGED_IDS.has(cu.id) && !serverAdmin ? freshId() : cu.id,
       };
       saveRegisteredUser(fixed);
       legacySignIn(fixed);
@@ -64,7 +69,7 @@ export function mirrorToLegacy(u: SessionUser) {
     university: u.university ?? existing?.university ?? "",
     department: u.department ?? existing?.department,
     avatarUrl: u.avatarUrl ?? existing?.avatarUrl,
-    role: serverAdmin ? "admin" : "student",
+    role: serverRole,
   };
   saveRegisteredUser(user);
   legacySignIn(user);

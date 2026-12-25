@@ -1,5 +1,10 @@
 /** Typed site settings stored as JSON in `site_settings`, with defaults and a short cache. */
+import type { PermissionOverrides } from "../../lib/platform/constants";
 import { DEFAULT_HERO, normalizeHero, type HeroCard } from "../../lib/platform/hero-card";
+import {
+  DEFAULT_RBAC_POLICY,
+  type RbacPolicyDto,
+} from "../../lib/platform/role-requests-schemas";
 import { q, q1, run } from "../db/client.server";
 
 export const SETTING_DEFAULTS = {
@@ -46,6 +51,8 @@ export const SETTING_DEFAULTS = {
     premiumEnabled: false,
     registrationOpen: true,
   },
+  "rbac.policy": DEFAULT_RBAC_POLICY as RbacPolicyDto,
+  "rbac.permissions": { overrides: {} as PermissionOverrides },
 } as const;
 
 export type SettingKey = keyof typeof SETTING_DEFAULTS;
@@ -92,6 +99,9 @@ export async function setSetting<K extends SettingKey>(
   g.__s2eSettings?.delete(key);
   return next;
 }
+
+/** Forget a cached value, so the next read comes from the database. */
+export const dropCachedSetting = (key: SettingKey) => void g.__s2eSettings?.delete(key);
 
 export async function allSettings() {
   const rows = await q<{ key: string; updated_at: Date }>(

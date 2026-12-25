@@ -188,7 +188,7 @@ export function ArticlesScreen() {
         }
       />
 
-      {roleCan(user?.role, "settings.manage") && <SubmissionControls />}
+      {roleCan(user?.role, "academics.manage") && <SubmissionControls />}
 
       {manager && !!counts?.pending && tab !== "pending" && (
         <button

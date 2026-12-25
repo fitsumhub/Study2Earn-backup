@@ -8,6 +8,7 @@ import { useCallback, useMemo } from "react";
 import { useReferralTiers } from "@/hooks/use-referral-tiers";
 import { useRefreshWallet, useServerUser } from "@/hooks/use-server-account";
 import { errorMessage, unwrap } from "@/lib/api/client";
+import { roleCan } from "@/lib/platform/constants";
 import {
   adminAdjustXpFn,
   adminListBalancesFn,
@@ -94,7 +95,7 @@ const NO_AWARDS: ReferralAward[] = [];
 /** Everything the admin referral screen shows and changes. Empty for everyone else. */
 export function useAdminReferrals() {
   const { user } = useServerUser();
-  const isAdmin = user?.role === "admin";
+  const isAdmin = roleCan(user?.role, "users.manage");
   const qc = useQueryClient();
   const refreshWallet = useRefreshWallet();
   const list = useQuery({

@@ -350,7 +350,7 @@ export const getAiStudyAnalyticsFn = createServerFn({ method: "POST" }).handler(
   });
 });
 
-/* ── AI Study Runtime Policy & Admin Management (RBAC: settings.manage) ──── */
+/* ── AI Study Runtime Policy & Admin Management (RBAC: academics.manage) ──── */
 
 const aiPolicyPatchSchema = z.object({
   aiEnabled: z.boolean().optional(),
@@ -373,7 +373,7 @@ export const getAiStudyPolicyFn = createServerFn({ method: "POST" }).handler(asy
 export const adminGetAiStudyPolicyFn = createServerFn({ method: "POST" }).handler(async () => {
   const { apiRun, ctxMod, svc } = await mods();
   return apiRun(async (ctx) => {
-    ctxMod.requirePerm(ctx, "settings.manage");
+    ctxMod.requirePerm(ctx, "academics.manage");
     return svc.getAiStudyPolicy();
   });
 });
@@ -383,7 +383,7 @@ export const adminSaveAiStudyPolicyFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { apiRun, parse, ctxMod, svc } = await mods();
     return apiRun(async (ctx) => {
-      const actor = ctxMod.requirePerm(ctx, "settings.manage");
+      const actor = ctxMod.requirePerm(ctx, "academics.manage");
       const patch = parse(aiPolicyPatchSchema, data ?? {});
       const saved = await svc.saveAiStudyPolicy(ctx, actor, patch);
       if (patch.aiEnabled !== undefined && !import.meta.env?.PROD) {
@@ -401,7 +401,7 @@ export const adminSaveAiStudyPolicyFn = createServerFn({ method: "POST" })
 export const adminAiStudyOverviewFn = createServerFn({ method: "POST" }).handler(async () => {
   const { apiRun, ctxMod, svc } = await mods();
   return apiRun(async (ctx) => {
-    ctxMod.requirePerm(ctx, "settings.manage");
+    ctxMod.requirePerm(ctx, "academics.manage");
     return svc.adminGetOverview();
   });
 });
@@ -411,7 +411,7 @@ export const adminAiStudySetDetailFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { apiRun, parse, ctxMod, svc } = await mods();
     return apiRun(async (ctx) => {
-      ctxMod.requirePerm(ctx, "settings.manage");
+      ctxMod.requirePerm(ctx, "academics.manage");
       const { setId } = parse(z.object({ setId: idStr }), data);
       return svc.adminGetSetDetail(setId);
     });
@@ -422,7 +422,7 @@ export const adminSaveAiStudySetFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { apiRun, parse, ctxMod, svc } = await mods();
     return apiRun(async (ctx) => {
-      const actor = ctxMod.requirePerm(ctx, "settings.manage");
+      const actor = ctxMod.requirePerm(ctx, "academics.manage");
       const v = parse(saveSetSchema, data);
       return svc.adminSaveStudySet(ctx, actor, v);
     });
@@ -433,7 +433,7 @@ export const adminDeleteAiStudySetFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { apiRun, parse, ctxMod, svc } = await mods();
     return apiRun(async (ctx) => {
-      const actor = ctxMod.requirePerm(ctx, "settings.manage");
+      const actor = ctxMod.requirePerm(ctx, "academics.manage");
       const { setId } = parse(z.object({ setId: idStr }), data);
       return svc.adminDeleteStudySet(ctx, actor, setId);
     });
@@ -444,7 +444,7 @@ export const adminDeleteAiStudyJobFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { apiRun, parse, ctxMod, svc } = await mods();
     return apiRun(async (ctx) => {
-      const actor = ctxMod.requirePerm(ctx, "settings.manage");
+      const actor = ctxMod.requirePerm(ctx, "academics.manage");
       const { jobId } = parse(z.object({ jobId: idStr }), data);
       return svc.adminDeleteJob(ctx, actor, jobId);
     });

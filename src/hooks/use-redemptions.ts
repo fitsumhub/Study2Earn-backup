@@ -7,6 +7,7 @@ import { useCallback, useMemo, useRef } from "react";
 
 import { useRefreshWallet, useServerUser } from "@/hooks/use-server-account";
 import { ApiError, errorMessage, unwrap } from "@/lib/api/client";
+import { roleCan } from "@/lib/platform/constants";
 import { adminListRedemptionsFn, myRedemptionsFn, redeemFn } from "@/lib/api/money.functions";
 import { voucherCodeFor, type RedemptionRecord } from "@/lib/redemption-store";
 import { newRequestKey } from "@/lib/request-key";
@@ -100,7 +101,7 @@ export function useRedemptions() {
 /** Everyone's redemptions, for administrators. Empty for everyone else. */
 export function useAdminRedemptions() {
   const { user } = useServerUser();
-  const isAdmin = user?.role === "admin";
+  const isAdmin = roleCan(user?.role, "users.manage");
   const query = useQuery({
     queryKey: [...REDEMPTIONS_KEY, "all"],
     queryFn: () => unwrap(adminListRedemptionsFn()),

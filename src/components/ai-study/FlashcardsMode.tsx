@@ -114,7 +114,9 @@ export function FlashcardsMode({
       }
     } catch (err) {
       console.error(err);
-      toast.error("Failed to generate AI flashcards. Please check your Gemini API key.");
+      toast.error(
+        err instanceof Error && err.message ? err.message : "Failed to generate AI flashcards.",
+      );
     } finally {
       setIsAiGenerating(false);
     }

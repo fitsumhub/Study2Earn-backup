@@ -31,7 +31,7 @@ import {
 } from "./ai-router.server";
 import {
   buildChatSystemInstruction,
-  generateSmartCurriculumResponse,
+  offlineTutorNotice,
   isAmharicText,
   type ChatCompletionResult,
 } from "./ai-study-generation.server";
@@ -359,7 +359,7 @@ export async function* streamChatCompletion(
       : paused
         ? "AI is paused by the administrator"
         : "no AI provider is set up";
-  const content = generateSmartCurriculumResponse(lastUser, course, tool, language);
+  const content = offlineTutorNotice(lastUser, language);
   yield {
     type: "start",
     provider: "offline",

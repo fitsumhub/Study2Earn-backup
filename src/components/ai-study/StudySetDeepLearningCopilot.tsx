@@ -267,7 +267,11 @@ export function StudySetDeepLearningCopilot({
         }
       } catch (err) {
         console.error("Deep learning execution error:", err);
-        toast.error("Failed to execute AI tutoring request. Please try again.");
+        toast.error(
+          err instanceof Error && err.message
+            ? err.message
+            : "Failed to execute AI tutoring request. Please try again.",
+        );
       }
     });
   };

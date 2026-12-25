@@ -9,8 +9,10 @@ import { formToExam } from "@/components/admin/forms/exam-form";
 import type { RewardFormData } from "@/components/admin/forms/reward-form";
 import { formToReward } from "@/components/admin/forms/reward-form";
 import { ADMIN_KEY, useAdminStudents } from "@/hooks/use-admin-records";
+import { useAdminAccess } from "@/hooks/use-admin-access";
 import { useIntegrity } from "@/hooks/use-integrity";
 import { useAdminWithdrawals } from "@/hooks/use-withdrawals";
+import { firstAllowedAdminSection } from "@/lib/platform/admin-access";
 import { errorMessage, unwrap } from "@/lib/api/client";
 import { adminMessageStudentFn } from "@/lib/api/admin-stats.functions";
 import { adminUpdateUserFn } from "@/lib/api/auth.functions";
@@ -28,6 +30,7 @@ import {
 } from "@/lib/library-store";
 import { cloneLocalFile, deleteLocalFile, isLocalFileUrl } from "@/lib/media-store";
 import { libraryBooks, type LibraryBook } from "@/lib/mock-data";
+import { getCourseById } from "@/lib/exam-data";
 import {
   sectionMeta,
   type AdminActivity,
@@ -131,6 +134,7 @@ function downloadFile(filename: string, content: string, mime: string) {
 
 export function useAdminDashboard() {
   const queryClient = useQueryClient();
+  const { ready: accessReady, role, canAccess } = useAdminAccess();
   const { events: integrityEvents, resolveAll: resolveAllIntegrityEvents } = useIntegrity();
   const {
     all: withdrawals,
@@ -159,12 +163,21 @@ export function useAdminDashboard() {
   const [flags, setFlags] = useState<ModerationFlag[]>(defaults.flags);
   const [settings, setSettings] = useState<AdminSettings>(defaults.settings);
   const [storeReady, setStoreReady] = useState(false);
-  // Review queues come from the server; zero until the admin's server session answers.
-  const queues = useCmsBadges();
+  // Review queues come from the server; skip polling when the role has no CMS/admin queues.
+  const hasCmsQueues =
+    canAccess("blog") ||
+    canAccess("pastExams") ||
+    canAccess("inquiries") ||
+    canAccess("roles");
+  const queues = useCmsBadges(accessReady && hasCmsQueues);
   const counts = queues.data?.access ? queues.data : null;
   const pendingPastExams = counts && "pendingExams" in counts ? Number(counts.pendingExams) : 0;
   const pendingBlogPosts =
     counts && "pendingArticles" in counts ? Number(counts.pendingArticles) : 0;
+  const newInquiries =
+    counts && "newInquiries" in counts ? Number(counts.newInquiries ?? 0) : 0;
+  const pendingRoleRequests =
+    counts && "pendingRoleRequests" in counts ? Number(counts.pendingRoleRequests ?? 0) : 0;
 
   const [activeDialog, setActiveDialog] = useState<QuickAction | null>(null);
   const [editEntity, setEditEntity] = useState<EditEntity | null>(null);
@@ -208,11 +221,23 @@ export function useAdminDashboard() {
     } catch {
       // Ignore URL read issues
     }
-
-    const syncQueues = () => {};
-    syncQueues();
-    return () => {};
   }, []);
+
+  useEffect(() => {
+    // storeReady: on the first render `section` has not been read from the address yet.
+    if (!storeReady || !accessReady || !role) return;
+    if (!canAccess(section)) {
+      const next = firstAllowedAdminSection(role);
+      setSection(next);
+      try {
+        const url = new URL(window.location.href);
+        url.search = next === "overview" ? "" : `?section=${next}`;
+        window.history.replaceState({}, "", url.toString());
+      } catch {
+        // Ignore URL update errors
+      }
+    }
+  }, [storeReady, accessReady, role, section, canAccess]);
 
   useEffect(() => {
     if (!storeReady) return;
@@ -228,7 +253,16 @@ export function useAdminDashboard() {
     [flags, openIntegrityEvents],
   );
   const unsyncedContent = useMemo(() => content.filter((c) => !c.synced).length, [content]);
-  const draftExams = useMemo(() => exams.filter((e) => !e.published).length, [exams]);
+  const draftExams = useMemo(
+    () =>
+      exams.filter((e) => !e.published && getCourseById(e.courseId)?.level !== "exit").length,
+    [exams],
+  );
+  const draftExitExams = useMemo(
+    () =>
+      exams.filter((e) => !e.published && getCourseById(e.courseId)?.level === "exit").length,
+    [exams],
+  );
   // Referrals are credited automatically now, so there is no approval queue.
   const pendingReferrals = 0;
 
@@ -238,38 +272,55 @@ export function useAdminDashboard() {
       moderation: openFlags,
       content: unsyncedContent,
       exams: draftExams,
+      exitExams: draftExitExams,
       blog: pendingBlogPosts,
       pastExams: pendingPastExams,
       rewards: 0,
       withdrawals: pendingWithdrawals,
       referrals: pendingReferrals,
+      inquiries: newInquiries,
+      roleRequests: pendingRoleRequests,
     }),
     [
       openFlags,
       unsyncedContent,
       draftExams,
+      draftExitExams,
       pendingBlogPosts,
       pendingPastExams,
       pendingWithdrawals,
       pendingReferrals,
+      newInquiries,
+      pendingRoleRequests,
     ],
   );
 
   const notifications = useMemo(() => {
     const waiting: Array<[AdminNotification["section"], number, string, string]> = [
       ["withdrawals", pendingWithdrawals, "Withdrawal requests", "awaiting approval"],
+      ["roles", pendingRoleRequests, "Role access requests", "pending admin review"],
+      ["inquiries", newInquiries, "Contact & promo inquiries", "unread"],
       ["pastExams", pendingPastExams, "Past papers", "awaiting review"],
       ["blog", pendingBlogPosts, "Articles", "awaiting review"],
       ["moderation", openFlags, "Integrity flags", "open"],
     ];
     return waiting
-      .filter(([, count]) => count > 0)
+      .filter(([sec, count]) => count > 0 && Boolean(sec && canAccess(sec)))
       .map(([section, count, title, state]): AdminNotification => {
         // The count is part of the id, so a queue that grows is unread again.
         const id = `${section}-${count}`;
         return { id, title, body: `${count} ${state}`, read: readNotices.has(id), section };
       });
-  }, [pendingWithdrawals, pendingPastExams, pendingBlogPosts, openFlags, readNotices]);
+  }, [
+    pendingWithdrawals,
+    pendingRoleRequests,
+    newInquiries,
+    pendingPastExams,
+    pendingBlogPosts,
+    openFlags,
+    readNotices,
+    canAccess,
+  ]);
   const unreadCount = notifications.filter((n) => !n.read).length;
 
   const pushActivity = useCallback((entry: Omit<AdminActivity, "id">) => {

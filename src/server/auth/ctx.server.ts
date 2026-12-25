@@ -105,10 +105,15 @@ export function ctxFromRequest(request: Request): Promise<Ctx> {
         if (!user && token) {
           user = await resolveSession(token);
         }
+        if (user) {
+          const matrix = await import("../services/role-permissions.server");
+          await matrix.loadPermissionOverrides();
+        }
       } catch (e) {
         // A DB outage must not turn every public page into a 500 — anonymous reads can still work
         // elsewhere. Authenticated actions will fail with their own clear error.
         console.error("[auth] session lookup failed:", (e as Error).message);
+        user = null;
       }
       return {
         user,

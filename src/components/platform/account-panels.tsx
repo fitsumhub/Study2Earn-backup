@@ -245,13 +245,17 @@ export function OverviewPanel({
           </AppLink>
           {canWrite && (
             <AppLink
-              href={user.role === "admin" ? "/admin?section=blog&item=new" : "/blog/write?item=new"}
+              href={
+                user.role === "admin" || user.role === "superadmin"
+                  ? "/admin?section=blog&item=new"
+                  : "/blog/write?item=new"
+              }
               className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold hover:border-sky-300 dark:border-slate-700 dark:bg-slate-900"
             >
               <PenLine className="size-4" /> {t("account.writeArticle")}
             </AppLink>
           )}
-          {isStaff && user.role === "admin" && (
+          {isStaff && (user.role === "admin" || user.role === "superadmin") && (
             <AppLink
               href="/admin?section=blog"
               className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold hover:border-sky-300 dark:border-slate-700 dark:bg-slate-900"
@@ -551,10 +555,11 @@ export function ContributionsPanel({ user }: { user: SessionUser }) {
                   {pickLabel(ARTICLE_STATUS_LABELS[a.status as ArticleStatus], lang)}
                 </span>
                 {(user.role === "admin" ||
+                  user.role === "superadmin" ||
                   (roleCan(user.role, "article.submit") && a.status !== "scheduled")) && (
                   <AppLink
                     href={
-                      user.role === "admin"
+                      user.role === "admin" || user.role === "superadmin"
                         ? `/admin?section=blog&item=${a.id}`
                         : `/blog/write?item=${a.id}`
                     }

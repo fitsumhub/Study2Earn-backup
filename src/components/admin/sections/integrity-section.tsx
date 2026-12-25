@@ -1246,8 +1246,9 @@ export function IntegritySection({ admin }: IntegritySectionProps) {
           <AlertDialogHeader>
             <AlertDialogTitle>Clear all anti-cheat incident logs?</AlertDialogTitle>
             <AlertDialogDescription>
-              This removes all recorded integrity events from the incident log table. Active shields
-              and thresholds remain unchanged.
+              This removes the events recorded in this browser. Exam passes the server refused XP
+              for are kept on record and marked dismissed here. Shields and thresholds stay as they
+              are.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

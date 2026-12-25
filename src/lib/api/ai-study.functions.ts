@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 import { getServerConfig } from "../config.server";
+import { requireAiResult } from "../ai-result";
 // Admin-persisted API config — keys saved via admin UI are read from here
 // so they work server-side without requiring .env edits.
 import {
@@ -269,18 +270,20 @@ export const generateCompleteStudySetFn = createServerFn({ method: "POST" })
     const { runCompleteStudySetGeneration } = await import("../ai-study-generation.server");
     const { provider, apiKey, baseUrl, model } = await callParams(data);
 
-    return runCompleteStudySetGeneration({
-      text: data.text,
-      titleHint: data.titleHint,
-      subjectHint: data.subjectHint,
-      pageCount: data.pageCount,
-      slideCount: data.slideCount,
-      targetFlashcardCount: data.targetFlashcardCount,
-      provider,
-      apiKey,
-      baseUrl,
-      model,
-    });
+    return requireAiResult(
+      await runCompleteStudySetGeneration({
+        text: data.text,
+        titleHint: data.titleHint,
+        subjectHint: data.subjectHint,
+        pageCount: data.pageCount,
+        slideCount: data.slideCount,
+        targetFlashcardCount: data.targetFlashcardCount,
+        provider,
+        apiKey,
+        baseUrl,
+        model,
+      }),
+    );
   });
 
 export const evaluateWrittenAnswerFn = createServerFn({ method: "POST" })
@@ -329,7 +332,7 @@ export const generateMoreFlashcardsFn = createServerFn({ method: "POST" })
     await requireAiSession();
     const { runMoreFlashcardsGeneration } = await import("../ai-study-generation.server");
     const { provider, apiKey, baseUrl, model } = await callParams(data);
-    return runMoreFlashcardsGeneration({
+    const result = await runMoreFlashcardsGeneration({
       topic: data.topic,
       contextText: data.contextText,
       count: data.count,
@@ -338,6 +341,7 @@ export const generateMoreFlashcardsFn = createServerFn({ method: "POST" })
       baseUrl,
       model,
     });
+    return requireAiResult(result);
   });
 
 export const generateMoreQuizQuestionsFn = createServerFn({ method: "POST" })
@@ -361,7 +365,7 @@ export const generateMoreQuizQuestionsFn = createServerFn({ method: "POST" })
       policy && data.count ? Math.min(data.count, policy.maxQuestionLimit) : data.count;
     const { runMoreQuizGeneration } = await import("../ai-study-generation.server");
     const { provider, apiKey, baseUrl, model } = await callParams(data);
-    return runMoreQuizGeneration({
+    const result = await runMoreQuizGeneration({
       topic: data.topic,
       contextText: data.contextText,
       count: capped,
@@ -371,6 +375,7 @@ export const generateMoreQuizQuestionsFn = createServerFn({ method: "POST" })
       baseUrl,
       model,
     });
+    return requireAiResult(result);
   });
 
 export const generateMoreWrittenTestsFn = createServerFn({ method: "POST" })
@@ -389,7 +394,7 @@ export const generateMoreWrittenTestsFn = createServerFn({ method: "POST" })
     await requireAiSession();
     const { runMoreWrittenTestsGeneration } = await import("../ai-study-generation.server");
     const { provider, apiKey, baseUrl, model } = await callParams(data);
-    return runMoreWrittenTestsGeneration({
+    const result = await runMoreWrittenTestsGeneration({
       topic: data.topic,
       contextText: data.contextText,
       count: data.count,
@@ -398,6 +403,7 @@ export const generateMoreWrittenTestsFn = createServerFn({ method: "POST" })
       baseUrl,
       model,
     });
+    return requireAiResult(result);
   });
 
 export const generateMoreFillBlanksFn = createServerFn({ method: "POST" })
@@ -416,7 +422,7 @@ export const generateMoreFillBlanksFn = createServerFn({ method: "POST" })
     await requireAiSession();
     const { runMoreFillBlanksGeneration } = await import("../ai-study-generation.server");
     const { provider, apiKey, baseUrl, model } = await callParams(data);
-    return runMoreFillBlanksGeneration({
+    const result = await runMoreFillBlanksGeneration({
       topic: data.topic,
       contextText: data.contextText,
       count: data.count,
@@ -425,6 +431,7 @@ export const generateMoreFillBlanksFn = createServerFn({ method: "POST" })
       baseUrl,
       model,
     });
+    return requireAiResult(result);
   });
 
 export const generateOverviewFn = createServerFn({ method: "POST" })
@@ -444,7 +451,7 @@ export const generateOverviewFn = createServerFn({ method: "POST" })
     await requireAiSession();
     const { runOverviewGeneration } = await import("../ai-study-generation.server");
     const { provider, apiKey, baseUrl, model } = await callParams(data);
-    return runOverviewGeneration({
+    const result = await runOverviewGeneration({
       title: data.title,
       subject: data.subject,
       courseCode: data.courseCode,
@@ -454,6 +461,7 @@ export const generateOverviewFn = createServerFn({ method: "POST" })
       baseUrl,
       model,
     });
+    return requireAiResult(result);
   });
 
 export const summarizeNotesFn = createServerFn({ method: "POST" })
@@ -477,7 +485,7 @@ export const summarizeNotesFn = createServerFn({ method: "POST" })
     await requireAiSession(Math.round(data.text.length / 4));
     const { runSummarizeNotesGeneration } = await import("../ai-study-generation.server");
     const { provider, apiKey, baseUrl, model } = await callParams(data);
-    return runSummarizeNotesGeneration({
+    const result = await runSummarizeNotesGeneration({
       text: data.text,
       titleHint: data.titleHint,
       subjectHint: data.subjectHint,
@@ -491,6 +499,7 @@ export const summarizeNotesFn = createServerFn({ method: "POST" })
       baseUrl,
       model,
     });
+    return requireAiResult(result);
   });
 
 export const generateCheatSheetFn = createServerFn({ method: "POST" })
@@ -509,7 +518,7 @@ export const generateCheatSheetFn = createServerFn({ method: "POST" })
     await requireAiSession();
     const { runCheatSheetGeneration } = await import("../ai-study-generation.server");
     const { provider, apiKey, baseUrl, model } = await callParams(data);
-    return runCheatSheetGeneration({
+    const result = await runCheatSheetGeneration({
       title: data.title,
       subject: data.subject,
       contextText: data.contextText,
@@ -518,6 +527,7 @@ export const generateCheatSheetFn = createServerFn({ method: "POST" })
       baseUrl,
       model,
     });
+    return requireAiResult(result);
   });
 
 export const deepLearningToolFn = createServerFn({ method: "POST" })
@@ -551,7 +561,7 @@ export const deepLearningToolFn = createServerFn({ method: "POST" })
     await requireAiSession();
     const { runDeepLearningTool } = await import("../ai-study-generation.server");
     const { provider, apiKey, baseUrl, model } = await callParams(data);
-    return runDeepLearningTool({
+    const result = await runDeepLearningTool({
       tool: data.tool,
       query: data.query,
       contextText: data.contextText,
@@ -567,4 +577,5 @@ export const deepLearningToolFn = createServerFn({ method: "POST" })
       baseUrl,
       model,
     });
+    return requireAiResult(result);
   });

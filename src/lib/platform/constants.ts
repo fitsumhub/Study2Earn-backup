@@ -11,20 +11,38 @@ export const pick = (b: Bilingual, lang: Lang) => b[lang] || b.en;
 
 // ── Roles & permissions ─────────────────────────────────────────────────────
 
-export const ROLES = ["admin", "editor", "author", "contributor", "student"] as const;
+export const ROLES = [
+  "superadmin",
+  "admin",
+  "editor",
+  "content_manager",
+  "payment_manager",
+  "author",
+  "contributor",
+  "student",
+] as const;
 export type Role = (typeof ROLES)[number];
 
 export const ROLE_LABELS: Record<Role, Bilingual> = {
+  superadmin: { en: "Superadmin", am: "ዋና አስተዳዳሪ" },
   admin: { en: "Administrator", am: "አስተዳዳሪ" },
   editor: { en: "Editor", am: "አርታኢ" },
+  content_manager: { en: "Academics & Content Manager", am: "የትምህርት እና ይዘት አስተዳዳሪ" },
+  payment_manager: { en: "Payment Manager", am: "የክፍያ አስተዳዳሪ" },
   author: { en: "Author", am: "ደራሲ" },
   contributor: { en: "Contributor", am: "አስተዋጽኦ አበርካች" },
   student: { en: "Student", am: "ተማሪ" },
 };
 
 export const ROLE_HELP: Record<Role, string> = {
-  admin: "Everything: users, roles, settings, audit log, and all content.",
+  superadmin:
+    "Owner-level control: manages RBAC ON/OFF switches, promotes/demotes admins, and accesses every module.",
+  admin: "Manages users (non-admin), content, payments, settings, themes, audit log, and broadcasts.",
   editor: "Manages all articles, exams, taxonomy, comments, reports, SEO and submissions.",
+  content_manager:
+    "Manages library content, categories, exams, AI study, site content, articles and past papers only.",
+  payment_manager:
+    "Reviews, approves, pays, and rejects student withdrawals and manages payout channels & limits only.",
   author: "Writes and publishes their own articles directly.",
   contributor: "Submits articles and exams for review; cannot publish.",
   student: "Reads, comments, bookmarks and submits exams for review.",
@@ -46,7 +64,10 @@ export type Permission =
   | "submissions.review"
   | "authors.manage"
   | "users.manage"
+  | "rbac.manage" // superadmin only: RBAC ON/OFF controls and admin account management
+  | "payments.manage" // withdrawals, payouts, and payout channel/limit settings only
   | "settings.manage"
+  | "academics.manage" // AI study, site content, submission switches, shared uploads
   | "theme.manage" // platform themes, seasonal schedules
   | "audit.view";
 
@@ -67,25 +88,110 @@ const EDITOR: Permission[] = [
   "authors.manage",
 ];
 
+const ADMIN_PERMS: Permission[] = [
+  ...EDITOR,
+  "payments.manage",
+  "users.manage",
+  "settings.manage",
+  "academics.manage",
+  "theme.manage",
+  "audit.view",
+];
+
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
-  admin: [...EDITOR, "users.manage", "settings.manage", "theme.manage", "audit.view"],
+  superadmin: [...ADMIN_PERMS, "rbac.manage"],
+  admin: ADMIN_PERMS,
   editor: EDITOR,
+  content_manager: [
+    "academics.manage",
+    "article.manage",
+    "article.write",
+    "article.submit",
+    "exam.manage",
+    "exam.submit",
+    "taxonomy.manage",
+    "submissions.review",
+    "media.manage",
+  ],
+  payment_manager: ["payments.manage"],
   author: ["article.write", "article.submit", "exam.submit", "media.manage"],
   contributor: ["article.submit", "exam.submit"],
   // Students write too, but only as submissions: nothing is public until an editor approves it.
   student: ["article.submit", "exam.submit"],
 };
 
-export const STAFF_ROLES: readonly Role[] = ["admin", "editor", "author"] as const;
+export const STAFF_ROLES: readonly Role[] = [
+  "superadmin",
+  "admin",
+  "editor",
+  "content_manager",
+  "payment_manager",
+  "author",
+] as const;
+
+// ── Permissions Matrix edits ────────────────────────────────────────────────
+// `ROLE_PERMISSIONS` is the default. Administrators can change single cells in Roles & Access;
+// only those differences are stored, so permissions added later still get their defaults.
+
+export type PermissionOverrides = Partial<Record<Role, Partial<Record<Permission, boolean>>>>;
+
+let overrides: PermissionOverrides = {};
+let version = 0;
+const watchers = new Set<() => void>();
+
+/** Superadmin always has everything, and `rbac.manage` can never be given to anyone else. */
+export const isFixedPermissionCell = (role: Role, perm: Permission) =>
+  role === "superadmin" || perm === "rbac.manage";
+
+export function setPermissionOverrides(next: PermissionOverrides | null | undefined) {
+  const value = next ?? {};
+  if (JSON.stringify(value) === JSON.stringify(overrides)) return;
+  overrides = value;
+  version++;
+  watchers.forEach((w) => w());
+}
+
+export const watchPermissions = (onChange: () => void) => {
+  watchers.add(onChange);
+  return () => void watchers.delete(onChange);
+};
+export const permissionsVersion = () => version;
 
 export function roleCan(role: Role | undefined | null, perm: Permission): boolean {
   if (!role) return false;
-  return ROLE_PERMISSIONS[role]?.includes(perm) ?? false;
+  const changed = isFixedPermissionCell(role, perm) ? undefined : overrides[role]?.[perm];
+  return changed ?? ROLE_PERMISSIONS[role]?.includes(perm) ?? false;
 }
 
-/** Roles that can open the CMS at all (any management permission). */
+/**
+ * May `actor` tick or untick this cell? A superadmin may change anything that isn't fixed. An
+ * administrator may not touch the Administrator column, or a permission they don't hold.
+ */
+export function canEditPermissionCell(
+  actor: Role | undefined | null,
+  role: Role,
+  perm: Permission,
+): boolean {
+  if (isFixedPermissionCell(role, perm)) return false;
+  if (actor === "superadmin") return true;
+  return actor === "admin" && role !== "admin" && roleCan(actor, perm);
+}
+
+/** True for full administrators and superadmins. */
+export function isAdminRole(role: Role | undefined | null): boolean {
+  return role === "superadmin" || role === "admin";
+}
+
+/** Roles that can open the staff console at all (each scoped to its own permissions). */
 export function isStaffRole(role: Role | undefined | null): boolean {
-  return role === "admin" || role === "editor" || role === "author";
+  return (
+    role === "superadmin" ||
+    role === "admin" ||
+    role === "editor" ||
+    role === "content_manager" ||
+    role === "payment_manager" ||
+    role === "author"
+  );
 }
 
 // ── Articles ────────────────────────────────────────────────────────────────
@@ -310,6 +416,10 @@ export type SessionUser = {
   /** The id this account had in the browser-only prototype (e.g. STU-8842), if any. */
   legacyId: string | null;
   emailVerified: boolean;
+  /** True when the account has a password set (false for Google-only accounts). */
+  hasPassword?: boolean;
+  /** True when a Google identity is linked to this account. */
+  hasGoogle?: boolean;
 };
 
 /** Thrown by the server with a stable machine-readable code the UI can branch on. */

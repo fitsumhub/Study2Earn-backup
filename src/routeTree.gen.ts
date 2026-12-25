@@ -15,8 +15,10 @@ import { Route as AdminRouteImport } from './routes/admin'
 import { Route as AdsDottxtRouteImport } from './routes/ads[.]txt'
 import { Route as AiStudyRouteImport } from './routes/ai-study'
 import { Route as CertificatesRouteImport } from './routes/certificates'
+import { Route as ContactRouteImport } from './routes/contact'
 import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as ExamsRouteImport } from './routes/exams'
+import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as HelpRouteImport } from './routes/help'
 import { Route as LeaderboardRouteImport } from './routes/leaderboard'
 import { Route as LibraryRouteImport } from './routes/library'
@@ -96,6 +98,11 @@ const CertificatesRoute = CertificatesRouteImport.update({
   path: '/certificates',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ContactRoute = ContactRouteImport.update({
+  id: '/contact',
+  path: '/contact',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DashboardRoute = DashboardRouteImport.update({
   id: '/dashboard',
   path: '/dashboard',
@@ -104,6 +111,11 @@ const DashboardRoute = DashboardRouteImport.update({
 const ExamsRoute = ExamsRouteImport.update({
   id: '/exams',
   path: '/exams',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
+  id: '/forgot-password',
+  path: '/forgot-password',
   getParentRoute: () => rootRouteImport,
 } as any)
 const HelpRoute = HelpRouteImport.update({
@@ -355,8 +367,10 @@ export interface FileRoutesByFullPath {
   '/ads.txt': typeof AdsDottxtRoute
   '/ai-study': typeof AiStudyRoute
   '/certificates': typeof CertificatesRoute
+  '/contact': typeof ContactRoute
   '/dashboard': typeof DashboardRoute
   '/exams': typeof ExamsRouteWithChildren
+  '/forgot-password': typeof ForgotPasswordRoute
   '/help': typeof HelpRoute
   '/leaderboard': typeof LeaderboardRoute
   '/library': typeof LibraryRouteWithChildren
@@ -412,7 +426,9 @@ export interface FileRoutesByTo {
   '/ads.txt': typeof AdsDottxtRoute
   '/ai-study': typeof AiStudyRoute
   '/certificates': typeof CertificatesRoute
+  '/contact': typeof ContactRoute
   '/dashboard': typeof DashboardRoute
+  '/forgot-password': typeof ForgotPasswordRoute
   '/help': typeof HelpRoute
   '/leaderboard': typeof LeaderboardRoute
   '/login': typeof LoginRoute
@@ -467,8 +483,10 @@ export interface FileRoutesById {
   '/ads.txt': typeof AdsDottxtRoute
   '/ai-study': typeof AiStudyRoute
   '/certificates': typeof CertificatesRoute
+  '/contact': typeof ContactRoute
   '/dashboard': typeof DashboardRoute
   '/exams': typeof ExamsRouteWithChildren
+  '/forgot-password': typeof ForgotPasswordRoute
   '/help': typeof HelpRoute
   '/leaderboard': typeof LeaderboardRoute
   '/library': typeof LibraryRouteWithChildren
@@ -527,8 +545,10 @@ export interface FileRouteTypes {
     | '/ads.txt'
     | '/ai-study'
     | '/certificates'
+    | '/contact'
     | '/dashboard'
     | '/exams'
+    | '/forgot-password'
     | '/help'
     | '/leaderboard'
     | '/library'
@@ -584,7 +604,9 @@ export interface FileRouteTypes {
     | '/ads.txt'
     | '/ai-study'
     | '/certificates'
+    | '/contact'
     | '/dashboard'
+    | '/forgot-password'
     | '/help'
     | '/leaderboard'
     | '/login'
@@ -638,8 +660,10 @@ export interface FileRouteTypes {
     | '/ads.txt'
     | '/ai-study'
     | '/certificates'
+    | '/contact'
     | '/dashboard'
     | '/exams'
+    | '/forgot-password'
     | '/help'
     | '/leaderboard'
     | '/library'
@@ -697,8 +721,10 @@ export interface RootRouteChildren {
   AdsDottxtRoute: typeof AdsDottxtRoute
   AiStudyRoute: typeof AiStudyRoute
   CertificatesRoute: typeof CertificatesRoute
+  ContactRoute: typeof ContactRoute
   DashboardRoute: typeof DashboardRoute
   ExamsRoute: typeof ExamsRouteWithChildren
+  ForgotPasswordRoute: typeof ForgotPasswordRoute
   HelpRoute: typeof HelpRoute
   LeaderboardRoute: typeof LeaderboardRoute
   LibraryRoute: typeof LibraryRouteWithChildren
@@ -782,6 +808,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CertificatesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/contact': {
+      id: '/contact'
+      path: '/contact'
+      fullPath: '/contact'
+      preLoaderRoute: typeof ContactRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/dashboard': {
       id: '/dashboard'
       path: '/dashboard'
@@ -794,6 +827,13 @@ declare module '@tanstack/react-router' {
       path: '/exams'
       fullPath: '/exams'
       preLoaderRoute: typeof ExamsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/forgot-password': {
+      id: '/forgot-password'
+      path: '/forgot-password'
+      fullPath: '/forgot-password'
+      preLoaderRoute: typeof ForgotPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/help': {
@@ -1208,8 +1248,10 @@ const rootRouteChildren: RootRouteChildren = {
   AdsDottxtRoute: AdsDottxtRoute,
   AiStudyRoute: AiStudyRoute,
   CertificatesRoute: CertificatesRoute,
+  ContactRoute: ContactRoute,
   DashboardRoute: DashboardRoute,
   ExamsRoute: ExamsRouteWithChildren,
+  ForgotPasswordRoute: ForgotPasswordRoute,
   HelpRoute: HelpRoute,
   LeaderboardRoute: LeaderboardRoute,
   LibraryRoute: LibraryRouteWithChildren,

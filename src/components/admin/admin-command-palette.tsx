@@ -13,10 +13,12 @@ import {
   GraduationCap,
   KeyRound,
   LayoutDashboard,
+  Mail,
   Megaphone,
   Moon,
   PanelTop,
   Plus,
+  Radio,
   RefreshCw,
   Search,
   Settings,
@@ -44,6 +46,7 @@ import {
   CommandShortcut,
 } from "@/components/ui/command";
 import type { AdminDashboardState } from "@/hooks/use-admin-dashboard";
+import { useAdminAccess } from "@/hooks/use-admin-access";
 import type { AdminSection } from "@/lib/admin-types";
 
 const SECTIONS: {
@@ -96,9 +99,15 @@ const SECTIONS: {
   },
   {
     section: "exams",
-    label: "Mock Exam Management",
+    label: "Mock Exams (Freshman Chapters)",
     icon: ClipboardList,
-    keywords: ["tests", "quizzes", "questions", "exit exams"],
+    keywords: ["tests", "quizzes", "questions", "freshman", "chapter"],
+  },
+  {
+    section: "exitExams",
+    label: "National Exit Exams (Degree Programs)",
+    icon: GraduationCap,
+    keywords: ["exit exam", "moe", "degree", "cs", "law", "nursing", "accounting", "2019"],
   },
   {
     section: "aiStudy",
@@ -139,6 +148,24 @@ const SECTIONS: {
     label: "Sponsor Banner Ads",
     icon: Megaphone,
     keywords: ["advertisements", "sponsors", "campaigns"],
+  },
+  {
+    section: "inquiries",
+    label: "Contact & Promotion Inquiries",
+    icon: Mail,
+    keywords: ["contact", "inquiries", "promotion requests", "advertise", "messages", "inbox"],
+  },
+  {
+    section: "roles",
+    label: "Roles & Access Requests",
+    icon: Shield,
+    keywords: ["rbac", "roles", "permissions", "requests", "promote", "editor", "author", "admin"],
+  },
+  {
+    section: "broadcasts",
+    label: "Broadcast Notifications",
+    icon: Radio,
+    keywords: ["broadcast", "announce", "notify", "bell", "push", "students", "university"],
   },
   {
     section: "integrations",
@@ -202,6 +229,7 @@ const SECTIONS: {
 ];
 
 export function AdminCommandPalette({ admin }: { admin: AdminDashboardState }) {
+  const { canAccess } = useAdminAccess();
   const {
     commandPaletteOpen,
     setCommandPaletteOpen,
@@ -259,7 +287,7 @@ export function AdminCommandPalette({ admin }: { admin: AdminDashboardState }) {
 
         {/* Quick Batch Operations */}
         <CommandGroup heading="⚡ Instant Administrative Actions">
-          {unsyncedContent > 0 && (
+          {canAccess("content") && unsyncedContent > 0 && (
             <CommandItem
               onSelect={() => handleSelect(syncAllContent)}
               className="text-blue-600 dark:text-blue-400 font-medium"
@@ -270,7 +298,7 @@ export function AdminCommandPalette({ admin }: { admin: AdminDashboardState }) {
             </CommandItem>
           )}
 
-          {openFlags > 0 && (
+          {canAccess("moderation") && openFlags > 0 && (
             <CommandItem
               onSelect={() => handleSelect(resolveAllFlags)}
               className="text-rose-600 dark:text-rose-400 font-medium"
@@ -281,7 +309,7 @@ export function AdminCommandPalette({ admin }: { admin: AdminDashboardState }) {
             </CommandItem>
           )}
 
-          {pendingWithdrawals > 0 && (
+          {canAccess("withdrawals") && pendingWithdrawals > 0 && (
             <CommandItem
               onSelect={() => handleSelect(() => setSection("withdrawals"))}
               className="text-emerald-600 dark:text-emerald-400 font-medium"
@@ -292,41 +320,146 @@ export function AdminCommandPalette({ admin }: { admin: AdminDashboardState }) {
             </CommandItem>
           )}
 
-          <CommandItem onSelect={() => handleSelect(() => openQuickAction("publishExam"))}>
-            <Plus className="mr-2 size-4 text-violet-600" />
-            <span>Create New Mock Exam</span>
-            <CommandShortcut>Create</CommandShortcut>
-          </CommandItem>
+          {canAccess("exams") && (
+            <CommandItem onSelect={() => handleSelect(() => openQuickAction("publishExam"))}>
+              <Plus className="mr-2 size-4 text-violet-600" />
+              <span>Create New Mock Exam</span>
+              <CommandShortcut>Create</CommandShortcut>
+            </CommandItem>
+          )}
 
-          <CommandItem onSelect={() => handleSelect(() => openQuickAction("uploadContent"))}>
-            <Plus className="mr-2 size-4 text-emerald-600" />
-            <span>Upload MoE Textbook / Slides</span>
-            <CommandShortcut>Upload</CommandShortcut>
-          </CommandItem>
+          {canAccess("content") && (
+            <CommandItem onSelect={() => handleSelect(() => openQuickAction("uploadContent"))}>
+              <Plus className="mr-2 size-4 text-emerald-600" />
+              <span>Upload MoE Textbook / Slides</span>
+              <CommandShortcut>Upload</CommandShortcut>
+            </CommandItem>
+          )}
 
-          <CommandItem onSelect={() => handleSelect(() => openQuickAction("createReward"))}>
-            <Gift className="mr-2 size-4 text-amber-600" />
-            <span>Create Reward Catalog Item</span>
-            <CommandShortcut>Reward</CommandShortcut>
-          </CommandItem>
+          {canAccess("rewards") && (
+            <CommandItem onSelect={() => handleSelect(() => openQuickAction("createReward"))}>
+              <Gift className="mr-2 size-4 text-amber-600" />
+              <span>Create Reward Catalog Item</span>
+              <CommandShortcut>Reward</CommandShortcut>
+            </CommandItem>
+          )}
 
-          <CommandItem onSelect={() => handleSelect(() => setSection("rewards"))}>
-            <Sparkles className="mr-2 size-4 text-sky-600" />
-            <span>Open /rewards Hub, Rates &amp; Badges Control</span>
-            <CommandShortcut>Hub</CommandShortcut>
-          </CommandItem>
+          {canAccess("aiStudy") && (
+            <>
+              <CommandItem
+                onSelect={() =>
+                  handleSelect(() => {
+                    setSection("aiStudy");
+                    const url = new URL(window.location.href);
+                    url.searchParams.set("section", "aiStudy");
+                    url.searchParams.set("tab", "prompts");
+                    window.history.replaceState({}, "", url.toString());
+                    window.dispatchEvent(new PopStateEvent("popstate"));
+                  })
+                }
+              >
+                <Sparkles className="mr-2 size-4 text-emerald-600" />
+                <span>AI Prompt Management (14 Categories &amp; Versions)</span>
+                <CommandShortcut>AI</CommandShortcut>
+              </CommandItem>
+              <CommandItem
+                onSelect={() =>
+                  handleSelect(() => {
+                    setSection("aiStudy");
+                    const url = new URL(window.location.href);
+                    url.searchParams.set("section", "aiStudy");
+                    url.searchParams.set("tab", "configs");
+                    window.history.replaceState({}, "", url.toString());
+                    window.dispatchEvent(new PopStateEvent("popstate"));
+                  })
+                }
+              >
+                <Settings className="mr-2 size-4 text-sky-600" />
+                <span>AI Generation Configs (Notes, Cards, Exam Quiz)</span>
+                <CommandShortcut>AI</CommandShortcut>
+              </CommandItem>
+              <CommandItem
+                onSelect={() =>
+                  handleSelect(() => {
+                    setSection("aiStudy");
+                    const url = new URL(window.location.href);
+                    url.searchParams.set("section", "aiStudy");
+                    url.searchParams.set("tab", "quality");
+                    window.history.replaceState({}, "", url.toString());
+                    window.dispatchEvent(new PopStateEvent("popstate"));
+                  })
+                }
+              >
+                <CheckCircle2 className="mr-2 size-4 text-violet-600" />
+                <span>AI Quality Control Telemetry</span>
+                <CommandShortcut>AI</CommandShortcut>
+              </CommandItem>
+              <CommandItem
+                onSelect={() =>
+                  handleSelect(() => {
+                    setSection("aiStudy");
+                    const url = new URL(window.location.href);
+                    url.searchParams.set("section", "aiStudy");
+                    url.searchParams.set("tab", "test");
+                    window.history.replaceState({}, "", url.toString());
+                    window.dispatchEvent(new PopStateEvent("popstate"));
+                  })
+                }
+              >
+                <Zap className="mr-2 size-4 text-amber-600" />
+                <span>Open AI Prompt Sandbox &amp; Version Tester</span>
+                <CommandShortcut>Test</CommandShortcut>
+              </CommandItem>
+            </>
+          )}
 
-          <CommandItem onSelect={() => handleSelect(exportFullSystemSnapshot)}>
-            <Download className="mr-2 size-4 text-brand-gold" />
-            <span>Export Full Platform Backup (JSON)</span>
-            <CommandShortcut>Backup</CommandShortcut>
-          </CommandItem>
+          {canAccess("broadcasts") && (
+            <CommandItem onSelect={() => handleSelect(() => setSection("broadcasts"))}>
+              <Radio className="mr-2 size-4 text-rose-600" />
+              <span>Send Broadcast Notification (12 Templates)</span>
+              <CommandShortcut>Notify</CommandShortcut>
+            </CommandItem>
+          )}
 
-          <CommandItem onSelect={() => handleSelect(() => exportReport("csv"))}>
-            <FileSpreadsheet className="mr-2 size-4 text-emerald-600" />
-            <span>Export Students Database (CSV)</span>
-            <CommandShortcut>Export</CommandShortcut>
-          </CommandItem>
+          {canAccess("integrations") && (
+            <CommandItem onSelect={() => handleSelect(() => setSection("integrations"))}>
+              <KeyRound className="mr-2 size-4 text-indigo-600" />
+              <span>Check Cloudflare &amp; Database Health</span>
+              <CommandShortcut>Status</CommandShortcut>
+            </CommandItem>
+          )}
+
+          {canAccess("rewards") && (
+            <CommandItem onSelect={() => handleSelect(() => setSection("rewards"))}>
+              <Sparkles className="mr-2 size-4 text-sky-600" />
+              <span>Open /rewards Hub, Rates &amp; Badges Control</span>
+              <CommandShortcut>Hub</CommandShortcut>
+            </CommandItem>
+          )}
+
+          {canAccess("settings") && (
+            <CommandItem onSelect={() => handleSelect(exportFullSystemSnapshot)}>
+              <Download className="mr-2 size-4 text-brand-gold" />
+              <span>Export Full Platform Backup (JSON)</span>
+              <CommandShortcut>Backup</CommandShortcut>
+            </CommandItem>
+          )}
+
+          {canAccess("students") && (
+            <CommandItem onSelect={() => handleSelect(() => exportReport("csv"))}>
+              <FileSpreadsheet className="mr-2 size-4 text-emerald-600" />
+              <span>Export Students Database (CSV)</span>
+              <CommandShortcut>Export</CommandShortcut>
+            </CommandItem>
+          )}
+
+          {canAccess("withdrawals") && (
+            <CommandItem onSelect={() => handleSelect(() => exportReport("withdrawals"))}>
+              <FileSpreadsheet className="mr-2 size-4 text-amber-600" />
+              <span>Export Withdrawals Report (CSV)</span>
+              <CommandShortcut>Export</CommandShortcut>
+            </CommandItem>
+          )}
 
           <CommandItem onSelect={() => handleSelect(toggleTheme)}>
             <Moon className="mr-2 size-4 text-slate-500" />
@@ -339,7 +472,7 @@ export function AdminCommandPalette({ admin }: { admin: AdminDashboardState }) {
 
         {/* Section Navigation */}
         <CommandGroup heading="🧭 Jump to Platform Section">
-          {SECTIONS.map((item) => (
+          {SECTIONS.filter((item) => canAccess(item.section)).map((item) => (
             <CommandItem
               key={item.section}
               keywords={item.keywords}
@@ -351,65 +484,74 @@ export function AdminCommandPalette({ admin }: { admin: AdminDashboardState }) {
           ))}
         </CommandGroup>
 
-        <CommandSeparator />
-
         {/* Search Students */}
-        <CommandGroup heading="🎓 Registered Students">
-          {users.slice(0, 6).map((u) => (
-            <CommandItem
-              key={u.id}
-              keywords={[u.name, u.university, u.program, u.id]}
-              onSelect={() => handleSelect(() => setProfileUser(u))}
-            >
-              <Users className="mr-2 size-4 text-blue-500" />
-              <div className="flex flex-1 items-center justify-between">
-                <span>{u.name}</span>
-                <span className="text-[11px] text-muted-foreground">{u.university}</span>
-              </div>
-              <CommandShortcut>{u.xp} XP</CommandShortcut>
-            </CommandItem>
-          ))}
-        </CommandGroup>
-
-        <CommandSeparator />
+        {canAccess("students") && (
+          <>
+            <CommandSeparator />
+            <CommandGroup heading="🎓 Registered Students">
+              {users.slice(0, 6).map((u) => (
+                <CommandItem
+                  key={u.id}
+                  keywords={[u.name, u.university, u.program, u.id]}
+                  onSelect={() => handleSelect(() => setProfileUser(u))}
+                >
+                  <Users className="mr-2 size-4 text-blue-500" />
+                  <div className="flex flex-1 items-center justify-between">
+                    <span>{u.name}</span>
+                    <span className="text-[11px] text-muted-foreground">{u.university}</span>
+                  </div>
+                  <CommandShortcut>{u.xp} XP</CommandShortcut>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </>
+        )}
 
         {/* Search Mock Exams */}
-        <CommandGroup heading="📝 Mock Exams Bank">
-          {exams.slice(0, 6).map((e) => (
-            <CommandItem
-              key={e.id}
-              keywords={[e.title, e.subject, e.courseId]}
-              onSelect={() => handleSelect(() => openExamManager(e))}
-            >
-              <ClipboardList className="mr-2 size-4 text-violet-500" />
-              <div className="flex flex-1 items-center justify-between">
-                <span>{e.title}</span>
-                <span className="text-[11px] text-muted-foreground">{e.subject}</span>
-              </div>
-              <CommandShortcut>{e.questions} Qs</CommandShortcut>
-            </CommandItem>
-          ))}
-        </CommandGroup>
-
-        <CommandSeparator />
+        {canAccess("exams") && (
+          <>
+            <CommandSeparator />
+            <CommandGroup heading="📝 Mock Exams Bank">
+              {exams.slice(0, 6).map((e) => (
+                <CommandItem
+                  key={e.id}
+                  keywords={[e.title, e.subject, e.courseId]}
+                  onSelect={() => handleSelect(() => openExamManager(e))}
+                >
+                  <ClipboardList className="mr-2 size-4 text-violet-500" />
+                  <div className="flex flex-1 items-center justify-between">
+                    <span>{e.title}</span>
+                    <span className="text-[11px] text-muted-foreground">{e.subject}</span>
+                  </div>
+                  <CommandShortcut>{e.questions} Qs</CommandShortcut>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </>
+        )}
 
         {/* Search Content */}
-        <CommandGroup heading="📚 MoE Textbooks & Study Materials">
-          {content.slice(0, 6).map((c) => (
-            <CommandItem
-              key={c.id}
-              keywords={[c.name, c.category, c.short]}
-              onSelect={() => handleSelect(() => openEdit({ type: "content", item: c }))}
-            >
-              <BookOpen className="mr-2 size-4 text-emerald-500" />
-              <div className="flex flex-1 items-center justify-between">
-                <span>{c.name}</span>
-                <span className="text-[11px] text-muted-foreground">{c.category}</span>
-              </div>
-              <CommandShortcut>{c.pages} pp</CommandShortcut>
-            </CommandItem>
-          ))}
-        </CommandGroup>
+        {canAccess("content") && (
+          <>
+            <CommandSeparator />
+            <CommandGroup heading="📚 MoE Textbooks & Study Materials">
+              {content.slice(0, 6).map((c) => (
+                <CommandItem
+                  key={c.id}
+                  keywords={[c.name, c.category, c.short]}
+                  onSelect={() => handleSelect(() => openEdit({ type: "content", item: c }))}
+                >
+                  <BookOpen className="mr-2 size-4 text-emerald-500" />
+                  <div className="flex flex-1 items-center justify-between">
+                    <span>{c.name}</span>
+                    <span className="text-[11px] text-muted-foreground">{c.category}</span>
+                  </div>
+                  <CommandShortcut>{c.pages} pp</CommandShortcut>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </>
+        )}
       </CommandList>
     </CommandDialog>
   );

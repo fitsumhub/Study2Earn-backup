@@ -2,7 +2,6 @@
  * End-to-end smoke tests for Study2Earn core logic and HTTP routes.
  * Run: npm run test:e2e
  */
-import http from "node:http";
 import { strict as assert } from "node:assert";
 // Node strips the types itself; the money rules come from the same file the server uses.
 import { RULES, examPassXp } from "../src/lib/business-rules.ts";
@@ -53,47 +52,42 @@ const routes = [
   "/admin",
 ];
 
-function fetchStatus(path) {
-  return new Promise((resolve, reject) => {
-    const url = new URL(path, BASE);
-    const req = http.get(url, (res) => {
-      res.resume();
-      resolve(res.statusCode ?? 0);
-    });
-    req.on("error", reject);
-    req.setTimeout(30000, () => {
-      req.destroy();
-      reject(new Error(`Timeout fetching ${path}`));
-    });
-  });
+// fetch, not node:http, so that E2E_BASE_URL can be a deployed https site. Redirects aren't followed:
+// each route's own status is what's checked.
+const get = (path) =>
+  fetch(new URL(path, BASE), { redirect: "manual", signal: AbortSignal.timeout(30000) });
+
+async function fetchStatus(path) {
+  const res = await get(path);
+  await res.body?.cancel();
+  return res.status;
 }
 
-function fetchBody(path) {
-  return new Promise((resolve, reject) => {
-    const url = new URL(path, BASE);
-    const req = http.get(url, (res) => {
-      let body = "";
-      res.setEncoding("utf8");
-      res.on("data", (chunk) => (body += chunk));
-      res.on("end", () => resolve({ status: res.statusCode ?? 0, body }));
-    });
-    req.on("error", reject);
-    req.setTimeout(30000, () => {
-      req.destroy();
-      reject(new Error(`Timeout fetching ${path}`));
-    });
-  });
+async function fetchBody(path) {
+  const res = await get(path);
+  return { status: res.status, body: await res.text() };
 }
 
 async function testSitemap() {
-  const { status, body } = await fetchBody("/sitemap.xml");
-  assert.equal(status, 200, "sitemap.xml should return 200");
-  assert.ok(body.includes("<urlset"), "sitemap has <urlset> root");
-  const locs = [...body.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
-  assert.ok(locs.length >= 5, "sitemap lists at least 5 URLs");
-  for (const loc of locs) {
-    assert.ok(/^https?:\/\//.test(loc), `sitemap <loc> must be absolute, got: ${loc}`);
+  const read = async (path) => {
+    const { status, body } = await fetchBody(path);
+    assert.equal(status, 200, `${path} should return 200`);
+    const locs = [...body.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+    for (const loc of locs) {
+      assert.ok(/^https?:\/\//.test(loc), `sitemap <loc> must be absolute, got: ${loc}`);
+    }
+    return { body, locs };
+  };
+  // /sitemap.xml is an index of the real sitemaps.
+  const index = await read("/sitemap.xml");
+  assert.ok(index.body.includes("<sitemapindex"), "sitemap.xml has <sitemapindex> root");
+  let urls = 0;
+  for (const loc of index.locs) {
+    const child = await read(new URL(loc).pathname);
+    assert.ok(child.body.includes("<urlset"), `${loc} has <urlset> root`);
+    urls += child.locs.length;
   }
+  assert.ok(urls >= 5, "the sitemaps list at least 5 URLs");
 }
 
 async function testNotFound() {

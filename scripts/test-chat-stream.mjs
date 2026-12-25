@@ -456,6 +456,41 @@ await test("with no provider set up the offline engine answers and says none is 
   assert.equal(d.source, "curriculum_engine");
   assert.match(d.offlineReason, /no AI provider/);
 });
+await test("the offline answer says the AI was not reached and invents nothing", async () => {
+  setProviders([]);
+  const english = text(
+    await run({ messages: [{ role: "user", content: "Explain Newton's second law" }] }),
+  );
+  assert.match(english, /isn't available/i);
+  assert.ok(!english.includes("$"), "no made-up formula");
+  assert.ok(!/resistance|Deep Concept/i.test(english), "no canned lesson");
+  const amharic = text(
+    await run({ messages: [{ role: "user", content: "የኒውተን ሁለተኛ ሕግን አብራራ" }], language: "am" }),
+  );
+  assert.match(amharic, /አይገኝም/);
+  assert.ok(!amharic.includes("$"));
+});
+await test("a study tool never labels the offline text as the AI's", async () => {
+  for (const tool of ["explain", "tutor_qa"]) {
+    const res = await gen.runDeepLearningTool({
+      tool,
+      query: "routing",
+      provider: "custom",
+      apiKey: "resolved-key-000000",
+      baseUrl: URL_BASE,
+      model: "quota",
+    });
+    assert.equal(res.source, "curriculum_engine", tool);
+  }
+});
+await test("the endpoints hand over AI results only", async () => {
+  const { requireAiResult, AI_UNAVAILABLE_MESSAGE } = await import("../src/lib/ai-result.ts");
+  const fromAi = { source: "ai", data: [1] };
+  assert.equal(requireAiResult(fromAi), fromAi);
+  assert.throws(() => requireAiResult({ source: "curriculum_engine", data: [1] }), {
+    message: AI_UNAVAILABLE_MESSAGE,
+  });
+});
 await test("a caller's own key is used alone, with no failover to the server's", async () => {
   setProviders([["openrouter", "steady"]]);
   const events = await run({
@@ -598,6 +633,8 @@ await test("an overloaded model is tried once and the offline grader answers", a
   hits.length = 0;
   const res = await grade({ provider: "custom", model: "busy" });
   assert.equal(typeof res.scorePct, "number");
+  assert.equal(res.source, "curriculum_engine");
+  assert.match(res.aiFeedback, /keyword check/i, "a keyword count is not passed off as AI grading");
   assert.deepEqual(hits, ["busy"], "one request, not the SDK's two or three");
 });
 await test("with no key the offline grader answers and nothing is requested", async () => {

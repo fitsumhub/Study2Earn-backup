@@ -75,8 +75,10 @@ export function BookCover({
         {/* Bottom Page Edge */}
         <div className="pointer-events-none absolute bottom-0 left-2 right-1 h-[2px] rounded-b-xs bg-[#d8ceb0] shadow-[inset_0_1px_1px_rgba(0,0,0,0.35)]" />
 
-        {/* Satin Ribbon Marker */}
-        <div className="pointer-events-none absolute -top-0.5 right-[18%] z-10 h-7 w-2.5 bg-gradient-to-b from-amber-400 via-amber-300 to-amber-500 shadow-md [clip-path:polygon(0_0,100%_0,100%_100%,50%_80%,0_100%)] sm:h-9 sm:w-3" />
+        {/* Satin Ribbon Marker (tucked along spine hinge so it never covers titles/codes) */}
+        {size !== "sm" && (
+          <div className="pointer-events-none absolute -top-0.5 left-[11.5%] z-10 h-6 w-2 bg-gradient-to-b from-amber-400 via-amber-300 to-amber-500 shadow-md [clip-path:polygon(0_0,100%_0,100%_100%,50%_80%,0_100%)] sm:h-7 sm:w-2.5" />
+        )}
 
         {/* Gloss sheen sweep */}
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-white/15 via-transparent to-transparent opacity-80 transition-opacity duration-300 group-hover/cover:opacity-100" />
@@ -170,13 +172,15 @@ export function BookCover({
       {/* Bottom Page Edge */}
       <div className="pointer-events-none absolute bottom-0 left-2 right-1 h-[2px] rounded-b-xs bg-[#d8ceb0] shadow-[inset_0_1px_1px_rgba(0,0,0,0.35)]" />
 
-      {/* ── 6. Satin Bookmark Ribbon ── */}
-      <div
-        className="pointer-events-none absolute -top-0.5 right-[18%] z-10 h-7 w-2.5 shadow-md [clip-path:polygon(0_0,100%_0,100%_100%,50%_80%,0_100%)] sm:h-9 sm:w-3"
-        style={{
-          background: `linear-gradient(180deg, ${style.accentColor} 0%, ${style.foilColor} 50%, ${style.accentColor} 100%)`,
-        }}
-      />
+      {/* ── 6. Satin Bookmark Ribbon (tucked along spine hinge so it never overlaps course codes) ── */}
+      {size !== "sm" && (
+        <div
+          className="pointer-events-none absolute -top-0.5 left-[11.5%] z-10 h-6 w-2 shadow-md [clip-path:polygon(0_0,100%_0,100%_100%,50%_80%,0_100%)] sm:h-7 sm:w-2.5"
+          style={{
+            background: `linear-gradient(180deg, ${style.accentColor} 0%, ${style.foilColor} 50%, ${style.accentColor} 100%)`,
+          }}
+        />
+      )}
 
       {/* ── 7. Metallic Foil Stamped Framing Border ── */}
       <div
@@ -225,46 +229,42 @@ export function BookCover({
 
       {/* ── 8. Book Cover Layout & Typography ── */}
       <div className="relative flex h-full flex-col justify-between py-[6%] pr-[6%] pl-[17%]">
-        {/* Top Header Block: Institution + Track Code */}
-        <div className="space-y-1">
-          <div className="flex items-center justify-between gap-1 border-b border-white/15 pb-1">
-            <span
-              className={cn(
-                "truncate font-mono font-bold uppercase tracking-[0.18em]",
-                size === "sm" ? "text-[6px]" : "text-[7.5px] sm:text-[8.5px]",
-              )}
-              style={{ color: `${style.foilColor}ee` }}
-            >
-              ✦ {institutionName}
-            </span>
-            {curriculumCode && size !== "sm" && (
+        {/* Top Header Block: Institution + Track Code (omitted on tiny sm thumbnails to prevent clipping) */}
+        {size !== "sm" ? (
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-1 border-b border-white/15 pb-1">
               <span
-                className="shrink-0 rounded-xs px-1 py-0.2 font-mono text-[6.5px] font-bold tracking-wider"
-                style={{
-                  backgroundColor: `${style.foilColor}20`,
-                  color: style.foilColor,
-                  border: `0.5px solid ${style.foilColor}55`,
-                }}
+                className="truncate font-mono text-[7px] font-bold uppercase tracking-[0.14em] sm:text-[8px]"
+                style={{ color: `${style.foilColor}ee` }}
               >
-                {curriculumCode}
+                ✦ {institutionName}
               </span>
-            )}
-          </div>
-
-          <div className="flex items-center justify-between">
-            <span
-              className={cn(
-                "font-sans font-bold uppercase tracking-wider text-white/70",
-                size === "sm" ? "text-[5.5px]" : "text-[6.5px] sm:text-[7.5px]",
+              {curriculumCode && (
+                <span
+                  className="shrink-0 rounded-xs px-1 py-0.2 font-mono text-[6.5px] font-bold tracking-wider"
+                  style={{
+                    backgroundColor: `${style.foilColor}20`,
+                    color: style.foilColor,
+                    border: `0.5px solid ${style.foilColor}55`,
+                  }}
+                >
+                  {curriculumCode}
+                </span>
               )}
-            >
-              {trackLabel}
-            </span>
-            {style.edition && size === "lg" && (
-              <span className="text-[6.5px] text-white/50">{style.edition}</span>
-            )}
+            </div>
+
+            <div className="flex items-center justify-between">
+              <span className="font-sans text-[6.5px] font-bold uppercase tracking-wider text-white/70 sm:text-[7.5px]">
+                {trackLabel}
+              </span>
+              {style.edition && size === "lg" && (
+                <span className="text-[6.5px] text-white/50">{style.edition}</span>
+              )}
+            </div>
           </div>
-        </div>
+        ) : (
+          <div />
+        )}
 
         {/* Upper Title Section (Prominent book title right below header) */}
         <div className="space-y-0.5 pt-0.5 text-center">

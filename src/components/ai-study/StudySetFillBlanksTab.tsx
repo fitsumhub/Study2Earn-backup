@@ -88,7 +88,9 @@ export function StudySetFillBlanksTab({
       }
     } catch (err) {
       console.error(err);
-      toast.error("Failed to generate fill blanks. Please check your Gemini API key.");
+      toast.error(
+        err instanceof Error && err.message ? err.message : "Failed to generate fill blanks.",
+      );
     } finally {
       setIsAiGenerating(false);
     }

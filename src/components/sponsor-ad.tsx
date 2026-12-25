@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Interstitial, VideoCreative } from "@/components/sponsor-video";
 import { useActiveAds } from "@/hooks/use-ads";
 import { usePerks } from "@/hooks/use-perks";
+import { trackSponsorAdFn } from "@/lib/api/ads.functions";
 import {
   intervalMs,
   recordClick,
@@ -354,6 +355,9 @@ export function SponsorAd({
     const t = setTimeout(() => {
       impressedId.current = current.id;
       recordImpression(current.id);
+      void trackSponsorAdFn({ data: { adId: current.id, event: "impression" } }).catch(
+        () => undefined,
+      );
     }, 1000);
     return () => clearTimeout(t);
   }, [hasSlot, current, visible]);
@@ -376,7 +380,12 @@ export function SponsorAd({
         <SponsorAdCard
           ad={shown}
           className={className}
-          onCta={() => recordClick(current.id)}
+          onCta={() => {
+            recordClick(current.id);
+            void trackSponsorAdFn({ data: { adId: current.id, event: "click" } }).catch(
+              () => undefined,
+            );
+          }}
           onDismiss={() => {
             try {
               sessionStorage.setItem(dismissKey, "1");
@@ -431,6 +440,7 @@ function FullScreenAd({ ad }: { ad: SponsorAdType }) {
       sessionStorage.setItem(key, "1");
       setOpen(true);
       recordImpression(ad.id);
+      void trackSponsorAdFn({ data: { adId: ad.id, event: "impression" } }).catch(() => undefined);
     }, 2500);
     return () => window.clearTimeout(timer);
   }, [ad.id, key]);
@@ -439,7 +449,10 @@ function FullScreenAd({ ad }: { ad: SponsorAdType }) {
   return (
     <Interstitial
       ad={{ ...ad, ctaUrl: withUtm(ad.ctaUrl, ad.id) }}
-      onCta={() => recordClick(ad.id)}
+      onCta={() => {
+        recordClick(ad.id);
+        void trackSponsorAdFn({ data: { adId: ad.id, event: "click" } }).catch(() => undefined);
+      }}
       onClose={() => setOpen(false)}
     />
   );

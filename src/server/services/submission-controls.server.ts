@@ -32,7 +32,7 @@ const submitsForReview = (role: SessionUser["role"]) =>
   !roleCan(role, "article.manage") && !roleCan(role, "article.write");
 
 function requireAdmin(user: SessionUser) {
-  if (!roleCan(user.role, "settings.manage"))
+  if (!roleCan(user.role, "academics.manage"))
     throw new ApiError(403, "forbidden", "Only an admin can manage article submissions.");
 }
 

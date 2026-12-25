@@ -37,7 +37,7 @@ function WritePage() {
     enabled: writer,
   });
 
-  if (user?.role === "admin")
+  if (user?.role === "admin" || user?.role === "superadmin")
     return (
       <Navigate to="/admin" search={{ section: "blog", item: item ?? "new" } as never} replace />
     );

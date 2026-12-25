@@ -6,7 +6,7 @@
  *
  *   npm run test:platform-files
  */
-import http from "node:http";
+import { startFakeS3 } from "./lib/fake-s3.mjs";
 import {
   existsSync,
   mkdtempSync,
@@ -93,9 +93,12 @@ const loginAs = (email, password) => users.login(ctx(), { email, password });
 
 // ── fixtures ────────────────────────────────────────────────────────────────
 
-const scannedPdf = new Uint8Array(
-  readFileSync(new URL("../public/pdfs/CivicMidExam–WolaitaSodoUniversity.pdf", import.meta.url)),
-);
+// The real scanned paper is the owner's file and is not in git. Without it, stand in a four-page
+// PDF whose only text is a scanner watermark, which is all that paper carries.
+const civic = new URL("../public/pdfs/CivicMidExam–WolaitaSodoUniversity.pdf", import.meta.url);
+const scannedPdf = existsSync(civic)
+  ? new Uint8Array(readFileSync(civic))
+  : makeTextPdf(["CamScanner"], 4);
 
 /** A tiny but valid text PDF (offsets computed, so pdf.js reads it without repair). */
 function makeTextPdf(lines, pages = 2) {
@@ -871,71 +874,7 @@ await check(
 
 // ── S3-compatible bucket (mock server) ──────────────────────────────────────
 
-function startMockS3() {
-  const store = new Map();
-  const calls = [];
-  const server = http.createServer((req, res) => {
-    const chunks = [];
-    req.on("data", (c) => chunks.push(c));
-    req.on("end", () => {
-      const body = Buffer.concat(chunks);
-      const u = new URL(req.url, "http://127.0.0.1");
-      const m = /^\/test-bucket\/(.+)$/.exec(u.pathname);
-      const key = m ? decodeURIComponent(m[1]) : null;
-      calls.push({
-        method: req.method,
-        key,
-        auth: req.headers.authorization ?? null,
-        signedQuery: u.searchParams.has("X-Amz-Signature"),
-        expires: u.searchParams.get("X-Amz-Expires"),
-        cred: u.searchParams.get("X-Amz-Credential"),
-        ctype: req.headers["content-type"] ?? null,
-      });
-      if (!key) {
-        res.statusCode = 403;
-        return res.end();
-      }
-      if (req.method === "PUT") {
-        store.set(key, body);
-        res.statusCode = 200;
-        return res.end();
-      }
-      if (req.method === "DELETE") {
-        store.delete(key);
-        res.statusCode = 204;
-        return res.end();
-      }
-      const obj = store.get(key);
-      if (!obj) {
-        res.statusCode = 404;
-        return res.end("<Error><Code>NoSuchKey</Code></Error>");
-      }
-      if (req.method === "HEAD") {
-        res.setHeader("content-length", obj.length);
-        return res.end();
-      }
-      const r = req.headers.range && /bytes=(\d+)-(\d*)/.exec(req.headers.range);
-      if (r) {
-        const s = Number(r[1]);
-        const e = r[2] ? Math.min(Number(r[2]), obj.length - 1) : obj.length - 1;
-        const part = obj.subarray(s, e + 1);
-        res.statusCode = 206;
-        res.setHeader("content-range", `bytes ${s}-${e}/${obj.length}`);
-        res.setHeader("content-length", part.length);
-        return res.end(part);
-      }
-      res.setHeader("content-length", obj.length);
-      res.end(obj);
-    });
-  });
-  return new Promise((resolve) =>
-    server.listen(0, "127.0.0.1", () =>
-      resolve({ server, store, calls, port: server.address().port }),
-    ),
-  );
-}
-
-const mock = await startMockS3();
+const mock = await startFakeS3();
 await check(
   "S3 driver: presigned PUT → finalize → signed reads and range streaming (mock bucket)",
   async () => {

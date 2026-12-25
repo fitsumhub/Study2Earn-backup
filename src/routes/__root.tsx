@@ -114,24 +114,51 @@ function NotFoundComponent() {
   );
 }
 
+const CHUNK_RELOAD_KEY = "s2e-chunk-reload";
+
+function isChunkLoadError(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message : String(error ?? "");
+  return /Failed to fetch dynamically imported module|Importing a module script failed|Loading chunk/i.test(
+    msg,
+  );
+}
+
+/** Reload once when a deploy replaces hashed JS chunks behind an already-open tab. */
+function tryReloadForNewVersion(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const last = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY) ?? "0");
+    if (Date.now() - last < 15_000) return false;
+    sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()));
+    window.location.reload();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function ErrorComponent({ error, reset }: ErrorComponentProps) {
   console.error(error);
   const message = error instanceof Error ? error.message : "";
+  const isChunkError = isChunkLoadError(error);
   const router = useRouter();
   useEffect(() => {
+    if (isChunkError && tryReloadForNewVersion()) return;
     reportLovableError(error, { boundary: "tanstack_root_error_component" });
-  }, [error]);
+  }, [error, isChunkError]);
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
       <div className="max-w-md text-center">
         <h1 className="text-xl font-semibold tracking-tight text-foreground">
-          This page didn't load
+          {isChunkError ? "Study2Earn just updated" : "This page didn't load"}
         </h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Something went wrong on our end. You can try refreshing or head back home.
+          {isChunkError
+            ? "A newer version was deployed while this tab was open. Reload to continue."
+            : "Something went wrong on our end. You can try refreshing or head back home."}
         </p>
-        {message && (
+        {message && !isChunkError && (
           <p className="mt-2 font-mono text-xs text-red-500 bg-red-50 rounded p-2 max-w-sm mx-auto overflow-hidden text-ellipsis">
             {message}
           </p>
@@ -139,12 +166,16 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           <button
             onClick={() => {
+              if (isChunkError) {
+                window.location.reload();
+                return;
+              }
               router.invalidate();
               reset();
             }}
             className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
           >
-            Try again
+            {isChunkError ? "Reload page" : "Try again"}
           </button>
           <a
             href="/"
@@ -369,6 +400,15 @@ function RootComponent() {
   // nothing, so skipping them in the preview can't upset hydration.)
   const previewing = isThemePreview();
 
+  // Auto-reload once if Vite fails to preload a hashed chunk replaced by a newer deploy.
+  useEffect(() => {
+    const onPreloadError = (event: Event) => {
+      if (tryReloadForNewVersion()) event.preventDefault();
+    };
+    window.addEventListener("vite:preloadError", onPreloadError);
+    return () => window.removeEventListener("vite:preloadError", onPreloadError);
+  }, []);
+
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeProvider initial={data?.theme ?? null}>
@@ -376,7 +416,7 @@ function RootComponent() {
         {!previewing && (
           <>
             <NotificationWatcher />
-            <AdSenseLoader />
+            <AdSenseLoader publisherId={site?.adsensePublisherId} />
             <SiteAnalytics measurementId={site?.ga4MeasurementId} />
             <PwaRegister />
             <PublishSync />

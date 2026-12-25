@@ -41,6 +41,7 @@ const STATIC_PAGES: Entry[] = [
   { path: "/library", changefreq: "weekly", priority: 0.9 },
   { path: "/ai-study", changefreq: "weekly", priority: 0.8 },
   { path: "/help", changefreq: "monthly", priority: 0.5 },
+  { path: "/contact", changefreq: "monthly", priority: 0.6 },
   { path: "/register", changefreq: "monthly", priority: 0.4 },
   { path: "/login", changefreq: "monthly", priority: 0.3 },
   { path: "/privacy", changefreq: "monthly", priority: 0.2 },

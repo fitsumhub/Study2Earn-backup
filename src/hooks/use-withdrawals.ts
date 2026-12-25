@@ -7,6 +7,7 @@ import { useCallback, useMemo } from "react";
 
 import { useServerUser, useRefreshWallet } from "@/hooks/use-server-account";
 import { errorMessage, unwrap } from "@/lib/api/client";
+import { roleCan } from "@/lib/platform/constants";
 import {
   adminListWithdrawalsFn,
   adminSetWithdrawalStatusFn,
@@ -94,14 +95,15 @@ export function useWithdrawals() {
   return { myRequests, pendingXp, submitWithdrawal, loading: !!user && query.isPending };
 }
 
-/** Every request, for administrators. Empty for everyone else. */
+/** Every request, for administrators and payment managers. Empty for everyone else. */
 export function useAdminWithdrawals() {
   const { user } = useServerUser();
+  const canManagePayments = roleCan(user?.role, "payments.manage");
   const qc = useQueryClient();
   const query = useQuery({
     queryKey: [...WITHDRAWALS_KEY, "all"],
     queryFn: () => unwrap(adminListWithdrawalsFn()),
-    enabled: user?.role === "admin",
+    enabled: canManagePayments,
     refetchInterval: 30_000,
     refetchOnWindowFocus: true,
   });
@@ -147,7 +149,7 @@ export function useAdminWithdrawals() {
   return {
     all,
     pendingCount: all.filter((r) => r.status === "pending").length,
-    loading: query.isPending && user?.role === "admin",
+    loading: query.isPending && canManagePayments,
     error: query.isError ? errorMessage(query.error) : null,
     approveWithdrawal: (id: string) => setStatus([id], "approved"),
     rejectWithdrawal: (id: string, note?: string) => setStatus([id], "rejected", note),

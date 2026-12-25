@@ -1,20 +1,127 @@
 /** The published copy of admin-managed sections, and the files that go with it. */
 import { randomUUID } from "node:crypto";
 
+import { ethiopianBanks } from "../../lib/ethiopian-banks";
 import { LIBRARY_EXTENSIONS, LIBRARY_MAX_BYTES, mimeOfExt } from "../../lib/library-upload";
-import { ApiError } from "../../lib/platform/constants";
+import { ApiError, ROLE_LABELS, roleCan } from "../../lib/platform/constants";
 import { SHARED_FILE_PREFIX, SLICE_IDS } from "../../lib/publish-keys";
-import { requirePerm, type Ctx } from "../auth/ctx.server";
+import { requirePerm, requireUser, type Ctx } from "../auth/ctx.server";
 import { q, q1, run, tx } from "../db/client.server";
 import { signToken, verifyToken } from "../security/tokens.server";
 import { getStorage } from "../storage/adapter.server";
 import { audit } from "./audit.server";
+import { getSetting } from "./settings.server";
 
 export type Published = Record<string, { value: string; revision: number }>;
 
 const MAX_SLICE_CHARS = 6_000_000;
 /** Types a browser could run as a page are never stored, whatever the registry says. */
 const ACTIVE = new Set(["svg", "html", "htm", "xhtml", "xml", "js", "mjs"]);
+
+const KNOWN_BANK_IDS = new Set(ethiopianBanks.map((b) => b.id));
+const PAYMENT_SLICE_IDS = new Set(["admin.settings", "rewards-control"]);
+/** What `academics.manage` may publish without full settings access. */
+const ACADEMIC_SLICE_IDS = new Set([
+  "library",
+  "library-deleted",
+  "categories",
+  "admin.content",
+  "admin.exams",
+]);
+const PAYMENT_SETTINGS_KEYS = new Set([
+  "withdrawalsEnabled",
+  "usdtWithdrawalsEnabled",
+  "enabledBanks",
+]);
+const PAYMENT_RATE_KEYS = new Set([
+  "xpPerEtb",
+  "etbPerUsdt",
+  "minWithdrawalEtb",
+  "maxWithdrawalEtb",
+  "minWithdrawalUsdt",
+  "maxWithdrawalUsdt",
+]);
+
+function parsePlainObj(raw: string, label: string): Record<string, unknown> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new ApiError(400, "bad_section", `Invalid JSON for ${label}.`);
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new ApiError(400, "bad_section", `Expected an object for ${label}.`);
+  }
+  return parsed as Record<string, unknown>;
+}
+
+/**
+ * Restrict `payment_manager` updates strictly to payout channel toggles and withdrawal rates/limits.
+ * Rejects edits to any existing non-payment field, drops any new non-payment key, and validates types.
+ */
+function scopePaymentSlice(
+  sliceId: string,
+  prev: Record<string, unknown>,
+  incoming: Record<string, unknown>,
+): Record<string, unknown> {
+  const allowedKeys =
+    sliceId === "admin.settings" ? PAYMENT_SETTINGS_KEYS : PAYMENT_RATE_KEYS;
+  for (const key of Object.keys(prev)) {
+    if (!allowedKeys.has(key) && key in incoming) {
+      if (JSON.stringify(prev[key]) !== JSON.stringify(incoming[key])) {
+        throw new ApiError(
+          403,
+          "forbidden",
+          `Payment managers cannot change non-payment setting "${key}".`,
+        );
+      }
+    }
+  }
+  const merged: Record<string, unknown> = { ...prev };
+  if (sliceId === "admin.settings") {
+    if ("withdrawalsEnabled" in incoming) {
+      if (typeof incoming.withdrawalsEnabled !== "boolean") {
+        throw new ApiError(400, "bad_setting", "withdrawalsEnabled must be true or false.");
+      }
+      merged.withdrawalsEnabled = incoming.withdrawalsEnabled;
+    }
+    if ("usdtWithdrawalsEnabled" in incoming) {
+      if (typeof incoming.usdtWithdrawalsEnabled !== "boolean") {
+        throw new ApiError(400, "bad_setting", "usdtWithdrawalsEnabled must be true or false.");
+      }
+      merged.usdtWithdrawalsEnabled = incoming.usdtWithdrawalsEnabled;
+    }
+    if ("enabledBanks" in incoming) {
+      if (
+        !Array.isArray(incoming.enabledBanks) ||
+        incoming.enabledBanks.some((b) => typeof b !== "string" || !KNOWN_BANK_IDS.has(b))
+      ) {
+        throw new ApiError(400, "bad_setting", "enabledBanks contains an unknown bank id.");
+      }
+      merged.enabledBanks = [...new Set(incoming.enabledBanks)];
+    }
+  } else {
+    for (const key of PAYMENT_RATE_KEYS) {
+      if (!(key in incoming)) continue;
+      const n = Number(incoming[key]);
+      if (!Number.isFinite(n) || n <= 0 || n > 10_000_000) {
+        throw new ApiError(400, "bad_setting", `${key} must be a positive number.`);
+      }
+      merged[key] = n;
+    }
+    const minEtb = Number(merged.minWithdrawalEtb);
+    const maxEtb = Number(merged.maxWithdrawalEtb);
+    if (Number.isFinite(minEtb) && Number.isFinite(maxEtb) && maxEtb < minEtb) {
+      throw new ApiError(400, "bad_setting", "maxWithdrawalEtb must be >= minWithdrawalEtb.");
+    }
+    const minUsdt = Number(merged.minWithdrawalUsdt);
+    const maxUsdt = Number(merged.maxWithdrawalUsdt);
+    if (Number.isFinite(minUsdt) && Number.isFinite(maxUsdt) && maxUsdt < minUsdt) {
+      throw new ApiError(400, "bad_setting", "maxWithdrawalUsdt must be >= minWithdrawalUsdt.");
+    }
+  }
+  return merged;
+}
 
 export async function getPublished(): Promise<Published> {
   const rows = await q<{ key: string; value: { json: string }; revision: number }>(
@@ -28,16 +135,49 @@ export async function getPublished(): Promise<Published> {
 export type Change = { id: string; value: string; baseRevision: number };
 
 export async function publish(ctx: Ctx, changes: Change[]): Promise<Record<string, number>> {
-  const user = requirePerm(ctx, "settings.manage");
+  const user = requireUser(ctx);
+  const fullSettings = roleCan(user.role, "settings.manage");
+  const academic = roleCan(user.role, "academics.manage");
+  const payments = roleCan(user.role, "payments.manage");
+  if (!fullSettings && !academic && !payments) {
+    throw new ApiError(403, "forbidden", "You don't have permission to publish settings.");
+  }
+  if (!fullSettings) {
+    const paused: Partial<Record<string, boolean>> = (await getSetting("rbac.policy")).consoleAccess;
+    if (paused?.[user.role] === false) {
+      throw new ApiError(
+        403,
+        "role_console_disabled",
+        `${ROLE_LABELS[user.role].en} console access is currently paused by a Superadmin.`,
+      );
+    }
+  }
   if (!Array.isArray(changes) || !changes.length) return {};
   for (const c of changes) {
     if (!SLICE_IDS.includes(c.id)) throw new ApiError(400, "bad_section", "Unknown section.");
+    if (
+      !fullSettings &&
+      !(academic && ACADEMIC_SLICE_IDS.has(c.id)) &&
+      !(payments && PAYMENT_SLICE_IDS.has(c.id))
+    ) {
+      throw new ApiError(403, "forbidden", "You don't have permission to publish that section.");
+    }
     if (typeof c.value !== "string" || c.value.length > MAX_SLICE_CHARS)
       throw new ApiError(413, "too_large", "That section is too large to publish.");
   }
   const revisions = await tx(async (db) => {
     const out: Record<string, number> = {};
     for (const c of changes) {
+      let valueToSave = c.value;
+      if (!fullSettings && !(academic && ACADEMIC_SLICE_IDS.has(c.id))) {
+        const cur = await db.query<{ value: { json: string } }>(
+          `select value from published_state where key = $1`,
+          [c.id],
+        );
+        const prev = cur.rows[0] ? parsePlainObj(cur.rows[0].value.json, c.id) : {};
+        const incoming = parsePlainObj(c.value, c.id);
+        valueToSave = JSON.stringify(scopePaymentSlice(c.id, prev, incoming));
+      }
       // Refused when someone else published since this editor last loaded it.
       const saved = await db.query<{ revision: number }>(
         `insert into published_state (key, value, updated_by)
@@ -48,7 +188,7 @@ export async function publish(ctx: Ctx, changes: Change[]): Promise<Record<strin
                revision = published_state.revision + 1
            where published_state.revision = $4::int
          returning revision`,
-        [c.id, JSON.stringify({ json: c.value }), user.id, Number(c.baseRevision) || 0],
+        [c.id, JSON.stringify({ json: valueToSave }), user.id, Number(c.baseRevision) || 0],
       );
       if (!saved.rows[0])
         throw new ApiError(
@@ -62,7 +202,7 @@ export async function publish(ctx: Ctx, changes: Change[]): Promise<Record<strin
   });
   await audit(
     ctx,
-    "content.publish",
+    fullSettings || academic ? "content.publish" : "payment.settings_updated",
     { type: "setting", id: "published_state" },
     changes.map((c) => c.id).join(", "),
   );
@@ -86,7 +226,7 @@ type SharedSlot = {
  * refuses request bodies over 4.5 MB.
  */
 export async function startSharedUpload(ctx: Ctx, input: { ext: string; size: number }) {
-  const user = requirePerm(ctx, "settings.manage");
+  const user = requirePerm(ctx, "academics.manage");
   const ext = String(input.ext || "").toLowerCase();
   if (!mimeOfExt(ext) || ACTIVE.has(ext) || !LIBRARY_EXTENSIONS.includes(ext))
     throw new ApiError(400, "bad_type", `“.${ext}” files can't be published.`);
@@ -117,23 +257,25 @@ export async function finishSharedUpload(
   ctx: Ctx,
   input: { token: string },
 ): Promise<{ url: string }> {
-  const user = requirePerm(ctx, "settings.manage");
+  const user = requirePerm(ctx, "academics.manage");
   const slot = verifyToken<SharedSlot>("upload", input.token);
   if (!slot || slot.purpose !== "shared" || slot.uid !== user.id)
     throw new ApiError(403, "bad_token", "This upload link is invalid or has expired.");
   const storage = getStorage();
-  const bytes = await storage.getBytes(slot.key, LIBRARY_MAX_BYTES);
-  if (!bytes?.length) {
+  // Only the size is needed: the store copies the file itself, so a large video never passes
+  // through the server.
+  const found = await storage.peek(slot.key, 1);
+  if (!found || found.size > LIBRARY_MAX_BYTES) {
     await storage.delete(slot.key).catch(() => {});
     throw new ApiError(400, "upload_missing", "The file didn't arrive. Please try again.");
   }
   const mime = mimeOfExt(slot.ext)!;
   const key = `shared/${slot.id}.${slot.ext}`;
-  await storage.put(key, bytes, mime);
+  await storage.copy(slot.key, key, mime, found.etag || undefined);
   await run(
     `insert into shared_files (id, storage_key, ext, mime, size_bytes, uploaded_by)
      values ($1, $2, $3, $4, $5, $6)`,
-    [slot.id, key, slot.ext, mime, bytes.length, user.id],
+    [slot.id, key, slot.ext, mime, found.size, user.id],
   );
   await storage.delete(slot.key).catch(() => {});
   return { url: `${SHARED_FILE_PREFIX}${slot.id}.${slot.ext}` };

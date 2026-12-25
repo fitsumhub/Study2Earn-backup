@@ -87,7 +87,9 @@ export function StudySetSummaryTab({
       }
     } catch (err) {
       console.error(err);
-      toast.error("Failed to generate Cheat Sheet. Please check your Gemini API key.");
+      toast.error(
+        err instanceof Error && err.message ? err.message : "Failed to generate Cheat Sheet.",
+      );
     } finally {
       setIsAiGenerating(false);
     }

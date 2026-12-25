@@ -29,7 +29,7 @@ export async function saveSiteContent(
   content: unknown,
   baseRevision: number,
 ): Promise<{ revision: number }> {
-  const user = requirePerm(ctx, "settings.manage");
+  const user = requirePerm(ctx, "academics.manage");
   const parsed = siteContentSchema.safeParse(content);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];

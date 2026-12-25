@@ -1184,9 +1184,9 @@ async function runAllTests() {
     storage.clear();
 
     const defaults = readAdminData();
+    // Students come from the server, and the console ships with no invented records.
     assert.equal("users" in defaults, false, "No students are kept in the browser");
-    assert.equal(defaults.activity.length, 0, "No invented events");
-    assert.equal(defaults.flags.length, 0, "No invented flags");
+    assert.deepEqual([defaults.referrals, defaults.flags, defaults.activity], [[], [], []]);
     assert.ok(defaults.exams.length > 0, "Default exams exist");
     assert.ok(defaults.rewards.length > 0, "Default rewards exist");
     assert.ok(defaults.content.length > 0, "Default content books exist");
@@ -1225,7 +1225,23 @@ async function runAllTests() {
     // Corrupted storage recovery
     storage.set("study2earn-admin-data", "corrupted-json-data{{");
     const recovered = readAdminData();
-    assert.ok(recovered.exams.length > 0, "Recovers to defaults on JSON corruption");
+    assert.ok(recovered.content.length > 0, "Recovers to defaults on JSON corruption");
+
+    // Sample records saved by an older build are dropped; real ones stay.
+    const flag = { report: "Duplicate account", user: "STU-1", status: "open" };
+    storage.set(
+      "study2earn-admin-data",
+      JSON.stringify({
+        flags: [
+          { ...flag, id: "FL-101" },
+          { ...flag, id: "FL-900" },
+        ],
+      }),
+    );
+    assert.deepEqual(
+      readAdminData().flags.map((f) => f.id),
+      ["FL-900"],
+    );
 
     clearAdminData();
   });
@@ -1436,7 +1452,7 @@ async function runAllTests() {
     assert.equal(session.user.department, "Civil Engineering");
     assert.equal(session.user.bio, "Aspiring structural engineer");
 
-    // Students live on the server; the browser's admin store never holds them.
+    // The console lists students from the server, so no copy of them is kept beside it.
     assert.equal("users" in readAdminData(), false);
   });
 

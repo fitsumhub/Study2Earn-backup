@@ -197,6 +197,27 @@ await check("too many tab switches withholds XP without using up the chapter", a
   eq(await balance(s), 50);
 });
 
+await check("the admin sees who broke an exam rule, and the XP kept back", async () => {
+  const { withheldExams } = await import("@/server/services/admin-stats.server");
+  const s = await newStudent();
+  const fast = await startPhysics(s);
+  await exams.submitAttempt(ctx(s), {
+    attemptId: fast.attemptId,
+    answers: await correctAnswers(fast.attemptId),
+  });
+  const honest = await startPhysics(s);
+  await age(honest.attemptId, 120);
+  await exams.submitAttempt(ctx(s), {
+    attemptId: honest.attemptId,
+    answers: await correctAnswers(honest.attemptId),
+  });
+  const mine = (await withheldExams(ctx(admin))).filter((e) => e.student === s.user.name);
+  eq(mine.length, 1, "only the rushed attempt is listed");
+  eq(mine[0].reason, "too_fast");
+  eq(mine[0].xpWithheld, 75, "nothing had been paid for the chapter at that moment");
+  await rejects(() => withheldExams(ctx(s)), "forbidden", 403);
+});
+
 await check("after the time limit only answers saved in time count", async () => {
   const s = await newStudent();
   const a = await startPhysics(s);

@@ -247,11 +247,11 @@ export async function resolveRedirect(
 
 /** Who may change which settings group. */
 const SETTINGS_PERM: Record<SettingsKeyName, Permission> = {
-  "home.hero": "settings.manage",
+  "home.hero": "academics.manage",
   "site.identity": "seo.manage",
   "seo.global": "seo.manage",
-  "blog.submissions": "settings.manage",
-  "exams.submissions": "settings.manage",
+  "blog.submissions": "academics.manage",
+  "exams.submissions": "academics.manage",
   "comments.policy": "settings.manage",
   features: "settings.manage",
 };

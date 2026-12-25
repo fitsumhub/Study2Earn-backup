@@ -6,6 +6,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import process from "node:process";
 
+import { RECOMMENDED_TUTOR_PROMPT } from "../../lib/ai-prompt-templates";
 import { ApiError, type SessionUser } from "../../lib/platform/constants";
 import type { Ctx } from "../auth/ctx.server";
 import { q, q1, run, tx } from "../db/client.server";
@@ -49,8 +50,7 @@ export const DEFAULT_AI_STUDY_POLICY: AiStudyPolicy = {
   enableAmharicSupport: true,
   maxQuestionLimit: 20,
   fallbackMode: "question_bank",
-  systemPrompt:
-    "You tutor Ethiopian university students preparing for National Exit Exams. Answer their questions directly. When study material is provided, use it as additional context.",
+  systemPrompt: RECOMMENDED_TUTOR_PROMPT,
   suggestedPrompts: [
     "Explain with an Ethiopian real-world example",
     "Give me a 5-question pop quiz on this topic",
@@ -220,55 +220,49 @@ export async function consumeUserQuota(
 ): Promise<{ callsToday: number; callLimit: number; uploadsToday: number; uploadLimit: number }> {
   const day = new Date().toISOString().slice(0, 10);
   const { callLimit: callLim, uploadLimit: upLim } = await resolveQuotaLimits();
+  const limit = kind === "ai_call" ? callLim : upLim;
+  const used = () =>
+    kind === "ai_call"
+      ? new ApiError(
+          429,
+          "ai_quota_exceeded",
+          `Daily AI study limit reached (${callLim} AI requests/day). Add your own API key in AI settings or try again tomorrow.`,
+        )
+      : new ApiError(
+          429,
+          "upload_quota_exceeded",
+          `Daily document upload limit reached (${upLim} uploads/day). Try again tomorrow.`,
+        );
+  if (limit <= 0) throw used();
 
-  return tx(async (db) => {
-    const row = (
-      await db.query<{ ai_calls: number; uploads_count: number }>(
-        `select ai_calls, uploads_count from ai_study_usage_quotas
-         where user_id = $1 and usage_date = $2::date`,
-        [userId, day],
-      )
-    ).rows[0];
-
-    const calls = row?.ai_calls ?? 0;
-    const uploads = row?.uploads_count ?? 0;
-
-    if (kind === "ai_call" && calls >= callLim) {
-      throw new ApiError(
-        429,
-        "ai_quota_exceeded",
-        `Daily AI study limit reached (${callLim} AI requests/day). Add your own API key in AI settings or try again tomorrow.`,
-      );
-    }
-    if (kind === "upload" && uploads >= upLim) {
-      throw new ApiError(
-        429,
-        "upload_quota_exceeded",
-        `Daily document upload limit reached (${upLim} uploads/day). Try again tomorrow.`,
-      );
-    }
-
-    const deltaCalls = kind === "ai_call" ? 1 : 0;
-    const deltaUploads = kind === "upload" ? 1 : 0;
-
-    await db.query(
-      `insert into ai_study_usage_quotas (user_id, usage_date, ai_calls, tokens_est, uploads_count, updated_at)
-       values ($1, $2::date, $3, $4, $5, now())
-       on conflict (user_id, usage_date) do update
-         set ai_calls = ai_study_usage_quotas.ai_calls + excluded.ai_calls,
-             tokens_est = ai_study_usage_quotas.tokens_est + excluded.tokens_est,
-             uploads_count = ai_study_usage_quotas.uploads_count + excluded.uploads_count,
-             updated_at = now()`,
-      [userId, day, deltaCalls, Math.max(0, Math.round(tokensEst)), deltaUploads],
-    );
-
-    return {
-      callsToday: calls + deltaCalls,
-      callLimit: callLim,
-      uploadsToday: uploads + deltaUploads,
-      uploadLimit: upLim,
-    };
-  });
+  // One statement, so simultaneous requests cannot each see room for the last one.
+  const counted = kind === "ai_call" ? "ai_calls" : "uploads_count";
+  const row = await q1<{ ai_calls: number; uploads_count: number }>(
+    `insert into ai_study_usage_quotas (user_id, usage_date, ai_calls, tokens_est, uploads_count, updated_at)
+     values ($1, $2::date, $3, $4, $5, now())
+     on conflict (user_id, usage_date) do update
+       set ai_calls = ai_study_usage_quotas.ai_calls + excluded.ai_calls,
+           tokens_est = ai_study_usage_quotas.tokens_est + excluded.tokens_est,
+           uploads_count = ai_study_usage_quotas.uploads_count + excluded.uploads_count,
+           updated_at = now()
+       where ai_study_usage_quotas.${counted} < $6
+     returning ai_calls, uploads_count`,
+    [
+      userId,
+      day,
+      kind === "ai_call" ? 1 : 0,
+      Math.max(0, Math.round(tokensEst)),
+      kind === "upload" ? 1 : 0,
+      limit,
+    ],
+  );
+  if (!row) throw used();
+  return {
+    callsToday: row.ai_calls,
+    callLimit: callLim,
+    uploadsToday: row.uploads_count,
+    uploadLimit: upLim,
+  };
 }
 
 export async function getUserQuota(userId: string) {

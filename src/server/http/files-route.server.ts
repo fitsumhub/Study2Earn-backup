@@ -6,6 +6,7 @@
  *   - `?download=1` forces a save dialog with the original file name
  */
 import { ctxFromRequest } from "../auth/ctx.server";
+import { isWorkers } from "../../lib/platform/runtime";
 import { checkFileAccess, getFile } from "../services/files.server";
 import { getStorage, type ByteRange } from "../storage/adapter.server";
 
@@ -111,7 +112,8 @@ export async function serveFile(
     file.kind === "image" && wanted > 0 && !download
       ? (IMAGE_WIDTHS.find((w) => w >= wanted) ?? IMAGE_WIDTHS[IMAGE_WIDTHS.length - 1])
       : null;
-  const useVariant = width !== null && (file.width ?? Infinity) > width;
+  // Workers have no sharp: there the stored picture (already at most 2000px) is served as it is.
+  const useVariant = !isWorkers() && width !== null && (file.width ?? Infinity) > width;
 
   const etag = `"${file.sha256.slice(0, 32)}${useVariant ? `-w${width}` : ""}"`;
   const shareable = access.shared && !opts.noStore;

@@ -10,6 +10,7 @@ import {
   RotateCcw,
   Save,
   ShieldCheck,
+  Sparkles,
   Trash2,
   UserCheck,
 } from "lucide-react";
@@ -32,6 +33,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useIntegrations } from "@/hooks/use-integrations";
 import { useAdminAiStudy } from "@/lib/admin-ai-study-store";
+import { AI_PROMPT_TEMPLATES, RECOMMENDED_TUTOR_PROMPT } from "@/lib/ai-prompt-templates";
 import { DEFAULT_SUGGESTED_PROMPTS } from "@/lib/integrations-store";
 import { cn } from "@/lib/utils";
 
@@ -397,8 +399,8 @@ export function AiTutorSettings() {
                 Quota Exhaustion / Key Absence Fallback Policy
               </Label>
               <p className="text-[11px] text-slate-500">
-                Determines behavior if the active AI API provider returns quota errors or is
-                unreachable.
+                What the tutor does while AI is paused. If a provider fails, students are told the
+                tutor is unavailable.
               </p>
               <Select
                 value={fallbackMode}
@@ -413,10 +415,10 @@ export function AiTutorSettings() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="question_bank" className="text-xs">
-                    ✓ Seamless Fallback to Ethiopian High-Yield Question Bank (Recommended)
+                    ✓ Say it is unavailable and point to the Library and Mock Exams
                   </SelectItem>
                   <SelectItem value="strict_error" className="text-xs">
-                    ✕ Strict Error Notification (Block until API recovers)
+                    ✕ Refuse with a "paused by administrator" error
                   </SelectItem>
                 </SelectContent>
               </Select>
@@ -455,16 +457,88 @@ export function AiTutorSettings() {
             </div>
           </div>
 
-          <div className="space-y-1.5 pt-2 border-t border-slate-100">
-            <Label htmlFor="tutor-system-prompt" className="text-xs font-semibold text-brand-navy">
-              Base AI Tutor System Instruction (Server-Enforced)
-            </Label>
+          <div className="space-y-3 pt-3 border-t border-slate-100">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <Label
+                  htmlFor="tutor-system-prompt"
+                  className="text-xs font-semibold text-brand-navy flex items-center gap-1.5"
+                >
+                  <Sparkles className="size-3.5 text-brand-gold" />
+                  Base AI Tutor System Instruction (Server-Enforced)
+                </Label>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Choose a professional preset below or customize manually, then click{" "}
+                  <strong>Save Tutor Config</strong>.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 gap-1 text-[11px] cursor-pointer"
+                onClick={() => {
+                  setSystemPrompt(RECOMMENDED_TUTOR_PROMPT);
+                  toast.success(
+                    "Loaded recommended Exit Exam Mentor prompt — click Save to publish",
+                  );
+                }}
+              >
+                <RotateCcw className="size-3" />
+                Restore Default
+              </Button>
+            </div>
+
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {AI_PROMPT_TEMPLATES.map((tpl) => {
+                const active = systemPrompt.trim() === tpl.prompt.trim();
+                return (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    onClick={() => {
+                      setSystemPrompt(tpl.prompt);
+                      setTone(tpl.toneHint);
+                      setPersona(tpl.personaHint);
+                      toast.success(
+                        `Applied "${tpl.title}" (+ matching tone & persona) — click Save Tutor Config`,
+                      );
+                    }}
+                    className={cn(
+                      "rounded-xl border p-3 text-left transition cursor-pointer",
+                      active
+                        ? "border-brand-navy bg-brand-navy/5 ring-1 ring-brand-navy/15"
+                        : "border-slate-200 bg-white hover:border-sky-400 hover:bg-sky-50/40",
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="text-xs font-bold text-brand-navy truncate">
+                        {tpl.title}
+                      </span>
+                      <Badge
+                        variant="outline"
+                        className={cn(
+                          "shrink-0 text-[9px] px-1.5 py-0",
+                          active
+                            ? "border-emerald-300 bg-emerald-50 text-emerald-700"
+                            : "text-slate-500",
+                        )}
+                      >
+                        {active ? "Active" : tpl.badge}
+                      </Badge>
+                    </div>
+                    <p className="mt-1 line-clamp-2 text-[10.5px] text-slate-500">{tpl.bestFor}</p>
+                  </button>
+                );
+              })}
+            </div>
+
             <Textarea
               id="tutor-system-prompt"
-              rows={3}
+              rows={5}
               value={systemPrompt}
               onChange={(e) => setSystemPrompt(e.target.value)}
-              className="text-xs bg-white leading-relaxed"
+              className="text-xs bg-white leading-relaxed font-sans"
             />
           </div>
         </CardContent>

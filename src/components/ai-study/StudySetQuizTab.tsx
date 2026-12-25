@@ -152,7 +152,9 @@ export function StudySetQuizTab({
       }
     } catch (err) {
       console.error("AI quiz generation error:", err);
-      toast.error("Failed to generate AI quiz questions. Please check your Gemini API key.");
+      toast.error(
+        err instanceof Error && err.message ? err.message : "Failed to generate AI quiz questions.",
+      );
     } finally {
       setIsAiGenerating(false);
     }

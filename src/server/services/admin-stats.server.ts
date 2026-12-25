@@ -2,11 +2,47 @@
  * What the admin console's charts and activity feed are drawn from: exam attempts, study time and
  * events as the database recorded them. Nothing is estimated, so a new site shows nothing.
  */
+import { examPassXp } from "../../lib/business-rules";
 import { getChapter, getCourseById } from "../../lib/exam-data";
 import { requirePerm, type Ctx } from "../auth/ctx.server";
 import { q } from "../db/client.server";
 
 export type AdminRecords = Awaited<ReturnType<typeof adminRecords>>;
+export type WithheldExam = Awaited<ReturnType<typeof withheldExams>>[number];
+
+/** Exam passes the server paid no XP for because an exam rule was broken, newest first. */
+export async function withheldExams(ctx: Ctx) {
+  requirePerm(ctx, "users.manage");
+  const rows = await q<{
+    id: string;
+    student: string;
+    courseId: string;
+    chapterId: string;
+    score: number;
+    reason: "too_fast" | "tab_switches";
+    at: Date | string;
+    paidBefore: boolean;
+  }>(
+    `select a.id, coalesce(nullif(u.name, ''), u.email) as student, a.course_id as "courseId",
+            a.chapter_id as "chapterId", a.score, a.xp_reason as reason, a.submitted_at as at,
+            exists(select 1 from xp_ledger l where l.user_id = a.user_id and l.reason = 'exam_pass'
+                     and l.reference_id = a.course_id || ':' || a.chapter_id
+                     and l.created_at < a.submitted_at) as "paidBefore"
+       from mock_exam_attempts a join users u on u.id = a.user_id
+      where a.xp_reason in ('too_fast', 'tab_switches')
+      order by a.submitted_at desc limit 200`,
+  );
+  return rows.map(({ paidBefore, courseId, chapterId, ...row }) => ({
+    ...row,
+    at: new Date(row.at).toISOString(),
+    exam: [
+      getCourseById(courseId)?.name ?? courseId,
+      getChapter(courseId, chapterId)?.title ?? chapterId,
+    ].join(" · "),
+    // Nothing was at stake if the chapter had already paid.
+    xpWithheld: paidBefore ? 0 : examPassXp(row.score),
+  }));
+}
 
 export async function adminRecords(ctx: Ctx) {
   requirePerm(ctx, "users.manage");

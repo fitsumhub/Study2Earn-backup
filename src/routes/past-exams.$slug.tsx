@@ -371,7 +371,7 @@ function ExamPage() {
                   <Edit3 className="size-3.5" /> {t("exams.editResubmit")}
                 </AppLink>
               )}
-              {isStaff && user?.role === "admin" && (
+              {isStaff && (user?.role === "admin" || user?.role === "superadmin") && (
                 <AppLink
                   href={`/admin?section=pastExams&item=${e.id}`}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 font-semibold shadow-sm ring-1 ring-black/5 hover:bg-slate-50 dark:bg-slate-900"

@@ -79,6 +79,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import type { AdminDashboardState } from "@/hooks/use-admin-dashboard";
 import { useCategories } from "@/hooks/use-categories";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import type { ContentFormData } from "@/components/admin/forms/content-form";
 import type { AdminContent } from "@/lib/admin-types";
 import { categoryBadgeClass } from "@/lib/category-store";
@@ -199,6 +200,9 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
   const categories = useMemo<string[]>(() => ["All", ...categoryNames], [categoryNames]);
 
   const [search, setSearch] = useState("");
+  const { debounced: debouncedSearch, pending: isSearchPending } = useDebouncedValue(search, 250, {
+    immediateEmpty: true,
+  });
   const [catFilter, setCatFilter] = useState<string>("All");
   const [formatFilter, setFormatFilter] = useState<FormatFilter>("all");
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -432,7 +436,8 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
   };
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = debouncedSearch.trim().toLowerCase();
+    const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
     const matches = content.filter((item) => {
       // Category filter
       const matchesCat = catFilter === "All" || item.category === catFilter;
@@ -457,13 +462,20 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
         matchesFormat = !item.published;
       }
 
-      // Search filter
-      const matchesSearch =
-        !q ||
-        item.name.toLowerCase().includes(q) ||
-        (item.short ?? "").toLowerCase().includes(q) ||
-        (item.description ?? "").toLowerCase().includes(q) ||
-        (item.category ?? "").toLowerCase().includes(q);
+      // Multi-token debounced search filter
+      const haystack =
+        tokens.length > 0
+          ? [
+              item.name,
+              item.short ?? "",
+              item.description ?? "",
+              item.category ?? "",
+              getDocumentFormat(item.pdfUrl),
+            ]
+              .join(" ")
+              .toLowerCase()
+          : "";
+      const matchesSearch = tokens.length === 0 || tokens.every((t) => haystack.includes(t));
 
       return matchesCat && matchesFormat && matchesSearch;
     });
@@ -475,7 +487,7 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
       sorted.sort((a, b) => parseStudentCount(b.students) - parseStudentCount(a.students));
     else if (sortBy === "pages") sorted.sort((a, b) => (b.pages || 0) - (a.pages || 0));
     return sorted;
-  }, [content, search, catFilter, formatFilter, sortBy]);
+  }, [content, debouncedSearch, catFilter, formatFilter, sortBy]);
 
   const allFilteredSelected = filtered.length > 0 && filtered.every((c) => selected.has(c.id));
   const someFilteredSelected = filtered.some((c) => selected.has(c.id));
@@ -972,11 +984,24 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         {/* Search */}
         <div className="relative w-full sm:max-w-xs">
-          <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
+          {isSearchPending ? (
+            <Loader2 className="absolute left-3 top-1/2 size-4 -translate-y-1/2 animate-spin text-sky-500" />
+          ) : (
+            <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
+          )}
           <Input
+            type="search"
+            aria-label="Search library items"
+            aria-busy={isSearchPending}
             placeholder="Search title, code, format, category…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape" && search) {
+                e.preventDefault();
+                setSearch("");
+              }
+            }}
             className="pl-9 pr-8 bg-card border-border h-9 text-xs"
           />
           {search && (

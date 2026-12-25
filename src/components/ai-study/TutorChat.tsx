@@ -67,7 +67,7 @@ function ReplyMeta({ meta }: { meta: TutorReplyMeta }) {
         className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-800 dark:text-amber-300"
       >
         <CloudOff className="size-3 shrink-0" aria-hidden />
-        <span>Offline answer: no AI provider replied. Ask again to retry.</span>
+        <span>Not an AI answer: the tutor is unavailable. Ask again to retry.</span>
       </span>
     );
   }

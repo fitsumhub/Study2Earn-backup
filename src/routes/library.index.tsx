@@ -19,7 +19,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { SiteHeader, SiteFooter, BookCover, BackToTop } from "@/components/site-chrome";
@@ -42,6 +42,7 @@ import {
 } from "@/components/ui/select";
 import { useBookDownloads, type DownloadProgress } from "@/hooks/use-book-download";
 import { useCategories } from "@/hooks/use-categories";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useFavorites } from "@/hooks/use-favorites";
 import { useLibraryProgress } from "@/hooks/use-library-progress";
 import { useReadingTime } from "@/hooks/use-reading-time";
@@ -150,12 +151,55 @@ function LibraryPage() {
     return counts;
   }, [books]);
   const [resourceFilter, setResourceFilter] = useState<"all" | LibraryResourceType>("all");
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(() => {
+    if (typeof window === "undefined") return "";
+    try {
+      return new URLSearchParams(window.location.search).get("q") ?? "";
+    } catch {
+      return "";
+    }
+  });
+  const { debounced: debouncedSearch, pending: isSearchPending } = useDebouncedValue(search, 250, {
+    immediateEmpty: true,
+  });
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [sort, setSort] = useState<SortKey>("popular");
   const [view, setView] = useState<"grid" | "list">("grid");
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [selected, setSelected] = useState<LibraryBook | null>(null);
   const [readingBook, setReadingBook] = useState<LibraryBook | null>(null);
+
+  // Sync debounced search query to URL (?q=) without cluttering history.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const url = new URL(window.location.href);
+      const q = debouncedSearch.trim();
+      if (q) url.searchParams.set("q", q);
+      else url.searchParams.delete("q");
+      if (url.search !== window.location.search) {
+        window.history.replaceState({}, "", url.toString());
+      }
+    } catch {
+      // ignore URL errors
+    }
+  }, [debouncedSearch]);
+
+  // Keyboard shortcut: press "/" outside inputs to focus Library search.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select" || target?.isContentEditable) {
+        return;
+      }
+      e.preventDefault();
+      searchInputRef.current?.focus();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   const inProgress = useMemo(
     () => books.filter((b) => b.progress > 0 && b.progress < 100),
@@ -179,16 +223,22 @@ function LibraryPage() {
       result = result.filter((b) => isFavorite(b.id));
     }
 
-    const q = search.trim().toLowerCase();
+    const q = debouncedSearch.trim().toLowerCase();
     if (q) {
-      result = result.filter(
-        (b) =>
-          b.name.toLowerCase().includes(q) ||
-          b.short.toLowerCase().includes(q) ||
-          b.category.toLowerCase().includes(q) ||
-          (b.courseCode?.toLowerCase().includes(q) ?? false) ||
-          b.description.toLowerCase().includes(q),
-      );
+      const tokens = q.split(/\s+/).filter(Boolean);
+      result = result.filter((b) => {
+        const haystack = [
+          b.name,
+          b.short,
+          b.category,
+          b.courseCode ?? "",
+          b.resourceType ?? "module",
+          b.description,
+        ]
+          .join(" ")
+          .toLowerCase();
+        return tokens.every((t) => haystack.includes(t));
+      });
     }
 
     result.sort((a, b) => {
@@ -202,7 +252,7 @@ function LibraryPage() {
     });
 
     return result;
-  }, [books, activeFilter, resourceFilter, search, sort, favoritesOnly, isFavorite]);
+  }, [books, activeFilter, resourceFilter, debouncedSearch, sort, favoritesOnly, isFavorite]);
 
   const continueReading = useMemo(
     () => [...inProgress].sort((a, b) => b.progress - a.progress).slice(0, 3),
@@ -411,25 +461,46 @@ function LibraryPage() {
               {/* Toolbar */}
               <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                 <div className="relative max-w-md flex-1">
-                  <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
+                  {isSearchPending ? (
+                    <Loader2 className="absolute left-3 top-1/2 size-4 -translate-y-1/2 animate-spin text-brand-gold" />
+                  ) : (
+                    <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
+                  )}
                   <Input
+                    ref={searchInputRef}
                     id="library-search"
                     name="librarySearch"
-                    aria-label="Search books, subjects, or tracks"
-                    placeholder="Search books, subjects, tracks…"
-                    className="bg-white pl-9"
+                    type="search"
+                    aria-label="Search books, course codes, subjects, or tracks"
+                    aria-busy={isSearchPending}
+                    placeholder="Search books, course codes, subjects…"
+                    className="bg-white pl-9 pr-14"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape" && search) {
+                        e.preventDefault();
+                        setSearch("");
+                      }
+                    }}
                   />
-                  {search && (
+                  {search ? (
                     <button
                       type="button"
-                      onClick={() => setSearch("")}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-brand-navy"
+                      onClick={() => {
+                        setSearch("");
+                        searchInputRef.current?.focus();
+                      }}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-brand-navy cursor-pointer"
                       aria-label="Clear search"
+                      title="Clear search (Esc)"
                     >
                       <X className="size-4" />
                     </button>
+                  ) : (
+                    <kbd className="pointer-events-none hidden sm:inline-flex absolute right-2.5 top-1/2 -translate-y-1/2 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-400">
+                      /
+                    </kbd>
                   )}
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
@@ -573,11 +644,20 @@ function LibraryPage() {
               </div>
 
               <p className="mb-6 text-sm text-slate-500">
-                Showing {filtered.length} book{filtered.length !== 1 ? "s" : ""}
-                {activeFilter !== "All" ? ` in ${activeFilter}` : ""}
-                {resourceFilter !== "all" ? ` · ${resourceFilter}` : ""}
-                {search ? ` matching "${search}"` : ""}
-                {favoritesOnly ? " · favorites only" : ""}
+                {isSearchPending ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <Loader2 className="size-3.5 animate-spin text-brand-gold" />
+                    Searching library…
+                  </span>
+                ) : (
+                  <>
+                    Showing {filtered.length} book{filtered.length !== 1 ? "s" : ""}
+                    {activeFilter !== "All" ? ` in ${activeFilter}` : ""}
+                    {resourceFilter !== "all" ? ` · ${resourceFilter}` : ""}
+                    {debouncedSearch.trim() ? ` matching "${debouncedSearch.trim()}"` : ""}
+                    {favoritesOnly ? " · favorites only" : ""}
+                  </>
+                )}
               </p>
 
               {/* Empty state */}
@@ -795,7 +875,7 @@ function DownloadButton({
               : "Downloading…"
             : downloaded
               ? "Downloaded — download again"
-              : "Download PDF"
+              : "Download file"
       }
       className={cn(
         "inline-flex items-center justify-center gap-1 rounded-lg border font-medium transition",
@@ -941,7 +1021,7 @@ function BookCard({
       >
         <div className="relative mb-4 p-1">
           {featured && (
-            <span className="absolute left-3 top-3 z-20 flex items-center gap-1 rounded-full bg-amber-500 px-2.5 py-0.5 text-[10px] font-bold text-slate-950 shadow-md ring-1 ring-white/30">
+            <span className="absolute -top-1 left-2 z-20 flex items-center gap-1 rounded-full bg-amber-500 px-2.5 py-0.5 text-[10px] font-bold text-slate-950 shadow-md ring-1 ring-white/40">
               <Sparkles className="size-2.5" /> Start here
             </span>
           )}
@@ -1194,6 +1274,7 @@ function BookDetailPanel({
             <div className="space-y-2">
               {companions.map((comp) => {
                 const compAsset = getPdfAssetByUrl(comp.pdfUrl);
+                const compAvailable = isBookAvailable(comp);
                 return (
                   <div
                     key={comp.id}
@@ -1203,7 +1284,7 @@ function BookDetailPanel({
                       <p className="truncate text-xs font-semibold text-brand-navy">{comp.name}</p>
                       <p className="text-[11px] text-slate-500">
                         {shortLength(getDocumentFormat(comp.pdfUrl), comp.pages)}
-                        {compAsset ? ` · ${formatPdfBytes(compAsset.bytes)}` : ""}
+                        {compAvailable && compAsset ? ` · ${formatPdfBytes(compAsset.bytes)}` : ""}
                       </p>
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
@@ -1214,13 +1295,19 @@ function BookDetailPanel({
                       >
                         Info
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => onOpenBook(comp)}
-                        className="rounded-md bg-brand-navy px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-brand-navy/90"
-                      >
-                        Read
-                      </button>
+                      {compAvailable ? (
+                        <button
+                          type="button"
+                          onClick={() => onOpenBook(comp)}
+                          className="rounded-md bg-brand-navy px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-brand-navy/90"
+                        >
+                          Read
+                        </button>
+                      ) : (
+                        <span className="rounded-md border border-slate-200 bg-slate-100 px-2 py-1 text-[11px] font-medium text-slate-400">
+                          Coming soon
+                        </span>
+                      )}
                     </div>
                   </div>
                 );

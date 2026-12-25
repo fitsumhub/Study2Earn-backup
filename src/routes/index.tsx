@@ -56,6 +56,8 @@ import { getPlatformStats } from "@/lib/platform-stats";
 import { ETHIOPIAN_EXAM_UNIVERSITIES } from "@/lib/curriculum-question-engine";
 import type { FaqEntry } from "@/lib/site-content-store";
 import { HeroStage } from "@/components/home/HeroStage";
+import { EarningsSimulatorCard } from "@/components/home/EarningsSimulatorCard";
+import { UniversityTrustStats } from "@/components/home/UniversityTrustStats";
 import { unwrap } from "@/lib/api/client";
 import { getHeroCardFn } from "@/lib/api/cms.functions";
 import { DEFAULT_HERO } from "@/lib/platform/hero-card";
@@ -764,140 +766,78 @@ function HomePage() {
         </div>
       </header>
 
-      {/* ─── UNIVERSITY BAR ──────────────────────────────────────────── */}
-      {cohorts.enabled && cohorts.items.length > 0 && (
-        <section className="border-y border-slate-200/80 bg-white/95 backdrop-blur-md py-4 sm:py-4.5 shadow-2xs">
-          <div className="mx-auto max-w-7xl 2xl:max-w-[1440px] px-4 sm:px-6 lg:px-8">
-            <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3.5 xl:gap-6">
-              {/* Title */}
-              <div className="flex items-center gap-2.5 shrink-0">
-                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-700">
-                  <Building2 className="size-4 text-brand-gold shrink-0" />
-                  <span>{cohorts.title}</span>
-                </div>
-              </div>
-
-              {/* University Cohort Badges with Unified Institutional Styling */}
-              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                {cohorts.items.map((uni) => (
-                  <span
-                    key={uni.id}
-                    className="group/uni inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border border-slate-200 bg-slate-50/80 text-slate-700 transition-all duration-150 hover:bg-white hover:border-slate-300 hover:text-brand-navy cursor-default"
-                    title={uni.name}
-                  >
-                    <span className="size-1.5 rounded-full bg-emerald-500" />
-                    <span>{uni.short}</span>
-                  </span>
-                ))}
-              </div>
-            </div>
-          </div>
-        </section>
-      )}
-
-      {/* ─── Platform Stats Bar (Tactile 3D Metric Dashboard) ────────── */}
-      <section className="mx-auto -mt-3 sm:-mt-5 max-w-7xl 2xl:max-w-[1440px] px-4 sm:px-6 lg:px-8 relative z-10 pt-6">
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 xl:gap-5">
-          {[
-            {
-              icon: BookOpen,
-              label: "MoE Textbooks",
-              value: String(stats.bookCount),
-              badge: `${getEthiopianYear()} E.C. exit exam`,
-              badgeColor: "bg-blue-50 text-blue-700 border-blue-200/80",
-              sub: "Based on the MoE curriculum",
-              iconBg:
-                "bg-gradient-to-br from-brand-navy to-slate-900 text-white shadow-md shadow-brand-navy/20",
-              borderAccent: "hover:border-blue-400/80",
-              accentGlow: "from-blue-500/10",
-            },
-            {
-              icon: ClipboardList,
-              label: "Chapter Mock Exams",
-              value: String(stats.chapterExamCount),
-              badge: "Instant Auto-Grading",
-              badgeColor: "bg-amber-50 text-amber-800 border-amber-200/80",
-              sub: "Timed Exit Exam questions",
-              iconBg:
-                "bg-gradient-to-br from-amber-500 to-amber-600 text-white shadow-md shadow-amber-500/20",
-              borderAccent: "hover:border-amber-400/80",
-              accentGlow: "from-amber-500/10",
-            },
-            {
-              icon: GraduationCap,
-              label: "Core Courses",
-              value: String(stats.courseCount),
-              badge: "Natural & Social Tracks",
-              badgeColor: "bg-emerald-50 text-emerald-800 border-emerald-200/80",
-              sub: "Freshman syllabus complete",
-              iconBg:
-                "bg-gradient-to-br from-emerald-600 to-teal-700 text-white shadow-md shadow-emerald-600/20",
-              borderAccent: "hover:border-emerald-400/80",
-              accentGlow: "from-emerald-500/10",
-            },
-            {
-              icon: Coins,
-              label: payoutStat.label,
-              value: payoutStat.value,
-              badge: payoutStat.badge,
-              badgeColor: "bg-purple-50 text-purple-800 border-purple-200/80",
-              sub: payoutStat.sub,
-              iconBg:
-                "bg-gradient-to-br from-purple-600 to-indigo-700 text-white shadow-md shadow-purple-600/20",
-              borderAccent: "hover:border-purple-400/80",
-              accentGlow: "from-purple-500/10",
-            },
-          ].map((s) => (
-            <div
-              key={s.label}
-              className={cn(
-                "group relative min-w-0 overflow-hidden rounded-2xl bg-white p-4 xl:p-5 border border-slate-200/90 shadow-[0_4px_20px_-4px_rgba(15,23,42,0.06)] transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_12px_28px_-6px_rgba(15,23,42,0.12)] cursor-default",
-                s.borderAccent,
-              )}
-            >
-              {/* Subtle top-card ambient gradient shine */}
-              <div
-                className={cn(
-                  "pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r via-slate-200/40 to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100",
-                  s.accentGlow,
-                )}
-              />
-
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <span
-                    className={cn(
-                      "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9px] sm:text-[10px] font-bold border leading-none mb-2",
-                      s.badgeColor,
-                    )}
-                  >
-                    <span className="size-1 rounded-full bg-current opacity-70" />
-                    {s.badge}
-                  </span>
-                  <p className="text-2xl sm:text-3xl font-extrabold font-serif text-brand-navy leading-none tracking-tight">
-                    {rates.text(s.value)}
-                  </p>
-                  <p className="text-xs sm:text-sm font-bold text-slate-800 mt-1.5 leading-snug">
-                    {s.label}
-                  </p>
-                  <p className="text-[11px] text-slate-400 font-medium mt-0.5 leading-snug">
-                    {rates.text(s.sub)}
-                  </p>
-                </div>
-
-                <div
-                  className={cn(
-                    "size-10 xl:size-12 rounded-2xl grid place-items-center text-lg shrink-0 transition-transform duration-300 group-hover:scale-110 group-hover:rotate-3",
-                    s.iconBg,
-                  )}
-                >
-                  <s.icon className="size-5 sm:size-5.5" />
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
+      {/* ─── UNIVERSITY BAR & 3D ANIMATED STATS ──────────────────────── */}
+      <UniversityTrustStats
+        showCohorts={cohorts.enabled && cohorts.items.length > 0}
+        cohortTitle={cohorts.title}
+        cohortItems={cohorts.items}
+        stats={[
+          {
+            icon: BookOpen,
+            label: "MoE Textbooks",
+            value: rates.text(String(stats.bookCount)),
+            badge: `${getEthiopianYear()} E.C. exit exam`,
+            badgeColor:
+              "bg-blue-50 text-blue-700 border-blue-200/80 dark:bg-sky-500/15 dark:text-sky-300 dark:border-sky-400/30",
+            sub: rates.text("Based on the MoE curriculum"),
+            iconBg:
+              "bg-gradient-to-br from-sky-500 via-blue-600 to-slate-900 shadow-lg shadow-blue-600/25",
+            borderAccent: "hover:border-sky-400/80 dark:hover:border-sky-400/60",
+            topBar: "from-sky-500 via-blue-600 to-cyan-400",
+            glowRgba: "rgba(14, 165, 233, 0.2)",
+            dotColor: "bg-sky-500",
+            ringColor: "bg-sky-400",
+          },
+          {
+            icon: ClipboardList,
+            label: "Chapter Mock Exams",
+            value: rates.text(String(stats.chapterExamCount)),
+            badge: "Instant Auto-Grading",
+            badgeColor:
+              "bg-amber-50 text-amber-800 border-amber-200/80 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-400/30",
+            sub: rates.text("Timed Exit Exam questions"),
+            iconBg:
+              "bg-gradient-to-br from-amber-400 via-amber-500 to-orange-600 shadow-lg shadow-amber-500/30",
+            borderAccent: "hover:border-amber-400/80 dark:hover:border-amber-400/60",
+            topBar: "from-amber-400 via-orange-500 to-yellow-400",
+            glowRgba: "rgba(245, 158, 11, 0.22)",
+            dotColor: "bg-amber-500",
+            ringColor: "bg-amber-400",
+          },
+          {
+            icon: GraduationCap,
+            label: "Core Courses",
+            value: rates.text(String(stats.courseCount)),
+            badge: "Natural & Social Tracks",
+            badgeColor:
+              "bg-emerald-50 text-emerald-800 border-emerald-200/80 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-400/30",
+            sub: rates.text("Freshman syllabus complete"),
+            iconBg:
+              "bg-gradient-to-br from-emerald-500 via-emerald-600 to-teal-700 shadow-lg shadow-emerald-600/25",
+            borderAccent: "hover:border-emerald-400/80 dark:hover:border-emerald-400/60",
+            topBar: "from-emerald-500 via-teal-500 to-green-400",
+            glowRgba: "rgba(16, 185, 129, 0.2)",
+            dotColor: "bg-emerald-500",
+            ringColor: "bg-emerald-400",
+          },
+          {
+            icon: Coins,
+            label: payoutStat.label,
+            value: rates.text(payoutStat.value),
+            badge: payoutStat.badge,
+            badgeColor:
+              "bg-purple-50 text-purple-800 border-purple-200/80 dark:bg-purple-500/15 dark:text-purple-300 dark:border-purple-400/30",
+            sub: rates.text(payoutStat.sub),
+            iconBg:
+              "bg-gradient-to-br from-violet-500 via-purple-600 to-indigo-700 shadow-lg shadow-purple-600/25",
+            borderAccent: "hover:border-purple-400/80 dark:hover:border-purple-400/60",
+            topBar: "from-violet-500 via-purple-600 to-indigo-400",
+            glowRgba: "rgba(139, 92, 246, 0.22)",
+            dotColor: "bg-purple-500",
+            ringColor: "bg-violet-400",
+          },
+        ]}
+      />
 
       {/* ─── OFFICIAL ETHIOPIAN BANK & CRYPTO PAYOUT SHOWCASE ────────── */}
       <section className="mx-auto max-w-7xl 2xl:max-w-[1440px] px-4 sm:px-6 lg:px-8 py-14 sm:py-20">
@@ -944,184 +884,17 @@ function HomePage() {
 
             {/* Right Column: Interactive Conversion Calculator & Study Earnings Card */}
             <div className="mt-8 min-w-0 lg:mt-0 lg:col-span-6 xl:col-span-5">
-              <div className="rounded-3xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[color:var(--s2e-night-2,#0d1526)] p-5 sm:p-6 xl:p-7 shadow-[0_20px_50px_-10px_rgba(15,23,42,0.12)] dark:shadow-2xl relative preserve-3d">
-                {/* Ethiopian Flag Tricolor Hairline Accent */}
-                <div className="h-1 w-full bg-gradient-to-r from-emerald-500 via-amber-400 to-rose-500 rounded-t-3xl -mt-5 -mx-5 mb-5 sm:-mt-6 sm:-mx-6 sm:mb-5 xl:-mt-7 xl:-mx-7 xl:mb-6" />
-
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800 gap-3">
-                  <div>
-                    <div className="flex items-center gap-1.5 mb-1">
-                      <span className="size-1.5 rounded-full bg-amber-500 animate-pulse" />
-                      <p className="text-[10px] font-black uppercase tracking-wider text-brand-gold">
-                        Conversion calculator
-                      </p>
-                    </div>
-                    <h3 className="font-serif text-lg sm:text-xl font-bold text-brand-navy dark:text-white">
-                      Study XP → Birr & USDT Simulator
-                    </h3>
-                  </div>
-                  {/* Currency Toggle */}
-                  <div className="inline-flex rounded-xl bg-slate-100/90 dark:bg-slate-900 p-1 border border-slate-200/80 dark:border-slate-800 self-start sm:self-auto shadow-inner">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCalcCurrency("etb");
-                        setCalcXp(null);
-                      }}
-                      className={cn(
-                        "rounded-lg px-3 py-1.5 text-xs font-bold transition-all",
-                        calcCurrency === "etb"
-                          ? "bg-brand-navy dark:bg-blue-600 text-white shadow-xs"
-                          : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white",
-                      )}
-                    >
-                      ETB (Bank)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCalcCurrency("usdt");
-                        setCalcXp(null);
-                      }}
-                      className={cn(
-                        "rounded-lg px-3 py-1.5 text-xs font-bold transition-all",
-                        calcCurrency === "usdt"
-                          ? "bg-amber-500 text-slate-950 shadow-xs"
-                          : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white",
-                      )}
-                    >
-                      USDT (Crypto)
-                    </button>
-                  </div>
-                </div>
-
-                {/* Editorial Study Earnings Card */}
-                <div className="py-4">
-                  <StudyEarningsCard xp={calcXp} currency={calcCurrency} value={calculatedValue} />
-                </div>
-
-                {/* Preset Quick Select Pills */}
-                <div className="flex flex-wrap gap-1.5 pb-2">
-                  {calcCurrency === "etb"
-                    ? [
-                        { xp: rates.minXp, label: `${rates.minEtb} ETB (Min)` },
-                        { xp: rates.toXp(200), label: "200 ETB (Popular)" },
-                        { xp: rates.toXp(500), label: "500 ETB" },
-                        { xp: rates.toXp(1000), label: "1,000 ETB (Max)" },
-                      ].map((p) => (
-                        <button
-                          key={p.xp}
-                          type="button"
-                          onClick={() => setCalcXp(p.xp)}
-                          className={cn(
-                            "rounded-lg px-3 py-1.5 text-xs font-bold border transition-all duration-200",
-                            calcXp === p.xp
-                              ? "bg-brand-gold text-slate-950 border-amber-400 font-extrabold shadow-xs -translate-y-0.5"
-                              : "bg-slate-50 dark:bg-slate-800/85 text-slate-700 dark:text-slate-200 border-slate-200/80 dark:border-slate-700/80 hover:bg-slate-100 dark:hover:bg-slate-800 hover:border-slate-300 dark:hover:border-slate-600",
-                          )}
-                        >
-                          {p.label}
-                        </button>
-                      ))
-                    : [
-                        { xp: rates.usdtXp * rates.minUsdt, label: `${rates.minUsdt} USDT (Min)` },
-                        { xp: rates.usdtXp * 5, label: "5 USDT" },
-                        { xp: rates.usdtXp * 10, label: "10 USDT (Popular)" },
-                        { xp: rates.usdtXp * 20, label: "20 USDT (Max)" },
-                      ].map((p) => (
-                        <button
-                          key={p.xp}
-                          type="button"
-                          onClick={() => setCalcXp(p.xp)}
-                          className={cn(
-                            "rounded-lg px-3 py-1.5 text-xs font-bold border transition-all duration-200",
-                            calcXp === p.xp
-                              ? "bg-brand-gold text-slate-950 border-amber-400 font-extrabold shadow-xs -translate-y-0.5"
-                              : "bg-slate-50 dark:bg-slate-800/85 text-slate-700 dark:text-slate-200 border-slate-200/80 dark:border-slate-700/80 hover:bg-slate-100 dark:hover:bg-slate-800 hover:border-slate-300 dark:hover:border-slate-600",
-                          )}
-                        >
-                          {p.label}
-                        </button>
-                      ))}
-                </div>
-
-                {/* Tactile Slider */}
-                <div className="pt-2 pb-4 space-y-4">
-                  <div className="flex justify-between items-baseline">
-                    <span className="text-xs font-bold uppercase tracking-wider text-slate-400 dark:text-slate-400">
-                      Simulated Study Balance:
-                    </span>
-                    <span className="text-2xl sm:text-3xl font-black font-serif text-brand-navy dark:text-white tabular-nums">
-                      {calcXp.toLocaleString()}{" "}
-                      <span className="text-xs text-brand-gold font-sans font-bold">XP</span>
-                    </span>
-                  </div>
-
-                  <input
-                    id="calc-xp-range"
-                    name="calcXpRange"
-                    aria-label="XP amount slider"
-                    type="range"
-                    min={calcCurrency === "etb" ? rates.minXp : rates.usdtXp}
-                    max={calcCurrency === "etb" ? rates.toXp(1000) : rates.usdtXp * 20}
-                    step={calcCurrency === "etb" ? rates.toXp(25) : rates.usdtXp / 2}
-                    value={calcXp}
-                    onChange={(e) => setCalcXp(Number(e.target.value))}
-                    className="w-full accent-amber-500 cursor-pointer h-2.5 bg-slate-100 dark:bg-slate-800 rounded-lg shadow-inner"
-                  />
-
-                  <div className="flex justify-between text-[10px] sm:text-[11px] text-slate-400 dark:text-slate-400 font-mono">
-                    {calcCurrency === "etb" ? (
-                      <>
-                        <span>
-                          {rates.minXp.toLocaleString()} XP ({rates.minEtb} ETB)
-                        </span>
-                        <span>{rates.toXp(500).toLocaleString()} XP (500 ETB)</span>
-                        <span>{rates.toXp(1000).toLocaleString()} XP (1,000 ETB)</span>
-                      </>
-                    ) : (
-                      <>
-                        <span>{rates.usdtXp.toLocaleString()} XP (~1 USDT)</span>
-                        <span>{(rates.usdtXp * 10).toLocaleString()} XP (~10 USDT)</span>
-                        <span>{(rates.usdtXp * 20).toLocaleString()} XP (~20 USDT)</span>
-                      </>
-                    )}
-                  </div>
-
-                  {/* High-End Result Box with White-Blue Luminance */}
-                  <div className="rounded-2xl bg-gradient-to-br from-white via-sky-50 to-blue-100/90 dark:from-[color:var(--s2e-night-2,#0d172e)] dark:via-[color:var(--s2e-night-2,#0f172a)] dark:to-[color:var(--s2e-night-3,#111c3a)] p-4 sm:p-5 text-slate-900 dark:text-white flex flex-wrap items-center justify-between gap-3 shadow-lg shadow-sky-900/5 border border-sky-200/90 dark:border-sky-500/25 relative overflow-hidden">
-                    <div className="pointer-events-none absolute -right-6 -bottom-6 size-24 rounded-full bg-sky-300/25 blur-xl" />
-                    <div className="relative z-10">
-                      <p className="text-[11px] text-slate-600 dark:text-slate-300 font-semibold flex items-center gap-1.5">
-                        <CheckCircle2 className="size-3 text-emerald-500" />
-                        {calcCurrency === "etb"
-                          ? "Direct Ethiopian Bank Payout"
-                          : "Binance USDT withdrawal"}
-                      </p>
-                      <p className="font-serif text-3xl sm:text-4xl font-black text-sky-700 dark:text-sky-300 tabular-nums mt-0.5">
-                        {calcCurrency === "etb"
-                          ? calculatedEtb.toLocaleString()
-                          : calculatedUsdt.toFixed(2)}{" "}
-                        <span className="text-sm font-sans font-bold text-slate-700 dark:text-white">
-                          {calcCurrency === "etb" ? "ETB" : "USDT"}
-                        </span>
-                      </p>
-                    </div>
-                    <Link
-                      to="/rewards"
-                      className="relative z-10 inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 px-5 py-3 text-xs sm:text-sm font-bold text-white transition-all hover:brightness-110 hover:-translate-y-0.5 active:translate-y-0 shadow-lg shadow-sky-500/25"
-                    >
-                      <span>Withdraw</span>
-                      <ArrowRight className="size-4" />
-                    </Link>
-                  </div>
-                </div>
-
-                <p className="text-[11px] text-slate-400 text-center font-medium">
-                  Earn XP by reading MoE books (50 XP / 30 min) and scoring on chapter mock exams
-                  (up to 75 XP a chapter).
-                </p>
-              </div>
+              <EarningsSimulatorCard
+                currency={calcCurrency}
+                onCurrencyChange={(next) => {
+                  setCalcCurrency(next);
+                  setCalcXp(null);
+                }}
+                xp={calcXp}
+                onXpChange={setCalcXp}
+                calculatedEtb={calculatedEtb}
+                calculatedUsdt={calculatedUsdt}
+              />
             </div>
           </div>
         </div>

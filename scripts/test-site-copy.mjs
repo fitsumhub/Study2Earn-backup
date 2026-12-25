@@ -74,22 +74,17 @@ await check("a saved copy of old built-in wording is brought up to date", () => 
   saved.howItWorks.steps[0].title = "Study Verified MoE Books";
   saved.howItWorks.steps[2].description = OLD_PAYOUT_STEP;
   saved.faqs[1].a = OLD_FAQ;
+  // Older builds shipped invented reviews. A saved copy of one is dropped; a real one stays.
+  const review = { university: "Jimma University", department: "Medicine", rating: 5 };
   saved.testimonials.items = [
-    {
-      id: "rev-1",
-      quote: OLD_REVIEW,
-      author: "Kidus Yohannes",
-      university: "Addis Ababa University",
-      department: "Pre-Engineering / Freshman",
-      rating: 5,
-    },
+    { ...review, id: "rev-1", author: "Kidus Yohannes", quote: OLD_REVIEW },
+    { ...review, id: "rev-9", author: "A real student", quote: "Real words." },
   ];
   const now = normalizeSiteContent(saved);
   eq(now.howItWorks.steps[0].title, DEFAULT_SITE_CONTENT.howItWorks.steps[0].title);
   eq(now.howItWorks.steps[2].description, DEFAULT_SITE_CONTENT.howItWorks.steps[2].description);
   eq(now.faqs[1].a, DEFAULT_SITE_CONTENT.faqs[1].a);
-  // the made-up reviews that once shipped are removed, not reworded
-  eq(now.testimonials.items.length, 0);
+  eq(now.testimonials.items.map((item) => item.id).join(), "rev-9");
 });
 
 await check("an admin's own wording is left alone", () => {

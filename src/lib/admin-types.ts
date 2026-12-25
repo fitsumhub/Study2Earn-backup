@@ -7,11 +7,15 @@ export type AdminSection =
   | "blog"
   | "pastExams"
   | "exams"
+  | "exitExams"
   | "aiStudy"
   | "rewards"
   | "frames"
   | "certificates"
   | "ads"
+  | "inquiries"
+  | "roles"
+  | "broadcasts"
   | "integrations"
   | "withdrawals"
   | "referrals"
@@ -170,8 +174,12 @@ export const sectionMeta: Record<AdminSection, { title: string; description: str
     description: "Edit the public homepage — hero, trust strip, announcement, and FAQ",
   },
   exams: {
-    title: "Mock Exam Management",
-    description: "Create chapter exams, edit question banks, and publish to students",
+    title: "Mock Exams (Freshman)",
+    description: "Create freshman chapter mock exams, edit question banks, and publish to students",
+  },
+  exitExams: {
+    title: "National Exit Exams",
+    description: "Manage MoE degree exit exam programs, departments, E.C. year sittings, and question banks",
   },
   aiStudy: {
     title: "AI Study & AI API Engine",
@@ -205,6 +213,18 @@ export const sectionMeta: Record<AdminSection, { title: string; description: str
   ads: {
     title: "Sponsor Ads",
     description: "Create and manage sponsor banner ads shown across the platform",
+  },
+  inquiries: {
+    title: "Contact & Promotion Inquiries",
+    description: "Sponsor requests, partnerships, support messages, and feedback from /contact",
+  },
+  roles: {
+    title: "Roles & Access Requests",
+    description: "Approve user role requests and manage role-based admin & staff permissions",
+  },
+  broadcasts: {
+    title: "Broadcast Notifications",
+    description: "Send targeted in-app announcements to student, staff, or university bells",
   },
   integrations: {
     title: "API & Integrations",

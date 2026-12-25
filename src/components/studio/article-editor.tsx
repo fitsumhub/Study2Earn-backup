@@ -986,7 +986,7 @@ function ArticleEditor({
                 )}
               </div>
             )}
-            {roleCan(user.role, "settings.manage") &&
+            {roleCan(user.role, "academics.manage") &&
               meta.createdBy &&
               meta.createdBy !== user.id && <BlockWriter writerId={meta.createdBy} />}
           </Panel>

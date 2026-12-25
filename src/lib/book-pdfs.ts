@@ -40,6 +40,9 @@ export function getBookPdfUrl(book: Pick<LibraryBook, "id" | "pdfUrl">): string 
 export function hasDedicatedPdf(book: Pick<LibraryBook, "id" | "pdfUrl">): boolean {
   const raw = book.pdfUrl?.trim();
   if (!raw || raw === DEFAULT_BOOK_PDF) return false;
+  // A bundled file that is left off the site is no file at all. An admin's own upload of the same
+  // book (another address) still counts.
+  if (getPdfAssetByUrl(raw)?.withheld) return false;
   return Boolean(
     getPdfAssetByUrl(raw) ||
     getPdfAssetByBookId(book.id) ||

@@ -19,6 +19,7 @@ import {
   KeyRound,
   LayoutDashboard,
   LogOut,
+  Mail,
   Megaphone,
   Banknote,
   Moon,
@@ -27,6 +28,7 @@ import {
   Palette,
   PanelTop,
   Plus,
+  Radio,
   Search,
   Settings,
   Share2,
@@ -81,13 +83,19 @@ import {
 import type { AdminDashboardState } from "@/hooks/use-admin-dashboard";
 import { useAuth } from "@/hooks/use-auth";
 import { isDeveloperUser } from "@/lib/auth-data";
+import { useAdminAccess } from "@/hooks/use-admin-access";
+import { firstAllowedAdminSection } from "@/lib/platform/admin-access";
+import { ROLE_LABELS } from "@/lib/platform/constants";
 import { useFrames } from "@/hooks/use-frames";
 import { useTheme } from "@/hooks/use-theme";
 import { ProfileFrameAvatar } from "@/components/frames/ProfileFrameAvatar";
 import { DefaultStudentAvatar } from "@/components/frames/DefaultStudentAvatar";
 import { AdminCommandPalette } from "@/components/admin/admin-command-palette";
 import { AdminKpiCard, type AdminAccent } from "@/components/admin/admin-ui";
+import { adminSystemHealthFn } from "@/lib/api/admin-stats.functions";
+import { unwrap } from "@/lib/api/client";
 import type { AdminNotification, AdminSection } from "@/lib/admin-types";
+import type { AdminSystemHealth } from "@/server/services/system-health.server";
 import { cn } from "@/lib/utils";
 
 type NavItemConfig = {
@@ -95,6 +103,7 @@ type NavItemConfig = {
   section: AdminSection;
   icon: typeof LayoutDashboard;
   badgeKey?: keyof AdminDashboardState["navBadges"];
+  children?: NavItemConfig[];
 };
 
 const navGroups: {
@@ -109,6 +118,7 @@ const navGroups: {
     items: [
       { label: "Overview", section: "overview", icon: LayoutDashboard },
       { label: "Students", section: "students", icon: Users, badgeKey: "students" },
+      { label: "Broadcasts", section: "broadcasts", icon: Radio },
       { label: "Analytics", section: "analytics", icon: BarChart3 },
     ],
   },
@@ -119,7 +129,20 @@ const navGroups: {
     items: [
       { label: "Content", section: "content", icon: BookOpen, badgeKey: "content" },
       { label: "Categories", section: "categories", icon: FolderTree },
-      { label: "Exams", section: "exams", icon: ClipboardList, badgeKey: "exams" },
+      {
+        label: "Exams",
+        section: "exams",
+        icon: ClipboardList,
+        badgeKey: "exams",
+        children: [
+          {
+            label: "Exit Exams",
+            section: "exitExams",
+            icon: GraduationCap,
+            badgeKey: "exitExams",
+          },
+        ],
+      },
       { label: "AI Study", section: "aiStudy", icon: Sparkles },
       { label: "Site Content", section: "siteContent", icon: PanelTop },
       { label: "Blog & Articles", section: "blog", icon: Newspaper, badgeKey: "blog" },
@@ -137,6 +160,7 @@ const navGroups: {
       { label: "Certificates", section: "certificates", icon: GraduationCap },
       { label: "Profile Frames", section: "frames", icon: Crown },
       { label: "Sponsors", section: "ads", icon: Megaphone },
+      { label: "Inquiries", section: "inquiries", icon: Mail, badgeKey: "inquiries" },
     ],
   },
   {
@@ -150,6 +174,7 @@ const navGroups: {
     collapsible: true,
     items: [
       { label: "Integrations", section: "integrations", icon: KeyRound },
+      { label: "Roles & Access", section: "roles", icon: Shield, badgeKey: "roleRequests" },
       { label: "Anti-Cheat", section: "moderation", icon: Shield, badgeKey: "moderation" },
       { label: "Settings", section: "settings", icon: Settings },
       { label: "System Tests", section: "tests", icon: TestTube2 },
@@ -159,7 +184,13 @@ const navGroups: {
 
 function getSectionGroupLabel(section: AdminSection): string {
   for (const grp of navGroups) {
-    if (grp.items.some((i) => i.section === section)) return grp.label;
+    if (
+      grp.items.some(
+        (i) => i.section === section || i.children?.some((c) => c.section === section),
+      )
+    ) {
+      return grp.label;
+    }
   }
   return "Core";
 }
@@ -192,6 +223,39 @@ export function AdminShell({
     navBadges,
   } = admin;
   const { user, signOut } = useAuth();
+  const { role, isFullAdmin, canAccess } = useAdminAccess();
+  const homeSection = firstAllowedAdminSection(role);
+  const roleSubtitle = isDeveloperUser(user)
+    ? "Lead Developer"
+    : role
+      ? ROLE_LABELS[role].en
+      : "Staff";
+  const canQuickCreate =
+    canAccess("exams") ||
+    canAccess("content") ||
+    canAccess("rewards") ||
+    canAccess("aiStudy") ||
+    canAccess("broadcasts");
+  const canViewHealth = canAccess("integrations");
+  const [liveHealth, setLiveHealth] = useState<AdminSystemHealth | null>(null);
+  const [healthFailed, setHealthFailed] = useState(false);
+  useEffect(() => {
+    if (!canViewHealth) return;
+    let alive = true;
+    void unwrap(adminSystemHealthFn())
+      .then((res) => {
+        if (alive) {
+          setLiveHealth(res);
+          setHealthFailed(false);
+        }
+      })
+      .catch(() => {
+        if (alive) setHealthFailed(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [canViewHealth]);
   const { equipped: equippedFrame } = useFrames();
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -279,7 +343,7 @@ export function AdminShell({
               </div>
               <span className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-widest text-slate-500 dark:text-slate-400">
                 <Shield className="size-2.5 text-sky-600 dark:text-sky-400 shrink-0" />
-                Admin Control
+                {role ? `${ROLE_LABELS[role].en} Console` : "Admin Control"}
               </span>
             </div>
           </Link>
@@ -300,9 +364,32 @@ export function AdminShell({
         </SidebarHeader>
 
         <SidebarContent className="px-2.5 py-2 pb-4 gap-1 group-data-[collapsible=icon]:px-1.5">
-          {navGroups.map((group) => {
-            const hasActiveChild = group.items.some((i) => i.section === section);
+          {navGroups
+            .map((group) => ({
+              ...group,
+              items: group.items
+                .filter((i) => canAccess(i.section))
+                .map((i) => ({
+                  ...i,
+                  children: i.children?.filter((c) => canAccess(c.section)),
+                })),
+            }))
+            .filter((group) => group.items.length > 0)
+            .map((group) => {
+            const hasActiveChild = group.items.some(
+              (i) => i.section === section || i.children?.some((c) => c.section === section),
+            );
             const isCollapsed = Boolean(collapsedGroups[group.id]) && !hasActiveChild;
+            const groupBadgeTotal = group.items.reduce(
+              (sum, i) =>
+                sum +
+                (i.badgeKey ? (navBadges[i.badgeKey] ?? 0) : 0) +
+                (i.children?.reduce(
+                  (cs, c) => cs + (c.badgeKey ? (navBadges[c.badgeKey] ?? 0) : 0),
+                  0,
+                ) ?? 0),
+              0,
+            );
             return (
               <SidebarGroup key={group.id} className="p-1">
                 {group.collapsible ? (
@@ -312,7 +399,14 @@ export function AdminShell({
                     aria-expanded={!isCollapsed}
                     className="flex w-full items-center justify-between rounded-md px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 transition-colors cursor-pointer group-data-[collapsible=icon]:hidden"
                   >
-                    <span>{group.label}</span>
+                    <span className="flex items-center gap-1.5">
+                      <span>{group.label}</span>
+                      {isCollapsed && groupBadgeTotal > 0 && (
+                        <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500/20 px-1 font-mono text-[9px] font-bold text-amber-700 dark:text-amber-300">
+                          {groupBadgeTotal}
+                        </span>
+                      )}
+                    </span>
                     {isCollapsed ? (
                       <ChevronRight className="size-3" />
                     ) : (
@@ -333,7 +427,9 @@ export function AdminShell({
                           item={item}
                           active={section === item.section}
                           badge={item.badgeKey ? navBadges[item.badgeKey] : 0}
-                          onSelect={() => setSection(item.section)}
+                          activeSection={section}
+                          navBadges={navBadges}
+                          onSelect={setSection}
                         />
                       ))}
                     </SidebarMenu>
@@ -377,7 +473,7 @@ export function AdminShell({
                       )}
                     />
                     <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                      {isDeveloperUser(user) ? "Lead Developer" : "Platform Director"}
+                      {roleSubtitle}
                     </p>
                   </div>
                 </div>
@@ -385,14 +481,18 @@ export function AdminShell({
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent side="top" align="start" className="w-56">
-              <DropdownMenuItem onClick={() => setSection("settings")}>
-                <Settings className="mr-2 size-4" />
-                Platform Settings
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setSection("integrations")}>
-                <KeyRound className="mr-2 size-4" />
-                API &amp; Integrations
-              </DropdownMenuItem>
+              {canAccess("settings") && (
+                <DropdownMenuItem onClick={() => setSection("settings")}>
+                  <Settings className="mr-2 size-4" />
+                  Platform Settings
+                </DropdownMenuItem>
+              )}
+              {canAccess("integrations") && (
+                <DropdownMenuItem onClick={() => setSection("integrations")}>
+                  <KeyRound className="mr-2 size-4" />
+                  API &amp; Integrations
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem onClick={() => void navigate({ to: "/" })}>
                 <ExternalLink className="mr-2 size-4" />
                 View Live Site
@@ -418,10 +518,14 @@ export function AdminShell({
             <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap overflow-hidden">
               <button
                 type="button"
-                onClick={() => setSection("overview")}
+                onClick={() => setSection(homeSection)}
                 className="hidden sm:inline hover:text-sky-600 dark:hover:text-sky-400 transition-colors cursor-pointer shrink-0 font-medium"
               >
-                Admin Console
+                {role === "payment_manager"
+                  ? "Payment Console"
+                  : role === "content_manager"
+                    ? "Content Console"
+                    : "Admin Console"}
               </button>
               <ChevronRight className="hidden sm:inline size-3 shrink-0 opacity-60" />
               <span className="hidden md:inline-flex items-center rounded-md bg-slate-100/90 dark:bg-slate-800/80 px-1.5 py-0.2 text-[10px] font-semibold text-slate-600 dark:text-slate-300 truncate">
@@ -437,10 +541,43 @@ export function AdminShell({
                   · {description}
                 </span>
               )}
-              <span className="hidden xl:inline-flex items-center gap-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 ml-1 shrink-0">
-                <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                Live
-              </span>
+              {canViewHealth && (
+                <button
+                  type="button"
+                  onClick={() => setSection("integrations")}
+                  title="Open Cloudflare & Database Health"
+                  className={cn(
+                    "hidden xl:inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-bold ml-1 shrink-0 transition hover:brightness-95 cursor-pointer",
+                    healthFailed || (liveHealth && !liveHealth.database.ok)
+                      ? "bg-rose-500/12 border-rose-500/30 text-rose-700 dark:text-rose-300"
+                      : liveHealth && (liveHealth.database.schemaVersion ?? 0) < 21
+                        ? "bg-amber-500/12 border-amber-500/30 text-amber-700 dark:text-amber-300"
+                        : liveHealth?.database.ok
+                          ? "bg-emerald-500/10 border-emerald-500/25 text-emerald-700 dark:text-emerald-300"
+                          : "bg-slate-500/10 border-slate-500/20 text-slate-600 dark:text-slate-300",
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "size-1.5 rounded-full",
+                      healthFailed || (liveHealth && !liveHealth.database.ok)
+                        ? "bg-rose-500"
+                        : liveHealth && (liveHealth.database.schemaVersion ?? 0) < 21
+                          ? "bg-amber-500"
+                          : liveHealth?.database.ok
+                            ? "bg-emerald-500"
+                            : "bg-slate-400 animate-pulse",
+                    )}
+                  />
+                  {healthFailed
+                    ? "DB Offline"
+                    : !liveHealth
+                      ? "Checking DB…"
+                      : !liveHealth.database.ok
+                        ? "DB Error"
+                        : `DB ${liveHealth.database.latencyMs}ms · v${liveHealth.database.schemaVersion ?? "?"}`}
+                </button>
+              )}
             </div>
           </div>
 
@@ -452,7 +589,13 @@ export function AdminShell({
               name="adminGlobalFilter"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search students, exams, logs…"
+              placeholder={
+                role === "payment_manager"
+                  ? "Search withdrawals…"
+                  : role === "content_manager"
+                    ? "Search content, exams…"
+                    : "Search students, exams, logs…"
+              }
               aria-label="Filter admin dashboard"
               className="h-9 rounded-xl border-slate-200/90 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/90 pl-8 pr-16 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus-visible:ring-sky-500"
             />
@@ -488,36 +631,76 @@ export function AdminShell({
           </button>
 
           {/* Quick Action + Create Menu */}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                size="sm"
-                className="admin-3d-btn hidden sm:inline-flex h-9 gap-1.5 rounded-xl bg-gradient-to-r from-sky-600 to-blue-600 hover:brightness-110 text-white text-xs font-semibold cursor-pointer shadow-sm shadow-sky-600/20"
-              >
-                <Plus className="size-3.5" />
-                <span>Quick Action</span>
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-52">
-              <DropdownMenuItem
-                onClick={() => {
-                  setSection("exams");
-                  openExamManager();
-                }}
-              >
-                <ClipboardList className="mr-2 size-4 text-indigo-600" />
-                New Mock Exam
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => openQuickAction("uploadContent")}>
-                <BookOpen className="mr-2 size-4 text-emerald-600" />
-                Upload Textbook
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => openQuickAction("createReward")}>
-                <Gift className="mr-2 size-4 text-amber-600" />
-                Create Reward
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          {canQuickCreate && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  size="sm"
+                  className="admin-3d-btn hidden sm:inline-flex h-9 gap-1.5 rounded-xl bg-gradient-to-r from-sky-600 to-blue-600 hover:brightness-110 text-white text-xs font-semibold cursor-pointer shadow-sm shadow-sky-600/20"
+                >
+                  <Plus className="size-3.5" />
+                  <span>Quick Action</span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-52">
+                {canAccess("exams") && (
+                  <DropdownMenuItem
+                    onClick={() => {
+                      setSection("exams");
+                      openExamManager();
+                    }}
+                  >
+                    <ClipboardList className="mr-2 size-4 text-indigo-600" />
+                    New Mock Exam
+                  </DropdownMenuItem>
+                )}
+                {canAccess("content") && (
+                  <DropdownMenuItem onClick={() => openQuickAction("uploadContent")}>
+                    <BookOpen className="mr-2 size-4 text-emerald-600" />
+                    Upload Textbook
+                  </DropdownMenuItem>
+                )}
+                {canAccess("rewards") && (
+                  <DropdownMenuItem onClick={() => openQuickAction("createReward")}>
+                    <Gift className="mr-2 size-4 text-amber-600" />
+                    Create Reward
+                  </DropdownMenuItem>
+                )}
+                {canAccess("aiStudy") && (
+                  <DropdownMenuItem
+                    onClick={() => {
+                      setSection("aiStudy");
+                      const url = new URL(window.location.href);
+                      url.searchParams.set("section", "aiStudy");
+                      url.searchParams.set("tab", "prompts");
+                      window.history.replaceState({}, "", url.toString());
+                      window.dispatchEvent(new PopStateEvent("popstate"));
+                    }}
+                  >
+                    <Sparkles className="mr-2 size-4 text-sky-600" />
+                    Manage AI Prompts
+                  </DropdownMenuItem>
+                )}
+                {canAccess("broadcasts") && (
+                  <DropdownMenuItem onClick={() => setSection("broadcasts")}>
+                    <Radio className="mr-2 size-4 text-rose-600" />
+                    Send Broadcast
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+
+          <a
+            href="/"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Open live site in new tab"
+            title="Open live site"
+            className="hidden sm:flex size-9 items-center justify-center rounded-xl border border-slate-200 dark:border-slate-800 bg-card text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-sky-600 dark:hover:text-sky-400 transition-colors"
+          >
+            <ExternalLink className="size-4" />
+          </a>
 
           <ThemeToggle />
 
@@ -535,36 +718,46 @@ export function AdminShell({
             )}
           </button>
 
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="outline"
-                size="sm"
-                className="hidden gap-1.5 lg:flex h-9 rounded-xl text-xs font-semibold border-slate-200 dark:border-slate-800 bg-card text-slate-700 dark:text-slate-200 hover:bg-slate-50 hover:text-slate-900 dark:hover:bg-slate-800 cursor-pointer"
-              >
-                <FileText className="size-3.5 text-slate-500" />
-                Export
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-56">
-              <DropdownMenuItem onClick={() => exportReport("csv")}>
-                <FileSpreadsheet className="mr-2 size-4 text-emerald-600" />
-                Export students (CSV)
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => exportReport("withdrawals")}>
-                <Banknote className="mr-2 size-4 text-amber-600" />
-                Export withdrawals (CSV)
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => exportReport("summary")}>
-                <FileText className="mr-2 size-4 text-sky-600" />
-                Download summary (TXT)
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => admin.exportFullSystemSnapshot()}>
-                <Sparkles className="mr-2 size-4 text-indigo-600" />
-                Full System Backup (JSON)
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          {(canAccess("students") || canAccess("withdrawals") || isFullAdmin) && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="hidden gap-1.5 lg:flex h-9 rounded-xl text-xs font-semibold border-slate-200 dark:border-slate-800 bg-card text-slate-700 dark:text-slate-200 hover:bg-slate-50 hover:text-slate-900 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <FileText className="size-3.5 text-slate-500" />
+                  Export
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56">
+                {canAccess("students") && (
+                  <DropdownMenuItem onClick={() => exportReport("csv")}>
+                    <FileSpreadsheet className="mr-2 size-4 text-emerald-600" />
+                    Export students (CSV)
+                  </DropdownMenuItem>
+                )}
+                {canAccess("withdrawals") && (
+                  <DropdownMenuItem onClick={() => exportReport("withdrawals")}>
+                    <Banknote className="mr-2 size-4 text-amber-600" />
+                    Export withdrawals (CSV)
+                  </DropdownMenuItem>
+                )}
+                {isFullAdmin && (
+                  <>
+                    <DropdownMenuItem onClick={() => exportReport("summary")}>
+                      <FileText className="mr-2 size-4 text-sky-600" />
+                      Download summary (TXT)
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => admin.exportFullSystemSnapshot()}>
+                      <Sparkles className="mr-2 size-4 text-indigo-600" />
+                      Full System Backup (JSON)
+                    </DropdownMenuItem>
+                  </>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
 
           {/* Top Header Avatar Menu */}
           <DropdownMenu>
@@ -585,13 +778,15 @@ export function AdminShell({
               <div className="px-2 py-1.5 text-xs border-b border-slate-100 dark:border-slate-800">
                 <p className="font-semibold text-slate-900 dark:text-white truncate">{adminName}</p>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  {isDeveloperUser(user) ? "Lead Developer" : "Platform Director"}
+                  {roleSubtitle}
                 </p>
               </div>
-              <DropdownMenuItem onClick={() => setSection("settings")}>
-                <Settings className="mr-2 size-4" />
-                Settings
-              </DropdownMenuItem>
+              {canAccess("settings") && (
+                <DropdownMenuItem onClick={() => setSection("settings")}>
+                  <Settings className="mr-2 size-4" />
+                  Settings
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem onClick={() => void navigate({ to: "/" })}>
                 <ExternalLink className="mr-2 size-4" />
                 Live Site
@@ -628,58 +823,130 @@ function AdminNavItem({
   item,
   active,
   badge,
+  activeSection,
+  navBadges,
   onSelect,
 }: {
-  item: { label: string; section: AdminSection; icon: typeof LayoutDashboard };
+  item: NavItemConfig;
   active: boolean;
   badge: number;
-  onSelect: () => void;
+  activeSection: AdminSection;
+  navBadges: AdminDashboardState["navBadges"];
+  onSelect: (section: AdminSection) => void;
 }) {
   const { isMobile, setOpenMobile } = useSidebar();
+  const hasChildren = Boolean(item.children && item.children.length > 0);
+  const childActive = Boolean(item.children?.some((c) => c.section === activeSection));
+  const [expanded, setExpanded] = useState(true);
+  const showChildren = hasChildren && (expanded || childActive);
   const badgeHint = item.section === "content" && badge > 0 ? `${badge} pending sync` : undefined;
 
   return (
     <SidebarMenuItem>
-      <SidebarMenuButton
-        isActive={active}
-        tooltip={badgeHint ? `${item.label} (${badgeHint})` : item.label}
-        onClick={() => {
-          onSelect();
-          // On mobile the nav lives in an off-canvas drawer — close it after
-          // picking a section instead of leaving it covering the new page.
-          if (isMobile) setOpenMobile(false);
-        }}
-        className={cn(
-          "group relative h-8.5 transition-all duration-150 cursor-pointer rounded-xl px-2.5 text-[13px]",
-          active
-            ? "bg-gradient-to-r from-sky-500 via-sky-600 to-blue-600 text-white font-semibold shadow-sm shadow-sky-600/25 ring-1 ring-sky-400/30 data-[active=true]:bg-gradient-to-r data-[active=true]:from-sky-500 data-[active=true]:via-sky-600 data-[active=true]:to-blue-600 data-[active=true]:text-white hover:text-white data-[active=true]:hover:text-white"
-            : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/75",
-        )}
-      >
-        <item.icon
+      <div className="flex items-center gap-0.5">
+        <SidebarMenuButton
+          isActive={active}
+          tooltip={badgeHint ? `${item.label} (${badgeHint})` : item.label}
+          onClick={() => {
+            onSelect(item.section);
+            if (isMobile) setOpenMobile(false);
+          }}
           className={cn(
-            "size-4 shrink-0 transition-colors",
+            "group relative flex-1 h-8.5 transition-all duration-150 cursor-pointer rounded-xl px-2.5 text-[13px]",
             active
-              ? "text-white"
-              : "text-slate-400 group-hover:text-slate-700 dark:text-slate-500 dark:group-hover:text-slate-200",
+              ? "bg-gradient-to-r from-sky-500 via-sky-600 to-blue-600 text-white font-semibold shadow-sm shadow-sky-600/25 ring-1 ring-sky-400/30 data-[active=true]:bg-gradient-to-r data-[active=true]:from-sky-500 data-[active=true]:via-sky-600 data-[active=true]:to-blue-600 data-[active=true]:text-white hover:text-white data-[active=true]:hover:text-white"
+              : childActive
+                ? "text-sky-700 bg-sky-500/8 hover:bg-sky-500/12 font-semibold dark:text-sky-300"
+                : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/75",
           )}
-        />
-        <span className="flex-1 truncate group-data-[collapsible=icon]:hidden">{item.label}</span>
-        {badge > 0 && (
-          <Badge
-            title={badgeHint}
-            aria-label={badgeHint}
+        >
+          <item.icon
             className={cn(
-              "h-5 min-w-5 justify-center px-1.5 text-[10px] font-mono font-bold group-data-[collapsible=icon]:hidden",
+              "size-4 shrink-0 transition-colors",
               active
-                ? "bg-white/20 text-white border border-white/25"
-                : "bg-slate-100 text-slate-700 border border-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700",
+                ? "text-white"
+                : childActive
+                  ? "text-sky-600 dark:text-sky-400"
+                  : "text-slate-400 group-hover:text-slate-700 dark:text-slate-500 dark:group-hover:text-slate-200",
             )}
+          />
+          <span className="flex-1 truncate group-data-[collapsible=icon]:hidden">{item.label}</span>
+          {badge > 0 && (
+            <Badge
+              title={badgeHint}
+              aria-label={badgeHint}
+              className={cn(
+                "h-5 min-w-5 justify-center px-1.5 text-[10px] font-mono font-bold group-data-[collapsible=icon]:hidden",
+                active
+                  ? "bg-white/20 text-white border border-white/25"
+                  : "bg-slate-100 text-slate-700 border border-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700",
+              )}
+            >
+              {badge}
+            </Badge>
+          )}
+        </SidebarMenuButton>
+        {hasChildren && (
+          <button
+            type="button"
+            aria-label={showChildren ? `Collapse ${item.label}` : `Expand ${item.label}`}
+            aria-expanded={showChildren}
+            onClick={() => setExpanded((v) => !v)}
+            className="flex size-7 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200 cursor-pointer group-data-[collapsible=icon]:hidden"
           >
-            {badge}
-          </Badge>
+            {showChildren ? (
+              <ChevronDown className="size-3.5" />
+            ) : (
+              <ChevronRight className="size-3.5" />
+            )}
+          </button>
         )}
-      </SidebarMenuButton>
+      </div>
+
+      {showChildren && (
+        <div className="ml-4 mt-0.5 space-y-0.5 border-l border-border pl-2.5 group-data-[collapsible=icon]:hidden">
+          {item.children!.map((child) => {
+            const isChildActive = activeSection === child.section;
+            const childBadge = child.badgeKey ? (navBadges[child.badgeKey] ?? 0) : 0;
+            return (
+              <button
+                key={child.section}
+                type="button"
+                onClick={() => {
+                  onSelect(child.section);
+                  if (isMobile) setOpenMobile(false);
+                }}
+                className={cn(
+                  "flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] transition-colors cursor-pointer",
+                  isChildActive
+                    ? "bg-slate-900 text-white font-medium dark:bg-white dark:text-slate-950"
+                    : "text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-white",
+                )}
+              >
+                <child.icon
+                  className={cn(
+                    "size-3.5 shrink-0",
+                    isChildActive ? "text-current" : "text-slate-400 dark:text-slate-500",
+                  )}
+                />
+                <span className="flex-1 truncate">{child.label}</span>
+                {childBadge > 0 && (
+                  <span
+                    className={cn(
+                      "inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-md px-1 font-mono text-[10px] font-medium tabular-nums",
+                      isChildActive
+                        ? "bg-white/20 text-white dark:bg-slate-900/15 dark:text-slate-950"
+                        : "bg-muted text-muted-foreground",
+                    )}
+                  >
+                    {childBadge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
     </SidebarMenuItem>
   );
 }

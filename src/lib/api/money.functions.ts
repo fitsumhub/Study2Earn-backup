@@ -20,6 +20,11 @@ const staffOnly = async () => {
   return (ctx: Parameters<typeof requirePerm>[0]) => requirePerm(ctx, "users.manage");
 };
 
+const paymentsOnly = async () => {
+  const { requirePerm } = await import("../../server/auth/ctx.server");
+  return (ctx: Parameters<typeof requirePerm>[0]) => requirePerm(ctx, "payments.manage");
+};
+
 // ── Wallet ──────────────────────────────────────────────────────────────────
 
 export const getWalletFn = createServerFn({ method: "GET" }).handler(async () => {
@@ -159,9 +164,9 @@ export const adminSetWithdrawalStatusFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { apiRun, parse, schemas } = await mods();
     const { adminSetWithdrawalStatus } = await import("../../server/services/withdrawals.server");
-    const assertStaff = await staffOnly();
+    const assertPayments = await paymentsOnly();
     return apiRun(async (ctx) => {
-      assertStaff(ctx);
+      assertPayments(ctx);
       return adminSetWithdrawalStatus(ctx, parse(schemas.withdrawalStatusSchema, data));
     });
   });

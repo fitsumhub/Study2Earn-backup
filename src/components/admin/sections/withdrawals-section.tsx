@@ -30,6 +30,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { useLiveRates } from "@/hooks/use-live-rates";
+import { useRewardsControl } from "@/hooks/use-rewards-control";
 import React, { useId, useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -137,6 +138,7 @@ const PRESET_REJECTION_REASONS = [
 
 export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
   const rates = useLiveRates();
+  const { config: rewardsControl, patch: patchRewardsControl } = useRewardsControl();
   const {
     withdrawals,
     pendingWithdrawals,
@@ -610,6 +612,133 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
                 </div>
               </div>
             )}
+
+            {/* Payout Conversion Rates & Withdrawal Limits */}
+            <div className="space-y-3 pt-3 border-t border-slate-100 dark:border-slate-800">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-bold text-slate-900 dark:text-white">
+                    Payout Rates &amp; Withdrawal Limits
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Press Save changes in the bottom bar to publish updated rates &amp; bounds to
+                    the server.
+                  </p>
+                </div>
+                <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                  1 USDT ≈ {Math.round(rewardsControl.xpPerEtb * rewardsControl.etbPerUsdt).toLocaleString()} XP
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                <div className="space-y-1">
+                  <Label htmlFor="pm-xp-per-etb" className="text-[11px] font-semibold">
+                    XP per 1 ETB
+                  </Label>
+                  <Input
+                    id="pm-xp-per-etb"
+                    type="number"
+                    min={1}
+                    max={100000}
+                    value={rewardsControl.xpPerEtb}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      if (Number.isFinite(v) && v >= 1) patchRewardsControl({ xpPerEtb: v });
+                    }}
+                    className="h-8 text-xs font-mono"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="pm-etb-per-usdt" className="text-[11px] font-semibold">
+                    ETB per 1 USDT
+                  </Label>
+                  <Input
+                    id="pm-etb-per-usdt"
+                    type="number"
+                    min={1}
+                    max={100000}
+                    value={rewardsControl.etbPerUsdt}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      if (Number.isFinite(v) && v >= 1) patchRewardsControl({ etbPerUsdt: v });
+                    }}
+                    className="h-8 text-xs font-mono"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="pm-min-etb" className="text-[11px] font-semibold">
+                    Min Bank (ETB)
+                  </Label>
+                  <Input
+                    id="pm-min-etb"
+                    type="number"
+                    min={1}
+                    max={1000000}
+                    value={rewardsControl.minWithdrawalEtb}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      if (Number.isFinite(v) && v >= 1)
+                        patchRewardsControl({ minWithdrawalEtb: v });
+                    }}
+                    className="h-8 text-xs font-mono"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="pm-max-etb" className="text-[11px] font-semibold">
+                    Max Bank (ETB)
+                  </Label>
+                  <Input
+                    id="pm-max-etb"
+                    type="number"
+                    min={rewardsControl.minWithdrawalEtb}
+                    max={10000000}
+                    value={rewardsControl.maxWithdrawalEtb}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      if (Number.isFinite(v) && v >= rewardsControl.minWithdrawalEtb)
+                        patchRewardsControl({ maxWithdrawalEtb: v });
+                    }}
+                    className="h-8 text-xs font-mono"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="pm-min-usdt" className="text-[11px] font-semibold">
+                    Min USDT
+                  </Label>
+                  <Input
+                    id="pm-min-usdt"
+                    type="number"
+                    min={1}
+                    max={10000}
+                    value={rewardsControl.minWithdrawalUsdt}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      if (Number.isFinite(v) && v >= 1)
+                        patchRewardsControl({ minWithdrawalUsdt: v });
+                    }}
+                    className="h-8 text-xs font-mono"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="pm-max-usdt" className="text-[11px] font-semibold">
+                    Max USDT
+                  </Label>
+                  <Input
+                    id="pm-max-usdt"
+                    type="number"
+                    min={rewardsControl.minWithdrawalUsdt}
+                    max={100000}
+                    value={rewardsControl.maxWithdrawalUsdt}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      if (Number.isFinite(v) && v >= rewardsControl.minWithdrawalUsdt)
+                        patchRewardsControl({ maxWithdrawalUsdt: v });
+                    }}
+                    className="h-8 text-xs font-mono"
+                  />
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       )}
