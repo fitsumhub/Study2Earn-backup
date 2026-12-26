@@ -277,7 +277,7 @@ function RankBadge({
 function LeaderboardPage() {
   return (
     <ComingSoonGate pageKey="leaderboard">
-      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col selection:bg-brand-gold/30">
+      <div className="min-h-screen bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 flex flex-col selection:bg-brand-gold/30">
         <JsonLd
           data={buildBreadcrumbSchema([
             { name: "Home", path: "/" },

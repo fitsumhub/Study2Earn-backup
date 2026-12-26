@@ -14,6 +14,17 @@ export const AI_PROVIDER_IDS = [
 
 export type AiProviderId = (typeof AI_PROVIDER_IDS)[number];
 
+/** Providers allowed when free-only mode is on (the default). Paid providers require AI_FREE_ONLY=false. */
+export const FREE_AI_PROVIDER_IDS = ["gemini", "groq", "openrouter", "custom"] as const;
+
+export const isFreeAiProvider = (id: string): boolean =>
+  (FREE_AI_PROVIDER_IDS as readonly string[]).includes(id);
+
+/** Retired provider models replaced automatically if still present in saved configs. */
+export const RETIRED_AI_MODELS: Partial<Record<AiProviderId, readonly string[]>> = {
+  groq: ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "mixtral-8x7b-32768"],
+};
+
 export interface AiProviderMeta {
   id: AiProviderId;
   label: string;
@@ -34,18 +45,23 @@ export const AI_PROVIDERS_META: Record<AiProviderId, AiProviderMeta> = {
     id: "gemini",
     label: "Google Gemini",
     defaultModel: "gemini-3.5-flash-lite",
-    models: ["gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-flash-latest"],
+    models: [
+      "gemini-3.5-flash-lite",
+      "gemini-3.8-flash",
+      "gemini-flash-lite-latest",
+      "gemini-flash-latest",
+    ],
     baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai/",
     envVar: "GEMINI_API_KEY",
     keyUrl: "https://aistudio.google.com/apikey",
     rpm: 15,
-    note: "Free tier has a daily request limit per model.",
+    note: "Free tier has a daily request limit per model. gemini-3.8-flash is tried first for smart_notes and exam_mcq.",
   },
   groq: {
     id: "groq",
     label: "Groq",
-    defaultModel: "llama-3.3-70b-versatile",
-    models: ["llama-3.3-70b-versatile", "openai/gpt-oss-120b", "openai/gpt-oss-20b"],
+    defaultModel: "openai/gpt-oss-120b",
+    models: ["openai/gpt-oss-120b", "openai/gpt-oss-20b"],
     baseUrl: "https://api.groq.com/openai/v1",
     envVar: "GROQ_API_KEY",
     keyUrl: "https://console.groq.com/keys",

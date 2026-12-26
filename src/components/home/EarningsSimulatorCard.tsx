@@ -51,7 +51,10 @@ export function EarningsSimulatorCard({
   const minVal = isEtb ? rates.minXp : rates.usdtXp;
   const maxVal = isEtb ? rates.toXp(1000) : rates.usdtXp * 20;
   const stepVal = isEtb ? rates.toXp(25) : Math.max(1, Math.round(rates.usdtXp / 2));
-  const clampedPct = Math.max(0, Math.min(100, ((xp - minVal) / Math.max(1, maxVal - minVal)) * 100));
+  const clampedPct = Math.max(
+    0,
+    Math.min(100, ((xp - minVal) / Math.max(1, maxVal - minVal)) * 100),
+  );
 
   const minThresholdXp = isEtb ? rates.minXp : rates.usdtXp * rates.minUsdt;
   const thresholdPct = Math.min(100, Math.round((xp / Math.max(1, minThresholdXp)) * 100));
@@ -91,7 +94,7 @@ export function EarningsSimulatorCard({
   const miniBanks = MINI_BANK_IDS.map((id) => getBankById(id)).filter((b) => Boolean(b));
 
   return (
-    <div className="relative overflow-hidden rounded-3xl border border-slate-200/90 bg-white/95 p-5 sm:p-6 shadow-[0_24px_60px_-14px_rgba(15,23,42,0.14)] backdrop-blur-xl dark:border-white/12 dark:bg-[#0c1526]/95 dark:shadow-[0_28px_72px_-16px_rgba(0,0,0,0.72)]">
+    <div className="relative overflow-hidden rounded-3xl border border-slate-200/90 bg-white/95 p-5 sm:p-6 shadow-[0_24px_60px_-14px_rgba(15,23,42,0.14)] backdrop-blur-xl dark:border-white/[0.08] dark:bg-[#18233B] dark:shadow-[0_28px_72px_-16px_rgba(0,0,0,0.72)]">
       {/* Edge-to-edge animated Ethiopian Tricolor Ribbon */}
       <div
         aria-hidden="true"
@@ -103,7 +106,7 @@ export function EarningsSimulatorCard({
         aria-hidden="true"
         className={cn(
           "pointer-events-none absolute -top-20 -right-20 size-52 rounded-full blur-3xl transition-colors duration-500",
-          isEtb ? "bg-sky-400/18 dark:bg-sky-500/16" : "bg-amber-400/22 dark:bg-amber-500/16",
+          isEtb ? "bg-sky-400/18 dark:bg-sky-500/8" : "bg-amber-400/22 dark:bg-amber-500/8",
         )}
       />
 
@@ -146,7 +149,9 @@ export function EarningsSimulatorCard({
             onClick={() => onCurrencyChange("etb")}
             className={cn(
               "relative z-10 inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer",
-              isEtb ? "text-white" : "text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white",
+              isEtb
+                ? "text-white"
+                : "text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white",
             )}
           >
             <Landmark className="size-3.5 shrink-0" />
@@ -159,7 +164,9 @@ export function EarningsSimulatorCard({
             onClick={() => onCurrencyChange("usdt")}
             className={cn(
               "relative z-10 inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer",
-              !isEtb ? "text-slate-950" : "text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white",
+              !isEtb
+                ? "text-slate-950"
+                : "text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white",
             )}
           >
             <UsdtLogo size="xs" className="size-3.5" />
@@ -195,7 +202,8 @@ export function EarningsSimulatorCard({
             aria-hidden="true"
             className="pointer-events-none absolute top-0 left-0 h-32 w-40 opacity-30"
             style={{
-              backgroundImage: "radial-gradient(circle, rgba(56,189,248,0.65) 1.5px, transparent 1.5px)",
+              backgroundImage:
+                "radial-gradient(circle, rgba(56,189,248,0.65) 1.5px, transparent 1.5px)",
               backgroundSize: "10px 10px",
               maskImage: "radial-gradient(ellipse at top left, black 20%, transparent 75%)",
               WebkitMaskImage: "radial-gradient(ellipse at top left, black 20%, transparent 75%)",
@@ -203,15 +211,15 @@ export function EarningsSimulatorCard({
           />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -top-24 right-4 h-80 w-44 -rotate-35 bg-gradient-to-b from-sky-400/20 via-blue-500/10 to-transparent blur-xl"
+            className="pointer-events-none absolute -top-24 right-4 h-80 w-44 -rotate-35 bg-gradient-to-b from-sky-400/20 via-blue-500/10 to-transparent blur-xl dark:from-sky-400/10 dark:via-blue-500/5"
           />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -top-20 -right-12 h-64 w-56 rotate-12 rounded-full bg-sky-400/20 blur-3xl"
+            className="pointer-events-none absolute -top-20 -right-12 h-64 w-56 rotate-12 rounded-full bg-sky-400/20 blur-3xl dark:bg-sky-400/10"
           />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -bottom-16 -left-12 size-48 rounded-full bg-amber-400/16 blur-2xl"
+            className="pointer-events-none absolute -bottom-16 -left-12 size-48 rounded-full bg-amber-400/16 blur-2xl dark:bg-amber-400/8"
           />
           <div
             aria-hidden="true"
@@ -260,52 +268,56 @@ export function EarningsSimulatorCard({
 
           {/* Light frosted 3D metric cards (MoE Study Time & Mocks Passed) */}
           <div className="s2ec-layer-1 relative mb-3 grid grid-cols-2 gap-2.5">
-            <div className="flex items-center gap-2 rounded-2xl border border-white/85 bg-gradient-to-br from-[#f0f9ff] to-[#e0f2fe] p-2.5 sm:p-3 text-slate-900 shadow-[0_10px_22px_-8px_rgba(2,132,199,0.35)] transition-transform duration-200 hover:-translate-y-0.5">
-              <div className="grid size-9 shrink-0 place-items-center rounded-full bg-sky-500/15 text-sky-600 ring-1 ring-sky-500/25">
+            <div className="flex items-center gap-2 rounded-2xl border border-white/85 bg-gradient-to-br from-[#f0f9ff] to-[#e0f2fe] p-2.5 sm:p-3 text-slate-900 shadow-[0_10px_22px_-8px_rgba(2,132,199,0.35)] transition-transform duration-200 hover:-translate-y-0.5 dark:border-sky-400/20 dark:from-sky-950/90 dark:to-slate-900/95 dark:text-slate-100 dark:shadow-[0_10px_22px_-8px_rgba(2,132,199,0.2)]">
+              <div className="grid size-9 shrink-0 place-items-center rounded-full bg-sky-500/15 text-sky-600 ring-1 ring-sky-500/25 dark:bg-sky-400/15 dark:text-sky-300 dark:ring-sky-400/30">
                 <Clock className="size-4.5" />
               </div>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[9px] font-extrabold uppercase tracking-wider text-slate-500">
+                <p className="truncate text-[9px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-sky-200/80">
                   MoE Study Time
                 </p>
                 <p
                   key={`h-${hoursStudied}`}
-                  className="s2ec-pop font-serif text-lg sm:text-2xl font-black leading-tight text-slate-900 tabular-nums"
+                  className="s2ec-pop font-serif text-lg sm:text-2xl font-black leading-tight text-slate-900 dark:text-white tabular-nums"
                 >
                   ~{hoursStudied}{" "}
-                  <span className="font-sans text-[11px] font-bold text-slate-700">hrs</span>
+                  <span className="font-sans text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                    hrs
+                  </span>
                 </p>
-                <p className="mt-0.5 flex items-center justify-between gap-1 text-[10px] font-bold text-emerald-700">
+                <p className="mt-0.5 flex items-center justify-between gap-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
                   <span className="inline-flex items-center gap-1 truncate">
-                    <CheckCircle2 className="size-3 shrink-0 fill-emerald-600 text-white" />
+                    <CheckCircle2 className="size-3 shrink-0 fill-emerald-600 text-white dark:fill-emerald-500" />
                     <span className="truncate">Verified Reading</span>
                   </span>
-                  <ChevronRight className="size-3 shrink-0 text-slate-400" />
+                  <ChevronRight className="size-3 shrink-0 text-slate-400 dark:text-slate-400" />
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 rounded-2xl border border-white/85 bg-gradient-to-br from-[#fffaf0] to-[#fef3dc] p-2.5 sm:p-3 text-slate-900 shadow-[0_10px_22px_-8px_rgba(245,158,11,0.3)] transition-transform duration-200 hover:-translate-y-0.5">
-              <div className="grid size-9 shrink-0 place-items-center rounded-full bg-amber-500/18 text-amber-600 ring-1 ring-amber-500/25">
+            <div className="flex items-center gap-2 rounded-2xl border border-white/85 bg-gradient-to-br from-[#fffaf0] to-[#fef3dc] p-2.5 sm:p-3 text-slate-900 shadow-[0_10px_22px_-8px_rgba(245,158,11,0.3)] transition-transform duration-200 hover:-translate-y-0.5 dark:border-amber-400/20 dark:from-amber-950/80 dark:to-slate-900/95 dark:text-slate-100 dark:shadow-[0_10px_22px_-8px_rgba(245,158,11,0.18)]">
+              <div className="grid size-9 shrink-0 place-items-center rounded-full bg-amber-500/18 text-amber-600 ring-1 ring-amber-500/25 dark:bg-amber-400/15 dark:text-amber-300 dark:ring-amber-400/30">
                 <ClipboardCheck className="size-4.5" />
               </div>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[9px] font-extrabold uppercase tracking-wider text-slate-500">
+                <p className="truncate text-[9px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-amber-200/80">
                   Mocks Passed
                 </p>
                 <p
                   key={`e-${examsPassed}`}
-                  className="s2ec-pop font-serif text-lg sm:text-2xl font-black leading-tight text-slate-900 tabular-nums"
+                  className="s2ec-pop font-serif text-lg sm:text-2xl font-black leading-tight text-slate-900 dark:text-white tabular-nums"
                 >
                   {examsPassed}{" "}
-                  <span className="font-sans text-[11px] font-bold text-slate-700">tests</span>
+                  <span className="font-sans text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                    tests
+                  </span>
                 </p>
-                <p className="mt-0.5 flex items-center justify-between gap-1 text-[10px] font-bold text-emerald-700">
+                <p className="mt-0.5 flex items-center justify-between gap-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
                   <span className="inline-flex items-center gap-1 truncate">
-                    <TrendingUp className="size-3 shrink-0 text-emerald-600" />
+                    <TrendingUp className="size-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
                     <span className="truncate">80%+ Pass Score</span>
                   </span>
-                  <ChevronRight className="size-3 shrink-0 text-slate-400" />
+                  <ChevronRight className="size-3 shrink-0 text-slate-400 dark:text-slate-400" />
                 </p>
               </div>
             </div>
@@ -490,17 +502,17 @@ export function EarningsSimulatorCard({
                     bank ? (
                       <div
                         key={bank.id}
-                        className="rounded-full bg-white p-0.5 shadow-sm ring-1 ring-white/40 transition-transform hover:-translate-y-0.5"
+                        className="rounded-full bg-[#ffffff] p-0.5 shadow-sm ring-1 ring-white/40 transition-transform hover:-translate-y-0.5 dark:bg-[#ffffff]"
                       >
                         <BankLogo
                           bank={bank}
                           size="sm"
-                          className="size-5 rounded-full border-0 p-0 shadow-none hover:scale-100"
+                          className="size-5 rounded-full border-0 bg-[#ffffff] p-0 shadow-none hover:scale-100 dark:bg-[#ffffff]"
                         />
                       </div>
                     ) : null,
                   )}
-                  <span className="grid size-6 place-items-center rounded-full bg-white/95 text-[9px] font-black text-slate-700 shadow-sm">
+                  <span className="grid size-6 place-items-center rounded-full bg-[#ffffff] text-[9px] font-black text-slate-700 shadow-sm dark:bg-[#ffffff] dark:text-slate-800">
                     •••
                   </span>
                 </div>
@@ -537,7 +549,7 @@ export function EarningsSimulatorCard({
                 "group relative flex flex-col items-center justify-center rounded-xl border px-2 py-2 text-center transition-all duration-200 cursor-pointer",
                 active
                   ? "s2ec-keycap-active border-amber-400 bg-gradient-to-b from-amber-300 via-amber-400 to-amber-500 text-slate-950 -translate-y-0.5"
-                  : "s2ec-keycap border-slate-200/90 bg-slate-50/95 text-slate-700 hover:-translate-y-0.5 hover:border-sky-300 hover:bg-white dark:border-white/12 dark:bg-slate-900/80 dark:text-slate-200 dark:hover:border-sky-400/45 dark:hover:bg-slate-800",
+                  : "s2ec-keycap border-slate-200/90 bg-slate-50/95 text-slate-700 hover:-translate-y-0.5 hover:border-sky-300 hover:bg-white dark:border-white/[0.08] dark:bg-[#111A2E] dark:text-slate-200 dark:hover:border-sky-400/45 dark:hover:bg-[#1e2c4a]",
               )}
             >
               <span
@@ -547,7 +559,7 @@ export function EarningsSimulatorCard({
                     ? "text-amber-950"
                     : p.popular
                       ? "text-amber-600 dark:text-amber-400"
-                      : "text-slate-400 dark:text-slate-500",
+                      : "text-slate-400 dark:text-slate-400",
                 )}
               >
                 {p.tag}
@@ -603,7 +615,7 @@ export function EarningsSimulatorCard({
       </div>
 
       {/* ── Bottom Action Strip ── */}
-      <div className="relative flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sky-200/90 bg-gradient-to-br from-sky-50/95 via-white to-blue-50/90 p-3.5 sm:p-4 shadow-sm dark:border-sky-500/25 dark:from-sky-950/40 dark:via-slate-900/90 dark:to-blue-950/40">
+      <div className="relative flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sky-200/90 bg-gradient-to-br from-sky-50/95 via-white to-blue-50/90 p-3.5 sm:p-4 shadow-sm dark:border-white/[0.08] dark:from-[#111A2E] dark:via-[#111A2E] dark:to-[#111A2E]">
         <div>
           <p className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
             <CheckCircle2 className="size-3.5 text-emerald-500 shrink-0" />
@@ -618,10 +630,7 @@ export function EarningsSimulatorCard({
           to="/rewards"
           className="group relative inline-flex shrink-0 items-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-sky-500 via-blue-600 to-indigo-600 px-4.5 py-2.5 text-xs sm:text-sm font-bold text-white shadow-lg shadow-sky-500/25 transition-all hover:-translate-y-0.5 hover:brightness-110 active:translate-y-0"
         >
-          <span
-            aria-hidden="true"
-            className="s2e-nav-sheen pointer-events-none absolute inset-0"
-          />
+          <span aria-hidden="true" className="s2e-nav-sheen pointer-events-none absolute inset-0" />
           <span className="relative">Withdraw Now</span>
           <ArrowRight className="relative size-4 transition-transform group-hover:translate-x-0.5" />
         </Link>

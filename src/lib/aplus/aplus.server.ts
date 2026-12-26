@@ -8,7 +8,9 @@ import {
   openAttempts,
   recordFailure,
   recordSuccess,
+  redact,
   slotWaitMs,
+  syncQuotaBlocksFromDb,
   takeSlot,
   unavailableError,
   type AiRoute,
@@ -53,11 +55,61 @@ function routesOf(target: AiTarget): AiRoute[] {
   ];
 }
 
-/** A stalled provider must fail fast so fallback models/client can retry, not hold a request open for minutes. */
-const PER_MODEL_TIMEOUT_MS = 40_000;
-const TOTAL_BUDGET_MS = 75_000;
+/** Fit all 3 providers (Gemini -> Groq -> OpenRouter) inside a 60s Vercel function limit. */
+export const PER_MODEL_TIMEOUT_MS = 14_000;
+export const TOTAL_BUDGET_MS = 50_000;
+/** Minimum time held back for each later open provider so provider #1 cannot starve failover. */
+export const PROVIDER_RESERVE_MS = 10_000;
 /** A short per-minute wait is better spent here than on another round trip from the browser. */
-const MAX_SLOT_WAIT_MS = 15_000;
+const MAX_SLOT_WAIT_MS = 4_000;
+/** An attempt shorter than this cannot finish, so it is not sent. */
+const MIN_ATTEMPT_MS = 1_500;
+
+export interface AttemptLog {
+  provider: string;
+  model: string;
+  ok: boolean;
+  latencyMs: number;
+  status?: number;
+  reason?: string;
+}
+
+/** Error carrying the structured per-attempt history and redacted fallback reason. */
+export class AiPipelineError extends Error {
+  attempts: AttemptLog[];
+  fallbackReason: string;
+  constructor(message: string, attempts: AttemptLog[], fallbackReason: string) {
+    super(message);
+    this.name = "AiPipelineError";
+    this.attempts = attempts;
+    this.fallbackReason = fallbackReason;
+  }
+}
+
+async function safeRecordMetric(
+  input: import("../../server/services/ai-prompts.server").GenerationMetricInput,
+  recorder?: (
+    m: import("../../server/services/ai-prompts.server").GenerationMetricInput,
+  ) => Promise<void>,
+): Promise<void> {
+  try {
+    if (recorder) {
+      await recorder(input);
+      return;
+    }
+    const { recordGenerationMetric } = await promptSvc();
+    await recordGenerationMetric(input);
+  } catch {
+    // Logging must never break generation.
+  }
+}
+
+function summarizeAttempts(attempts: AttemptLog[]): string {
+  return attempts
+    .map((a) => `${a.provider}/${a.model}: ${a.ok ? "ok" : a.reason || "failed"}`)
+    .join(" | ")
+    .slice(0, 600);
+}
 
 const labelOf = (provider: string) =>
   AI_PROVIDERS_META[provider as AiProviderId]?.label ?? provider;
@@ -213,17 +265,33 @@ export interface CallMeta {
   inTokens: number;
   outTokens: number;
   latencyMs: number;
+  attempts: AttemptLog[];
+  fallbackReason?: string;
 }
 
 export interface CompleteJsonOpts {
   temperature?: number;
   maxTokens?: number;
   timeoutMs?: number;
+  totalBudgetMs?: number;
+  /** Absolute time (Date.now() based) by which every attempt must be over. Caps `totalBudgetMs`. */
+  deadlineAt?: number;
+  reservePerProviderMs?: number;
+  userId?: string;
+  promptSlug?: string;
+  promptVersion?: number;
+  sourceChars?: number;
+  /** Test seam — avoids hitting live provider APIs or DB in unit tests. */
+  callImpl?: typeof callModel;
+  recordMetricImpl?: (
+    m: import("../../server/services/ai-prompts.server").GenerationMetricInput,
+  ) => Promise<void>;
+  skipQuotaSync?: boolean;
 }
 
 /**
- * One JSON completion, trying the next provider/model when one fails; throws so the client can
- * retry — or, when nothing can work (`AI_UNAVAILABLE`), stop.
+ * One JSON completion, reserving budget across providers (Gemini -> Groq -> OpenRouter) so an
+ * overloaded first provider cannot starve failover. Awaits metric writes safely for every attempt.
  */
 export async function completeJson<T>(
   target: AiTarget,
@@ -234,79 +302,213 @@ export async function completeJson<T>(
 ): Promise<{ data: T; via: string; meta: CallMeta }> {
   const routes = routesOf(target);
   if (!routes.length) throw new Error("NO_AI_KEY");
+  if (!opts.skipQuotaSync) await syncQuotaBlocksFromDb(routes);
   const started = Date.now();
-  const perModelTimeout = opts.timeoutMs ?? PER_MODEL_TIMEOUT_MS;
+  const totalBudget = Math.min(
+    opts.totalBudgetMs ?? TOTAL_BUDGET_MS,
+    opts.deadlineAt !== undefined ? opts.deadlineAt - started : Infinity,
+  );
+  if (totalBudget < MIN_ATTEMPT_MS) {
+    const reason = "Run time limit reached before the AI call could start";
+    throw new AiPipelineError(reason, [], reason);
+  }
+  const perModelTimeout = Math.min(opts.timeoutMs ?? PER_MODEL_TIMEOUT_MS, totalBudget);
+  const reservePerProvider = opts.reservePerProviderMs ?? PROVIDER_RESERVE_MS;
+  const callFn = opts.callImpl ?? callModel;
 
   // Every provider is waiting for its per-minute window: sit it out if it is short.
-  while (!openAttempts(routes).length) {
+  while (!openAttempts(routes, Date.now(), task).length) {
     const wait = msUntilOpen(routes);
-    if (wait === null || Date.now() - started + wait > MAX_SLOT_WAIT_MS)
-      throw unavailableError(routes, labelOf) ?? new Error("AI request failed");
+    if (
+      wait === null ||
+      Date.now() - started + wait > Math.min(MAX_SLOT_WAIT_MS, totalBudget - MIN_ATTEMPT_MS)
+    ) {
+      const err = unavailableError(routes, labelOf) ?? new Error("AI request failed");
+      const reason = redact(err.message);
+      await safeRecordMetric(
+        {
+          userId: opts.userId,
+          feature: task,
+          promptSlug: opts.promptSlug ?? task,
+          promptVersion: opts.promptVersion ?? 0,
+          provider: routes[0]?.provider ?? "",
+          model: routes[0]?.model ?? "",
+          ok: false,
+          latencyMs: Date.now() - started,
+          sourceChars: opts.sourceChars ?? prompt.length,
+          errorMessage: reason,
+        },
+        opts.recordMetricImpl,
+      );
+      throw new AiPipelineError(err.message, [], reason);
+    }
     await new Promise((r) => setTimeout(r, wait + 50));
   }
 
+  // Group open attempts by provider so we can guarantee time for Groq and OpenRouter.
+  const allOpen = openAttempts(routes, Date.now(), task);
+  const grouped: Array<{ route: AiRoute; models: string[] }> = [];
+  for (const entry of allOpen) {
+    const existing = grouped.find((g) => g.route === entry.route);
+    if (existing) existing.models.push(entry.model);
+    else grouped.push({ route: entry.route, models: [entry.model] });
+  }
+
   const failures: string[] = [];
+  const attempts: AttemptLog[] = [];
   let sent = 0;
-  for (const { route, model } of openAttempts(routes)) {
-    // An earlier attempt may have condemned this one (rejected key), or used the last slot.
-    if (blockFor(route, model) || slotWaitMs(route) > 0) continue;
-    // Two samples per model: a second answer is usually well-formed when the first was not.
-    for (let attempt = 1; attempt <= 2; attempt++) {
-      const left = TOTAL_BUDGET_MS - (Date.now() - started);
-      if (left < 5000) {
-        failures.push("time budget exhausted");
-        throw new Error(`AI request failed — ${failures.join(" | ")}`.slice(0, 900));
-      }
-      const t0 = Date.now();
-      takeSlot(route);
-      try {
-        let parsed: T | null = null;
-        const reply = await callModel(route, model, prompt, {
-          timeoutMs: Math.min(perModelTimeout, left),
-          ...(opts.maxTokens ? { maxTokens: opts.maxTokens } : {}),
-          ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}),
-          task,
-          attempt: ++sent,
-          check: (r) => {
-            parsed = parseModelJson<T>(r.text, shape);
-            if (parsed) return null;
-            return emptyReply(r) ?? { kind: "invalid_json", message: "Answer was not usable JSON" };
-          },
-        });
-        recordSuccess(route, model);
-        const latencyMs = Date.now() - t0;
-        if (parsed) {
-          return {
-            data: parsed,
-            via: `${route.provider} · ${model}`,
-            meta: {
+
+  for (let pIdx = 0; pIdx < grouped.length; pIdx++) {
+    const { route, models } = grouped[pIdx];
+    const laterOpen = grouped.length - 1 - pIdx;
+    const reserveMs =
+      laterOpen > 0 ? Math.min(laterOpen * reservePerProvider, totalBudget * 0.65) : 0;
+    const maxModelsHere = laterOpen > 0 ? Math.min(models.length, 2) : models.length;
+    // Allow 1 fast retry on malformed JSON while inside this provider's reserved time budget;
+    // HTTP/timeout errors break immediately to hand off to the next model or provider.
+    const maxSamples = 2;
+    const providerDeadline = started + totalBudget - reserveMs;
+
+    for (let mIdx = 0; mIdx < maxModelsHere; mIdx++) {
+      const model = models[mIdx];
+      // An earlier attempt may have condemned this one (rejected key), or used the last slot.
+      if (blockFor(route, model) || slotWaitMs(route) > 0) continue;
+
+      for (let sample = 1; sample <= maxSamples; sample++) {
+        const now = Date.now();
+        const totalLeft = started + totalBudget - now;
+        const left = laterOpen > 0 ? providerDeadline - now : totalLeft;
+        if (left < MIN_ATTEMPT_MS) break;
+
+        const attemptTimeout = Math.min(perModelTimeout, left, totalLeft);
+        const t0 = Date.now();
+        takeSlot(route);
+        try {
+          let parsed: T | null = null;
+          const reply = await callFn(route, model, prompt, {
+            timeoutMs: attemptTimeout,
+            ...(opts.maxTokens ? { maxTokens: opts.maxTokens } : {}),
+            ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}),
+            task,
+            attempt: ++sent,
+            check: (r) => {
+              parsed = parseModelJson<T>(r.text, shape);
+              if (parsed) return null;
+              return (
+                emptyReply(r) ?? { kind: "invalid_json", message: "Answer was not usable JSON" }
+              );
+            },
+          });
+          recordSuccess(route, model);
+          const latencyMs = Date.now() - t0;
+          if (parsed) {
+            attempts.push({ provider: route.provider, model, ok: true, latencyMs });
+            const failedBefore = attempts.filter((a) => !a.ok);
+            const fallbackReason = failedBefore.length
+              ? summarizeAttempts(failedBefore)
+              : undefined;
+            return {
+              data: parsed,
+              via: `${route.provider} · ${model}`,
+              meta: {
+                provider: route.provider,
+                model,
+                inTokens: reply.inTokens ?? Math.ceil(prompt.length / 4),
+                outTokens: reply.outTokens ?? Math.ceil(reply.text.length / 4),
+                latencyMs,
+                attempts,
+                fallbackReason,
+              },
+            };
+          }
+          const head = reply.text.slice(0, 60).replace(/\s+/g, " ");
+          const reason = redact(
+            `malformed JSON (finish=${reply.finish ?? "?"}, ${reply.text.length} chars${head ? `, starts "${head}"` : ""})`,
+            route.apiKey,
+          );
+          attempts.push({ provider: route.provider, model, ok: false, latencyMs, reason });
+          failures.push(`${route.provider}/${model}: ${reason}`);
+          await safeRecordMetric(
+            {
+              userId: opts.userId,
+              feature: task,
+              promptSlug: opts.promptSlug ?? task,
+              promptVersion: opts.promptVersion ?? 0,
               provider: route.provider,
               model,
-              inTokens: reply.inTokens ?? Math.ceil(prompt.length / 4),
-              outTokens: reply.outTokens ?? Math.ceil(reply.text.length / 4),
+              ok: false,
               latencyMs,
+              tokensIn: reply.inTokens ?? Math.ceil(prompt.length / 4),
+              tokensOut: reply.outTokens ?? Math.ceil(reply.text.length / 4),
+              sourceChars: opts.sourceChars ?? prompt.length,
+              errorMessage: reason,
             },
-          };
+            opts.recordMetricImpl,
+          );
+          if (latencyMs >= 10_000) break;
+        } catch (err) {
+          const latencyMs = Date.now() - t0;
+          if (!(err instanceof AiCallError)) {
+            const msg = redact(err instanceof Error ? err.message : String(err), route.apiKey);
+            attempts.push({ provider: route.provider, model, ok: false, latencyMs, reason: msg });
+            await safeRecordMetric(
+              {
+                userId: opts.userId,
+                feature: task,
+                promptSlug: opts.promptSlug ?? task,
+                promptVersion: opts.promptVersion ?? 0,
+                provider: route.provider,
+                model,
+                ok: false,
+                latencyMs,
+                sourceChars: opts.sourceChars ?? prompt.length,
+                errorMessage: msg,
+              },
+              opts.recordMetricImpl,
+            );
+            throw err;
+          }
+          recordFailure(route, model, err.failure);
+          const reason = redact(err.failure.message, route.apiKey);
+          attempts.push({
+            provider: route.provider,
+            model,
+            ok: false,
+            latencyMs,
+            status: err.failure.status,
+            reason,
+          });
+          failures.push(`${route.provider}/${model}: ${reason} (${Math.round(latencyMs / 1000)}s)`);
+          await safeRecordMetric(
+            {
+              userId: opts.userId,
+              feature: task,
+              promptSlug: opts.promptSlug ?? task,
+              promptVersion: opts.promptVersion ?? 0,
+              provider: route.provider,
+              model,
+              ok: false,
+              latencyMs,
+              sourceChars: opts.sourceChars ?? prompt.length,
+              errorMessage: reason,
+            },
+            opts.recordMetricImpl,
+          );
+          break; // HTTP/transport error: move straight to next model/provider
         }
-        const head = reply.text.slice(0, 60).replace(/\s+/g, " ");
-        failures.push(
-          `${model}: malformed JSON (finish=${reply.finish ?? "?"}, ${reply.text.length} chars${head ? `, starts "${head}"` : ""})`,
-        );
-        if (Date.now() - t0 >= 20_000) break; // slow model: move straight to the next fallback model
-      } catch (err) {
-        if (!(err instanceof AiCallError)) throw err;
-        recordFailure(route, model, err.failure);
-        failures.push(
-          `${route.provider}/${model}: ${err.failure.message} (${Math.round((Date.now() - t0) / 1000)}s)`,
-        );
-        break; // HTTP/transport error: no point asking the same model again — try the next one
       }
+      // If this provider's reserved window is over and another provider is waiting, hand off now.
+      if (laterOpen > 0 && Date.now() >= providerDeadline - 1000) break;
     }
   }
-  throw (
-    unavailableError(routes, labelOf) ??
-    new Error(`AI request failed — ${failures.join(" | ")}`.slice(0, 900))
-  );
+
+  const fallbackReason =
+    summarizeAttempts(attempts) || redact(failures.join(" | ") || "all providers failed");
+  const unavail = unavailableError(routes, labelOf);
+  const message = unavail
+    ? `${unavail.message} [${fallbackReason}]`.slice(0, 900)
+    : `AI request failed — ${failures.join(" | ")}`.slice(0, 900);
+  throw new AiPipelineError(message, attempts, fallbackReason);
 }
 
 const promptSvc = () => import("../../server/services/ai-prompts.server");
@@ -365,7 +567,7 @@ function formatExamDirectives(
   ].join("\n");
 }
 
-/** Prefer prompt-configured provider/model if target is an array of server routes. */
+/** Prefer prompt-configured provider/model ONLY if it is already an allowed route in `target`. */
 function orderRoutesForPrompt(target: AiTarget, preferredProvider?: string | null): AiTarget {
   if (!preferredProvider || !Array.isArray(target) || target.length <= 1) return target;
   const matching = target.filter((r) => r.provider === preferredProvider);
@@ -377,10 +579,15 @@ function orderRoutesForPrompt(target: AiTarget, preferredProvider?: string | nul
 export async function genNotes(
   c: AiTarget,
   chunk: ChunkInput,
-  ctx: { courseTitle: string; previousSummary?: string; userId?: string },
-): Promise<{ markdown: string; via: string; promptVersion: number }> {
-  const { resolveActivePrompt, resolveFeatureConfigs, recordGenerationMetric } =
-    await promptSvc();
+  ctx: { courseTitle: string; previousSummary?: string; userId?: string; deadlineAt?: number },
+): Promise<{
+  markdown: string;
+  via: string;
+  promptVersion: number;
+  fallbackReason?: string;
+  attempts?: AttemptLog[];
+}> {
+  const { resolveActivePrompt, resolveFeatureConfigs } = await promptSvc();
   const cfgs = await resolveFeatureConfigs();
   const resolved = await resolveActivePrompt("smart_notes", {
     document_title: ctx.courseTitle,
@@ -405,11 +612,16 @@ export async function genNotes(
       {
         temperature: resolved.temperature,
         maxTokens: Math.max(resolved.maxOutputTokens, 2048),
-        timeoutMs: cfgs.shared.requestTimeoutMs,
+        timeoutMs: Math.min(cfgs.shared.requestTimeoutMs, PER_MODEL_TIMEOUT_MS),
+        userId: ctx.userId,
+        promptSlug: "smart_notes",
+        promptVersion: resolved.version,
+        sourceChars: chunk.text.length,
+        deadlineAt: ctx.deadlineAt,
       },
     );
     if (!data.markdown || data.markdown.length < 200) throw new Error("Notes too short");
-    void recordGenerationMetric({
+    await safeRecordMetric({
       userId: ctx.userId,
       feature: "notes",
       promptSlug: "smart_notes",
@@ -423,18 +635,26 @@ export async function genNotes(
       itemsGenerated: 1,
       sourceChars: chunk.text.length,
     });
-    return { markdown: data.markdown, via, promptVersion: resolved.version };
-  } catch (err) {
-    void recordGenerationMetric({
-      userId: ctx.userId,
-      feature: "notes",
-      promptSlug: "smart_notes",
+    return {
+      markdown: data.markdown,
+      via,
       promptVersion: resolved.version,
-      ok: false,
-      latencyMs: Date.now() - t0,
-      sourceChars: chunk.text.length,
-      errorMessage: err instanceof Error ? err.message : String(err),
-    });
+      fallbackReason: meta.fallbackReason,
+      attempts: meta.attempts,
+    };
+  } catch (err) {
+    if (!(err instanceof AiPipelineError)) {
+      await safeRecordMetric({
+        userId: ctx.userId,
+        feature: "notes",
+        promptSlug: "smart_notes",
+        promptVersion: resolved.version,
+        ok: false,
+        latencyMs: Date.now() - t0,
+        sourceChars: chunk.text.length,
+        errorMessage: redact(err instanceof Error ? err.message : String(err)),
+      });
+    }
     throw err;
   }
 }
@@ -456,9 +676,14 @@ export async function genCards(
   chunk: ChunkInput,
   count: number,
   opts: { userId?: string; courseTitle?: string } = {},
-): Promise<{ cards: RawCard[]; via: string; promptVersion: number }> {
-  const { resolveActivePrompt, resolveFeatureConfigs, recordGenerationMetric } =
-    await promptSvc();
+): Promise<{
+  cards: RawCard[];
+  via: string;
+  promptVersion: number;
+  fallbackReason?: string;
+  attempts?: AttemptLog[];
+}> {
+  const { resolveActivePrompt, resolveFeatureConfigs } = await promptSvc();
   const cfgs = await resolveFeatureConfigs();
   const resolved = await resolveActivePrompt("flashcards", {
     document_title: opts.courseTitle ?? chunk.chapterTitle,
@@ -482,11 +707,15 @@ export async function genCards(
       {
         temperature: resolved.temperature,
         maxTokens: resolved.maxOutputTokens,
-        timeoutMs: cfgs.shared.requestTimeoutMs,
+        timeoutMs: Math.min(cfgs.shared.requestTimeoutMs, PER_MODEL_TIMEOUT_MS),
+        userId: opts.userId,
+        promptSlug: "flashcards",
+        promptVersion: resolved.version,
+        sourceChars: chunk.text.length,
       },
     );
     const cards = validCards(pickArray<RawCard>(data, ["cards", "flashcards"]));
-    void recordGenerationMetric({
+    await safeRecordMetric({
       userId: opts.userId,
       feature: "flashcards",
       promptSlug: "flashcards",
@@ -500,18 +729,26 @@ export async function genCards(
       itemsGenerated: cards.length,
       sourceChars: chunk.text.length,
     });
-    return { cards, via, promptVersion: resolved.version };
-  } catch (err) {
-    void recordGenerationMetric({
-      userId: opts.userId,
-      feature: "flashcards",
-      promptSlug: "flashcards",
+    return {
+      cards,
+      via,
       promptVersion: resolved.version,
-      ok: false,
-      latencyMs: Date.now() - t0,
-      sourceChars: chunk.text.length,
-      errorMessage: err instanceof Error ? err.message : String(err),
-    });
+      fallbackReason: meta.fallbackReason,
+      attempts: meta.attempts,
+    };
+  } catch (err) {
+    if (!(err instanceof AiPipelineError)) {
+      await safeRecordMetric({
+        userId: opts.userId,
+        feature: "flashcards",
+        promptSlug: "flashcards",
+        promptVersion: resolved.version,
+        ok: false,
+        latencyMs: Date.now() - t0,
+        sourceChars: chunk.text.length,
+        errorMessage: redact(err instanceof Error ? err.message : String(err)),
+      });
+    }
     throw err;
   }
 }
@@ -521,9 +758,14 @@ export async function genExam(
   chunk: ChunkInput,
   count: number,
   opts: { userId?: string; courseTitle?: string } = {},
-): Promise<{ questions: RawQuestion[]; via: string; promptVersion: number }> {
-  const { resolveActivePrompt, resolveFeatureConfigs, recordGenerationMetric } =
-    await promptSvc();
+): Promise<{
+  questions: RawQuestion[];
+  via: string;
+  promptVersion: number;
+  fallbackReason?: string;
+  attempts?: AttemptLog[];
+}> {
+  const { resolveActivePrompt, resolveFeatureConfigs } = await promptSvc();
   const cfgs = await resolveFeatureConfigs();
   const resolved = await resolveActivePrompt("exam_mcq", {
     document_title: opts.courseTitle ?? chunk.chapterTitle,
@@ -548,11 +790,15 @@ export async function genExam(
       {
         temperature: resolved.temperature,
         maxTokens: resolved.maxOutputTokens,
-        timeoutMs: cfgs.shared.requestTimeoutMs,
+        timeoutMs: Math.min(cfgs.shared.requestTimeoutMs, PER_MODEL_TIMEOUT_MS),
+        userId: opts.userId,
+        promptSlug: "exam_mcq",
+        promptVersion: resolved.version,
+        sourceChars: chunk.text.length,
       },
     );
     const questions = pickArray<RawQuestion>(data, ["questions", "exam", "items"]);
-    void recordGenerationMetric({
+    await safeRecordMetric({
       userId: opts.userId,
       feature: "exam",
       promptSlug: "exam_mcq",
@@ -566,18 +812,26 @@ export async function genExam(
       itemsGenerated: questions.length,
       sourceChars: chunk.text.length,
     });
-    return { questions, via, promptVersion: resolved.version };
-  } catch (err) {
-    void recordGenerationMetric({
-      userId: opts.userId,
-      feature: "exam",
-      promptSlug: "exam_mcq",
+    return {
+      questions,
+      via,
       promptVersion: resolved.version,
-      ok: false,
-      latencyMs: Date.now() - t0,
-      sourceChars: chunk.text.length,
-      errorMessage: err instanceof Error ? err.message : String(err),
-    });
+      fallbackReason: meta.fallbackReason,
+      attempts: meta.attempts,
+    };
+  } catch (err) {
+    if (!(err instanceof AiPipelineError)) {
+      await safeRecordMetric({
+        userId: opts.userId,
+        feature: "exam",
+        promptSlug: "exam_mcq",
+        promptVersion: resolved.version,
+        ok: false,
+        latencyMs: Date.now() - t0,
+        sourceChars: chunk.text.length,
+        errorMessage: redact(err instanceof Error ? err.message : String(err)),
+      });
+    }
     throw err;
   }
 }
@@ -591,15 +845,16 @@ export async function genStudyItems(
   chunk: ChunkInput,
   cardCount: number,
   questionCount: number,
-  opts: { userId?: string; courseTitle?: string } = {},
+  opts: { userId?: string; courseTitle?: string; deadlineAt?: number } = {},
 ): Promise<{
   cards: RawCard[];
   questions: RawQuestion[];
   via: string;
   promptVersions: { flashcards: number; exam: number };
+  fallbackReason?: string;
+  attempts?: AttemptLog[];
 }> {
-  const { resolveActivePrompt, resolveFeatureConfigs, recordGenerationMetric } =
-    await promptSvc();
+  const { resolveActivePrompt, resolveFeatureConfigs } = await promptSvc();
   const cfgs = await resolveFeatureConfigs();
   const [cardPrompt, examPrompt] = await Promise.all([
     resolveActivePrompt("flashcards", {
@@ -639,7 +894,10 @@ ${formatExamDirectives(cfgs.exam, questionCount)}
 Respond with ONLY JSON: {${CARD_JSON},${QUESTION_JSON}}`;
   const t0 = Date.now();
   try {
-    const { data, via, meta } = await completeJson<{ cards?: RawCard[]; questions?: RawQuestion[] }>(
+    const { data, via, meta } = await completeJson<{
+      cards?: RawCard[];
+      questions?: RawQuestion[];
+    }>(
       orderRoutesForPrompt(c, examPrompt.provider ?? cardPrompt.provider),
       "cards+exam",
       prompt,
@@ -647,58 +905,139 @@ Respond with ONLY JSON: {${CARD_JSON},${QUESTION_JSON}}`;
       {
         temperature: Math.min(cardPrompt.temperature, examPrompt.temperature),
         maxTokens: Math.max(cardPrompt.maxOutputTokens, examPrompt.maxOutputTokens),
-        timeoutMs: cfgs.shared.requestTimeoutMs,
+        timeoutMs: Math.min(cfgs.shared.requestTimeoutMs, PER_MODEL_TIMEOUT_MS),
+        userId: opts.userId,
+        promptSlug: "exam_mcq",
+        promptVersion: examPrompt.version,
+        sourceChars: chunk.text.length,
+        deadlineAt: opts.deadlineAt,
       },
     );
     const cards = Array.isArray(data.cards) ? validCards(data.cards) : [];
     const questions = Array.isArray(data.questions) ? data.questions : [];
-    void recordGenerationMetric({
-      userId: opts.userId,
-      feature: "flashcards",
-      promptSlug: "flashcards",
-      promptVersion: cardPrompt.version,
-      provider: meta.provider,
-      model: meta.model,
-      ok: true,
-      latencyMs: meta.latencyMs,
-      tokensIn: Math.round(meta.inTokens / 2),
-      tokensOut: Math.round(meta.outTokens / 2),
-      itemsGenerated: cards.length,
-      sourceChars: chunk.text.length,
-    });
-    void recordGenerationMetric({
-      userId: opts.userId,
-      feature: "exam",
-      promptSlug: "exam_mcq",
-      promptVersion: examPrompt.version,
-      provider: meta.provider,
-      model: meta.model,
-      ok: true,
-      latencyMs: meta.latencyMs,
-      tokensIn: Math.round(meta.inTokens / 2),
-      tokensOut: Math.round(meta.outTokens / 2),
-      itemsGenerated: questions.length,
-      sourceChars: chunk.text.length,
-    });
+    await Promise.all([
+      safeRecordMetric({
+        userId: opts.userId,
+        feature: "flashcards",
+        promptSlug: "flashcards",
+        promptVersion: cardPrompt.version,
+        provider: meta.provider,
+        model: meta.model,
+        ok: true,
+        latencyMs: meta.latencyMs,
+        tokensIn: Math.round(meta.inTokens / 2),
+        tokensOut: Math.round(meta.outTokens / 2),
+        itemsGenerated: cards.length,
+        sourceChars: chunk.text.length,
+      }),
+      safeRecordMetric({
+        userId: opts.userId,
+        feature: "exam",
+        promptSlug: "exam_mcq",
+        promptVersion: examPrompt.version,
+        provider: meta.provider,
+        model: meta.model,
+        ok: true,
+        latencyMs: meta.latencyMs,
+        tokensIn: Math.round(meta.inTokens / 2),
+        tokensOut: Math.round(meta.outTokens / 2),
+        itemsGenerated: questions.length,
+        sourceChars: chunk.text.length,
+      }),
+    ]);
     return {
       cards,
       questions,
       via,
       promptVersions: { flashcards: cardPrompt.version, exam: examPrompt.version },
+      fallbackReason: meta.fallbackReason,
+      attempts: meta.attempts,
     };
   } catch (err) {
-    void recordGenerationMetric({
-      userId: opts.userId,
-      feature: "flashcards+exam",
-      promptSlug: "exam_mcq",
-      promptVersion: examPrompt.version,
-      ok: false,
-      latencyMs: Date.now() - t0,
-      sourceChars: chunk.text.length,
-      errorMessage: err instanceof Error ? err.message : String(err),
-    });
+    if (!(err instanceof AiPipelineError)) {
+      await safeRecordMetric({
+        userId: opts.userId,
+        feature: "flashcards+exam",
+        promptSlug: "exam_mcq",
+        promptVersion: examPrompt.version,
+        ok: false,
+        latencyMs: Date.now() - t0,
+        sourceChars: chunk.text.length,
+        errorMessage: redact(err instanceof Error ? err.message : String(err)),
+      });
+    }
     throw err;
   }
+}
+
+/**
+ * Regenerate ONLY the rejected cards or questions, passing back the exact validation failures.
+ * Never touches already-valid items.
+ */
+export async function regenerateRejectedItems(
+  c: AiTarget,
+  chunk: ChunkInput,
+  kind: "cards" | "questions",
+  rejected: Array<{ item: unknown; reasons: string[] }>,
+  opts: { userId?: string; retryNumber?: number; deadlineAt?: number } = {},
+): Promise<{
+  cards: RawCard[];
+  questions: RawQuestion[];
+  via: string;
+  fallbackReason?: string;
+}> {
+  if (!rejected.length) return { cards: [], questions: [], via: "none" };
+  const slug = kind === "cards" ? "flashcards" : "exam_mcq";
+  const schema = kind === "cards" ? `{${CARD_JSON}}` : `{${QUESTION_JSON}}`;
+  const prompt = `Fix ONLY the ${rejected.length} rejected ${kind} below using ONLY the provided SOURCE.
+Do NOT invent facts. Follow every requirement:
+- Every term must be a real concept/noun phrase (never pronouns like "They"/"It" or generic bare words like "Tables").
+- Every definition/answer must be a complete, grammatical sentence (no cut-off phrases, no broken verbs like "is represents", no circular definitions).
+- Every item must cite a real sourceRef from the SOURCE (${chunk.range}).
+- For MCQ: exactly 4 distinct options, exactly 1 correctIndex (0-3), never reveal the answer in the question stem, never use "all/none of the above".
+- For fill-blank: put "____" where the answer goes, make sure the grammar reads smoothly around the blank, and do not reveal the answer in the stem or hint.
+- For short-answer/written: give a thorough multi-sentence model answer (at least 25 words covering definition, mechanism, and example from the source).
+
+SOURCE (${chunk.chapterTitle}, ${chunk.range}):
+${chunk.text}
+
+REJECTED ${kind.toUpperCase()} AND REASONS:
+${JSON.stringify(rejected.slice(0, 12), null, 2)}
+
+Respond with ONLY JSON containing the replacement ${rejected.length} item(s): ${schema}`;
+  const { data, via, meta } = await completeJson<{ cards?: RawCard[]; questions?: RawQuestion[] }>(
+    c,
+    `regen_${kind}`,
+    prompt,
+    { arrayKey: kind },
+    {
+      temperature: 0.25,
+      timeoutMs: PER_MODEL_TIMEOUT_MS,
+      userId: opts.userId,
+      promptSlug: slug,
+      sourceChars: chunk.text.length,
+      deadlineAt: opts.deadlineAt,
+    },
+  );
+  const cards =
+    kind === "cards" ? validCards(pickArray<RawCard>(data, ["cards", "flashcards"])) : [];
+  const questions =
+    kind === "questions" ? pickArray<RawQuestion>(data, ["questions", "exam", "items"]) : [];
+  await safeRecordMetric({
+    userId: opts.userId,
+    feature: `regen_${kind}`,
+    promptSlug: slug,
+    provider: meta.provider,
+    model: meta.model,
+    ok: true,
+    latencyMs: meta.latencyMs,
+    tokensIn: meta.inTokens,
+    tokensOut: meta.outTokens,
+    itemsGenerated: kind === "cards" ? cards.length : questions.length,
+    regeneratedCount: rejected.length,
+    sourceChars: chunk.text.length,
+  });
+  return { cards, questions, via, fallbackReason: meta.fallbackReason };
 }
 
 /** Independent answer-key check: the model answers each question from the source alone. */
@@ -711,9 +1050,9 @@ export async function verifyExam(
   results: Array<{ id: string; answerIndex: number; supported: boolean; ambiguous: boolean }>;
   via: string;
   promptVersion: number;
+  fallbackReason?: string;
 }> {
-  const { resolveActivePrompt, resolveFeatureConfigs, recordGenerationMetric } =
-    await promptSvc();
+  const { resolveActivePrompt, resolveFeatureConfigs } = await promptSvc();
   const cfgs = await resolveFeatureConfigs();
   const resolved = await resolveActivePrompt("answer_verification", {
     chapter_content: sourceText,
@@ -730,7 +1069,11 @@ export async function verifyExam(
       {
         temperature: resolved.temperature,
         maxTokens: resolved.maxOutputTokens,
-        timeoutMs: cfgs.shared.requestTimeoutMs,
+        timeoutMs: Math.min(cfgs.shared.requestTimeoutMs, PER_MODEL_TIMEOUT_MS),
+        userId: opts.userId,
+        promptSlug: "answer_verification",
+        promptVersion: resolved.version,
+        sourceChars: sourceText.length,
       },
     );
     const results = pickArray<{
@@ -741,7 +1084,7 @@ export async function verifyExam(
     }>(data, ["results", "answers"]);
     const verified = results.filter((r) => r && r.supported && !r.ambiguous).length;
     const flagged = Math.max(0, results.length - verified);
-    void recordGenerationMetric({
+    await safeRecordMetric({
       userId: opts.userId,
       feature: "verify",
       promptSlug: "answer_verification",
@@ -757,18 +1100,20 @@ export async function verifyExam(
       itemsFlagged: flagged,
       sourceChars: sourceText.length,
     });
-    return { results, via, promptVersion: resolved.version };
+    return { results, via, promptVersion: resolved.version, fallbackReason: meta.fallbackReason };
   } catch (err) {
-    void recordGenerationMetric({
-      userId: opts.userId,
-      feature: "verify",
-      promptSlug: "answer_verification",
-      promptVersion: resolved.version,
-      ok: false,
-      latencyMs: Date.now() - t0,
-      sourceChars: sourceText.length,
-      errorMessage: err instanceof Error ? err.message : String(err),
-    });
+    if (!(err instanceof AiPipelineError)) {
+      await safeRecordMetric({
+        userId: opts.userId,
+        feature: "verify",
+        promptSlug: "answer_verification",
+        promptVersion: resolved.version,
+        ok: false,
+        latencyMs: Date.now() - t0,
+        sourceChars: sourceText.length,
+        errorMessage: redact(err instanceof Error ? err.message : String(err)),
+      });
+    }
     throw err;
   }
 }

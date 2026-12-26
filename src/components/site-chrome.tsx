@@ -21,6 +21,7 @@ import {
   Megaphone,
   Menu,
   Moon,
+  Palette,
   Send,
   Shield,
   ShieldCheck,
@@ -41,6 +42,8 @@ import {
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { AppearancePreference } from "@/components/theme/AppearancePreference";
 import {
   Sheet,
   SheetContent,
@@ -501,6 +504,37 @@ export function SiteHeader() {
                 />
               </span>
             </button>
+
+            {/* Appearance & Theme Management picker */}
+            <Popover>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  aria-label="Appearance & themes"
+                  title="Appearance & themes"
+                  className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 transition-all duration-200 hover:bg-sky-500/15 hover:text-sky-600 dark:hover:bg-sky-400/20 dark:hover:text-sky-300 hover:ring-1 hover:ring-sky-400/45 hover:scale-105 active:scale-95 cursor-pointer"
+                >
+                  <Palette className="size-4" />
+                </button>
+              </PopoverTrigger>
+              <PopoverContent
+                align="end"
+                className="w-80 max-h-[75vh] overflow-y-auto rounded-2xl border-border bg-popover p-4 shadow-xl"
+              >
+                <div className="mb-3 flex items-center justify-between gap-2 border-b border-border/70 pb-2.5">
+                  <span className="text-sm font-bold text-foreground">Appearance</span>
+                  {showLoggedIn && (
+                    <Link
+                      to="/profile"
+                      className="text-xs font-semibold text-primary hover:underline"
+                    >
+                      Profile settings →
+                    </Link>
+                  )}
+                </div>
+                <AppearancePreference compact />
+              </PopoverContent>
+            </Popover>
 
             {/* Right: wallet / auth */}
             {!mounted ? (

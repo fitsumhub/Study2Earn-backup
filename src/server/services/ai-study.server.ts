@@ -7,6 +7,7 @@ import { createHash, randomUUID } from "node:crypto";
 import process from "node:process";
 
 import { RECOMMENDED_TUTOR_PROMPT } from "../../lib/ai-prompt-templates";
+import { redactStudentAplusExam, redactStudentStudySetData } from "../../lib/aplus/validate";
 import {
   sourceOfResults,
   sourceOfSet,
@@ -462,7 +463,7 @@ export async function listStudySets(user: SessionUser) {
       description: r.description,
       isFavorite: r.is_favorite,
       isArchived: r.is_archived,
-      data: asJson<JsonObj>(r.data_json, {}),
+      data: redactStudentStudySetData(asJson<JsonObj>(r.data_json, {})),
       createdAt: iso(r.created_at),
       updatedAt: iso(r.updated_at),
       lastStudiedAt: iso(r.last_studied_at),
@@ -584,9 +585,11 @@ export async function getStudySetDetail(user: SessionUser, setId: string) {
     description: row.description,
     isFavorite: row.is_favorite,
     isArchived: row.is_archived,
-    data: asJson<JsonObj>(row.data_json, {}),
+    data: redactStudentStudySetData(asJson<JsonObj>(row.data_json, {})),
     aplusNotes: asJson<{ chapters: JsonObj[] } | null>(row.aplus_notes_json, null),
-    aplusExam: asJson<{ questions: JsonObj[] } | null>(row.aplus_exam_json, null),
+    aplusExam: redactStudentAplusExam(
+      asJson<{ questions: JsonObj[] } | null>(row.aplus_exam_json, null),
+    ),
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at),
     lastStudiedAt: iso(row.last_studied_at),
@@ -909,6 +912,9 @@ export async function upsertJob(
     generation?: JobSource;
     logs?: unknown[];
     error?: string | null;
+    fallbackReason?: string | null;
+    retryCount?: number;
+    nextRetryAt?: string | null;
   },
 ) {
   const existingOwner = await q1<{ user_id: string }>(
@@ -941,53 +947,99 @@ export async function upsertJob(
     input.generation ??
     (input.results ? sourceOfResults(input.results as Record<string, ChunkResult>) : null);
 
-  await run(
-    `insert into ai_study_jobs (
-       id, user_id, study_set_id, document_id, fingerprint, file_name, file_size,
-       status, stage, percent, message, folder_id, tasks_json, stages_json,
-       info_json, results_json, logs_json, error, generation_json, created_at, updated_at
-     ) values (
-       $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14::jsonb,
-       $15::jsonb, $16::jsonb, $17::jsonb, $18, $19::jsonb, now(), now()
-     )
-     on conflict (id) do update set
-       study_set_id = coalesce(excluded.study_set_id, ai_study_jobs.study_set_id),
-       document_id = coalesce(excluded.document_id, ai_study_jobs.document_id),
-       status = excluded.status,
-       stage = excluded.stage,
-       percent = excluded.percent,
-       message = excluded.message,
-       tasks_json = excluded.tasks_json,
-       stages_json = excluded.stages_json,
-       info_json = coalesce(excluded.info_json, ai_study_jobs.info_json),
-       results_json = coalesce(excluded.results_json, ai_study_jobs.results_json),
-       logs_json = excluded.logs_json,
-       error = excluded.error,
-       generation_json = coalesce(excluded.generation_json, ai_study_jobs.generation_json),
-       updated_at = now()
-     where ai_study_jobs.user_id = $2`,
-    [
-      input.id,
-      user.id,
-      studySetId,
-      docId,
-      input.fingerprint.slice(0, 128),
-      input.fileName.slice(0, 240),
-      Math.max(0, Math.round(input.fileSize)),
-      input.status,
-      input.stage,
-      Math.max(0, Math.min(100, Math.round(input.percent))),
-      (input.message ?? "").slice(0, 400),
-      input.folderId ?? null,
-      JSON.stringify(input.tasks ?? {}),
-      JSON.stringify(input.stages ?? {}),
-      input.info !== undefined ? JSON.stringify(input.info) : null,
-      input.results !== undefined ? JSON.stringify(input.results) : null,
-      JSON.stringify(input.logs ?? []),
-      input.error ? input.error.slice(0, 1000) : null,
-      generation ? JSON.stringify(generation) : null,
-    ],
-  );
+  const params = [
+    input.id,
+    user.id,
+    studySetId,
+    docId,
+    input.fingerprint.slice(0, 128),
+    input.fileName.slice(0, 240),
+    Math.max(0, Math.round(input.fileSize)),
+    input.status,
+    input.stage,
+    Math.max(0, Math.min(100, Math.round(input.percent))),
+    (input.message ?? "").slice(0, 400),
+    input.folderId ?? null,
+    JSON.stringify(input.tasks ?? {}),
+    JSON.stringify(input.stages ?? {}),
+    input.info !== undefined ? JSON.stringify(input.info) : null,
+    input.results !== undefined ? JSON.stringify(input.results) : null,
+    JSON.stringify(input.logs ?? []),
+    input.error ? input.error.slice(0, 1000) : null,
+    generation ? JSON.stringify(generation) : null,
+  ];
+
+  try {
+    await run(
+      `insert into ai_study_jobs (
+         id, user_id, study_set_id, document_id, fingerprint, file_name, file_size,
+         status, stage, percent, message, folder_id, tasks_json, stages_json,
+         info_json, results_json, logs_json, error, generation_json,
+         fallback_reason, retry_count, next_retry_at, created_at, updated_at
+       ) values (
+         $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14::jsonb,
+         $15::jsonb, $16::jsonb, $17::jsonb, $18, $19::jsonb,
+         $20, $21, $22::timestamptz, now(), now()
+       )
+       on conflict (id) do update set
+         study_set_id = coalesce(excluded.study_set_id, ai_study_jobs.study_set_id),
+         document_id = coalesce(excluded.document_id, ai_study_jobs.document_id),
+         status = excluded.status,
+         stage = excluded.stage,
+         percent = excluded.percent,
+         message = excluded.message,
+         tasks_json = excluded.tasks_json,
+         stages_json = excluded.stages_json,
+         info_json = coalesce(excluded.info_json, ai_study_jobs.info_json),
+         results_json = coalesce(excluded.results_json, ai_study_jobs.results_json),
+         logs_json = excluded.logs_json,
+         error = excluded.error,
+         generation_json = coalesce(excluded.generation_json, ai_study_jobs.generation_json),
+         fallback_reason = coalesce(excluded.fallback_reason, ai_study_jobs.fallback_reason),
+         retry_count = excluded.retry_count,
+         next_retry_at = excluded.next_retry_at,
+         updated_at = now()
+       where ai_study_jobs.user_id = $2`,
+      [
+        ...params,
+        input.fallbackReason ? input.fallbackReason.slice(0, 800) : null,
+        Math.max(0, Math.round(input.retryCount ?? 0)),
+        input.nextRetryAt ?? null,
+      ],
+    );
+  } catch (err) {
+    // Safe fallback if migration 028 has not yet been applied in this environment.
+    if (!/column "(fallback_reason|retry_count|next_retry_at)" does not exist/i.test(String(err))) {
+      throw err;
+    }
+    await run(
+      `insert into ai_study_jobs (
+         id, user_id, study_set_id, document_id, fingerprint, file_name, file_size,
+         status, stage, percent, message, folder_id, tasks_json, stages_json,
+         info_json, results_json, logs_json, error, generation_json, created_at, updated_at
+       ) values (
+         $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14::jsonb,
+         $15::jsonb, $16::jsonb, $17::jsonb, $18, $19::jsonb, now(), now()
+       )
+       on conflict (id) do update set
+         study_set_id = coalesce(excluded.study_set_id, ai_study_jobs.study_set_id),
+         document_id = coalesce(excluded.document_id, ai_study_jobs.document_id),
+         status = excluded.status,
+         stage = excluded.stage,
+         percent = excluded.percent,
+         message = excluded.message,
+         tasks_json = excluded.tasks_json,
+         stages_json = excluded.stages_json,
+         info_json = coalesce(excluded.info_json, ai_study_jobs.info_json),
+         results_json = coalesce(excluded.results_json, ai_study_jobs.results_json),
+         logs_json = excluded.logs_json,
+         error = excluded.error,
+         generation_json = coalesce(excluded.generation_json, ai_study_jobs.generation_json),
+         updated_at = now()
+       where ai_study_jobs.user_id = $2`,
+      params,
+    );
+  }
   if (studySetId && docId) {
     await run(
       `update ai_study_documents set study_set_id = $1 where id = $2 and user_id = $3 and study_set_id is null`,
@@ -1250,7 +1302,91 @@ export async function recordQuizAttempt(
     );
   });
 
-  return { id: attemptId, ok: true };
+  // AI Study practice quizzes never award redeemable XP (especially offline-built sets marked "Needs review").
+  return { id: attemptId, ok: true, xpAwarded: 0 };
+}
+
+/**
+ * Server-side cloze grading: reads the authoritative answer from Postgres (never sent to the
+ * browser before submission), grades normalized input, persists attempt state, and returns the
+ * answer + explanation only after submission.
+ */
+export async function gradeFillBlank(
+  user: SessionUser,
+  input: { studySetId: string; blankId: string; answer: string },
+) {
+  const row = await q1<{ data_json: unknown; aplus_exam_json: unknown }>(
+    `select data_json, aplus_exam_json from ai_study_sets where id = $1 and user_id = $2`,
+    [input.studySetId, user.id],
+  );
+  if (!row) throw new ApiError(404, "not_found", "Study set not found.");
+
+  const data = asJson<Record<string, unknown>>(row.data_json, {});
+  const blanks = Array.isArray(data.fillBlanks)
+    ? (data.fillBlanks as Array<Record<string, unknown>>)
+    : [];
+  const idx = blanks.findIndex((b) => String(b?.id ?? "") === input.blankId);
+
+  let targetAnswer = "";
+  let acceptedAlternatives: string[] = [];
+  let explanation = "";
+
+  if (idx >= 0) {
+    const b = blanks[idx];
+    targetAnswer = String(b.blankAnswer ?? "");
+    acceptedAlternatives = Array.isArray(b.acceptedAlternatives)
+      ? b.acceptedAlternatives.map(String)
+      : [];
+    explanation = String(b.explanation ?? "");
+  } else {
+    const exam = asJson<{ questions?: Array<Record<string, unknown>> } | null>(
+      row.aplus_exam_json,
+      null,
+    );
+    const eq = (exam?.questions ?? []).find(
+      (qItem) => qItem.type === "fill-blank" && String(qItem.id ?? "") === input.blankId,
+    );
+    if (!eq) throw new ApiError(404, "not_found", "Fill-in-the-blank item not found.");
+    targetAnswer = String(eq.answer ?? "");
+    acceptedAlternatives = Array.isArray(eq.acceptable) ? eq.acceptable.map(String) : [];
+    explanation = String(eq.explanation ?? "");
+  }
+
+  const norm = (s: string) =>
+    s
+      .trim()
+      .toLowerCase()
+      .replace(/^[.,;:!?"'`]+|[.,;:!?"'`]+$/g, "")
+      .replace(/\s+/g, " ");
+  const submitted = norm(input.answer);
+  const isCorrect =
+    Boolean(submitted) &&
+    (submitted === norm(targetAnswer) ||
+      acceptedAlternatives.some((alt) => norm(alt) === submitted));
+
+  if (idx >= 0) {
+    const nextBlanks = [...blanks];
+    nextBlanks[idx] = {
+      ...nextBlanks[idx],
+      userAnswer: input.answer.trim(),
+      isCorrect,
+    };
+    const nextData = { ...data, fillBlanks: nextBlanks };
+    await run(
+      `update ai_study_sets set data_json = $3::jsonb, last_studied_at = now(), updated_at = now()
+        where id = $1 and user_id = $2`,
+      [input.studySetId, user.id, JSON.stringify(nextData)],
+    );
+  }
+
+  return {
+    ok: true,
+    isCorrect,
+    blankAnswer: targetAnswer,
+    acceptedAlternatives,
+    explanation,
+    xpAwarded: 0,
+  };
 }
 
 export async function listMistakes(user: SessionUser, studySetId?: string) {
@@ -1504,7 +1640,7 @@ type NoteChapters = Array<{ title: string; engine?: string }>;
 
 /** Saved study sets the offline engine wrote, wholly or partly, newest first. */
 export async function listOfflineBuiltSets(limit = 100) {
-  const rows = await q<{
+  let rows: Array<{
     id: string;
     title: string;
     description: string;
@@ -1514,20 +1650,41 @@ export async function listOfflineBuiltSets(limit = 100) {
     report_engine: string | null;
     chapter_sources: unknown;
     note_chapters: unknown;
-  }>(
-    `select s.id, s.title, s.description, u.name as owner_name, u.email as owner_email,
-            s.updated_at, s.data_json->'aplus'->'report'->>'engine' as report_engine,
-            s.data_json->'aplus'->'chapterSources' as chapter_sources,
-            ${NOTE_CHAPTERS_SQL} as note_chapters
-       from ai_study_sets s
-       join users u on u.id = s.user_id
-      where s.data_json->'aplus'->'report'->>'engine' in ('offline', 'mixed')
-         or s.description like 'AI-synthesized comprehensive study set covering %'
-         or s.aplus_notes_json @> '{"chapters": [{"engine": "offline"}]}'::jsonb
-      order by s.updated_at desc
-      limit $1`,
-    [limit],
-  );
+    has_snapshot?: boolean;
+  }>;
+  try {
+    rows = await q(
+      `select s.id, s.title, s.description, u.name as owner_name, u.email as owner_email,
+              s.updated_at, s.data_json->'aplus'->'report'->>'engine' as report_engine,
+              s.data_json->'aplus'->'chapterSources' as chapter_sources,
+              ${NOTE_CHAPTERS_SQL} as note_chapters,
+              (s.previous_snapshot_json is not null) as has_snapshot
+         from ai_study_sets s
+         join users u on u.id = s.user_id
+        where s.data_json->'aplus'->'report'->>'engine' in ('offline', 'mixed')
+           or s.description like 'AI-synthesized comprehensive study set covering %'
+           or s.aplus_notes_json @> '{"chapters": [{"engine": "offline"}]}'::jsonb
+           or s.previous_snapshot_json is not null
+        order by s.updated_at desc
+        limit $1`,
+      [limit],
+    );
+  } catch {
+    rows = await q(
+      `select s.id, s.title, s.description, u.name as owner_name, u.email as owner_email,
+              s.updated_at, s.data_json->'aplus'->'report'->>'engine' as report_engine,
+              s.data_json->'aplus'->'chapterSources' as chapter_sources,
+              ${NOTE_CHAPTERS_SQL} as note_chapters
+         from ai_study_sets s
+         join users u on u.id = s.user_id
+        where s.data_json->'aplus'->'report'->>'engine' in ('offline', 'mixed')
+           or s.description like 'AI-synthesized comprehensive study set covering %'
+           or s.aplus_notes_json @> '{"chapters": [{"engine": "offline"}]}'::jsonb
+        order by s.updated_at desc
+        limit $1`,
+      [limit],
+    );
+  }
   return rows.flatMap((r) => {
     const stored: StoredSet = {
       description: r.description,
@@ -1537,7 +1694,8 @@ export async function listOfflineBuiltSets(limit = 100) {
       },
     };
     const generation = sourceOfSet(stored, asJson<NoteChapters>(r.note_chapters, []));
-    if (!generation || generation.source === "ai") return [];
+    const hasPreviousSnapshot = Boolean(r.has_snapshot);
+    if ((!generation || generation.source === "ai") && !hasPreviousSnapshot) return [];
     return [
       {
         id: r.id,
@@ -1545,7 +1703,8 @@ export async function listOfflineBuiltSets(limit = 100) {
         ownerName: r.owner_name,
         ownerEmail: r.owner_email,
         updatedAt: iso(r.updated_at),
-        generation,
+        generation: generation ?? { source: "ai" as const, chapters: [] },
+        hasPreviousSnapshot,
       },
     ];
   });
@@ -1622,6 +1781,9 @@ export async function adminGetOverview() {
         stages_json: unknown;
         logs_json: unknown;
         error: string | null;
+        fallback_reason?: string | null;
+        retry_count?: number;
+        next_retry_at?: string | null;
         created_at: string;
         updated_at: string;
         generation_json: unknown;
@@ -1629,13 +1791,47 @@ export async function adminGetOverview() {
       }>(
         `select j.id, j.user_id, j.study_set_id, u.name as owner_name, u.email as owner_email,
                 j.file_name, j.file_size, j.status, j.stage, j.percent, j.message,
-                j.tasks_json, j.stages_json, j.logs_json, j.error, j.created_at, j.updated_at,
+                j.tasks_json, j.stages_json, j.logs_json, j.error,
+                j.fallback_reason, j.retry_count, j.next_retry_at,
+                j.created_at, j.updated_at,
                 j.generation_json,
                 case when j.generation_json is null then j.results_json end as results_json
          from ai_study_jobs j
          join users u on u.id = j.user_id
          order by j.updated_at desc
          limit 80`,
+      ).catch(() =>
+        q<{
+          id: string;
+          user_id: string;
+          study_set_id: string | null;
+          owner_name: string;
+          owner_email: string;
+          file_name: string;
+          file_size: number;
+          status: string;
+          stage: string;
+          percent: number;
+          message: string;
+          tasks_json: unknown;
+          stages_json: unknown;
+          logs_json: unknown;
+          error: string | null;
+          created_at: string;
+          updated_at: string;
+          generation_json: unknown;
+          results_json: unknown;
+        }>(
+          `select j.id, j.user_id, j.study_set_id, u.name as owner_name, u.email as owner_email,
+                  j.file_name, j.file_size, j.status, j.stage, j.percent, j.message,
+                  j.tasks_json, j.stages_json, j.logs_json, j.error, j.created_at, j.updated_at,
+                  j.generation_json,
+                  case when j.generation_json is null then j.results_json end as results_json
+           from ai_study_jobs j
+           join users u on u.id = j.user_id
+           order by j.updated_at desc
+           limit 80`,
+        ),
       ),
       q1<{
         mastered: number;
@@ -1856,6 +2052,9 @@ export async function adminGetOverview() {
       stages: asJson<Record<string, string>>(j.stages_json, {}),
       logs: asJson<Array<{ t?: number; msg?: string }>>(j.logs_json, []),
       error: j.error ?? undefined,
+      fallbackReason: ("fallback_reason" in j ? j.fallback_reason : null) ?? undefined,
+      retryCount: "retry_count" in j ? Number(j.retry_count ?? 0) : 0,
+      nextRetryAt: "next_retry_at" in j && j.next_retry_at ? iso(j.next_retry_at) : undefined,
       // Saved on newer jobs; older ones are read from what they stored.
       generation:
         asJson<JobSource | null>(j.generation_json, null) ??
@@ -2058,4 +2257,291 @@ export async function adminDeleteJob(ctx: Ctx, _actor: SessionUser, jobId: strin
     "Dismissed AI study job",
   );
   return { ok: true };
+}
+
+/** Generate a side-by-side Rebuild with AI preview without modifying the database. */
+export async function adminPreviewRebuildStudySet(setId: string) {
+  const row = await q1<{
+    id: string;
+    user_id: string;
+    title: string;
+    description: string;
+    data_json: unknown;
+    aplus_notes_json: unknown;
+    aplus_exam_json: unknown;
+  }>(
+    `select id, user_id, title, description, data_json, aplus_notes_json, aplus_exam_json
+       from ai_study_sets where id = $1`,
+    [setId],
+  );
+  if (!row) throw new ApiError(404, "not_found", "Study set not found.");
+  const docs = await q<{ extracted_text: string; file_name: string }>(
+    `select extracted_text, file_name from ai_study_documents where study_set_id = $1 order by created_at asc`,
+    [setId],
+  );
+  const extractedText = docs
+    .map((d) => d.extracted_text)
+    .filter(Boolean)
+    .join("\n\n");
+  if (!extractedText.trim()) {
+    throw new ApiError(
+      400,
+      "missing_source",
+      "No extracted source document text is stored for this study set. Re-upload the file to rebuild.",
+    );
+  }
+  const existingData = asJson<Record<string, unknown>>(row.data_json, {});
+  const oldNotes = asJson<{ chapters?: Array<{ title?: string }> }>(row.aplus_notes_json, {});
+  const oldChapters = (oldNotes.chapters ?? [])
+    .map((c) => String(c.title ?? "").trim())
+    .filter(Boolean);
+  const { buildVerifiedStudyMaterials } = await import("./ai-study-queue.server");
+  const built = await buildVerifiedStudyMaterials({
+    extractedText,
+    courseTitle: row.title,
+    userId: row.user_id,
+    existing: {
+      flashcards: Array.isArray(existingData.flashcards)
+        ? (existingData.flashcards as Array<{ id: string; front: string; back: string }>)
+        : [],
+      quizzes: Array.isArray(existingData.quizzes)
+        ? (existingData.quizzes as Array<{ id: string; question: string; options?: string[] }>)
+        : [],
+      writtenTests: Array.isArray(existingData.writtenTests)
+        ? (existingData.writtenTests as Array<{ id: string; prompt: string; modelAnswer: string }>)
+        : [],
+      fillBlanks: Array.isArray(existingData.fillBlanks)
+        ? (existingData.fillBlanks as Array<{
+            id: string;
+            sentenceWithBlank: string;
+            blankAnswer: string;
+          }>)
+        : [],
+    },
+  });
+  if (!built.ok) {
+    throw new ApiError(503, "ai_unavailable", built.error);
+  }
+  const oldFlashcardIds = new Set(
+    (Array.isArray(existingData.flashcards) ? existingData.flashcards : []).map(
+      (f: { id?: string }) => String(f?.id ?? ""),
+    ),
+  );
+  const preservedCardIds = built.flashcards.filter((f) => oldFlashcardIds.has(String(f.id))).length;
+  return {
+    setId: row.id,
+    title: row.title,
+    oldSummary: {
+      chapters: oldChapters,
+      flashcards: Array.isArray(existingData.flashcards) ? existingData.flashcards.length : 0,
+      quizzes: Array.isArray(existingData.quizzes) ? existingData.quizzes.length : 0,
+      writtenTests: Array.isArray(existingData.writtenTests) ? existingData.writtenTests.length : 0,
+      fillBlanks: Array.isArray(existingData.fillBlanks) ? existingData.fillBlanks.length : 0,
+    },
+    newSummary: {
+      chapters: built.chapters.map((c) => c.title),
+      flashcards: built.flashcards.length,
+      quizzes: built.quizzes.length,
+      writtenTests: built.writtenTests.length,
+      fillBlanks: built.fillBlanks.length,
+      preservedCardIds,
+      rejectedCount: built.rejectedCount,
+      rejectedReasons: built.rejectedReasons,
+      regeneratedCount: built.regeneratedCount,
+      duplicatesRemoved: built.duplicatesRemoved,
+      providersUsed: built.providersUsed,
+      fallbackReason: built.fallbackReason ?? null,
+    },
+    preview: built,
+  };
+}
+
+/**
+ * Atomically saves the previous study set into `previous_snapshot_json` and applies the verified
+ * rebuilt payload without deleting student progress tables.
+ */
+export async function adminApplyRebuildStudySet(
+  ctx: Ctx,
+  _actor: SessionUser,
+  setId: string,
+  preview: Record<string, unknown>,
+) {
+  const row = await q1<{
+    id: string;
+    title: string;
+    description: string;
+    data_json: unknown;
+    aplus_notes_json: unknown;
+    aplus_exam_json: unknown;
+  }>(
+    `select id, title, description, data_json, aplus_notes_json, aplus_exam_json
+       from ai_study_sets where id = $1`,
+    [setId],
+  );
+  if (!row) throw new ApiError(404, "not_found", "Study set not found.");
+  const existingData = asJson<Record<string, unknown>>(row.data_json, {});
+  const chapters = Array.isArray(preview.chapters) ? preview.chapters : [];
+  const notesChapters = Array.isArray(preview.notesChapters) ? preview.notesChapters : [];
+  const flashcards = Array.isArray(preview.flashcards) ? preview.flashcards : [];
+  const quizzes = Array.isArray(preview.quizzes) ? preview.quizzes : [];
+  const writtenTests = Array.isArray(preview.writtenTests) ? preview.writtenTests : [];
+  const fillBlanks = Array.isArray(preview.fillBlanks) ? preview.fillBlanks : [];
+  const examQuestions = Array.isArray(preview.examQuestions) ? preview.examQuestions : [];
+  if (!notesChapters.length && !flashcards.length && !quizzes.length) {
+    throw new ApiError(400, "invalid_preview", "Rebuild preview contains no valid content.");
+  }
+
+  const snapshot = {
+    title: row.title,
+    description: row.description,
+    data: existingData,
+    aplusNotes: asJson(row.aplus_notes_json, null),
+    aplusExam: asJson(row.aplus_exam_json, null),
+    savedAt: new Date().toISOString(),
+  };
+
+  const chapterSources = chapters.map((ch: { title?: string }) => ({
+    title: String(ch?.title ?? "Section"),
+    source: "ai" as const,
+    offline: [] as string[],
+  }));
+  const nextData = {
+    ...existingData,
+    flashcards,
+    quizzes,
+    writtenTests,
+    fillBlanks,
+    aplus: {
+      ...((existingData.aplus as Record<string, unknown> | undefined) ?? {}),
+      chapters,
+      chapterSources,
+      generatedAt: new Date().toISOString(),
+      report: {
+        ...(((existingData.aplus as Record<string, unknown> | undefined)?.report as
+          | Record<string, unknown>
+          | undefined) ?? {}),
+        engine: "ai",
+        removed: {
+          cards: Number(preview.rejectedCount ?? 0),
+          questions: Number(preview.duplicatesRemoved ?? 0),
+        },
+      },
+    },
+  };
+  const nextDesc = `AI-rebuilt & validated study set: ${chapters.length} chapter(s), ${flashcards.length} flashcards, ${quizzes.length} MCQs.`;
+
+  await tx(async (db) => {
+    await db.query(
+      `update ai_study_sets
+          set previous_snapshot_json = $2::jsonb,
+              data_json = $3::jsonb,
+              aplus_notes_json = $4::jsonb,
+              aplus_exam_json = $5::jsonb,
+              description = $6,
+              updated_at = now()
+        where id = $1`,
+      [
+        setId,
+        JSON.stringify(snapshot),
+        JSON.stringify(nextData),
+        JSON.stringify({ chapters: notesChapters }),
+        JSON.stringify({ questions: examQuestions }),
+        nextDesc,
+      ],
+    );
+    await db.query(
+      `update ai_study_jobs
+          set status = 'done',
+              stage = 'done',
+              percent = 100,
+              message = 'Rebuilt with AI by admin',
+              generation_json = $2::jsonb,
+              error = null,
+              updated_at = now()
+        where study_set_id = $1`,
+      [
+        setId,
+        JSON.stringify({
+          source: "ai",
+          sections: notesChapters.length,
+          offlineSections: 0,
+          chapters: chapterSources,
+        }),
+      ],
+    );
+  });
+  await audit(
+    ctx,
+    "ai_study.admin_set_rebuilt",
+    { type: "ai_study_set", id: setId },
+    `Rebuilt "${row.title}" with AI (${flashcards.length} cards, ${quizzes.length} MCQs)`,
+  );
+  return { ok: true, setId };
+}
+
+/** Reversibly restore the previous snapshot saved before the last Rebuild with AI. */
+export async function adminRestoreStudySetSnapshot(ctx: Ctx, _actor: SessionUser, setId: string) {
+  const row = await q1<{
+    id: string;
+    title: string;
+    description: string;
+    data_json: unknown;
+    aplus_notes_json: unknown;
+    aplus_exam_json: unknown;
+    previous_snapshot_json: unknown;
+  }>(
+    `select id, title, description, data_json, aplus_notes_json, aplus_exam_json, previous_snapshot_json
+       from ai_study_sets where id = $1`,
+    [setId],
+  );
+  if (!row) throw new ApiError(404, "not_found", "Study set not found.");
+  const snap = asJson<{
+    title?: string;
+    description?: string;
+    data?: Record<string, unknown>;
+    aplusNotes?: unknown;
+    aplusExam?: unknown;
+  } | null>(row.previous_snapshot_json, null);
+  if (!snap?.data) {
+    throw new ApiError(404, "no_snapshot", "No previous snapshot is available to restore.");
+  }
+  const currentAsPrev = {
+    title: row.title,
+    description: row.description,
+    data: asJson(row.data_json, {}),
+    aplusNotes: asJson(row.aplus_notes_json, null),
+    aplusExam: asJson(row.aplus_exam_json, null),
+    savedAt: new Date().toISOString(),
+  };
+  await run(
+    `update ai_study_sets
+        set title = $2,
+            description = $3,
+            data_json = $4::jsonb,
+            aplus_notes_json = $5::jsonb,
+            aplus_exam_json = $6::jsonb,
+            previous_snapshot_json = $7::jsonb,
+            updated_at = now()
+      where id = $1`,
+    [
+      setId,
+      snap.title ?? row.title,
+      snap.description ?? row.description,
+      JSON.stringify(snap.data),
+      snap.aplusNotes !== undefined && snap.aplusNotes !== null
+        ? JSON.stringify(snap.aplusNotes)
+        : null,
+      snap.aplusExam !== undefined && snap.aplusExam !== null
+        ? JSON.stringify(snap.aplusExam)
+        : null,
+      JSON.stringify(currentAsPrev),
+    ],
+  );
+  await audit(
+    ctx,
+    "ai_study.admin_set_restored",
+    { type: "ai_study_set", id: setId },
+    `Restored previous version of "${row.title}"`,
+  );
+  return { ok: true, setId };
 }

@@ -42,6 +42,7 @@ export interface OfflineBuiltSet {
   ownerEmail: string;
   updatedAt: string;
   generation: SetSource;
+  hasPreviousSnapshot?: boolean;
 }
 
 export interface AdminAiStudyOverview {
@@ -108,6 +109,9 @@ export interface AdminAiStudyOverview {
     stages: Record<string, string>;
     logs: Array<{ t?: number; msg?: string }>;
     error?: string;
+    fallbackReason?: string;
+    retryCount?: number;
+    nextRetryAt?: string;
     createdAt: string;
     updatedAt: string;
     generation?: JobSource | null;

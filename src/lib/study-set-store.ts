@@ -178,6 +178,7 @@ export interface StudySetFillBlank {
   offline?: boolean;
   id: string;
   sentenceWithBlank: string;
+  /** Omitted in unsubmitted student payloads returned by the server until submission. */
   blankAnswer: string;
   acceptedAlternatives?: string[];
   hint?: string;
@@ -186,6 +187,8 @@ export interface StudySetFillBlank {
   blankType?: FillBlankType;
   userAnswer?: string;
   isCorrect?: boolean;
+  /** True when the server stripped answer fields until the student submits. */
+  redacted?: boolean;
 }
 
 export interface NoteClassificationTable {

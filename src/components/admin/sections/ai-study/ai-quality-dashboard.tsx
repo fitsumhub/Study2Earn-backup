@@ -6,18 +6,36 @@ import {
   FileText,
   Gauge,
   Loader2,
+  Play,
   RefreshCw,
+  RotateCcw,
   ShieldCheck,
+  Sparkles,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { toast } from "sonner";
 
 import { AdminKpiCard } from "@/components/admin/admin-ui";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import type { OfflineBuiltSet } from "@/lib/admin-ai-study-store";
 import { panelState, requestErrorText } from "@/lib/admin-load-state";
 import { getAiQualityDashboardFn } from "@/lib/api/ai-prompts.functions";
+import {
+  adminApplyRebuildStudySetFn,
+  adminPreviewRebuildStudySetFn,
+  adminProcessQueuedAiJobsFn,
+  adminRestoreStudySetSnapshotFn,
+} from "@/lib/api/ai-study-db.functions";
 import { describeSource, offlineChapterLines } from "@/lib/aplus/source";
 
 type QualityData = {
@@ -82,47 +100,300 @@ type QualityData = {
 const fmtPct = (v: number | null) => (v === null ? "—" : `${v}%`);
 const fmtNum = (v: number | null, suffix = "") =>
   v === null ? "—" : `${v.toLocaleString()}${suffix}`;
+const rateBadgeTone = (v: number | null) =>
+  v === null
+    ? "border-border text-muted-foreground"
+    : v >= 90
+      ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+      : v >= 60
+        ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+        : "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300";
 
-/** Study sets the offline engine wrote: their content has not been through any AI check. */
-function OfflineBuiltSets({ sets }: { sets: OfflineBuiltSet[] }) {
+type RebuildPreview = {
+  setId: string;
+  title: string;
+  oldSummary: {
+    chapters: string[];
+    flashcards: number;
+    quizzes: number;
+    writtenTests: number;
+    fillBlanks: number;
+  };
+  newSummary: {
+    chapters: string[];
+    flashcards: number;
+    quizzes: number;
+    writtenTests: number;
+    fillBlanks: number;
+    preservedCardIds: number;
+    rejectedCount: number;
+    rejectedReasons: Record<string, number>;
+    regeneratedCount: number;
+    duplicatesRemoved: number;
+    providersUsed: string[];
+    fallbackReason: string | null;
+  };
+  preview: Record<string, unknown>;
+};
+
+/** Study sets the offline engine wrote (or sets with a restorable snapshot). */
+function OfflineBuiltSets({ sets, onChanged }: { sets: OfflineBuiltSet[]; onChanged: () => void }) {
+  const [previewingId, setPreviewingId] = useState<string | null>(null);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
+  const [applying, setApplying] = useState(false);
+  const [preview, setPreview] = useState<RebuildPreview | null>(null);
+
+  const openPreview = async (setId: string) => {
+    setPreviewingId(setId);
+    try {
+      const res = (await adminPreviewRebuildStudySetFn({ data: { setId } })) as {
+        ok: boolean;
+        data?: RebuildPreview;
+        error?: unknown;
+      };
+      if (!res.ok || !res.data) {
+        toast.error(requestErrorText(res.error));
+        return;
+      }
+      setPreview(res.data);
+    } catch (e) {
+      toast.error(requestErrorText(e));
+    } finally {
+      setPreviewingId(null);
+    }
+  };
+
+  const applyRebuild = async () => {
+    if (!preview) return;
+    setApplying(true);
+    try {
+      const res = await adminApplyRebuildStudySetFn({
+        data: { setId: preview.setId, preview: preview.preview },
+      });
+      if (!res.ok) {
+        toast.error(requestErrorText(res.error));
+        return;
+      }
+      toast.success(`Rebuilt "${preview.title}" with AI. Previous version saved for restore.`);
+      setPreview(null);
+      onChanged();
+    } catch (e) {
+      toast.error(requestErrorText(e));
+    } finally {
+      setApplying(false);
+    }
+  };
+
+  const restorePrevious = async (set: OfflineBuiltSet) => {
+    setRestoringId(set.id);
+    try {
+      const res = await adminRestoreStudySetSnapshotFn({ data: { setId: set.id } });
+      if (!res.ok) {
+        toast.error(requestErrorText(res.error));
+        return;
+      }
+      toast.success(`Restored previous version of "${set.title}".`);
+      onChanged();
+    } catch (e) {
+      toast.error(requestErrorText(e));
+    } finally {
+      setRestoringId(null);
+    }
+  };
+
   return (
-    <Card className="admin-3d-card rounded-2xl border-amber-500/30 bg-card">
-      <CardHeader className="pb-2">
-        <CardTitle className="text-sm font-bold flex items-center gap-1.5">
-          <AlertTriangle className="size-4 text-amber-600" />
-          Offline-built study sets ({sets.length}
-          {sets.length === 50 ? "+" : ""})
-        </CardTitle>
-        <CardDescription className="text-xs">
-          Built without AI, wholly or partly, and in need of review. The owner can retry with AI
-          from the study set.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="max-h-80 overflow-y-auto p-4 pt-2 space-y-2">
-        {sets.length === 0 ? (
-          <p className="text-xs text-muted-foreground py-4 text-center">
-            No offline-built study sets.
-          </p>
-        ) : (
-          sets.map((set) => (
-            <div key={set.id} className="rounded-xl border border-border p-2.5 text-xs">
-              <p>
-                <span className="font-semibold">{set.title}</span>{" "}
-                <span className="text-muted-foreground">
-                  · {set.ownerName} ({set.ownerEmail}) · {describeSource(set.generation.source)} ·{" "}
-                  {new Date(set.updatedAt).toLocaleDateString()}
-                </span>
-              </p>
-              {offlineChapterLines(set.generation.chapters).map((line) => (
-                <p key={line} className="mt-0.5 break-words text-muted-foreground">
-                  {line}
+    <>
+      <Card className="admin-3d-card rounded-2xl border-amber-500/30 bg-card">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-sm font-bold flex items-center gap-1.5">
+            <AlertTriangle className="size-4 text-amber-600" />
+            Offline-built &amp; restorable study sets ({sets.length}
+            {sets.length === 50 ? "+" : ""})
+          </CardTitle>
+          <CardDescription className="text-xs">
+            Sets labeled &ldquo;Needs review&rdquo; award no XP until rebuilt with AI. Preview the
+            new version before replacing anything; previous snapshots remain restorable and student
+            progress is kept.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="max-h-96 overflow-y-auto p-4 pt-2 space-y-2">
+          {sets.length === 0 ? (
+            <p className="text-xs text-muted-foreground py-4 text-center">
+              No offline-built study sets.
+            </p>
+          ) : (
+            sets.map((set) => (
+              <div
+                key={set.id}
+                className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-border p-3 text-xs dark:border-white/[0.08] dark:bg-[#18233B]"
+              >
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <p className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-semibold">{set.title}</span>
+                    {set.generation.source !== "ai" ? (
+                      <Badge
+                        variant="outline"
+                        className="border-amber-500/40 bg-amber-500/10 text-[10px] text-amber-800 dark:text-amber-300"
+                      >
+                        Needs review
+                      </Badge>
+                    ) : (
+                      <Badge
+                        variant="outline"
+                        className="border-emerald-500/40 bg-emerald-500/10 text-[10px] text-emerald-700 dark:text-emerald-300"
+                      >
+                        AI-verified
+                      </Badge>
+                    )}
+                    <span className="text-muted-foreground">
+                      · {set.ownerName} ({set.ownerEmail}) · {describeSource(set.generation.source)}{" "}
+                      · {new Date(set.updatedAt).toLocaleDateString()}
+                    </span>
+                  </p>
+                  {offlineChapterLines(set.generation.chapters).map((line) => (
+                    <p key={line} className="mt-0.5 break-words text-muted-foreground">
+                      {line}
+                    </p>
+                  ))}
+                </div>
+                <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={previewingId === set.id || restoringId === set.id}
+                    onClick={() => void openPreview(set.id)}
+                    className="h-7 cursor-pointer gap-1 rounded-lg bg-sky-600 px-2.5 text-[11px] font-semibold text-white hover:bg-sky-700"
+                  >
+                    {previewingId === set.id ? (
+                      <Loader2 className="size-3 animate-spin" />
+                    ) : (
+                      <Sparkles className="size-3" />
+                    )}
+                    Rebuild with AI
+                  </Button>
+                  {set.hasPreviousSnapshot && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={restoringId === set.id || previewingId === set.id}
+                      onClick={() => void restorePrevious(set)}
+                      className="h-7 cursor-pointer gap-1 rounded-lg px-2.5 text-[11px] font-semibold dark:border-white/[0.12]"
+                    >
+                      {restoringId === set.id ? (
+                        <Loader2 className="size-3 animate-spin" />
+                      ) : (
+                        <RotateCcw className="size-3" />
+                      )}
+                      Restore
+                    </Button>
+                  )}
+                </div>
+              </div>
+            ))
+          )}
+        </CardContent>
+      </Card>
+
+      <Dialog open={Boolean(preview)} onOpenChange={(o) => !o && !applying && setPreview(null)}>
+        <DialogContent className="max-w-2xl dark:border-white/[0.08] dark:bg-[#111A2E]">
+          <DialogHeader>
+            <DialogTitle className="font-serif text-base font-bold">
+              Rebuild Preview — {preview?.title}
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Review the old vs. new AI-verified version before replacing anything. The old version
+              is saved for one-click restore, and student progress tables are never deleted.
+            </DialogDescription>
+          </DialogHeader>
+          {preview && (
+            <div className="grid gap-3 text-xs sm:grid-cols-2">
+              <div className="space-y-2 rounded-xl border border-border p-3 dark:border-white/[0.08] dark:bg-[#18233B]">
+                <p className="font-bold uppercase tracking-wider text-muted-foreground text-[10px]">
+                  Current Version
                 </p>
-              ))}
+                <p>Flashcards: {preview.oldSummary.flashcards}</p>
+                <p>MCQs / Quiz: {preview.oldSummary.quizzes}</p>
+                <p>Written Drills: {preview.oldSummary.writtenTests}</p>
+                <p>Fill in Blanks: {preview.oldSummary.fillBlanks}</p>
+                <div>
+                  <p className="font-semibold text-muted-foreground mb-1">Chapters</p>
+                  <ul className="list-disc pl-4 space-y-0.5 max-h-28 overflow-y-auto">
+                    {preview.oldSummary.chapters.length ? (
+                      preview.oldSummary.chapters.map((c) => <li key={c}>{c}</li>)
+                    ) : (
+                      <li className="text-muted-foreground">None listed</li>
+                    )}
+                  </ul>
+                </div>
+              </div>
+
+              <div className="space-y-2 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3">
+                <p className="font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300 text-[10px]">
+                  New AI-Verified Version
+                </p>
+                <p>
+                  Flashcards: <strong>{preview.newSummary.flashcards}</strong> (
+                  {preview.newSummary.preservedCardIds} IDs kept)
+                </p>
+                <p>
+                  MCQs / Quiz: <strong>{preview.newSummary.quizzes}</strong>
+                </p>
+                <p>
+                  Written Drills: <strong>{preview.newSummary.writtenTests}</strong>
+                </p>
+                <p>
+                  Fill in Blanks: <strong>{preview.newSummary.fillBlanks}</strong>
+                </p>
+                <div>
+                  <p className="font-semibold text-muted-foreground mb-1">Detected Chapters</p>
+                  <ul className="list-disc pl-4 space-y-0.5 max-h-28 overflow-y-auto">
+                    {preview.newSummary.chapters.map((c) => (
+                      <li key={c}>{c}</li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+
+              <div className="sm:col-span-2 rounded-xl border border-border bg-muted/40 p-2.5 text-[11px] space-y-1 dark:border-white/[0.08]">
+                <p>
+                  <strong>Providers:</strong> {preview.newSummary.providersUsed.join(", ") || "—"} ·{" "}
+                  <strong>Rejected by validator:</strong> {preview.newSummary.rejectedCount} ·{" "}
+                  <strong>Regenerated:</strong> {preview.newSummary.regeneratedCount} ·{" "}
+                  <strong>Duplicates removed:</strong> {preview.newSummary.duplicatesRemoved}
+                </p>
+                {preview.newSummary.fallbackReason && (
+                  <p className="text-amber-700 dark:text-amber-300">
+                    Fallback used: {preview.newSummary.fallbackReason}
+                  </p>
+                )}
+              </div>
             </div>
-          ))
-        )}
-      </CardContent>
-    </Card>
+          )}
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={applying}
+              onClick={() => setPreview(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={applying}
+              onClick={() => void applyRebuild()}
+              className="gap-1.5 bg-sky-600 text-white hover:bg-sky-700"
+            >
+              {applying && <Loader2 className="size-3.5 animate-spin" />}
+              Apply Rebuild &amp; Save Backup
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
@@ -190,16 +461,48 @@ export function AiQualityDashboard() {
             estimated or fabricated scores — metrics show &ldquo;—&rdquo; until real runs exist.
           </p>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => void load()}
-          disabled={loading}
-          className="h-8 gap-1.5 text-xs rounded-xl cursor-pointer"
-        >
-          <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
-          Refresh
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {loadedAt && (
+            <span className="font-mono text-[11px] text-muted-foreground">
+              Updated {loadedAt.toLocaleTimeString()}
+            </span>
+          )}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              void adminProcessQueuedAiJobsFn({ data: { maxJobs: 2 } })
+                .then((res) => {
+                  if (!res.ok) {
+                    toast.error(requestErrorText(res.error));
+                    return;
+                  }
+                  const d = res.data;
+                  toast.success(
+                    d.processed === 0
+                      ? "No queued AI jobs due right now."
+                      : `Processed ${d.processed}: ${d.succeeded} done, ${d.requeued} requeued, ${d.failed} failed.`,
+                  );
+                  void load();
+                })
+                .catch((e) => toast.error(requestErrorText(e)));
+            }}
+            className="h-8 cursor-pointer gap-1.5 rounded-xl text-xs"
+          >
+            <Play className="size-3.5 text-sky-500" />
+            Process Queue
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void load()}
+            disabled={loading}
+            className="h-8 cursor-pointer gap-1.5 rounded-xl text-xs"
+          >
+            <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
+            Refresh
+          </Button>
+        </div>
       </div>
 
       {state === "stale" && (
@@ -315,7 +618,10 @@ export function AiQualityDashboard() {
                         <td className="py-2 pr-2 font-semibold capitalize">{p.provider}</td>
                         <td className="py-2 px-2 text-right font-mono">{p.calls}</td>
                         <td className="py-2 px-2 text-right">
-                          <Badge variant="outline" className="font-mono text-[10px]">
+                          <Badge
+                            variant="outline"
+                            className={`font-mono text-[10px] ${rateBadgeTone(p.successRate)}`}
+                          >
                             {fmtPct(p.successRate)}
                           </Badge>
                         </td>
@@ -371,7 +677,14 @@ export function AiQualityDashboard() {
                         <td className="py-2 pr-2 font-mono text-[11px]">{v.promptSlug}</td>
                         <td className="py-2 px-2 text-right font-mono">v{v.promptVersion}</td>
                         <td className="py-2 px-2 text-right font-mono">{v.calls}</td>
-                        <td className="py-2 px-2 text-right font-mono">{fmtPct(v.successRate)}</td>
+                        <td className="py-2 px-2 text-right">
+                          <Badge
+                            variant="outline"
+                            className={`font-mono text-[10px] ${rateBadgeTone(v.successRate)}`}
+                          >
+                            {fmtPct(v.successRate)}
+                          </Badge>
+                        </td>
                         <td className="py-2 px-2 text-right font-mono">{v.itemsGenerated}</td>
                         <td className="py-2 pl-2 text-right font-mono">{v.avgTokens}</td>
                       </tr>
@@ -384,7 +697,9 @@ export function AiQualityDashboard() {
         </Card>
       </div>
 
-      {data.offlineSets && <OfflineBuiltSets sets={data.offlineSets} />}
+      {data.offlineSets && (
+        <OfflineBuiltSets sets={data.offlineSets} onChanged={() => void load()} />
+      )}
 
       {/* Recent Failures */}
       {data.recentFailures.length > 0 && (

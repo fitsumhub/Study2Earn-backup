@@ -47,10 +47,10 @@ export const registerFn = createServerFn({ method: "POST" })
     }>(),
   )
   .handler(async ({ data }) => {
-    const { apiRun, parse, setSessionCookie, users, schemas } = await mods();
+    const { apiRun, parse, applyAuthCookies, users, schemas } = await mods();
     return apiRun(async (ctx) => {
       const res = await users.register(ctx, parse(schemas.registerSchema, data));
-      if (res.token) setSessionCookie(ctx, res.token, res.expiresAt);
+      applyAuthCookies(ctx, res);
       return { user: res.user, needsEmailVerification: res.needsEmailVerification };
     });
   });
@@ -58,10 +58,10 @@ export const registerFn = createServerFn({ method: "POST" })
 export const loginFn = createServerFn({ method: "POST" })
   .validator(input<{ email: string; password: string }>())
   .handler(async ({ data }) => {
-    const { apiRun, parse, setSessionCookie, users, schemas } = await mods();
+    const { apiRun, parse, applyAuthCookies, users, schemas } = await mods();
     return apiRun(async (ctx) => {
       const res = await users.login(ctx, parse(schemas.loginSchema, data));
-      setSessionCookie(ctx, res.token, res.expiresAt);
+      applyAuthCookies(ctx, res);
       return { user: res.user };
     });
   });
@@ -70,22 +70,22 @@ export const loginFn = createServerFn({ method: "POST" })
 export const staffLoginFn = createServerFn({ method: "POST" })
   .validator(input<{ email: string; password: string }>())
   .handler(async ({ data }) => {
-    const { apiRun, parse, setSessionCookie, users, schemas } = await mods();
+    const { apiRun, parse, applyAuthCookies, users, schemas } = await mods();
     return apiRun(async (ctx) => {
       const res = await users.staffLogin(ctx, parse(schemas.loginSchema, data));
-      setSessionCookie(ctx, res.token, res.expiresAt);
+      applyAuthCookies(ctx, res);
       return { user: res.user };
     });
   });
 
 export const logoutFn = createServerFn({ method: "POST" }).handler(async () => {
-  const { apiRun, clearSessionCookie } = await mods();
-  const { destroySession } = await import("../../server/auth/session.server");
-  return apiRun(async (ctx) => {
-    await destroySession(ctx.token);
-    clearSessionCookie(ctx);
-    return { ok: true as const };
-  });
+  const { apiRun, clearSessionCookie, clearSupabaseCookies, users } = await mods();
+  return apiRun((ctx) =>
+    users.logout(ctx, () => {
+      clearSessionCookie(ctx);
+      clearSupabaseCookies(ctx);
+    }),
+  );
 });
 
 export const updateProfileFn = createServerFn({ method: "POST" })

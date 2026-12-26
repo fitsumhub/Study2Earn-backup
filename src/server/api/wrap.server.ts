@@ -56,3 +56,39 @@ export function setSessionCookie(ctx: Pick<Ctx, "secure">, token: string, expire
 export function clearSessionCookie(ctx: Pick<Ctx, "secure">) {
   deleteCookie(SESSION_COOKIE, { path: "/", httpOnly: true, sameSite: "lax", secure: ctx.secure });
 }
+
+export function clearSupabaseCookies(
+  ctx: Pick<Ctx, "secure" | "pendingCookies" | "supabaseCookieNames">,
+) {
+  if (!ctx.pendingCookies || !ctx.supabaseCookieNames?.length) return;
+  for (const name of ctx.supabaseCookieNames) {
+    ctx.pendingCookies.push({
+      name,
+      value: "",
+      options: {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: ctx.secure,
+        path: "/",
+        maxAge: 0,
+      },
+    });
+  }
+}
+
+export function applyAuthCookies(
+  ctx: Pick<Ctx, "secure">,
+  res: { token: string; tokenType: "session" | "supabase"; expiresAt: Date },
+  hooks: {
+    setSession?: typeof setSessionCookie;
+    clearSession?: typeof clearSessionCookie;
+  } = {},
+) {
+  const setFn = hooks.setSession ?? setSessionCookie;
+  const clearFn = hooks.clearSession ?? clearSessionCookie;
+  if (res.tokenType === "session" && res.token) {
+    setFn(ctx, res.token, res.expiresAt);
+  } else if (res.tokenType === "supabase") {
+    clearFn(ctx);
+  }
+}

@@ -12,6 +12,7 @@ import {
   AI_PROVIDER_IDS,
   AI_PROVIDERS_META,
   isAiProviderId,
+  isFreeAiProvider,
   type AiProviderId,
 } from "./ai-providers";
 import { routeState, type AiRoute } from "./ai-router.server";
@@ -45,7 +46,7 @@ export function callerBaseUrl(
  * The server fetches this address, so on the live site it must not point at the server itself or
  * a private network. Names that only resolve to private addresses are not caught.
  */
-function isPublicHttps(url: string): boolean {
+export function isPublicHttps(url: string): boolean {
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -71,6 +72,12 @@ function isPublicHttps(url: string): boolean {
   );
 }
 
+/** Free-only is the default so a missing env var can never allow paid server-key calls. */
+export function isFreeOnly(value: string | undefined = process.env.AI_FREE_ONLY): boolean {
+  if (!value || !value.trim()) return true;
+  return !/^(false|0|no|off)$/i.test(value.trim());
+}
+
 /**
  * The order providers are tried in: the one the admin saved, else AI_PROVIDER_ORDER (for hosts where
  * nothing can be saved), else whatever the caller asked for, then the built-in order.
@@ -79,6 +86,7 @@ export function providerOrder(
   config: AdminApiConfig,
   saved: boolean,
   requested?: string,
+  freeOnly = isFreeOnly(),
 ): AiProviderId[] {
   const fromEnv = (process.env.AI_PROVIDER_ORDER ?? "")
     .split(",")
@@ -91,7 +99,8 @@ export function providerOrder(
     : fromEnv.length
       ? fromEnv
       : [requested || "gemini"];
-  return [...new Set([...first.filter(isAiProviderId), ...AI_PROVIDER_IDS])];
+  const all = [...new Set([...first.filter(isAiProviderId), ...AI_PROVIDER_IDS])];
+  return freeOnly ? all.filter(isFreeAiProvider) : all;
 }
 
 /** Version 1 files never set `enabled` on purpose, so only the provider manager's flag counts. */

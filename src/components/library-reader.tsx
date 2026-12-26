@@ -45,7 +45,7 @@ export function LibraryReader({ book, onClose }: { book: LibraryBook; onClose: (
   return (
     <Suspense
       fallback={
-        <div className="fixed inset-0 z-50 bg-[#f3f4f8]">
+        <div className="fixed inset-0 z-50 bg-[#f3f4f8] dark:bg-[#0B1120]">
           <PageLoader label="Preparing your reader…" fullScreen />
         </div>
       }

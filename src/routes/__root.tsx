@@ -51,7 +51,7 @@ import {
 
 function NotFoundComponent() {
   return (
-    <div className="flex min-h-screen flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+    <div className="flex min-h-screen flex-col bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-slate-100">
       {/* Minimal inline header */}
       <div className="border-b border-slate-200 dark:border-slate-800 bg-white/90 dark:bg-slate-900/90 px-6 py-4">
         <Link to="/" className="flex w-fit items-center gap-2">

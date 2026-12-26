@@ -21,7 +21,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import React, { useMemo, useState } from "react";
+import React, { lazy, Suspense, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
@@ -36,16 +36,40 @@ import {
   type StudySet,
 } from "@/lib/study-set-store";
 import { cn } from "@/lib/utils";
-import { AiPodcastPlayer } from "./AiPodcastPlayer";
-import { FlashcardsMode } from "./FlashcardsMode";
-import { StudySetFillBlanksTab } from "./StudySetFillBlanksTab";
-import { StudySetNotesTab } from "./StudySetNotesTab";
-import { StudySetQuizTab } from "./StudySetQuizTab";
-import { StudySetSourcesTab } from "./StudySetSourcesTab";
-import { StudySetSummaryTab } from "./StudySetSummaryTab";
-import { StudySetWrittenTab } from "./StudySetWrittenTab";
-import { StudySetDeepLearningCopilot } from "./StudySetDeepLearningCopilot";
+import { sourceOfSet } from "@/lib/aplus/source";
+import { OfflineNotice } from "./OfflineNotice";
+import { StudyPanelSkeleton } from "./StudySkeletons";
 import type { PodcastEpisode } from "./types";
+
+const AiPodcastPlayer = lazy(() =>
+  import("./AiPodcastPlayer").then((m) => ({ default: m.AiPodcastPlayer })),
+);
+const FlashcardsMode = lazy(() =>
+  import("./FlashcardsMode").then((m) => ({ default: m.FlashcardsMode })),
+);
+const StudySetFillBlanksTab = lazy(() =>
+  import("./StudySetFillBlanksTab").then((m) => ({ default: m.StudySetFillBlanksTab })),
+);
+const StudySetNotesTab = lazy(() =>
+  import("./StudySetNotesTab").then((m) => ({ default: m.StudySetNotesTab })),
+);
+const StudySetQuizTab = lazy(() =>
+  import("./StudySetQuizTab").then((m) => ({ default: m.StudySetQuizTab })),
+);
+const StudySetSourcesTab = lazy(() =>
+  import("./StudySetSourcesTab").then((m) => ({ default: m.StudySetSourcesTab })),
+);
+const StudySetSummaryTab = lazy(() =>
+  import("./StudySetSummaryTab").then((m) => ({ default: m.StudySetSummaryTab })),
+);
+const StudySetWrittenTab = lazy(() =>
+  import("./StudySetWrittenTab").then((m) => ({ default: m.StudySetWrittenTab })),
+);
+const StudySetDeepLearningCopilot = lazy(() =>
+  import("./StudySetDeepLearningCopilot").then((m) => ({
+    default: m.StudySetDeepLearningCopilot,
+  })),
+);
 
 export type StudySetTabKey =
   | "notes"
@@ -593,6 +617,11 @@ export function StudySetDetailWorkspace({
 
       {/* ── Active Tab Workspace Area ── */}
       <div className="mx-auto max-w-5xl px-4 sm:px-6 py-4 sm:py-6">
+        {(() => {
+          const src = sourceOfSet(studySet);
+          const share = src?.source === "offline" ? "all" : src?.source === "mixed" ? "some" : null;
+          return share ? <OfflineNotice share={share} what="study materials" /> : null;
+        })()}
         {/* Subtle Executive Header for Active Mode (omitted on Notes tab to avoid duplicating its monograph header) */}
         {activeTabConfig && activeTab !== "notes" && activeTab !== "overview" && (
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/60 pb-3.5 dark:border-slate-800/60 animate-in fade-in duration-200">
@@ -628,84 +657,104 @@ export function StudySetDetailWorkspace({
 
         {/* 1. AI NOTES & FORMULAS (PRIMARY ACADEMIC SUMMARY) */}
         {(activeTab === "notes" || activeTab === "overview") && (
-          <StudySetNotesTab
-            studySet={studySet}
-            onStudySetUpdated={onStudySetUpdated}
-            onNavigateTab={(tab) => handleTabSelect(tab as StudySetTabKey)}
-          />
+          <Suspense fallback={<StudyPanelSkeleton variant="notes" />}>
+            <StudySetNotesTab
+              studySet={studySet}
+              onStudySetUpdated={onStudySetUpdated}
+              onNavigateTab={(tab) => handleTabSelect(tab as StudySetTabKey)}
+            />
+          </Suspense>
         )}
 
         {/* 2. FLASHCARDS */}
         {activeTab === "flashcards" && (
-          <FlashcardsMode
-            initialFlashcards={studySet.flashcards}
-            subjectTitle={studySet.title}
-            onMasteryChange={(cardId, mastery) => {
-              updateFlashcardMastery(studySet.id, cardId, mastery as FlashcardMastery);
-              onStudySetUpdated?.();
-            }}
-            onCardAdd={(card) => {
-              addFlashcardToSet(studySet.id, card);
-              onStudySetUpdated?.();
-            }}
-            onNavigateTab={(tab) => handleTabSelect(tab as StudySetTabKey)}
-          />
+          <Suspense fallback={<StudyPanelSkeleton variant="cards" />}>
+            <FlashcardsMode
+              initialFlashcards={studySet.flashcards}
+              subjectTitle={studySet.title}
+              onMasteryChange={(cardId, mastery) => {
+                updateFlashcardMastery(studySet.id, cardId, mastery as FlashcardMastery);
+                onStudySetUpdated?.();
+              }}
+              onCardAdd={(card) => {
+                addFlashcardToSet(studySet.id, card);
+                onStudySetUpdated?.();
+              }}
+              onNavigateTab={(tab) => handleTabSelect(tab as StudySetTabKey)}
+            />
+          </Suspense>
         )}
 
         {/* 3. AI QUIZ */}
         {activeTab === "quiz" && (
-          <StudySetQuizTab
-            studySet={studySet}
-            initialFocusWeak={focusWeakInQuiz}
-            onNavigateTab={(tab) => handleTabSelect(tab as StudySetTabKey)}
-            onStudySetUpdated={onStudySetUpdated}
-          />
+          <Suspense fallback={<StudyPanelSkeleton variant="quiz" />}>
+            <StudySetQuizTab
+              studySet={studySet}
+              initialFocusWeak={focusWeakInQuiz}
+              onNavigateTab={(tab) => handleTabSelect(tab as StudySetTabKey)}
+              onStudySetUpdated={onStudySetUpdated}
+            />
+          </Suspense>
         )}
 
         {/* 4. WRITTEN TEST */}
         {activeTab === "written" && (
-          <StudySetWrittenTab
-            studySet={studySet}
-            onStudySetUpdated={onStudySetUpdated}
-            onNavigateTab={(tab) => handleTabSelect(tab as StudySetTabKey)}
-          />
+          <Suspense fallback={<StudyPanelSkeleton variant="quiz" />}>
+            <StudySetWrittenTab
+              studySet={studySet}
+              onStudySetUpdated={onStudySetUpdated}
+              onNavigateTab={(tab) => handleTabSelect(tab as StudySetTabKey)}
+            />
+          </Suspense>
         )}
 
         {/* 5. FILL IN THE BLANKS */}
         {activeTab === "fillblanks" && (
-          <StudySetFillBlanksTab
-            studySet={studySet}
-            onStudySetUpdated={onStudySetUpdated}
-            onNavigateTab={(tab) => handleTabSelect(tab as StudySetTabKey)}
-          />
+          <Suspense fallback={<StudyPanelSkeleton variant="quiz" />}>
+            <StudySetFillBlanksTab
+              studySet={studySet}
+              onStudySetUpdated={onStudySetUpdated}
+              onNavigateTab={(tab) => handleTabSelect(tab as StudySetTabKey)}
+            />
+          </Suspense>
         )}
 
         {/* 6. SUMMARY & CHEAT SHEET */}
         {activeTab === "summary" && (
-          <StudySetSummaryTab
-            studySet={studySet}
-            onStudySetUpdated={onStudySetUpdated}
-            onNavigateTab={(tab) => handleTabSelect(tab as StudySetTabKey)}
-          />
+          <Suspense fallback={<StudyPanelSkeleton variant="notes" />}>
+            <StudySetSummaryTab
+              studySet={studySet}
+              onStudySetUpdated={onStudySetUpdated}
+              onNavigateTab={(tab) => handleTabSelect(tab as StudySetTabKey)}
+            />
+          </Suspense>
         )}
 
         {/* 7. AI TUTOR & DEEP LEARNING COPILOT */}
         {activeTab === "tutor" && (
-          <StudySetDeepLearningCopilot
-            studySet={studySet}
-            onNavigateTab={(tab) => handleTabSelect(tab as StudySetTabKey)}
-          />
+          <Suspense fallback={<StudyPanelSkeleton variant="list" />}>
+            <StudySetDeepLearningCopilot
+              studySet={studySet}
+              onNavigateTab={(tab) => handleTabSelect(tab as StudySetTabKey)}
+            />
+          </Suspense>
         )}
 
         {/* 8. AUDIO OVERVIEW / AI PODCAST PLAYER */}
         {activeTab === "podcast" && (
-          <div className="animate-in fade-in-0 duration-200">
-            <AiPodcastPlayer podcast={effectivePodcast} />
-          </div>
+          <Suspense fallback={<StudyPanelSkeleton variant="list" />}>
+            <div className="animate-in fade-in-0 duration-200">
+              <AiPodcastPlayer podcast={effectivePodcast} />
+            </div>
+          </Suspense>
         )}
 
         {/* 9. SOURCE NOTES & RAW MATERIALS */}
-        {activeTab === "sources" && <StudySetSourcesTab studySet={studySet} />}
+        {activeTab === "sources" && (
+          <Suspense fallback={<StudyPanelSkeleton variant="notes" />}>
+            <StudySetSourcesTab studySet={studySet} />
+          </Suspense>
+        )}
       </div>
 
       {/* ── Rename Modal ── */}

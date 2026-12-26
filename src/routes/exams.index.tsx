@@ -470,7 +470,7 @@ function ExamsPage() {
 
   return (
     <ComingSoonGate pageKey="exams">
-      <div className="flex min-h-screen flex-col bg-slate-50 dark:bg-[color:var(--s2e-night-1,#090e1a)] text-slate-900 dark:text-slate-100 transition-colors">
+      <div className="flex min-h-screen flex-col bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 transition-colors">
         <JsonLd
           data={buildBreadcrumbSchema([
             { name: "Home", path: "/" },

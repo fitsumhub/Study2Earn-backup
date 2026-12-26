@@ -608,3 +608,498 @@ export function stripRefs(s: string): string {
     .replace(/\s{2,}/g, " ")
     .trim();
 }
+
+/* ── Unified pre-save context-aware validator ─────────────── */
+
+const PRONOUN_TERM =
+  /^(?:they|them|their|theirs|it|its|this|that|these|those|he|him|his|she|her|hers|we|us|our|ours|you|your|yours|i|me|my|mine|there|here|someone|something|anything|everything|nothing|some|any|many|most|all|both|several|few|other|others|another|one|ones|who|whom|whose|which|what)$/i;
+
+const GENERIC_BARE_TERMS = new Set([
+  "table",
+  "tables",
+  "figure",
+  "figures",
+  "chart",
+  "charts",
+  "diagram",
+  "diagrams",
+  "graph",
+  "graphs",
+  "data",
+  "item",
+  "items",
+  "thing",
+  "things",
+  "type",
+  "types",
+  "kind",
+  "kinds",
+  "way",
+  "ways",
+  "list",
+  "lists",
+  "example",
+  "examples",
+  "note",
+  "notes",
+  "section",
+  "sections",
+  "chapter",
+  "chapters",
+  "page",
+  "pages",
+  "slide",
+  "slides",
+  "overview",
+  "summary",
+  "introduction",
+  "conclusion",
+  "concept",
+  "concepts",
+  "method",
+  "methods",
+  "process",
+  "processes",
+  "system",
+  "systems",
+  "value",
+  "values",
+  "group",
+  "groups",
+  "part",
+  "parts",
+  "point",
+  "points",
+  "step",
+  "steps",
+  "factor",
+  "factors",
+  "issue",
+  "issues",
+  "area",
+  "areas",
+  "aspect",
+  "aspects",
+  "case",
+  "cases",
+  "form",
+  "forms",
+  "level",
+  "levels",
+  "result",
+  "results",
+  "reason",
+  "reasons",
+]);
+
+const BROKEN_VERB_RE =
+  /\b(?:is|are|was|were)\s+(?:represents|means|describes|shows|contains|consists|provides|measures|studies|explains|stores|uses|defines|gives|makes|causes|produces|allows|enables|helps|forms|creates|builds|calculates|computes|displays)\b/i;
+
+const INCOMPLETE_TAIL_RE =
+  /(?:^|\s)(?:a|an|the|and|or|nor|but|of|to|in|on|at|for|with|by|from|as|that|which|who|whose|is|are|was|were|be|been|being|such|than|if|when|while|where|because|into|onto|upon|about|between|through|via|per|its|their|his|her|your|our|this|these|those|can|may|will|should|would|could|not|including|showing\s+the\s+count|displaying\s+the\s+count|showing\s+the\s+number|of\s+the|used\s+for|defined\s+as|refers\s+to|consists\s+of|known\s+as|such\s+as)\s*[.,;:\-–—]*$/i;
+
+const SOURCE_REF_RE =
+  /(?:^|\b)(?:page|pages|pp?\.?|slide|slides|section|sections|sec\.?|chapter|ch\.?|ገጽ|ክፍል)\s*\d+/iu;
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Valid only when it names a specific page, slide, or section. */
+export function hasValidSourceRef(ref: unknown): boolean {
+  return typeof ref === "string" && SOURCE_REF_RE.test(ref.trim());
+}
+
+/**
+ * Context-aware term check: rejects bare pronouns ("They") and bare generic nouns ("Tables"),
+ * while accepting qualified terms ("Database table", "Frequency table", "Numerical data").
+ */
+export function validateTerm(raw: string): string | null {
+  const cleaned = raw
+    .trim()
+    .replace(/^["'“”‘’]+|["'“”‘’.,:;!?]+$/g, "")
+    .replace(/^(?:a|an|the)\s+/i, "")
+    .trim();
+  if (cleaned.length < 2) return "invalid term (too short)";
+  if (/^\d+$/.test(cleaned)) return "invalid term (number only)";
+  if (PRONOUN_TERM.test(cleaned)) return `invalid term (pronoun "${cleaned}")`;
+  if (!cleaned.includes(" ") && GENERIC_BARE_TERMS.has(cleaned.toLowerCase())) {
+    return `invalid term (generic word "${cleaned}")`;
+  }
+  return null;
+}
+
+/** Rejects cut-off phrases, unbalanced brackets, and doubled-verb grammar glitches. */
+export function isIncompleteSentence(raw: string): boolean {
+  const text = raw.trim();
+  if (!text) return true;
+  if (BROKEN_VERB_RE.test(text)) return true;
+  if (INCOMPLETE_TAIL_RE.test(text)) return true;
+  if (/[([{“][^)\]}”]*$/.test(text)) return true;
+  const openParens = text.match(/\(/g)?.length ?? 0;
+  const closeParens = text.match(/\)/g)?.length ?? 0;
+  if (openParens !== closeParens) return true;
+  const openBrackets = text.match(/\[/g)?.length ?? 0;
+  const closeBrackets = text.match(/\]/g)?.length ?? 0;
+  if (openBrackets !== closeBrackets) return true;
+  return false;
+}
+
+/** True when a definition simply repeats its term without adding meaning. */
+export function isCircularDefinition(term: string, definition: string): boolean {
+  const t = norm(term.replace(/^(?:a|an|the)\s+/i, ""));
+  const d = norm(definition.replace(/^(?:a|an|the)\s+/i, ""));
+  if (!t || !d) return false;
+  if (t === d) return true;
+  const tTokens = tokens(term);
+  const dTokens = tokens(definition);
+  if (tTokens.size === 0 || dTokens.size === 0) return false;
+  let shared = 0;
+  dTokens.forEach((w) => {
+    if (tTokens.has(w)) shared++;
+  });
+  return dTokens.size <= 4 && shared / dTokens.size >= 0.75;
+}
+
+/** Splits a cloze sentence into text segments and hides the answer everywhere before submission. */
+export function maskClozeSentence(
+  sentenceWithBlank: string,
+  blankAnswer: string,
+): { segments: string[]; hadLeak: boolean } {
+  const marker = /_{3,}|\[[^\]]{0,120}\]/g;
+  const rawSegments = marker.test(sentenceWithBlank)
+    ? sentenceWithBlank.split(/_{3,}|\[[^\]]{0,120}\]/)
+    : [sentenceWithBlank];
+  const answer = blankAnswer.trim();
+  let hadLeak = false;
+  if (answer.length >= 3) {
+    const answerRe = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(answer)}(?![\\p{L}\\p{N}])`, "giu");
+    const masked = rawSegments.map((seg) => {
+      if (answerRe.test(seg)) {
+        hadLeak = true;
+        answerRe.lastIndex = 0;
+        return seg.replace(answerRe, "__________");
+      }
+      return seg;
+    });
+    return { segments: masked, hadLeak };
+  }
+  return { segments: rawSegments, hadLeak };
+}
+
+/** True if the answer leaks verbatim outside the blank slot or inside the hint. */
+export function clozeLeaksAnswer(question: string, answer: string, hint?: string): boolean {
+  const ans = answer.trim();
+  if (ans.length < 3) return false;
+  const re = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(ans)}(?![\\p{L}\\p{N}])`, "iu");
+  const withoutBlank = question.replace(/_{3,}|\[[^\]]{0,120}\]/g, " ");
+  if (re.test(withoutBlank)) return true;
+  if (hint && re.test(hint)) return true;
+  return false;
+}
+
+function extractTestedTerm(text: string): string | null {
+  const quoted = text.match(
+    /(?:define|explain|what is meant by|what is|describes)\s+[“"']([^”"'—–-]{1,60})[”"']/i,
+  );
+  if (quoted) return quoted[1].trim();
+  const bare = text.match(/^(?:define|what is meant by|what is)\s+([^?.!:]{1,50})[?.!]?$/i);
+  if (bare) return bare[1].trim();
+  return null;
+}
+
+export interface ValidationOutcome<T> {
+  ok: boolean;
+  item: T;
+  reasons: string[];
+}
+
+export function validateCard(
+  c: APlusCardDraft,
+  opts: { requireSourceRef?: boolean } = {},
+): ValidationOutcome<APlusCardDraft> {
+  const requireRef = opts.requireSourceRef !== false;
+  const reasons: string[] = [];
+  const base = cardIssue(c);
+  if (base) reasons.push(base);
+
+  const front = c.front.trim();
+  const back = c.back.trim();
+
+  if (BROKEN_VERB_RE.test(front) || BROKEN_VERB_RE.test(back)) {
+    reasons.push("broken verb phrasing");
+  }
+  if (isIncompleteSentence(back) && !isValueAnswer(back)) {
+    reasons.push("incomplete definition");
+  }
+  const frontTerm = extractTestedTerm(front);
+  if (frontTerm) {
+    const termErr = validateTerm(frontTerm);
+    if (termErr) reasons.push(termErr);
+    if (isCircularDefinition(frontTerm, back)) reasons.push("circular definition");
+  }
+  if (/which term matches/i.test(front)) {
+    const termErr = validateTerm(back);
+    if (termErr) reasons.push(termErr);
+  }
+  if (requireRef && !hasValidSourceRef(c.sourceRef)) {
+    reasons.push("missing source page/slide/section");
+  }
+  return { ok: reasons.length === 0, item: c, reasons: [...new Set(reasons)] };
+}
+
+export function validateQuestion(
+  q: APlusQuestion & { marks?: number; hint?: string },
+  opts: { requireSourceRef?: boolean } = {},
+): ValidationOutcome<APlusQuestion> {
+  const requireRef = opts.requireSourceRef !== false;
+  const reasons: string[] = [];
+  const base = questionIssue(q);
+  if (base) reasons.push(base);
+
+  const stem = q.question.trim();
+  const ans = q.answer.trim();
+  const exp = (q.explanation ?? "").trim();
+
+  if (BROKEN_VERB_RE.test(stem) || BROKEN_VERB_RE.test(ans) || BROKEN_VERB_RE.test(exp)) {
+    reasons.push("broken verb phrasing");
+  }
+
+  if (q.type === "mcq" || q.type === "scenario") {
+    const o = q.options ?? [];
+    if (
+      q.correctIndex !== undefined &&
+      o[q.correctIndex] !== undefined &&
+      ans &&
+      optionKey(ans) !== optionKey(o[q.correctIndex])
+    ) {
+      reasons.push("answer conflicts with correctIndex");
+    }
+    const correctText = q.correctIndex !== undefined ? (o[q.correctIndex] ?? "") : "";
+    if (
+      correctText.length >= 4 &&
+      !isValueAnswer(correctText) &&
+      new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(correctText)}(?![\\p{L}\\p{N}])`, "iu").test(stem)
+    ) {
+      reasons.push("answer revealed in question");
+    }
+    // Check if the MCQ stem asks for a description that itself is cut off
+    const descMatch = stem.match(/[“"]([^”"]{8,})[”"]/);
+    if (descMatch && isIncompleteSentence(descMatch[1])) {
+      reasons.push("incomplete definition in question");
+    }
+    if (/which term is described/i.test(stem)) {
+      const termErr = validateTerm(correctText || ans);
+      if (termErr) reasons.push(termErr);
+    }
+  } else if (q.type === "fill-blank") {
+    const hasBlank = /_{3,}|\[\s*\]|\[blank\]|\[[^\]]{1,120}\]/i.test(stem);
+    if (!hasBlank) reasons.push("no blank in sentence");
+    if (clozeLeaksAnswer(stem, ans, q.hint)) reasons.push("answer revealed in question");
+    const termErr = validateTerm(ans);
+    if (termErr && !isValueAnswer(ans)) reasons.push(termErr);
+    if (isIncompleteSentence(stem.replace(/_{3,}|\[[^\]]{0,120}\]/g, ans))) {
+      reasons.push("incomplete sentence");
+    }
+  } else if (q.type === "true-false") {
+    const tested = extractTestedTerm(stem);
+    if (tested) {
+      const termErr = validateTerm(tested);
+      if (termErr) reasons.push(termErr);
+    }
+    const descMatch = stem.match(/[“"—–-]\s*[“"']?([^”"']{12,})[”"']?\.?$/);
+    if (descMatch && isIncompleteSentence(descMatch[1])) {
+      reasons.push("incomplete definition in question");
+    }
+  } else if (q.type === "short-answer" || q.type === "calculation") {
+    const marks = q.marks ?? 10;
+    const words = ans.split(/\s+/).filter(Boolean).length;
+    if (q.type === "short-answer" && marks >= 5 && words < 20) {
+      reasons.push("written model answer too short for marks");
+    }
+    if (isIncompleteSentence(ans) && !isValueAnswer(ans)) {
+      reasons.push("incomplete model answer");
+    }
+    const tested = extractTestedTerm(stem);
+    if (tested) {
+      const termErr = validateTerm(tested);
+      if (termErr) reasons.push(termErr);
+      if (isCircularDefinition(tested, ans)) reasons.push("circular definition");
+    }
+  }
+
+  if (requireRef && !hasValidSourceRef(q.sourceRef)) {
+    reasons.push("missing source page/slide/section");
+  }
+
+  return { ok: reasons.length === 0, item: q, reasons: [...new Set(reasons)] };
+}
+
+/** Single batch validator run before saving any card or question. */
+export function validateBatch(
+  cards: APlusCardDraft[],
+  questions: APlusQuestion[],
+  opts: { requireSourceRef?: boolean; questionDupThreshold?: number } = {},
+): {
+  validCards: APlusCardDraft[];
+  rejectedCards: Array<{ item: APlusCardDraft; reasons: string[] }>;
+  validQuestions: APlusQuestion[];
+  rejectedQuestions: Array<{ item: APlusQuestion; reasons: string[] }>;
+  duplicatesRemoved: number;
+} {
+  const validCards: APlusCardDraft[] = [];
+  const rejectedCards: Array<{ item: APlusCardDraft; reasons: string[] }> = [];
+  let duplicatesRemoved = 0;
+
+  for (const raw of cards) {
+    const c = { ...raw, front: raw.front.trim(), back: raw.back.trim() };
+    const check = validateCard(c, opts);
+    if (!check.ok) {
+      rejectedCards.push({ item: c, reasons: check.reasons });
+      continue;
+    }
+    const isDup = validCards.some((k) => {
+      if (differentFigures(k.front, c.front)) return false;
+      const f = similarity(k.front, c.front);
+      if (isValueAnswer(c.back)) return f >= 0.8;
+      const b = similarity(k.back, c.back);
+      return f >= 0.8 || b >= 0.9 || ((f >= 0.5 || containment(k.front, c.front) >= 1) && b >= 0.5);
+    });
+    if (isDup) {
+      duplicatesRemoved++;
+      rejectedCards.push({ item: c, reasons: ["duplicate flashcard"] });
+      continue;
+    }
+    validCards.push(c);
+  }
+
+  const validQuestions: APlusQuestion[] = [];
+  const rejectedQuestions: Array<{ item: APlusQuestion; reasons: string[] }> = [];
+  const threshold = opts.questionDupThreshold ?? 0.75;
+
+  for (const q of questions) {
+    const check = validateQuestion(q, opts);
+    if (!check.ok) {
+      rejectedQuestions.push({ item: q, reasons: check.reasons });
+      continue;
+    }
+    const isDup = validQuestions.some(
+      (k) => similarity(questionContent(k), questionContent(q)) >= threshold,
+    );
+    if (isDup) {
+      duplicatesRemoved++;
+      rejectedQuestions.push({ item: q, reasons: ["duplicate question"] });
+      continue;
+    }
+    validQuestions.push(q);
+  }
+
+  return { validCards, rejectedCards, validQuestions, rejectedQuestions, duplicatesRemoved };
+}
+
+/** Deterministic content key so unchanged rebuilt items keep their ID and progress. */
+export function stableItemSignature(item: {
+  front?: string;
+  back?: string;
+  question?: string;
+  options?: string[];
+  answer?: string;
+  prompt?: string;
+  modelAnswer?: string;
+  sentenceWithBlank?: string;
+  blankAnswer?: string;
+}): string {
+  const parts = [
+    item.front ?? "",
+    item.back ?? "",
+    item.question ?? "",
+    (item.options ?? []).join("|"),
+    item.answer ?? "",
+    item.prompt ?? "",
+    item.modelAnswer ?? "",
+    item.sentenceWithBlank ?? "",
+    item.blankAnswer ?? "",
+  ].map(norm);
+  return hashText(parts.join("||"));
+}
+
+/* ── Student-facing cloze answer redaction ────────────────── */
+
+export interface StudentFillBlankShape {
+  id: string;
+  sentenceWithBlank?: string;
+  blankAnswer?: string;
+  acceptedAlternatives?: string[];
+  explanation?: string;
+  hint?: string;
+  userAnswer?: string;
+  isCorrect?: boolean;
+  redacted?: boolean;
+  [k: string]: unknown;
+}
+
+/**
+ * Removes `blankAnswer`, `acceptedAlternatives`, `explanation`, masked `[answer]` markers, and
+ * answer-leaking hints from an unsubmitted fill-in-the-blank before it leaves the server.
+ * Submitted items (`isCorrect !== undefined`) keep their feedback.
+ */
+export function redactStudentFillBlank<T extends StudentFillBlankShape>(item: T): T {
+  if (item.isCorrect !== undefined) return item;
+  const answer = typeof item.blankAnswer === "string" ? item.blankAnswer.trim() : "";
+  const rawSentence = typeof item.sentenceWithBlank === "string" ? item.sentenceWithBlank : "";
+  const masked = maskClozeSentence(rawSentence, answer);
+  const safeSentence = masked.segments.join("____");
+  const safeHint =
+    typeof item.hint === "string" &&
+    answer.length >= 3 &&
+    new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(answer)}(?![\\p{L}\\p{N}])`, "iu").test(item.hint)
+      ? undefined
+      : item.hint;
+
+  const out: Record<string, unknown> = { ...item, sentenceWithBlank: safeSentence, redacted: true };
+  delete out.blankAnswer;
+  delete out.acceptedAlternatives;
+  delete out.explanation;
+  if (safeHint === undefined) delete out.hint;
+  else out.hint = safeHint;
+  return out as T;
+}
+
+/** Redacts every unsubmitted cloze item inside a study set's `data_json` payload. */
+export function redactStudentStudySetData<T extends Record<string, unknown>>(data: T): T {
+  if (!data || typeof data !== "object") return data;
+  if (!Array.isArray(data.fillBlanks)) return data;
+  return {
+    ...data,
+    fillBlanks: data.fillBlanks.map((fb) =>
+      fb && typeof fb === "object" ? redactStudentFillBlank(fb as StudentFillBlankShape) : fb,
+    ),
+  };
+}
+
+/** Redacts every fill-blank question inside `aplus_exam_json` before it leaves the server. */
+export function redactStudentAplusExam<T extends { questions?: unknown[] } | null>(exam: T): T {
+  if (!exam || !Array.isArray(exam.questions)) return exam;
+  return {
+    ...exam,
+    questions: exam.questions.map((raw) => {
+      if (!raw || typeof raw !== "object") return raw;
+      const q = raw as Record<string, unknown>;
+      if (q.type !== "fill-blank") return raw;
+      const answer = typeof q.answer === "string" ? q.answer.trim() : "";
+      const rawQuestion = typeof q.question === "string" ? q.question : "";
+      const safeQuestion = maskClozeSentence(rawQuestion, answer).segments.join("____");
+      const safeHint =
+        typeof q.hint === "string" &&
+        answer.length >= 3 &&
+        new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(answer)}(?![\\p{L}\\p{N}])`, "iu").test(q.hint)
+          ? undefined
+          : q.hint;
+      const out: Record<string, unknown> = { ...q, question: safeQuestion, redacted: true };
+      delete out.answer;
+      delete out.acceptable;
+      delete out.explanation;
+      if (safeHint === undefined) delete out.hint;
+      else out.hint = safeHint;
+      return out;
+    }),
+  };
+}

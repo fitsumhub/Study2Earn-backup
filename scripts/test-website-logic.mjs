@@ -1983,7 +1983,9 @@ async function runAllTests() {
 
   test("18.1 A server-held key is only sent to the server-configured endpoint, never a caller-supplied one", () => {
     const previous = process.env.OPENAI_API_KEY;
+    const prevFreeOnly = process.env.AI_FREE_ONLY;
     process.env.OPENAI_API_KEY = "sk-server-held-test-key";
+    process.env.AI_FREE_ONLY = "false";
     try {
       const params = resolveAiCallParams({
         provider: "openai",
@@ -1994,6 +1996,8 @@ async function runAllTests() {
     } finally {
       if (previous === undefined) delete process.env.OPENAI_API_KEY;
       else process.env.OPENAI_API_KEY = previous;
+      if (prevFreeOnly === undefined) delete process.env.AI_FREE_ONLY;
+      else process.env.AI_FREE_ONLY = prevFreeOnly;
     }
   });
 

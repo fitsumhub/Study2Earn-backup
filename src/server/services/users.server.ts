@@ -21,6 +21,7 @@ import type { Ctx } from "../auth/ctx.server";
 import { hashPassword, verifyAgainstDummy, verifyPassword } from "../auth/password.server";
 import {
   createSession,
+  destroySession,
   destroyUserSessions,
   toSessionUser,
   type UserRow,
@@ -51,6 +52,7 @@ const USER_COLS = `id, legacy_id, email, name, role, status, university, departm
 export type AuthResult = {
   user: SessionUser;
   token: string;
+  tokenType: "session" | "supabase";
   expiresAt: Date;
   needsEmailVerification?: boolean;
 };
@@ -74,7 +76,7 @@ async function startSession(ctx: Ctx, userId: string): Promise<AuthResult> {
     userAgent: ctx.userAgent,
   });
   const row = await q1<UserRow>(`select ${USER_COLS} from users where id = $1`, [userId]);
-  return { user: toSessionUser(row!), token, expiresAt };
+  return { user: toSessionUser(row!), token, tokenType: "session", expiresAt };
 }
 
 export async function register(
@@ -160,6 +162,7 @@ export async function register(
     return {
       user: sessionUser,
       token: data.session?.access_token ?? "",
+      tokenType: "supabase",
       expiresAt: data.session?.expires_at ? new Date(data.session.expires_at * 1000) : new Date(0),
       needsEmailVerification: !data.session,
     };
@@ -225,10 +228,11 @@ export async function login(
     // Lazy migration: if this account exists in public.users with a legacy password_hash and no
     // supabase_uid yet, verify the legacy hash and provision them in Supabase Auth seamlessly.
     if (error && /invalid login credentials/i.test(error.message)) {
-      const legacy = await q1<UserRow & { password_hash: string | null; supabase_uid: string | null }>(
-        `select ${USER_COLS}, password_hash, supabase_uid from users where lower(email) = $1`,
-        [email],
-      );
+      const legacy = await q1<
+        UserRow & { password_hash: string | null; supabase_uid: string | null }
+      >(`select ${USER_COLS}, password_hash, supabase_uid from users where lower(email) = $1`, [
+        email,
+      ]);
       if (
         legacy &&
         !legacy.supabase_uid &&
@@ -317,10 +321,17 @@ export async function login(
       ...user!,
       email_verified: user!.email_verified || Boolean(data.user.email_confirmed_at),
     });
-    await ctxAudit(ctx.ipHash, sessionUser, "auth.login", { type: "user", id: user!.id }, "Signed in");
+    await ctxAudit(
+      ctx.ipHash,
+      sessionUser,
+      "auth.login",
+      { type: "user", id: user!.id },
+      "Signed in",
+    );
     return {
       user: sessionUser,
       token: data.session.access_token,
+      tokenType: "supabase",
       expiresAt: new Date((data.session.expires_at ?? 0) * 1000),
     };
   }
@@ -358,7 +369,12 @@ export async function staffLogin(
     throw new ApiError(400, "invalid_credentials", "Enter your email and password.");
   }
   const STAFF_WINDOW_MIN = 15;
-  await enforceSharedRate(`staff-login:${ctx.ipHash}`, 10, STAFF_WINDOW_MIN * 60_000, "staff sign-in attempts");
+  await enforceSharedRate(
+    `staff-login:${ctx.ipHash}`,
+    10,
+    STAFF_WINDOW_MIN * 60_000,
+    "staff sign-in attempts",
+  );
   const emailHash = hashValue(email);
   const byEmail = await q1<{ n: number }>(
     `select count(*)::int as n from login_attempts
@@ -378,13 +394,36 @@ export async function staffLogin(
     );
   }
 
-  const user = await q1<UserRow & { password_hash: string | null }>(
-    `select ${USER_COLS}, password_hash from users where lower(email) = $1`,
+  const user = await q1<UserRow & { password_hash: string | null; supabase_uid: string | null }>(
+    `select ${USER_COLS}, password_hash, supabase_uid from users where lower(email) = $1`,
     [email],
   );
-  const ok = user
-    ? await verifyPassword(input.password, user.password_hash)
-    : await verifyAgainstDummy(input.password);
+  let ok = false;
+  let supabaseSession: { access_token: string; expires_at?: number } | null = null;
+  let unverifiedSupabase = false;
+  if (user?.password_hash) {
+    // Local password exists: verify it strictly; never fall back to Supabase if it is wrong.
+    ok = await verifyPassword(input.password, user.password_hash);
+  } else if (user && !user.password_hash && ctx.supabase && user.supabase_uid) {
+    // Only when password_hash is unset and the staff row is linked by supabase_uid.
+    const { data, error } = await ctx.supabase.auth.signInWithPassword({
+      email,
+      password: input.password,
+    });
+    if (!error && data.session && data.user) {
+      if (data.user.id === user.supabase_uid && Boolean(data.user.email_confirmed_at)) {
+        ok = true;
+        supabaseSession = data.session;
+      } else {
+        if (data.user.id === user.supabase_uid && !data.user.email_confirmed_at) {
+          unverifiedSupabase = true;
+        }
+        await ctx.supabase.auth.signOut({ scope: "local" }).catch(() => {});
+      }
+    }
+  } else {
+    await verifyAgainstDummy(input.password);
+  }
   await run(`insert into login_attempts (email_hash, ip_hash, ok) values ($1, $2, $3)`, [
     emailHash,
     ctx.ipHash,
@@ -393,7 +432,15 @@ export async function staffLogin(
   if (Math.random() < 0.02)
     await run(`delete from login_attempts where created_at < now() - interval '2 days'`);
 
+  if (unverifiedSupabase) {
+    throw new ApiError(
+      403,
+      "email_not_verified",
+      "Please verify your email address before signing in.",
+    );
+  }
   if (!user || !ok) {
+    if (supabaseSession) await ctx.supabase?.auth.signOut({ scope: "local" }).catch(() => {});
     await audit(
       { user: null, ipHash: ctx.ipHash },
       "auth.staff_login_failed",
@@ -403,9 +450,11 @@ export async function staffLogin(
     throw new ApiError(401, "invalid_credentials", "Incorrect email or password.");
   }
   if (user.status !== "active") {
+    if (supabaseSession) await ctx.supabase?.auth.signOut({ scope: "local" }).catch(() => {});
     throw new ApiError(403, "suspended", "This account has been suspended. Contact support.");
   }
   if (!isConsoleRole(user.role)) {
+    if (supabaseSession) await ctx.supabase?.auth.signOut({ scope: "local" }).catch(() => {});
     await audit(
       { user: toSessionUser(user), ipHash: ctx.ipHash },
       "auth.staff_login_denied",
@@ -436,7 +485,14 @@ export async function staffLogin(
     }
   }
   await run(`delete from login_attempts where email_hash = $1 and ok = false`, [emailHash]);
-  const res = await startSession(ctx, user.id);
+  const res: AuthResult = supabaseSession
+    ? {
+        user: toSessionUser(user),
+        token: supabaseSession.access_token,
+        tokenType: "supabase",
+        expiresAt: new Date((supabaseSession.expires_at ?? 0) * 1000),
+      }
+    : await startSession(ctx, user.id);
   await ctxAudit(
     ctx.ipHash,
     res.user,
@@ -445,6 +501,25 @@ export async function staffLogin(
     `Staff portal sign-in (${user.role})`,
   );
   return res;
+}
+
+export async function logout(ctx: Ctx, clearLocalCookies?: () => void): Promise<{ ok: true }> {
+  if (ctx.supabase) {
+    try {
+      const { error } = await ctx.supabase.auth.signOut({ scope: "local" });
+      if (error) {
+        console.error("[auth.logout] supabase signOut failed:", error.message);
+      }
+    } catch (err) {
+      console.error("[auth.logout] supabase signOut threw:", err);
+    }
+  }
+  try {
+    await destroySession(ctx.token);
+  } finally {
+    clearLocalCookies?.();
+  }
+  return { ok: true };
 }
 
 export async function updateProfile(
@@ -504,26 +579,35 @@ export async function changePassword(
   enforceRate(`pwchange:${user.id}`, 8, 3_600_000, "password change attempts");
   validatePassword(input.next);
 
-  const row = await q1<{ password_hash: string | null }>(
-    `select password_hash from users where id = $1`,
+  const row = await q1<{ password_hash: string | null; supabase_uid: string | null }>(
+    `select password_hash, supabase_uid from users where id = $1`,
     [user.id],
   );
   const settingFirst = !row?.password_hash;
 
-  if (ctx.supabase && !settingFirst) {
-    if (!input.current) {
-      throw new ApiError(400, "wrong_password", "Your current password is incorrect.");
-    }
+  // A linked account signs in with its Supabase password, with or without a local hash beside it.
+  if (ctx.supabase && row?.supabase_uid) {
+    const wrong = new ApiError(
+      400,
+      "wrong_password",
+      "Your current password is incorrect. If you never set one or have forgotten it, use “Forgot password” on the sign-in page.",
+    );
+    if (!input.current) throw wrong;
     const check = await ctx.supabase.auth.signInWithPassword({
       email: user.email,
       password: input.current,
     });
-    if (check.error) {
-      throw new ApiError(400, "wrong_password", "Your current password is incorrect.");
-    }
+    if (check.error || check.data.user?.id !== row.supabase_uid) throw wrong;
     const updated = await ctx.supabase.auth.updateUser({ password: input.next });
     if (updated.error) {
       throw new ApiError(400, "weak_password", updated.error.message);
+    }
+    // The staff portal reads the local hash when there is one, so it has to move with the password.
+    if (!settingFirst) {
+      await run(`update users set password_hash = $2, updated_at = now() where id = $1`, [
+        user.id,
+        await hashPassword(input.next),
+      ]);
     }
     await destroyUserSessions(user.id, ctx.token);
     await ctxAudit(
@@ -667,6 +751,29 @@ export async function resetPassword(
     [sha256(String(input.token ?? ""))],
   );
   if (!row) throw new ApiError(400, "invalid_token", "This link is invalid or has expired.");
+
+  const supaRow = await q1<{ supabase_uid: string | null; email: string; name: string }>(
+    `select supabase_uid, email, name from users where id = $1`,
+    [row.user_id],
+  );
+  const admin = createSupabaseAdminClient();
+  // A linked account signs in with its Supabase password, so change that first. If Supabase refuses,
+  // nothing else may change (the old password would keep working) and the link must stay usable.
+  if (supaRow?.supabase_uid && (ctx.supabase || admin)) {
+    const updated = await admin?.auth.admin.updateUserById(supaRow.supabase_uid, {
+      password: input.password,
+    });
+    if (!updated || updated.error) {
+      throw updated?.error?.status === 422
+        ? new ApiError(400, "weak_password", updated.error.message)
+        : new ApiError(
+            502,
+            "reset_failed",
+            "We couldn't reset your password just now. Please try the link again in a few minutes.",
+          );
+    }
+  }
+
   const pwHash = await hashPassword(input.password);
   await run(`update users set password_hash = $2, updated_at = now() where id = $1`, [
     row.user_id,
@@ -677,29 +784,19 @@ export async function resetPassword(
   ]);
   await destroyUserSessions(row.user_id);
 
-  // Sync new password to Supabase Auth if configured so Google-only / Supabase users can also
-  // sign in with email+password while keeping Google sign-in intact.
-  const supaRow = await q1<{ supabase_uid: string | null; email: string; name: string }>(
-    `select supabase_uid, email, name from users where id = $1`,
-    [row.user_id],
-  );
-  const admin = createSupabaseAdminClient();
-  if (admin && supaRow) {
-    if (supaRow.supabase_uid) {
-      await admin.auth.admin.updateUserById(supaRow.supabase_uid, { password: input.password });
-    } else {
-      const created = await admin.auth.admin.createUser({
-        email: supaRow.email,
-        password: input.password,
-        email_confirm: true,
-        user_metadata: { name: supaRow.name },
-      });
-      if (created.data.user) {
-        await run(
-          `update users set supabase_uid = $2, email_verified = true, updated_at = now() where id = $1 and supabase_uid is null`,
-          [row.user_id, created.data.user.id],
-        );
-      }
+  // An account Supabase has never seen gets one, so the new password also works on the main sign-in.
+  if (admin && supaRow && !supaRow.supabase_uid) {
+    const created = await admin.auth.admin.createUser({
+      email: supaRow.email,
+      password: input.password,
+      email_confirm: true,
+      user_metadata: { name: supaRow.name },
+    });
+    if (created.data.user) {
+      await run(
+        `update users set supabase_uid = $2, email_verified = true, updated_at = now() where id = $1 and supabase_uid is null`,
+        [row.user_id, created.data.user.id],
+      );
     }
   }
 

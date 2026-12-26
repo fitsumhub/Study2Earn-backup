@@ -65,7 +65,7 @@ const upsertJobSchema = z.object({
     .int()
     .min(0)
     .max(100 * 1024 * 1024),
-  status: z.enum(["running", "done", "partial", "failed", "cancelled"]),
+  status: z.enum(["running", "queued", "done", "partial", "failed", "cancelled"]),
   stage: z.string().min(1).max(40),
   percent: z.number().min(0).max(100),
   message: z.string().max(400).optional(),
@@ -92,6 +92,9 @@ const upsertJobSchema = z.object({
     .optional(),
   logs: z.array(z.any()).max(100).optional(),
   error: z.string().max(1000).nullable().optional(),
+  fallbackReason: z.string().max(800).nullable().optional(),
+  retryCount: z.number().int().min(0).max(50).optional(),
+  nextRetryAt: z.string().max(60).nullable().optional(),
 });
 
 const flashcardProgressSchema = z.object({
@@ -381,9 +384,19 @@ const aiPolicyPatchSchema = z.object({
   dailyUploadLimit: z.number().int().min(5).max(500).optional(),
 });
 
+/** Public-safe subset of AI Study policy returned to the student workspace (never exposes systemPrompt). */
 export const getAiStudyPolicyFn = createServerFn({ method: "POST" }).handler(async () => {
   const { apiRun, svc } = await mods();
-  return apiRun(async () => svc.getAiStudyPolicy());
+  return apiRun(async () => {
+    const p = await svc.getAiStudyPolicy();
+    return {
+      aiEnabled: p.aiEnabled,
+      enableAmharicSupport: p.enableAmharicSupport,
+      maxQuestionLimit: p.maxQuestionLimit,
+      suggestedPrompts: p.suggestedPrompts,
+      updatedAt: p.updatedAt,
+    };
+  });
 });
 
 export const adminGetAiStudyPolicyFn = createServerFn({ method: "POST" }).handler(async () => {
@@ -455,6 +468,24 @@ export const adminDeleteAiStudySetFn = createServerFn({ method: "POST" })
     });
   });
 
+export const gradeFillBlankFn = createServerFn({ method: "POST" })
+  .validator(input<{ studySetId: string; blankId: string; answer: string }>())
+  .handler(async ({ data }) => {
+    const { apiRun, parse, ctxMod, svc } = await mods();
+    return apiRun(async (ctx) => {
+      const user = ctxMod.requireUser(ctx);
+      const v = parse(
+        z.object({
+          studySetId: idStr,
+          blankId: idStr,
+          answer: z.string().min(1).max(500),
+        }),
+        data,
+      );
+      return svc.gradeFillBlank(user, v);
+    });
+  });
+
 export const adminDeleteAiStudyJobFn = createServerFn({ method: "POST" })
   .validator(input<{ jobId: string }>())
   .handler(async ({ data }) => {
@@ -463,5 +494,53 @@ export const adminDeleteAiStudyJobFn = createServerFn({ method: "POST" })
       const actor = ctxMod.requirePerm(ctx, "academics.manage");
       const { jobId } = parse(z.object({ jobId: idStr }), data);
       return svc.adminDeleteJob(ctx, actor, jobId);
+    });
+  });
+
+export const adminPreviewRebuildStudySetFn = createServerFn({ method: "POST" })
+  .validator(input<{ setId: string }>())
+  .handler(async ({ data }) => {
+    const { apiRun, parse, ctxMod, svc } = await mods();
+    return apiRun(async (ctx) => {
+      ctxMod.requirePerm(ctx, "academics.manage");
+      const { setId } = parse(z.object({ setId: idStr }), data);
+      return svc.adminPreviewRebuildStudySet(setId);
+    });
+  });
+
+export const adminApplyRebuildStudySetFn = createServerFn({ method: "POST" })
+  .validator(input<{ setId: string; preview: Record<string, unknown> }>())
+  .handler(async ({ data }) => {
+    const { apiRun, parse, ctxMod, svc } = await mods();
+    return apiRun(async (ctx) => {
+      const actor = ctxMod.requirePerm(ctx, "academics.manage");
+      const v = parse(z.object({ setId: idStr, preview: z.record(z.string(), z.any()) }), data);
+      return svc.adminApplyRebuildStudySet(ctx, actor, v.setId, v.preview);
+    });
+  });
+
+export const adminRestoreStudySetSnapshotFn = createServerFn({ method: "POST" })
+  .validator(input<{ setId: string }>())
+  .handler(async ({ data }) => {
+    const { apiRun, parse, ctxMod, svc } = await mods();
+    return apiRun(async (ctx) => {
+      const actor = ctxMod.requirePerm(ctx, "academics.manage");
+      const { setId } = parse(z.object({ setId: idStr }), data);
+      return svc.adminRestoreStudySetSnapshot(ctx, actor, setId);
+    });
+  });
+
+export const adminProcessQueuedAiJobsFn = createServerFn({ method: "POST" })
+  .validator(input<{ maxJobs?: number }>())
+  .handler(async ({ data }) => {
+    const { apiRun, parse, ctxMod } = await mods();
+    return apiRun(async (ctx) => {
+      ctxMod.requirePerm(ctx, "academics.manage");
+      const { maxJobs } = parse(
+        z.object({ maxJobs: z.number().int().min(1).max(5).optional() }),
+        data ?? {},
+      );
+      const { drainQueuedJobs } = await import("../../server/services/ai-study-queue.server");
+      return drainQueuedJobs({ maxJobs: maxJobs ?? 2, workerId: "admin-manual" });
     });
   });

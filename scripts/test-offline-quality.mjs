@@ -75,6 +75,20 @@ test("pronouns and pointing words are never terms; a leading article is dropped"
   );
 });
 
+test("a numbered heading with a colon is not a term", () => {
+  const defs = defsOf(
+    "Chapter 1: Qualitative Research Methods and Their Main Uses",
+    "Unit 2.3: Sampling Techniques in Field Research Projects",
+    "Section IV: Ethics of Working With Human Participants",
+    "Step 1: collect the interview recordings from every site.",
+    "Member checking: participants review the findings for accuracy and fairness.",
+  );
+  assert.deepEqual(
+    defs.map((d) => d.term),
+    ["Member checking"],
+  );
+});
+
 test("remarks about a thing are not its definition", () => {
   assert.deepEqual(
     defsOf(
@@ -180,12 +194,13 @@ const long = (pages, firstLines) =>
 
 test("punctuation debris never names a part of a long document", () => {
   const titles = analyzeDocument(long(12, ["“41 ."])).chapters.map((c) => c.title);
-  assert.deepEqual(titles, ["Part 1 (Pages 1–6)", "Part 2 (Pages 7–12)"]);
+  assert.deepEqual(titles, ["Part 1", "Part 2"]);
 });
 
 test("the heading under a stray page number is used", () => {
   const [first] = analyzeDocument(long(12, ["“41 .", "Research Design and Methods"])).chapters;
-  assert.equal(first.title, "Research Design and Methods (Pages 1–6)");
+  assert.equal(first.title, "Research Design and Methods");
+  assert.equal(first.range, "Pages 1–6");
 });
 
 test("junk never names a short document", () => {

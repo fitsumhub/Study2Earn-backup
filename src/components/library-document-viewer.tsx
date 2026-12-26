@@ -171,7 +171,7 @@ function Shell({
   right?: React.ReactNode;
 }) {
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-[#f3f4f8] text-slate-900">
+    <div className="fixed inset-0 z-50 flex flex-col bg-[#f3f4f8] text-slate-900 dark:bg-[#0B1120] dark:text-slate-100">
       <header className="flex shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-4 py-3">
         <button
           type="button"

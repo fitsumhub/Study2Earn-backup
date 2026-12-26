@@ -63,14 +63,23 @@ const EXPECT = {
   "ai-prompts": {
     listAiPromptsFn: "staff",
     getAiPromptDetailFn: ["staff", { slug: "smart_notes" }],
-    saveAiPromptDraftFn: ["staff", { slug: "smart_notes", content: "Sample draft prompt with {{chapter_title}} and {{chapter_content}}" }],
+    saveAiPromptDraftFn: [
+      "staff",
+      {
+        slug: "smart_notes",
+        content: "Sample draft prompt with {{chapter_title}} and {{chapter_content}}",
+      },
+    ],
     publishAiPromptVersionFn: ["staff", { slug: "smart_notes", versionId: uuid }],
     rollbackAiPromptFn: ["staff", { slug: "smart_notes", targetVersionId: uuid }],
     duplicateAiPromptVersionFn: ["staff", { slug: "smart_notes", versionId: uuid }],
     getAiGenerationConfigsFn: "staff",
     saveAiGenerationConfigFn: ["staff", { feature: "notes", config: {} }],
     listAiPromptTestRunsFn: ["staff", { slug: "smart_notes" }],
-    runAiPromptSandboxTestFn: ["staff", { slug: "smart_notes", variables: { chapter_title: "T", chapter_content: "C" } }],
+    runAiPromptSandboxTestFn: [
+      "staff",
+      { slug: "smart_notes", variables: { chapter_title: "T", chapter_content: "C" } },
+    ],
     getAiQualityDashboardFn: "staff",
   },
   "ai-study-db": {
@@ -100,6 +109,11 @@ const EXPECT = {
     adminSaveAiStudySetFn: "staff",
     adminDeleteAiStudySetFn: "staff",
     adminDeleteAiStudyJobFn: "staff",
+    adminPreviewRebuildStudySetFn: "staff",
+    adminApplyRebuildStudySetFn: "staff",
+    adminRestoreStudySetSnapshotFn: "staff",
+    adminProcessQueuedAiJobsFn: "staff",
+    gradeFillBlankFn: "user",
   },
   "ai-study": {
     getAiStudyStatus: "public",
@@ -126,6 +140,10 @@ const EXPECT = {
     aplusStudyItemsFn: ["user", { chunk, cardCount: 3, questionCount: 4 }],
     aplusCardsFn: ["user", { chunk, count: 3 }],
     aplusExamFn: ["user", { chunk, count: 4 }],
+    aplusRegenerateItemsFn: [
+      "user",
+      { chunk, kind: "cards", rejected: [{ item: { front: "x", back: "y" }, reasons: ["x"] }] },
+    ],
     aplusVerifyFn: [
       "user",
       { sourceText: "x", items: [{ id: "1", question: "q", options: ["a", "b"] }] },

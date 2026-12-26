@@ -28,9 +28,9 @@ export function OfflineNotice({
     >
       <AlertTriangle className="size-4 shrink-0" />
       <p className="min-w-0 flex-1">
-        <strong>Offline-built · needs review.</strong>{" "}
+        <strong>Needs review (offline-built).</strong>{" "}
         {share === "all" ? `These ${what} were` : `Some of these ${what} were`} built from your
-        document without AI. Check them before relying on them.
+        document without AI. No XP is awarded from offline-built sets until rebuilt with AI.
       </p>
       {onRetry && (
         <button

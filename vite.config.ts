@@ -24,7 +24,9 @@ if (!process.env.VITE_SITE_URL && process.env.VERCEL_PROJECT_PRODUCTION_URL)
 // Cloudflare is the default target; on Vercel the preset is picked automatically and the functions
 // run in Frankfurt (fra1), next to the database. The wrapper passes every Nitro option through,
 // although its type lists only a few.
-const nitro: Record<string, unknown> = { vercel: { functions: { regions: ["fra1"] } } };
+const nitro: Record<string, unknown> = {
+  vercel: { functions: { regions: ["fra1"], maxDuration: 60 } },
+};
 
 export default defineConfig({
   nitro,

@@ -6,6 +6,8 @@
  */
 import { createHash } from "node:crypto";
 
+import { RETIRED_AI_MODELS, type AiProviderId } from "./ai-providers";
+
 export type AiFailureKind =
   | "quota" // daily or billing quota used up — hours
   | "rate-limit" // per-minute throttling — seconds
@@ -134,6 +136,14 @@ interface Block {
 const blocks = new Map<string, Block>();
 /** route → timestamps of the requests made in the last minute. */
 const recent = new Map<string, number[]>();
+/** Last time quota blocks were synced from Postgres (per serverless process). */
+let lastDbQuotaSyncAt = 0;
+const DB_QUOTA_WINDOW_MS = 3_600_000;
+const DB_QUOTA_SYNC_TTL_MS = 60_000;
+const DB_QUOTA_TIMEOUT_MS = 800;
+
+/** Tasks that prefer gemini-3.8-flash before gemini-3.5-flash-lite. */
+const GEMINI_HIGH_QUALITY_TASKS = new Set(["smart_notes", "notes", "exam_mcq", "exam", "quiz"]);
 
 /** Changes when the key or address changes, so a corrected key is tried at once. */
 export function routeId(route: AiRoute): string {
@@ -143,12 +153,96 @@ export function routeId(route: AiRoute): string {
     .slice(0, 16);
 }
 
-export function modelCandidates(route: AiRoute): string[] {
+const GROQ_MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"];
+
+export function modelCandidates(route: AiRoute, task?: string): string[] {
+  const retired = RETIRED_AI_MODELS[route.provider as AiProviderId] ?? [];
+  const clean = (list: string[]) =>
+    [...new Set(list)].filter((m) => Boolean(m) && !retired.includes(m));
+  if (route.provider === "groq") {
+    // Groq shut its Llama 3.x models down on 2026-08-16; saved settings may still name one.
+    if (!route.model || retired.includes(route.model)) return [...GROQ_MODELS];
+    if (GROQ_MODELS.includes(route.model)) return clean([route.model, ...GROQ_MODELS]);
+    return [route.model];
+  }
   if (route.provider !== "gemini") return [route.model];
+  // Use gemini-3.8-flash first only for smart_notes and exam_mcq; keep gemini-3.5-flash-lite for everything else.
+  if (task && GEMINI_HIGH_QUALITY_TASKS.has(task) && route.model === "gemini-3.5-flash-lite") {
+    return clean([
+      "gemini-3.8-flash",
+      route.model,
+      "gemini-flash-lite-latest",
+      "gemini-flash-latest",
+    ]);
+  }
   // Pinned Gemini versions get retired; the "-latest" aliases keep working.
-  return [...new Set([route.model, "gemini-flash-lite-latest", "gemini-flash-latest"])].filter(
-    Boolean,
-  );
+  return clean([route.model, "gemini-flash-lite-latest", "gemini-flash-latest"]);
+}
+
+export type QuotaCooldownRow = {
+  provider: string;
+  model: string;
+  at: number;
+  message: string;
+};
+
+/**
+ * Hydrate in-memory quota blocks from Postgres (`ai_usage_events`) so cold serverless instances
+ * skip exhausted daily quotas. If the DB check fails or is slow, silently continues without it.
+ */
+export async function syncQuotaBlocksFromDb(
+  routes: AiRoute[],
+  opts: {
+    now?: number;
+    ttlMs?: number;
+    timeoutMs?: number;
+    windowMs?: number;
+    force?: boolean;
+    loader?: (windowMs: number, now: number) => Promise<QuotaCooldownRow[]>;
+  } = {},
+): Promise<boolean> {
+  if (!routes.length) return false;
+  const now = opts.now ?? Date.now();
+  const ttlMs = opts.ttlMs ?? DB_QUOTA_SYNC_TTL_MS;
+  if (!opts.force && lastDbQuotaSyncAt && now - lastDbQuotaSyncAt < ttlMs) return false;
+  const windowMs = opts.windowMs ?? DB_QUOTA_WINDOW_MS;
+  const timeoutMs = opts.timeoutMs ?? DB_QUOTA_TIMEOUT_MS;
+  lastDbQuotaSyncAt = now;
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const load =
+      opts.loader ??
+      (async (w: number, n: number) => {
+        const { readRecentQuotaCooldowns } = await import("./ai-usage.server");
+        return readRecentQuotaCooldowns(w, n);
+      });
+    const rows = await Promise.race<QuotaCooldownRow[]>([
+      load(windowMs, now),
+      new Promise<QuotaCooldownRow[]>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("quota_sync_timeout")), timeoutMs);
+        timer.unref?.();
+      }),
+    ]);
+    for (const row of rows) {
+      const until = row.at + windowMs;
+      if (until <= now) continue;
+      for (const route of routes) {
+        if (route.provider !== row.provider) continue;
+        const key = `${routeId(route)}|${row.model}`;
+        const existing = blocks.get(key);
+        if (!existing || existing.until < until) {
+          blocks.set(key, { kind: "quota", until, message: row.message });
+        }
+      }
+    }
+    return true;
+  } catch {
+    // Database check is best-effort only: continue without blocking generation.
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export function blockFor(route: AiRoute, model: string, now = Date.now()): Block | undefined {
@@ -195,6 +289,7 @@ export function clearRouteHealth(route: AiRoute): void {
 export function resetRouterState(): void {
   blocks.clear();
   recent.clear();
+  lastDbQuotaSyncAt = 0;
 }
 
 const lastMinute = (route: AiRoute, now: number) =>
@@ -219,11 +314,12 @@ export function takeSlot(route: AiRoute, now = Date.now()): void {
 export function openAttempts(
   routes: AiRoute[],
   now = Date.now(),
+  task?: string,
 ): Array<{ route: AiRoute; model: string }> {
   return routes.flatMap((route) =>
     slotWaitMs(route, now) > 0
       ? []
-      : modelCandidates(route)
+      : modelCandidates(route, task)
           .filter((model) => !blockFor(route, model, now))
           .map((model) => ({ route, model })),
   );

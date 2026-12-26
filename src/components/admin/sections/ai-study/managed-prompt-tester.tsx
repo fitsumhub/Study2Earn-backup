@@ -1,16 +1,22 @@
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
+  Code2,
+  Copy,
   Database,
+  Eye,
   History,
   Loader2,
   Play,
   Rocket,
+  Search,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import type { AiProvidersView } from "@/components/admin/ai-providers-panel";
+import { StudyPanelSkeleton } from "@/components/ai-study/StudySkeletons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -41,6 +47,41 @@ import {
 } from "@/lib/api/ai-prompts.functions";
 import type { PromptTestRunDTO, PromptVersionDTO } from "@/server/services/ai-prompts.server";
 import { cn } from "@/lib/utils";
+
+const MarkdownRenderer = lazy(() =>
+  import("@/components/ai-study/MarkdownRenderer").then((m) => ({ default: m.MarkdownRenderer })),
+);
+
+function parseOutputForPreview(raw: string): {
+  kind: "markdown" | "questions" | "cards" | "json";
+  content: unknown;
+} {
+  const trimmed = raw.trim();
+  const unfenced = trimmed.startsWith("```")
+    ? trimmed.replace(/^```(?:json|markdown|md)?\s*/i, "").replace(/\s*```$/, "")
+    : trimmed;
+  if (unfenced.startsWith("{") || unfenced.startsWith("[")) {
+    try {
+      const parsed = JSON.parse(unfenced) as Record<string, unknown> | unknown[];
+      if (!Array.isArray(parsed) && Array.isArray(parsed.questions)) {
+        return { kind: "questions", content: parsed.questions };
+      }
+      if (!Array.isArray(parsed) && Array.isArray(parsed.cards)) {
+        return { kind: "cards", content: parsed.cards };
+      }
+      if (Array.isArray(parsed) && parsed[0] && typeof parsed[0] === "object") {
+        const first = parsed[0] as Record<string, unknown>;
+        if ("front" in first && "back" in first) return { kind: "cards", content: parsed };
+        if ("question" in first && "options" in first)
+          return { kind: "questions", content: parsed };
+      }
+      return { kind: "json", content: parsed };
+    } catch {
+      /* fall back to markdown preview */
+    }
+  }
+  return { kind: "markdown", content: raw };
+}
 
 const TEST_SCENARIOS: Array<{
   id: string;
@@ -151,6 +192,9 @@ export function ManagedPromptTester({
     output: string;
   } | null>(null);
   const [savedRuns, setSavedRuns] = useState<PromptTestRunDTO[]>([]);
+  const [outputView, setOutputView] = useState<"preview" | "raw">("preview");
+  const [copiedOutput, setCopiedOutput] = useState(false);
+  const [runFilter, setRunFilter] = useState("");
 
   useEffect(() => {
     if (initialSlug) setSlug(initialSlug);
@@ -201,7 +245,9 @@ export function ManagedPromptTester({
 
   const handleRun = async () => {
     if (missingVars.length > 0) {
-      setErrorMsg(`Fill required prompt variables first: ${missingVars.map((v) => `{{${v}}}`).join(", ")}`);
+      setErrorMsg(
+        `Fill required prompt variables first: ${missingVars.map((v) => `{{${v}}}`).join(", ")}`,
+      );
       return;
     }
     setLoading(true);
@@ -434,7 +480,11 @@ export function ManagedPromptTester({
             onClick={() => void handleRun()}
             className="h-9 gap-1.5 text-xs bg-sky-600 hover:bg-sky-500 text-white rounded-xl cursor-pointer"
           >
-            {loading ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3.5" />}
+            {loading ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : (
+              <Play className="size-3.5" />
+            )}
             Run &amp; Record Test Run
           </Button>
         </div>
@@ -446,75 +496,258 @@ export function ManagedPromptTester({
           </div>
         )}
 
-        {result && (
-          <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-4 space-y-3">
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <CheckCircle2
-                className={cn("size-4", result.ok ? "text-emerald-600" : "text-rose-600")}
-              />
-              <span className="font-bold">
-                {result.provider} / {result.model}
-              </span>
-              <Badge variant="outline" className="font-mono text-[10px]">
-                v{result.version ?? "def"}
-              </Badge>
-              <Badge variant="outline" className="font-mono text-[10px]">
-                {result.latencyMs}ms
-              </Badge>
-              <Badge variant="outline" className="font-mono text-[10px]">
-                {result.tokensIn} in / {result.tokensOut} out tok
-              </Badge>
-              {result.validation.expectsJson && (
-                <Badge
-                  variant="outline"
-                  className={cn(
-                    "font-mono text-[10px]",
-                    result.validation.validJson
-                      ? "border-emerald-500/40 text-emerald-700 dark:text-emerald-300"
-                      : "border-rose-500/40 text-rose-700 dark:text-rose-300",
-                  )}
-                >
-                  JSON: {result.validation.validJson ? "Valid" : "Invalid"}
+        {loading && (
+          <div className="space-y-2 rounded-2xl border border-sky-500/30 bg-sky-500/[0.04] p-4">
+            <div className="flex items-center gap-2 text-xs font-semibold text-sky-700 dark:text-sky-300">
+              <Loader2 className="size-3.5 animate-spin" />
+              Running prompt version against live provider…
+            </div>
+            <StudyPanelSkeleton variant="notes" />
+          </div>
+        )}
+
+        {result && !loading && (
+          <div
+            className={cn(
+              "rounded-2xl border p-4 space-y-3",
+              result.ok
+                ? "border-emerald-500/30 bg-emerald-500/5"
+                : "border-rose-500/35 bg-rose-500/5",
+            )}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                {result.ok ? (
+                  <CheckCircle2 className="size-4 text-emerald-600" />
+                ) : (
+                  <AlertTriangle className="size-4 text-rose-600" />
+                )}
+                {/* On a failed run no model answered: the name is only what was asked for. */}
+                <span className="font-bold">
+                  {result.ok ? "" : "No answer from "}
+                  {result.provider} / {result.model}
+                </span>
+                <Badge variant="outline" className="font-mono text-[10px]">
+                  v{result.version ?? "def"}
                 </Badge>
+                <Badge variant="outline" className="font-mono text-[10px]">
+                  {result.latencyMs}ms
+                </Badge>
+                <Badge variant="outline" className="font-mono text-[10px]">
+                  {result.tokensIn} in / {result.tokensOut} out tok
+                </Badge>
+                {result.validation.expectsJson && (
+                  <Badge
+                    variant="outline"
+                    className={cn(
+                      "font-mono text-[10px]",
+                      result.validation.validJson
+                        ? "border-emerald-500/40 text-emerald-700 dark:text-emerald-300"
+                        : "border-rose-500/40 text-rose-700 dark:text-rose-300",
+                    )}
+                  >
+                    JSON: {result.validation.validJson ? "Valid" : "Invalid"}
+                  </Badge>
+                )}
+                <Badge variant="outline" className="font-mono text-[10px]">
+                  Citations: {result.validation.citationCount}
+                </Badge>
+              </div>
+              {!result.errorMessage && (
+                <div className="flex items-center gap-1.5">
+                  <div className="flex rounded-lg border border-border bg-background p-0.5 dark:border-white/[0.08]">
+                    <button
+                      type="button"
+                      onClick={() => setOutputView("preview")}
+                      className={cn(
+                        "inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold cursor-pointer",
+                        outputView === "preview"
+                          ? "bg-sky-600 text-white"
+                          : "text-muted-foreground hover:bg-muted",
+                      )}
+                    >
+                      <Eye className="size-3" /> Student View
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setOutputView("raw")}
+                      className={cn(
+                        "inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold cursor-pointer",
+                        outputView === "raw"
+                          ? "bg-sky-600 text-white"
+                          : "text-muted-foreground hover:bg-muted",
+                      )}
+                    >
+                      <Code2 className="size-3" /> Raw
+                    </button>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 gap-1 px-2 text-[11px] cursor-pointer"
+                    onClick={() => {
+                      void navigator.clipboard
+                        .writeText(result.output)
+                        .then(() => {
+                          setCopiedOutput(true);
+                          toast.success("Copied output");
+                          window.setTimeout(() => setCopiedOutput(false), 1600);
+                        })
+                        .catch(() => toast.error("Clipboard unavailable"));
+                    }}
+                  >
+                    {copiedOutput ? <Check className="size-3" /> : <Copy className="size-3" />}
+                    {copiedOutput ? "Copied" : "Copy"}
+                  </Button>
+                </div>
               )}
-              <Badge variant="outline" className="font-mono text-[10px]">
-                Citations: {result.validation.citationCount}
-              </Badge>
             </div>
             {result.errorMessage ? (
               <p className="text-xs text-rose-700 dark:text-rose-300 font-mono">
                 {result.errorMessage}
               </p>
-            ) : (
-              <pre className="max-h-72 overflow-auto rounded-xl bg-slate-950 p-3 text-[11px] font-mono text-emerald-200 whitespace-pre-wrap">
+            ) : outputView === "raw" ? (
+              <pre className="max-h-96 overflow-auto rounded-xl bg-slate-950 p-3 text-[11px] font-mono text-emerald-200 whitespace-pre-wrap">
                 {result.output}
               </pre>
+            ) : (
+              (() => {
+                const parsed = parseOutputForPreview(result.output);
+                if (parsed.kind === "questions") {
+                  const qs = parsed.content as Array<{
+                    question?: string;
+                    options?: string[];
+                    correctIndex?: number;
+                    answer?: string;
+                    explanation?: string;
+                  }>;
+                  return (
+                    <div className="max-h-96 space-y-2.5 overflow-y-auto rounded-xl border border-border bg-card p-3.5 dark:border-white/[0.08] dark:bg-[#111A2E]">
+                      {qs.map((q, i) => (
+                        <div
+                          key={i}
+                          className="rounded-lg border border-border bg-muted/20 p-3 text-xs space-y-1.5 dark:border-white/[0.08]"
+                        >
+                          <p className="font-bold text-foreground">
+                            {i + 1}. {q.question}
+                          </p>
+                          {Array.isArray(q.options) && (
+                            <ul className="grid gap-1 sm:grid-cols-2">
+                              {q.options.map((opt, oi) => (
+                                <li
+                                  key={oi}
+                                  className={cn(
+                                    "rounded-md border px-2 py-1 text-[11px]",
+                                    oi === q.correctIndex
+                                      ? "border-emerald-500/40 bg-emerald-500/10 font-semibold text-emerald-800 dark:text-emerald-200"
+                                      : "border-border text-muted-foreground dark:border-white/[0.08]",
+                                  )}
+                                >
+                                  {["A", "B", "C", "D"][oi] ?? oi + 1}) {opt}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                          {q.explanation && (
+                            <p className="text-[11px] italic text-muted-foreground">
+                              {q.explanation}
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  );
+                }
+                if (parsed.kind === "cards") {
+                  const cards = parsed.content as Array<{
+                    front?: string;
+                    back?: string;
+                    topic?: string;
+                  }>;
+                  return (
+                    <div className="grid max-h-96 gap-2.5 overflow-y-auto rounded-xl border border-border bg-card p-3.5 sm:grid-cols-2 dark:border-white/[0.08] dark:bg-[#111A2E]">
+                      {cards.map((c, i) => (
+                        <div
+                          key={i}
+                          className="rounded-lg border border-border bg-muted/20 p-3 text-xs space-y-1 dark:border-white/[0.08]"
+                        >
+                          {c.topic && (
+                            <Badge variant="outline" className="text-[10px]">
+                              {c.topic}
+                            </Badge>
+                          )}
+                          <p className="font-bold text-foreground">{c.front}</p>
+                          <p className="border-t border-border pt-1 text-muted-foreground dark:border-white/[0.08]">
+                            {c.back}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                }
+                if (parsed.kind === "json") {
+                  return (
+                    <pre className="max-h-96 overflow-auto rounded-xl bg-slate-950 p-3 text-[11px] font-mono text-emerald-200 whitespace-pre-wrap">
+                      {JSON.stringify(parsed.content, null, 2)}
+                    </pre>
+                  );
+                }
+                return (
+                  <div className="max-h-[420px] overflow-y-auto rounded-xl border border-border bg-card p-4 sm:p-5 dark:border-white/[0.08] dark:bg-[#111A2E]">
+                    <Suspense fallback={<StudyPanelSkeleton variant="notes" />}>
+                      <MarkdownRenderer content={String(parsed.content)} />
+                    </Suspense>
+                  </div>
+                );
+              })()
             )}
           </div>
         )}
 
         {savedRuns.length > 0 && (
-          <div className="space-y-1.5 border-t border-border pt-3">
-            <p className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-muted-foreground">
-              <History className="size-3.5" /> Saved DB Test Runs ({savedRuns.length})
-            </p>
-            <div className="space-y-1 max-h-40 overflow-y-auto">
-              {savedRuns.map((r) => (
-                <div
-                  key={r.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-2.5 py-1.5 text-[11px]"
-                >
-                  <span className="font-mono">
-                    v{r.promptVersion ?? "?"} · {r.provider || "—"} / {r.model || "—"} ·{" "}
-                    <span className={r.ok ? "text-emerald-600" : "text-rose-600"}>
-                      {r.ok ? "OK" : "FAIL"}
-                    </span>
-                  </span>
-                  <span className="text-muted-foreground font-mono">
-                    {r.latencyMs}ms · {r.tokensIn + r.tokensOut} tok
-                  </span>
+          <div className="space-y-2 border-t border-border pt-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-muted-foreground">
+                <History className="size-3.5" /> Saved DB Test Runs ({savedRuns.length})
+              </p>
+              {savedRuns.length > 2 && (
+                <div className="relative w-44">
+                  <Search className="absolute left-2 top-1/2 size-3 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    value={runFilter}
+                    onChange={(e) => setRunFilter(e.target.value)}
+                    placeholder="Filter by model/status…"
+                    className="h-7 pl-6 text-[11px] rounded-lg"
+                  />
                 </div>
-              ))}
+              )}
+            </div>
+            <div className="space-y-1 max-h-40 overflow-y-auto">
+              {savedRuns
+                .filter((r) => {
+                  const q = runFilter.trim().toLowerCase();
+                  if (!q) return true;
+                  return `${r.provider} ${r.model} v${r.promptVersion} ${r.ok ? "ok" : "fail"}`
+                    .toLowerCase()
+                    .includes(q);
+                })
+                .map((r) => (
+                  <div
+                    key={r.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-2.5 py-1.5 text-[11px] dark:border-white/[0.08]"
+                  >
+                    <span className="font-mono">
+                      v{r.promptVersion ?? "?"} · {r.provider || "—"} / {r.model || "—"} ·{" "}
+                      <span className={r.ok ? "text-emerald-600" : "text-rose-600"}>
+                        {r.ok ? "OK" : "FAIL"}
+                      </span>
+                    </span>
+                    <span className="text-muted-foreground font-mono">
+                      {r.latencyMs}ms · {r.tokensIn + r.tokensOut} tok
+                    </span>
+                  </div>
+                ))}
             </div>
           </div>
         )}

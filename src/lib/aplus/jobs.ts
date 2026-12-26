@@ -20,7 +20,7 @@ const KEY_BASE = "study2earn-aplus-jobs-v1";
 const KEY = () => scopedKey(KEY_BASE);
 const EVENT = "study2earn-aplus-jobs-change";
 
-export type JobStatus = "running" | "done" | "partial" | "failed" | "cancelled";
+export type JobStatus = "running" | "queued" | "done" | "partial" | "failed" | "cancelled";
 
 export function defaultStageMap(): PipelineStageMap {
   return PIPELINE_STAGES.reduce((acc, s) => {
@@ -47,6 +47,9 @@ export interface APlusJob {
   resultsRef: string | null;
   setId?: string;
   error?: string;
+  fallbackReason?: string | null;
+  retryCount?: number;
+  nextRetryAt?: string | null;
   folderId?: string;
   logs: Array<{ t: number; msg: string }>;
   /** What extraction found, shown on the progress screen (also after a resume). */
@@ -139,7 +142,7 @@ export function patchJob(id: string, patch: Partial<APlusJob>, log?: string) {
     ...j,
     ...patch,
     updatedAt: Date.now(),
-    logs: log ? [...j.logs.slice(-40), { t: Date.now(), msg: log }] : j.logs,
+    logs: log ? [...j.logs.slice(-40), { t: Date.now(), msg: log }] : (patch.logs ?? j.logs),
   };
   write(all);
 }
@@ -224,6 +227,9 @@ export function hydrateJobsFromServer(
     info?: unknown;
     logs?: unknown[];
     error?: string;
+    fallbackReason?: string | null;
+    retryCount?: number;
+    nextRetryAt?: string | null;
     createdAt: number;
     updatedAt: number;
   }>,
@@ -257,6 +263,9 @@ export function hydrateJobsFromServer(
       resultsRef: local?.resultsRef ?? null,
       setId: sj.setId,
       error: sj.error,
+      fallbackReason: sj.fallbackReason ?? null,
+      retryCount: sj.retryCount ?? 0,
+      nextRetryAt: sj.nextRetryAt ?? null,
       folderId: sj.folderId,
       info: sj.info as APlusDocInfo | undefined,
       logs: Array.isArray(sj.logs) ? (sj.logs as Array<{ t: number; msg: string }>) : [],
@@ -278,6 +287,65 @@ export function restoreJobBlobs(
   const resultsRef =
     results && Object.keys(results).length ? putBlob(results, j.resultsRef, "job") : j.resultsRef;
   patchJob(jobId, { textRef, resultsRef });
+}
+
+/** What the account keeps of a job: enough to run it again in a browser that never held it. */
+export interface ServerJobCopy {
+  id: string;
+  fingerprint: string;
+  fileName: string;
+  fileSize: number;
+  extractedText?: string | null;
+  results?: Record<string, ChunkResult>;
+  folderId?: string;
+  documentId?: string;
+  info?: APlusDocInfo;
+  status?: string;
+  stage?: string;
+  percent?: number;
+  setId?: string;
+  message?: string;
+  tasks?: APlusJob["tasks"];
+  stages?: APlusJob["stages"];
+  logs?: APlusJob["logs"];
+}
+
+/**
+ * A job and its document text for another run. When this browser lacks either (another device, or
+ * cleared storage) both come back from the account's copy; whatever is still missing afterwards is
+ * for the caller to report.
+ */
+export async function jobForRerun(
+  jobId: string,
+  fetchCopy: (jobId: string) => Promise<ServerJobCopy | null>,
+): Promise<{ job: APlusJob | undefined; text: string | null }> {
+  let job = getJob(jobId);
+  let text = job ? loadText(job) : null;
+  if (job && text) return { job, text };
+  try {
+    const copy = await fetchCopy(jobId);
+    if (!copy?.extractedText) return { job, text };
+    if (!job) {
+      job = createJob({ ...copy, text: copy.extractedText });
+      // The job is saved back to the account, so it keeps what the account already records.
+      patchJob(job.id, {
+        status: (copy.status as JobStatus | undefined) ?? job.status,
+        stage: copy.stage ?? job.stage,
+        percent: copy.percent ?? job.percent,
+        message: copy.message ?? job.message,
+        tasks: copy.tasks ?? job.tasks,
+        stages: copy.stages ?? job.stages,
+        logs: copy.logs ?? job.logs,
+        setId: copy.setId,
+      });
+    }
+    restoreJobBlobs(job.id, copy.extractedText, copy.results);
+    job = getJob(job.id) ?? job;
+    text = loadText(job);
+  } catch {
+    /* the caller says what is missing */
+  }
+  return { job, text };
 }
 
 export function deleteJob(id: string) {

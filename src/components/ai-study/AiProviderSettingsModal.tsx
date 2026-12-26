@@ -75,8 +75,8 @@ const PROVIDERS: Array<{
   {
     id: "groq",
     name: "Groq (Ultra-Fast & Free Tier)",
-    defaultModel: "llama-3.3-70b-versatile",
-    models: ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "mixtral-8x7b-32768"],
+    defaultModel: "openai/gpt-oss-120b",
+    models: ["openai/gpt-oss-120b", "openai/gpt-oss-20b"],
     keyPlaceholder: "gsk_...",
     keyUrl: "https://console.groq.com/keys",
     freeOption: true,

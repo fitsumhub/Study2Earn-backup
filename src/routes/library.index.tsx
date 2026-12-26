@@ -310,7 +310,7 @@ function LibraryPage() {
 
   return (
     <ComingSoonGate pageKey="library">
-      <div className="flex min-h-screen flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+      <div className="flex min-h-screen flex-col bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-slate-100">
         <JsonLd
           data={buildBreadcrumbSchema([
             { name: "Home", path: "/" },

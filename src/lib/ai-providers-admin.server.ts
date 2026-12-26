@@ -3,6 +3,7 @@
  * key's last four characters, and a stored key is only ever sent to the address it was saved for.
  */
 import {
+  adminApiConfigReadOnlyReason,
   assertAdminApiConfigWritable,
   envKeyFor,
   hasSavedConfig,
@@ -11,11 +12,18 @@ import {
   type AdminApiConfig,
 } from "./admin-api-config.server";
 import { AiCallError, callModel } from "./ai-call.server";
-import { isDisabled, providerOrder, serverRoute } from "./ai-call-params.server";
+import {
+  isDisabled,
+  isFreeOnly,
+  isPublicHttps,
+  providerOrder,
+  serverRoute,
+} from "./ai-call-params.server";
 import {
   AI_PROVIDER_IDS,
   AI_PROVIDERS_META,
   isAiProviderId,
+  isFreeAiProvider,
   type AiProviderId,
 } from "./ai-providers";
 import {
@@ -27,6 +35,7 @@ import {
   type AiFailure,
   type AiRoute,
 } from "./ai-router.server";
+import { aiSettingsRows } from "./ai-settings-store.server";
 import { readAiUsage } from "./ai-usage.server";
 
 type Env = { PROD?: boolean } | undefined;
@@ -34,6 +43,12 @@ type Env = { PROD?: boolean } | undefined;
 function requireId(id: string): AiProviderId {
   if (!isAiProviderId(id)) throw new Error(`Unknown AI provider "${id}"`);
   return id;
+}
+
+/** The server calls this address, so on the live site it must not be itself or a private network. */
+function assertSafeAddress(url: string | undefined, env: Env) {
+  if (url && env?.PROD && !isPublicHttps(url))
+    throw new Error("On the live site the address must be a public https address.");
 }
 
 const originOf = (url: string) => {
@@ -48,8 +63,10 @@ const originOf = (url: string) => {
 function storedDestination(id: AiProviderId, config: AdminApiConfig): string {
   const meta = AI_PROVIDERS_META[id];
   const cfg = config.providers[id];
-  if (hasSavedConfig() && cfg.apiKey.trim()) return cfg.baseUrl?.trim() || meta.baseUrl;
-  return (id === "custom" && process.env.CUSTOM_AI_BASE_URL?.trim()) || meta.baseUrl;
+  const envBase = id === "custom" ? process.env.CUSTOM_AI_BASE_URL?.trim() || "" : "";
+  // The same order serverRoute uses, so Test goes where the requests really go.
+  if (hasSavedConfig() && cfg.apiKey.trim()) return cfg.baseUrl?.trim() || meta.baseUrl || envBase;
+  return envBase || meta.baseUrl;
 }
 
 const storedKey = (id: AiProviderId, config: AdminApiConfig) =>
@@ -68,46 +85,60 @@ function managed(config: AdminApiConfig): AdminApiConfig {
   };
 }
 
-function save(config: AdminApiConfig) {
+function save(config: AdminApiConfig, opts: { removeKey?: string } = {}) {
   const priority = providerOrder(config, true);
   const active = priority.find((id) => serverRoute(id, config, true));
-  writeAdminApiConfig({
-    ...config,
-    version: 2,
-    priority,
-    activeProvider: active ?? priority[0],
-    aiEnabled: true,
-  });
+  writeAdminApiConfig(
+    {
+      ...config,
+      version: 2,
+      priority,
+      activeProvider: active ?? priority[0],
+      aiEnabled: true,
+    },
+    opts,
+  );
 }
 
 export function listAiProviders(env: Env = import.meta.env) {
   const saved = hasSavedConfig();
   const config = readAdminApiConfig();
-  const providers = providerOrder(config, saved).map((id) => {
+  const freeOnly = isFreeOnly();
+  // Pass freeOnly=false so admins still see paid providers and their free-only block status.
+  const providers = providerOrder(config, saved, undefined, false).map((id) => {
     const meta = AI_PROVIDERS_META[id];
     const cfg = config.providers[id];
     const key = saved ? cfg.apiKey.trim() : "";
     const env = envKeyFor(id);
     const route = serverRoute(id, config, saved, { ignoreDisabled: true });
     const enabled = !isDisabled(config, saved, id);
-    const state = route && enabled ? routeState(route) : null;
+    const freeTier = isFreeAiProvider(id);
+    const blockedByFreeOnly = freeOnly && !freeTier;
+    const state = route && enabled && !blockedByFreeOnly ? routeState(route) : null;
     return {
       id,
       model: route?.model ?? ((saved && cfg.model) || meta.defaultModel),
       baseUrl: route?.baseUrl ?? ((saved && cfg.baseUrl) || meta.baseUrl),
       enabled,
+      freeTier,
+      blockedByFreeOnly,
       rpm: saved && cfg.rpm !== undefined ? cfg.rpm : meta.rpm,
       keySource: key ? ("saved" as const) : env ? ("env" as const) : null,
       // Only the tail: enough to tell two keys apart, useless to steal.
       keyHint: key || env ? `••••${(key || env).slice(-4)}` : null,
+      // Saved, but AI_KEYS_SECRET no longer opens it: it has to be typed in again.
+      keyUnreadable: aiSettingsRows().some((r) => r.provider === id && r.hasKey && !r.apiKey),
       hasEnvKey: !!env,
-      usable: !!route && enabled,
+      usable: !!route && enabled && !blockedByFreeOnly,
       health: state,
       requestsLastMinute: route ? requestsLastMinute(route) : 0,
     };
   });
+  const readOnlyReason = adminApiConfigReadOnlyReason(env);
   return {
-    writable: !env?.PROD,
+    writable: !readOnlyReason,
+    readOnlyReason,
+    freeOnly,
     aiEnabled: saved ? config.aiEnabled !== false : true,
     maxAttempts: config.maxAttempts ?? 3,
     providers,
@@ -115,7 +146,8 @@ export function listAiProviders(env: Env = import.meta.env) {
   };
 }
 
-export type AiProvidersView = ReturnType<typeof listAiProviders>;
+/** `canEditKeys` is added by the server function, which knows who is asking. */
+export type AiProvidersView = ReturnType<typeof listAiProviders> & { canEditKeys?: boolean };
 
 export interface SaveProviderInput {
   id: string;
@@ -139,7 +171,12 @@ export function saveAiProvider(input: SaveProviderInput, env: Env = import.meta.
 
   if (baseUrl && !/^https?:\/\//i.test(baseUrl))
     throw new Error("The address must start with http:// or https://");
-  if (!typed && storedKey(id, readAdminApiConfig()) && originOf(baseUrl) !== originOf(before))
+  assertSafeAddress(input.baseUrl?.trim(), env);
+  if (
+    !typed &&
+    storedKey(id, readAdminApiConfig()) &&
+    originOf(baseUrl || before) !== originOf(before)
+  )
     throw new Error(
       "Enter the API key again to change the address — a stored key is never sent somewhere new.",
     );
@@ -168,14 +205,15 @@ export function removeAiProviderKey(rawId: string, env: Env = import.meta.env) {
   const config = managed(readAdminApiConfig());
   const route = serverRoute(id, config, true, { ignoreDisabled: true });
   if (route) clearRouteHealth(route);
-  save({
+  const next = {
     ...config,
     providers: {
       ...config.providers,
       // The address goes with the key, so a key from the environment can't be sent to it later.
       [id]: { apiKey: "", model: meta.defaultModel, baseUrl: meta.baseUrl, enabled: true },
     },
-  });
+  };
+  save(next, { removeKey: id });
 }
 
 export function orderAiProviders(order: string[], env: Env = import.meta.env) {
@@ -236,6 +274,8 @@ function probeRoute(input: ProbeInput): AiRoute | { error: string } {
     };
   const baseUrl = typed ? asked || destination : destination;
   if (!baseUrl) return { error: "Enter the provider's address (base URL)." };
+  if (typed && asked && import.meta.env?.PROD && !isPublicHttps(asked))
+    return { error: "On the live site the address must be a public https address." };
   return {
     provider: id,
     apiKey: typed || stored,
@@ -257,8 +297,23 @@ const ADVICE: Record<AiFailure["kind"], string> = {
   other: "The request failed.",
 };
 
+/** A model the key can use instead of one that is gone: a known default the provider still lists. */
+async function replacementModel(input: ProbeInput, gone: string): Promise<string | undefined> {
+  const meta = AI_PROVIDERS_META[requireId(input.id)];
+  const { models } = await listAiModels(input);
+  const known = [meta.defaultModel, ...meta.models].filter((m) => m && m !== gone);
+  if (!models.length) return known[0];
+  return known.find((m) => models.includes(m)) ?? models.find((m) => m !== gone);
+}
+
 /** One tiny request to the chosen model — nothing else, so a test costs one request. */
-export async function testAiProvider(input: ProbeInput) {
+export async function testAiProvider(input: ProbeInput): Promise<{
+  ok: boolean;
+  latencyMs: number;
+  message: string;
+  kind?: AiFailure["kind"];
+  suggestedModel?: string;
+}> {
   const route = probeRoute(input);
   if ("error" in route) return { ok: false, latencyMs: 0, message: route.error };
   if (!route.model) return { ok: false, latencyMs: 0, message: "Enter a model name." };
@@ -282,7 +337,15 @@ export async function testAiProvider(input: ProbeInput) {
         ? err.failure
         : { kind: "other", message: redact(String(err), route.apiKey).slice(0, 200) };
     recordFailure(route, route.model, failure);
-    return { ok: false, latencyMs, message: `${ADVICE[failure.kind]} (${failure.message})` };
+    const suggestedModel =
+      failure.kind === "model" ? await replacementModel(input, route.model) : undefined;
+    return {
+      ok: false,
+      latencyMs,
+      message: `${ADVICE[failure.kind]} (${failure.message})`,
+      kind: failure.kind,
+      suggestedModel,
+    };
   }
 }
 

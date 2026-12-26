@@ -40,7 +40,7 @@ export const DEFAULT_PROVIDER_SETTINGS: Record<AiStudyProvider, ProviderConnecti
   },
   groq: {
     apiKey: "",
-    model: "llama-3.3-70b-versatile",
+    model: "openai/gpt-oss-120b",
     baseUrl: "https://api.groq.com/openai/v1",
   },
   gemini: {

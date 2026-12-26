@@ -511,7 +511,7 @@ export function AdminShell({
       </Sidebar>
 
       <SidebarInset className="min-w-0 overflow-x-hidden admin-canvas-bg">
-        <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center gap-2.5 sm:gap-3.5 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/80 dark:bg-[color:var(--s2e-night-bar,#080e1c)]/80 px-4 sm:px-6 backdrop-blur-xl">
+        <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center gap-2.5 xl:gap-3.5 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/80 dark:bg-[color:var(--s2e-night-bar,#080e1c)]/80 px-4 sm:px-6 backdrop-blur-xl">
           <SidebarTrigger className="-ml-1 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white rounded-xl" />
           <div className="hidden h-5 w-px bg-slate-200/80 dark:bg-slate-800 sm:block" />
           <div className="flex flex-1 flex-col min-w-0">
@@ -532,12 +532,16 @@ export function AdminShell({
                 {groupLabel}
               </span>
             </div>
-            <div className="flex items-center gap-2 min-w-0">
-              <h1 className="min-w-0 truncate font-serif text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white">
+            {/* The title keeps its full width: the description only takes what is left over. */}
+            <div className="flex items-center gap-2 min-w-0 overflow-hidden">
+              <h1
+                title={title}
+                className="max-w-full shrink-0 truncate font-serif text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white"
+              >
                 {title}
               </h1>
               {description && (
-                <span className="hidden 2xl:inline min-w-0 text-xs text-slate-500 dark:text-slate-400 truncate">
+                <span className="hidden 2xl:inline min-w-0 basis-0 grow max-w-max text-xs text-slate-500 dark:text-slate-400 truncate">
                   · {description}
                 </span>
               )}
@@ -547,7 +551,7 @@ export function AdminShell({
                   onClick={() => setSection("integrations")}
                   title="Open Cloudflare & Database Health"
                   className={cn(
-                    "hidden xl:inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-bold ml-1 shrink-0 transition hover:brightness-95 cursor-pointer",
+                    "hidden xl:inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-bold ml-1 min-w-0 transition hover:brightness-95 cursor-pointer",
                     healthFailed || (liveHealth && !liveHealth.database.ok)
                       ? "bg-rose-500/12 border-rose-500/30 text-rose-700 dark:text-rose-300"
                       : liveHealth && (liveHealth.database.schemaVersion ?? 0) < 21
@@ -559,7 +563,7 @@ export function AdminShell({
                 >
                   <span
                     className={cn(
-                      "size-1.5 rounded-full",
+                      "size-1.5 shrink-0 rounded-full",
                       healthFailed || (liveHealth && !liveHealth.database.ok)
                         ? "bg-rose-500"
                         : liveHealth && (liveHealth.database.schemaVersion ?? 0) < 21
@@ -569,20 +573,22 @@ export function AdminShell({
                             : "bg-slate-400 animate-pulse",
                     )}
                   />
-                  {healthFailed
-                    ? "DB Offline"
-                    : !liveHealth
-                      ? "Checking DB…"
-                      : !liveHealth.database.ok
-                        ? "DB Error"
-                        : `DB ${liveHealth.database.latencyMs}ms · v${liveHealth.database.schemaVersion ?? "?"}`}
+                  <span className="truncate">
+                    {healthFailed
+                      ? "DB Offline"
+                      : !liveHealth
+                        ? "Checking DB…"
+                        : !liveHealth.database.ok
+                          ? "DB Error"
+                          : `DB ${liveHealth.database.latencyMs}ms · v${liveHealth.database.schemaVersion ?? "?"}`}
+                  </span>
                 </button>
               )}
             </div>
           </div>
 
           {/* Live Filter Search Input + Command Palette Shortcut */}
-          <div className="hidden md:flex items-center relative w-36 xl:w-56 2xl:w-64 shrink-0">
+          <div className="hidden min-[960px]:flex items-center relative w-36 xl:w-48 2xl:w-64 shrink-0">
             <Search className="pointer-events-none absolute left-3 size-3.5 text-slate-400 z-10" />
             <Input
               id="admin-global-filter"
@@ -624,7 +630,7 @@ export function AdminShell({
           <button
             type="button"
             onClick={() => admin.setCommandPaletteOpen(true)}
-            className="flex size-9 items-center justify-center rounded-xl border border-slate-200 dark:border-slate-800 bg-card text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 md:hidden cursor-pointer"
+            className="flex size-9 items-center justify-center rounded-xl border border-slate-200 dark:border-slate-800 bg-card text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 min-[960px]:hidden cursor-pointer"
             aria-label="Open command palette"
           >
             <Search className="size-4" />
@@ -725,10 +731,12 @@ export function AdminShell({
                 <Button
                   variant="outline"
                   size="sm"
+                  aria-label="Export"
+                  title="Export"
                   className="hidden gap-1.5 lg:flex h-9 rounded-xl text-xs font-semibold border-slate-200 dark:border-slate-800 bg-card text-slate-700 dark:text-slate-200 hover:bg-slate-50 hover:text-slate-900 dark:hover:bg-slate-800 cursor-pointer"
                 >
                   <FileText className="size-3.5 text-slate-500" />
-                  Export
+                  <span className="hidden 2xl:inline">Export</span>
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-56">

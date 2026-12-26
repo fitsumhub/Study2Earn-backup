@@ -14,6 +14,7 @@ import { z } from "zod";
 import { AiCallError, problemOf, streamModel } from "./ai-call.server";
 import type { AiProblem } from "./ai-generate.server";
 import { resolveAiRoutes } from "./ai-call-params.server";
+import { loadAiSettings } from "./ai-settings-store.server";
 import { AI_PROVIDERS_META, isAiProviderId } from "./ai-providers";
 import { isOversizedInput } from "./input-bounds";
 import {
@@ -26,6 +27,7 @@ import {
   redact,
   routeId,
   slotWaitMs,
+  syncQuotaBlocksFromDb,
   takeSlot,
   type AiFailure,
   type AiRoute,
@@ -207,6 +209,7 @@ export async function* streamChatCompletion(
   const messages = prepareChatMessages(params.messages);
 
   const paused = Boolean(params.noServerRoutes) && !params.apiKey?.trim();
+  await loadAiSettings();
   const routes = params.pinned
     ? [pinnedRoute(params)].filter((r): r is AiRoute => Boolean(r))
     : paused
@@ -216,6 +219,8 @@ export async function* streamChatCompletion(
   let lastFailure: AiFailure | undefined;
   /** The longest reply that ended early, kept in case no attempt manages to finish. */
   let bestPartial = "";
+
+  await syncQuotaBlocksFromDb(routes);
 
   const open = () =>
     openAttempts(routes).filter((a) => !params.exactModel || a.model === a.route.model);

@@ -42,6 +42,7 @@ import { SponsorAd } from "@/components/sponsor-ad";
 import { SiteHeader, SiteFooter, BookCover } from "@/components/site-chrome";
 import { BankLogo } from "@/components/bank-logo";
 import { useLibraryProgress } from "@/hooks/use-library-progress";
+import { isBookAvailable } from "@/lib/library-store";
 import type { LibraryBook } from "@/lib/mock-data";
 import { getEthiopianYear } from "@/lib/ethiopian-calendar";
 import { useReadingTime } from "@/hooks/use-reading-time";
@@ -122,6 +123,7 @@ function DashboardContent() {
   const { equipped: equippedFrame } = useFrames();
   const reading = useReadingTime();
   const { books } = useLibraryProgress();
+  const availableBookCount = books.filter(isBookAvailable).length;
   const { unresolvedCount } = useMistakes();
   const { myRequests } = useWithdrawals();
   const pendingWithdrawal = myRequests.find((r) => r.status === "pending");
@@ -355,7 +357,7 @@ function DashboardContent() {
       icon: BookOpen,
       label: "MoE Library",
       sub: "Curriculum textbooks",
-      statusPill: books.length > 0 ? `${books.length} books` : "Browse",
+      statusPill: availableBookCount > 0 ? `${availableBookCount} available` : "Browse",
       statusPillClass:
         "border-emerald-200/80 bg-emerald-50/90 text-emerald-700 dark:border-emerald-800/60 dark:bg-emerald-950/60 dark:text-emerald-300",
       surfaceClass:

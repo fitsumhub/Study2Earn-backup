@@ -8,7 +8,9 @@
  * immediately, so paying for it would be free money.
  */
 
+import { subscribeAuth } from "@/lib/auth-store";
 import type { ExamChapter, ExamCourse, MCQuestion } from "@/lib/exam-data";
+import { historyKey } from "@/lib/user-scope";
 
 export type MistakeEntry = {
   questionId: string;
@@ -25,13 +27,13 @@ export type MistakeEntry = {
   resolved: boolean;
 };
 
-const STORAGE_KEY = "study2earn-mistakes";
+export const MISTAKES_KEY = "study2earn-mistakes";
 const CHANGE_EVENT = "mistakes-change";
 
 export function readMistakes(): MistakeEntry[] {
   if (typeof window === "undefined") return [];
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(historyKey(MISTAKES_KEY));
     const parsed = raw ? (JSON.parse(raw) as MistakeEntry[]) : [];
     return Array.isArray(parsed) ? parsed : [];
   } catch {
@@ -41,13 +43,17 @@ export function readMistakes(): MistakeEntry[] {
 
 export function writeMistakes(mistakes: MistakeEntry[]) {
   if (typeof window === "undefined") return;
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(mistakes));
+  localStorage.setItem(historyKey(MISTAKES_KEY), JSON.stringify(mistakes));
   window.dispatchEvent(new Event(CHANGE_EVENT));
 }
 
 export function subscribeMistakes(cb: () => void) {
   window.addEventListener(CHANGE_EVENT, cb);
-  return () => window.removeEventListener(CHANGE_EVENT, cb);
+  const unsubscribeAuth = subscribeAuth(cb); // signing in or out changes whose record this is
+  return () => {
+    window.removeEventListener(CHANGE_EVENT, cb);
+    unsubscribeAuth();
+  };
 }
 
 /** After a graded exam: upsert misses, resolve questions answered correctly. */

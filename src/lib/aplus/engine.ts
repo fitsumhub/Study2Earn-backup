@@ -20,6 +20,7 @@ import {
   aplusCardsFn,
   aplusExamFn,
   aplusNotesFn,
+  aplusRegenerateItemsFn,
   aplusStatusFn,
   aplusStudyItemsFn,
   aplusVerifyFn,
@@ -43,16 +44,16 @@ import { dropBlob, getBlob, putBlob } from "./blob";
 import {
   adaptivePool,
   createLimit,
-  dropOfflineFields,
   mergeChunkResult,
   offlineFieldsOf,
-  sectionStandIn,
   pool,
   RATE_LIMITED,
   retryAfterMs,
   sleepUnlessAborted,
   unavailableReason,
   withRetry,
+  withoutOfflineParts,
+  aiReplacedSomething,
 } from "./concurrency";
 import { extractForAplus, ExtractError } from "./extract";
 import {
@@ -62,12 +63,14 @@ import {
   findDuplicate,
   findUnfinished,
   getJob,
+  jobForRerun,
   loadResults,
   loadText,
   patchJob,
   restoreJobBlobs,
   saveResults,
   type APlusDocInfo,
+  type ServerJobCopy,
   type APlusJob,
 } from "./jobs";
 import { buildTermPool, offlineChunk } from "./offline";
@@ -101,7 +104,11 @@ import {
   normaliseQuestion,
   questionIssue,
   shuffleQuestion,
+  stableItemSignature,
   stripRefs,
+  validateBatch,
+  validateCard,
+  validateQuestion,
 } from "./validate";
 
 export interface EngineCreds {
@@ -154,7 +161,7 @@ export interface EngineProgress {
 export type EngineResult =
   | { ok: true; setId: string; jobId: string; partial: boolean; report: APlusReport }
   | { ok: false; duplicateOf: { setId: string; fileName: string } }
-  | { ok: false; error: string; code?: string; jobId?: string };
+  | { ok: false; error: string; code?: string; jobId?: string; queued?: boolean };
 
 interface RunBase {
   creds: EngineCreds;
@@ -288,6 +295,9 @@ async function syncJobToServer(jobId: string, includeResults = false) {
         ...(includeResults ? { results: loadResults(job) } : {}),
         logs: job.logs,
         error: job.error ?? null,
+        fallbackReason: job.fallbackReason ?? null,
+        retryCount: job.retryCount ?? 0,
+        nextRetryAt: job.nextRetryAt ?? null,
       },
     });
   } catch {
@@ -533,40 +543,16 @@ export async function runAplus(
   });
 }
 
+/** The account's copy of a job, for running it again where this browser lacks it. */
+async function serverJobCopy(jobId: string): Promise<ServerJobCopy | null> {
+  const detail = await getAiStudyJobDetailFn({ data: { jobId } });
+  return detail.ok ? (detail.data as unknown as ServerJobCopy) : null;
+}
+
 export async function resumeAplus(opts: RunBase & { jobId: string }): Promise<EngineResult> {
   await mediaReady; // right after a reload the stored text may still be loading
-  let job = getJob(opts.jobId);
-  let text = job ? loadText(job) : null;
-
-  // Cross-browser / cross-session resume: restore document text & partial chunks from Postgres.
-  if (!job || !text) {
-    try {
-      const detail = await getAiStudyJobDetailFn({ data: { jobId: opts.jobId } });
-      if (detail.ok && detail.data.extractedText) {
-        if (!job) {
-          job = createJob({
-            id: detail.data.id,
-            fingerprint: detail.data.fingerprint,
-            fileName: detail.data.fileName,
-            fileSize: detail.data.fileSize,
-            text: detail.data.extractedText,
-            folderId: detail.data.folderId,
-            documentId: detail.data.documentId,
-            info: detail.data.info as unknown as APlusDocInfo | undefined,
-          });
-        }
-        restoreJobBlobs(
-          job.id,
-          detail.data.extractedText,
-          detail.data.results as unknown as Record<string, ChunkResult> | undefined,
-        );
-        job = getJob(job.id) ?? job;
-        text = loadText(job);
-      }
-    } catch {
-      /* handled below */
-    }
-  }
+  // Cross-browser / cross-session resume: document text and partial chunks come from the account.
+  const { job, text } = await jobForRerun(opts.jobId, serverJobCopy);
 
   if (!job) return { ok: false, error: "That job no longer exists." };
   if (!text)
@@ -704,13 +690,15 @@ export async function regenerateAplusOutput(
 export async function upgradeAplus(opts: RunBase & { setId: string }): Promise<EngineResult> {
   await mediaReady;
   const set = getStudySetById(opts.setId);
-  const job = set?.aplus ? getJob(set.aplus.jobId) : undefined;
-  if (!set?.aplus || !job)
-    return {
-      ok: false,
-      error: "The original generation data for this set is gone — upload the file again.",
-    };
-  const text = loadText(job);
+  // On another device the set is listed but its document and results are still on the account.
+  const found = set?.aplus ? await jobForRerun(set.aplus.jobId, serverJobCopy) : undefined;
+  const job = found?.job;
+  const gone: EngineResult = {
+    ok: false,
+    error: "The original generation data for this set is gone — upload the file again.",
+  };
+  if (!job) return gone;
+  const text = found.text;
   if (!text)
     return {
       ok: false,
@@ -733,15 +721,10 @@ export async function upgradeAplus(opts: RunBase & { setId: string }): Promise<E
   }
 
   // Clear only the fields the offline fallback wrote; whatever the AI already produced is kept.
-  const results = loadResults(job);
-  let cleared = 0;
-  for (const [key, value] of Object.entries(results)) {
-    const { result, removed } = dropOfflineFields(value);
-    if (!removed) continue;
-    cleared += removed;
-    if (result) results[key] = result;
-    else delete results[key];
-  }
+  const previous = loadResults(job);
+  const redo = withoutOfflineParts(previous);
+  if (!redo) return gone;
+  const { results, cleared } = redo;
   if (cleared === 0)
     return {
       ok: false,
@@ -755,12 +738,22 @@ export async function upgradeAplus(opts: RunBase & { setId: string }): Promise<E
   emit({ fileName: job.fileName });
   patchJob(
     job.id,
-    { status: "running", error: undefined },
+    // The re-run saves into this set, also when the job was just brought back from the account.
+    { status: "running", error: undefined, setId: opts.setId },
     `Improving ${plural(cleared, "offline-built section")} with AI`,
   );
   // saveResults() swaps the stored blob for a new one, so the job object read earlier now points at a
   // deleted blob — hand generate() the fresh record or it would start from nothing.
-  return generate({ ...opts, job: getJob(job.id) ?? job, text, prog, emit, extraWarnings: [] });
+  return generate({
+    ...opts,
+    job: getJob(job.id) ?? job,
+    text,
+    prog,
+    emit,
+    extraWarnings: [],
+    replacing: previous,
+    retryOf: job,
+  });
 }
 
 /* ── Core ──────────────────────────────────────────────────── */
@@ -773,6 +766,11 @@ type GenerateCtx = RunBase & {
   extraWarnings: string[];
   /** On a regeneration: the results being replaced, so AI-written parts survive an AI failure. */
   replacing?: Record<string, ChunkResult>;
+  /**
+   * "Retry with AI": the job as it stood. Offline text the AI does not redo is kept, and if it redoes
+   * nothing the job is put back and the study set is left alone.
+   */
+  retryOf?: APlusJob;
 };
 
 /**
@@ -1016,14 +1014,16 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
     if (logged++ < 24) patchJob(job.id, {}, line.slice(0, 300));
   };
   const onAiError = (error: unknown, what: string) => {
-    const reason = unavailableReason(String((error as Error)?.message ?? error));
-    if (!reason || aiDown) return;
+    const rawMsg = String((error as Error)?.message ?? error ?? "");
+    const reason = unavailableReason(rawMsg) || rawMsg.slice(0, 400);
+    if (reason) patchJob(job.id, { fallbackReason: reason });
+    if (!unavailableReason(rawMsg) || aiDown) return;
     aiDown = reason;
     log(`AI unavailable during ${what}: ${reason}`);
     warnings.push(
-      `The AI stopped being available part-way — ${reason} The remaining sections were built by the offline engine.`,
+      `The AI stopped being available part-way — ${reason} Remaining sections are queued for server retry rather than published as offline questions.`,
     );
-    emit({ aiIssue: reason, message: "AI unavailable — finishing with the offline engine" });
+    emit({ aiIssue: reason, message: "AI unavailable — queuing remaining work for retry" });
   };
 
   // The student should never stare at a frozen bar: say so when the provider is slow.
@@ -1092,17 +1092,20 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
       if (request === "flashcards") {
         const r = await retry(() => aplusCardsFn({ data: { ...data, count: cardCount } }));
         answered(r.via);
+        if (r.fallbackReason) patchJob(job.id, { fallbackReason: r.fallbackReason });
         return { cards: cards(r.cards) };
       }
       if (request === "exam") {
         const r = await retry(() => aplusExamFn({ data: { ...data, count: questionCount } }));
         answered(r.via);
+        if (r.fallbackReason) patchJob(job.id, { fallbackReason: r.fallbackReason });
         return { questions: questions(r.questions) };
       }
       const r = await retry(() =>
         aplusStudyItemsFn({ data: { ...data, cardCount, questionCount } }),
       );
       answered(r.via);
+      if (r.fallbackReason) patchJob(job.id, { fallbackReason: r.fallbackReason });
       return { cards: cards(r.cards), questions: questions(r.questions) };
     } finally {
       inflight--;
@@ -1235,16 +1238,96 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
       }
     }
     if (signal?.aborted || fatalError) return;
+    // Validate AI output before saving; regenerate ONLY rejected items (max 2 retries).
+    if (ai && !aiDown) {
+      const rawCards = (Array.isArray(values.cards) ? values.cards : []) as APlusCardDraft[];
+      const rawQs = (Array.isArray(values.questions) ? values.questions : []) as APlusQuestion[];
+      if (rawCards.length || rawQs.length) {
+        const initial = validateBatch(rawCards, rawQs, { requireSourceRef: true });
+        const keptCards = [...initial.validCards];
+        const keptQs = [...initial.validQuestions];
+        let badCards = initial.rejectedCards;
+        let badQs = initial.rejectedQuestions;
+        for (let r = 1; r <= 2 && (badCards.length > 0 || badQs.length > 0) && !aiDown; r++) {
+          if (badCards.length > 0 && fields.includes("cards")) {
+            try {
+              const fixed = await aplusRegenerateItemsFn({
+                data: {
+                  ...creds,
+                  chunk,
+                  kind: "cards",
+                  rejected: badCards.slice(0, 10),
+                  retryNumber: r,
+                },
+              });
+              const nextBad: typeof badCards = [];
+              for (const rc of fixed.cards) {
+                const c: APlusCardDraft = {
+                  front: stripRefs(rc.front),
+                  back: rc.back,
+                  kind: rc.kind,
+                  sourceRef: checkedRef(rc.sourceRef, chunk),
+                  topic: chunk.chapterTitle,
+                };
+                const v = validateCard(c, { requireSourceRef: true });
+                if (v.ok) keptCards.push(c);
+                else nextBad.push({ item: c, reasons: v.reasons });
+              }
+              badCards = nextBad;
+            } catch {
+              break;
+            }
+          }
+          if (badQs.length > 0 && fields.includes("questions")) {
+            try {
+              const fixed = await aplusRegenerateItemsFn({
+                data: {
+                  ...creds,
+                  chunk,
+                  kind: "questions",
+                  rejected: badQs.slice(0, 10),
+                  retryNumber: r,
+                },
+              });
+              const nextBad: typeof badQs = [];
+              fixed.questions.forEach((rq, idx) => {
+                const norm = normaliseQuestion(rq, chunk, 500 + r * 50 + idx);
+                if (!norm) return;
+                const v = validateQuestion(norm, { requireSourceRef: true });
+                if (v.ok) keptQs.push(norm);
+                else nextBad.push({ item: norm, reasons: v.reasons });
+              });
+              badQs = nextBad;
+            } catch {
+              break;
+            }
+          }
+        }
+        if (fields.includes("cards")) values.cards = keptCards;
+        if (fields.includes("questions")) values.questions = keptQs;
+      }
+    }
     for (const f of fields) {
       let value = values[f];
       let usedOffline = false;
       if (isEmpty(value)) {
-        // AI unavailable, failed after its retries, or returned nothing → extractive fallback. It is
-        // recorded per field, so the AI can replace it later, and it is flagged until then.
-        const standIn = sectionStandIn(f, ctx.replacing?.[chunk.key], () => offlineFor(chunk));
-        value = standIn.value ?? value;
-        usedOffline = standIn.usedOffline;
-        if (!usedOffline) keptSections.add(chunk.chapterTitle);
+        // Never publish offline-built questions/cards as finished content. Only preserve earlier
+        // AI-written content (or explicit retryOf preservation).
+        const prev = ctx.replacing?.[chunk.key];
+        const prevVal = prev?.[f];
+        const hasPrev = prevVal !== undefined && !(Array.isArray(prevVal) && prevVal.length === 0);
+        const prevWasOffline = offlineFieldsOf(prev).includes(f);
+        if (hasPrev && (!prevWasOffline || Boolean(ctx.retryOf))) {
+          value = prevVal;
+          usedOffline = prevWasOffline;
+          if (!usedOffline) keptSections.add(chunk.chapterTitle);
+        } else if (f === "notes" && !ai) {
+          // Only keep extractive notes fallback internally when needed; never publish offline questions.
+          value = offlineFor(chunk).notes;
+          usedOffline = true;
+        } else {
+          continue;
+        }
       }
       if (value === undefined) continue;
       // Merge into the latest stored result: requests of one chunk finish in any order.
@@ -1368,9 +1451,31 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
     }
   }
   persist();
+  // Assigned inside the worker callback, which TypeScript does not follow.
+  const fatal = fatalError as { code?: string; message: string } | null;
 
-  if (fatalError) {
-    return failJob(job.id, fatalError.message);
+  if (ctx.retryOf && !aiReplacedSomething(ctx.replacing ?? {}, results)) {
+    const { status, stage, percent, message, tasks, stages } = ctx.retryOf;
+    saveResults(job.id, ctx.replacing ?? {});
+    patchJob(
+      job.id,
+      { status, stage, percent, message, tasks, stages, error: undefined },
+      "The AI did not answer the retry: nothing changed",
+    );
+    await syncJobToServer(job.id, true);
+    const why = signal?.aborted
+      ? "Stopped before the AI answered."
+      : (fatal?.message ?? "The AI did not answer with anything usable.");
+    // No job id: there is nothing to resume, and "Retry with AI" on the set starts it again.
+    return {
+      ok: false,
+      code: fatal?.code ?? "no-ai",
+      error: `${why} Your materials are unchanged.`,
+    };
+  }
+
+  if (fatal) {
+    return failJob(job.id, fatal.message);
   }
 
   if (signal?.aborted) {
@@ -1463,12 +1568,45 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
     exam: balanced.length === 0 ? "failed" : complete("questions") ? "done" : "partial",
   };
   const anyUsable = notesChapters.length > 0 || cardClean.kept.length > 0 || balanced.length > 0;
-  if (!anyUsable)
-    return failJob(
+  const missingAiQuestions =
+    balanced.length === 0 || (!ai && !ctx.retryOf) || Boolean(aiDown && !complete("questions"));
+  if (!anyUsable || (missingAiQuestions && !ctx.retryOf && !ctx.replacing)) {
+    const reason =
+      aiDown ||
+      issue ||
+      getJob(job.id)?.fallbackReason ||
+      "All AI providers were unavailable — queued for automatic retry on the server.";
+    const nextRetryAt = new Date(Date.now() + 2 * 60_000).toISOString();
+    patchJob(
       job.id,
-      "Nothing could be generated from this document. Try again or use a different file.",
-      taskStates,
+      {
+        status: "queued",
+        stage: "queued",
+        percent: 25,
+        message: "Queued for automatic AI retry — no offline questions published.",
+        error: reason.slice(0, 1000),
+        fallbackReason: reason.slice(0, 800),
+        retryCount: 0,
+        nextRetryAt,
+        tasks: taskStates,
+      },
+      `Queued for server retry: ${reason.slice(0, 200)}`,
     );
+    await syncJobToServer(job.id, true);
+    emit({
+      stage: "save",
+      aiIssue: reason,
+      message: "All AI providers failed — queued for automatic retry on the server.",
+      warnings: [...report.warnings, "Queued for automatic AI retry."],
+    });
+    return {
+      ok: false,
+      queued: true,
+      code: "queued",
+      error: `All AI providers are unavailable right now (${reason}). Your document is saved and queued for automatic retry.`,
+      jobId: job.id,
+    };
+  }
 
   /* ── Save ── */
   emit({ stage: "save", message: "Saving study set and progress to your account", percent: 95 });
@@ -1614,16 +1752,36 @@ function saveStudySetFromAplus(p: {
       topic: q.chapterTitle,
       offline: Boolean(q.offline),
     }));
-  // When a set is regenerated or improved, a card the student already studied keeps its identity and
-  // progress (spaced-repetition schedule, mastery, stars) as long as its text did not change.
+  // When a set is regenerated or improved, keep IDs and student progress ONLY for unchanged items.
   const existing = job.setId ? getStudySetById(job.setId) : undefined;
-  const previous = new Map(
+  const previousCards = new Map(
     existing?.flashcards
       .filter((f) => f.id.startsWith("fc-ap-"))
-      .map((f) => [JSON.stringify([f.front, f.back]), f]),
+      .map((f) => [stableItemSignature({ front: f.front, back: f.back }), f]),
+  );
+  const previousQuizzes = new Map(
+    existing?.quizzes.map((qz) => [
+      stableItemSignature({ question: qz.question, options: qz.options }),
+      qz.id,
+    ]),
+  );
+  const previousWritten = new Map(
+    existing?.writtenTests.map((w) => [
+      stableItemSignature({ prompt: w.prompt, modelAnswer: w.modelAnswer }),
+      w.id,
+    ]),
+  );
+  const previousBlanks = new Map(
+    existing?.fillBlanks.map((b) => [
+      stableItemSignature({
+        sentenceWithBlank: b.sentenceWithBlank,
+        blankAnswer: b.blankAnswer,
+      }),
+      b.id,
+    ]),
   );
   const flashcards: StudySetFlashcard[] = cards.map((c, i) => {
-    const old = previous.get(JSON.stringify([c.front, c.back]));
+    const old = previousCards.get(stableItemSignature({ front: c.front, back: c.back }));
     return {
       id: old?.id ?? `fc-ap-${now.toString(36)}-${i}`,
       front: c.front,
@@ -1637,6 +1795,27 @@ function saveStudySetFromAplus(p: {
       offline: Boolean(c.offline),
     };
   });
+  for (const qz of quizzes) {
+    const oldId = previousQuizzes.get(
+      stableItemSignature({ question: qz.question, options: qz.options }),
+    );
+    if (oldId) qz.id = oldId;
+  }
+  for (const w of writtenTests) {
+    const oldId = previousWritten.get(
+      stableItemSignature({ prompt: w.prompt, modelAnswer: w.modelAnswer }),
+    );
+    if (oldId) w.id = oldId;
+  }
+  for (const b of fillBlanks) {
+    const oldId = previousBlanks.get(
+      stableItemSignature({
+        sentenceWithBlank: b.sentenceWithBlank,
+        blankAnswer: b.blankAnswer,
+      }),
+    );
+    if (oldId) b.id = oldId;
+  }
 
   const defs = notesChapters.flatMap((n) => parseDefinitions(n.markdown)).slice(0, 60);
   const firstNotes = notesChapters[0]?.markdown ?? "";

@@ -58,7 +58,7 @@ function BankPartnerTile({
         aria-label={`${bank.name} — 0% platform fee`}
         onFocus={() => onHoverChange(bank)}
         onBlur={() => onHoverChange(null)}
-        className="s2e-bank-card relative flex cursor-pointer flex-col items-center justify-between gap-2 overflow-hidden rounded-2xl border border-slate-200/90 bg-white/95 p-2.5 sm:p-3 backdrop-blur-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-gold dark:border-slate-700/80 dark:bg-slate-900/90"
+        className="s2e-bank-card relative flex cursor-pointer flex-col items-center justify-between gap-2 overflow-hidden rounded-2xl border border-slate-200/90 bg-white/95 p-2.5 sm:p-3 backdrop-blur-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 dark:border-white/[0.08] dark:bg-[#18233B]"
       >
         {/* Top expanding brand accent bar */}
         <span
@@ -80,7 +80,7 @@ function BankPartnerTile({
         <span aria-hidden="true" className="s2e-fluid-ripple pointer-events-none absolute" />
 
         {/* Crisp ceramic white HD logo pedestal so dark & light logos stay 100% sharp in both modes */}
-        <div className="s2e-bank-logo-float relative z-10 flex w-full items-center justify-center rounded-xl bg-white px-2.5 py-2 ring-1 ring-slate-200/75 shadow-[inset_0_1px_2px_rgba(15,23,42,0.03)] transition-all duration-300 group-hover:ring-slate-300/90 dark:bg-white dark:ring-white/25">
+        <div className="s2e-bank-logo-float relative z-10 flex w-full items-center justify-center rounded-xl bg-[#ffffff] px-2.5 py-2 ring-1 ring-slate-200/75 shadow-[inset_0_1px_2px_rgba(15,23,42,0.03)] transition-all duration-300 group-hover:ring-slate-300/90 dark:bg-[#ffffff] dark:ring-white/25">
           <BankLogo
             bank={bank}
             size="wide"

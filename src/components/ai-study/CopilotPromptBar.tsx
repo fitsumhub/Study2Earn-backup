@@ -96,6 +96,9 @@ export function CopilotPromptBar({
   const [input, setInput] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [cmdIndex, setCmdIndex] = useState(0);
+  const [panelFocused, setPanelFocused] = useState(false);
+  // While notes are being read, the suggestions wait until the chat panel is in use.
+  const showChips = activeMode !== "notes" || panelFocused;
   const commands = matchingCommands(input);
   // Changing the text restarts the command highlight at the top. Done in the handler, not in an
   // effect, so a keystroke costs one render instead of a render plus a follow-up one.
@@ -219,10 +222,26 @@ export function CopilotPromptBar({
   };
 
   return (
-    <div className="shrink-0 z-20 border-t border-border bg-card/95 px-3 pt-2 pb-[calc(env(safe-area-inset-bottom,0px)+4.25rem)] backdrop-blur-md md:pb-2.5 sm:px-6 print:hidden">
-      <div className="mx-auto w-full max-w-3xl space-y-2">
-        {/* Dynamic Quick-Action Chips */}
-        <div className="relative">
+    <div
+      className={cn(
+        "shrink-0 z-20 border-t border-border bg-card/95 px-3 pt-2 pb-[calc(env(safe-area-inset-bottom,0px)+4.25rem)] backdrop-blur-md md:pb-2.5 sm:px-6 print:hidden",
+        // The notes above keep room for a scrollbar on both sides; match it so the columns line up.
+        activeMode === "notes" && "overflow-hidden [scrollbar-gutter:stable_both-edges]",
+      )}
+    >
+      <div
+        className={cn(
+          "mx-auto w-full space-y-2",
+          activeMode !== "notes" ? "max-w-3xl" : activeStudySet?.aplus ? "max-w-6xl" : "max-w-4xl",
+        )}
+        onFocus={() => setPanelFocused(true)}
+        onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget)) setPanelFocused(false);
+        }}
+      >
+        {/* Dynamic Quick-Action Chips. Hidden ones stay in the tab order, and reaching one shows
+            them all. Pressing on them keeps focus where it is, so they cannot close mid-click. */}
+        <div className={showChips ? "relative" : "sr-only"} onMouseDown={(e) => e.preventDefault()}>
           <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 pr-6 scrollbar-none">
             {chips.map((chip) => (
               <button
@@ -230,7 +249,7 @@ export function CopilotPromptBar({
                 type="button"
                 disabled={isGenerating || aiDisabled}
                 onClick={() => onQuickAction(chip.id, chip.prompt)}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-slate-600 transition-colors duration-150 hover:border-sky-500/40 hover:bg-sky-500/10 hover:text-sky-700 disabled:opacity-50 focus-visible:rounded-full dark:text-slate-300 dark:hover:text-sky-300"
+                className="inline-flex max-md:min-h-11 pointer-coarse:min-h-11 shrink-0 items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-slate-600 transition-colors duration-150 hover:border-sky-500/40 hover:bg-sky-500/10 hover:text-sky-700 disabled:opacity-50 focus-visible:rounded-full dark:text-slate-300 dark:hover:text-sky-300"
               >
                 <Sparkles className="size-3 text-sky-600 dark:text-sky-400" aria-hidden />
                 <span>{chip.label}</span>
@@ -280,7 +299,7 @@ export function CopilotPromptBar({
             {activeStudySet && (
               <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/25 bg-sky-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-sky-700 dark:text-sky-300">
                 <BookOpen className="size-3 shrink-0" aria-hidden />
-                <span className="max-w-[200px] truncate">
+                <span className="max-w-[200px] truncate max-sm:max-w-[110px]">
                   {activeStudySet.courseCode ? (
                     <>
                       <span className="font-mono">{activeStudySet.courseCode}</span>
@@ -295,7 +314,7 @@ export function CopilotPromptBar({
                   type="button"
                   onClick={onDetachStudySet}
                   aria-label="Detach active course"
-                  className="rounded-full p-0.5 hover:bg-sky-500/20 focus-visible:rounded-full"
+                  className="inline-flex items-center justify-center rounded-full p-0.5 hover:bg-sky-500/20 focus-visible:rounded-full max-md:-my-3 max-md:-mr-2.5 pointer-coarse:-my-3 pointer-coarse:-mr-2.5 max-md:size-11 pointer-coarse:size-11"
                 >
                   <X className="size-2.5" />
                 </button>
@@ -305,14 +324,14 @@ export function CopilotPromptBar({
             {pastedNote && (
               <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
                 <FileText className="size-3 shrink-0" aria-hidden />
-                <span className="max-w-[180px] truncate">
+                <span className="max-w-[180px] truncate max-sm:max-w-[120px]">
                   {pastedNote.title} ({pastedNote.wordCount}w)
                 </span>
                 <button
                   type="button"
                   onClick={onDetachPastedNote}
                   aria-label="Detach pasted notes"
-                  className="rounded-full p-0.5 hover:bg-emerald-500/20 focus-visible:rounded-full"
+                  className="inline-flex items-center justify-center rounded-full p-0.5 hover:bg-emerald-500/20 focus-visible:rounded-full max-md:-my-3 max-md:-mr-2.5 pointer-coarse:-my-3 pointer-coarse:-mr-2.5 max-md:size-11 pointer-coarse:size-11"
                 >
                   <X className="size-2.5" />
                 </button>
@@ -329,7 +348,7 @@ export function CopilotPromptBar({
             <button
               type="button"
               onClick={onOpenAttachNotes}
-              className="inline-flex items-center gap-1 rounded-full border border-dashed border-border px-2.5 py-0.5 text-[11px] font-medium text-slate-600 transition-colors duration-150 hover:border-sky-500/50 hover:text-sky-700 focus-visible:rounded-full dark:text-slate-300 dark:hover:text-sky-300"
+              className="inline-flex max-md:min-h-11 pointer-coarse:min-h-11 items-center gap-1 rounded-full border border-dashed border-border px-2.5 py-0.5 text-[11px] font-medium text-slate-600 transition-colors duration-150 hover:border-sky-500/50 hover:text-sky-700 focus-visible:rounded-full dark:text-slate-300 dark:hover:text-sky-300"
             >
               <Plus className="size-2.5" aria-hidden />
               <span>{pastedNote ? "Edit Notes" : "Add Notes"}</span>
@@ -350,6 +369,7 @@ export function CopilotPromptBar({
               placeholder={placeholder}
               aria-label="Study copilot prompt input"
               className={cn(
+                "max-md:min-h-11 pointer-coarse:min-h-11",
                 "max-h-32 flex-1 resize-none bg-transparent py-1.5 text-sm text-foreground placeholder:text-slate-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 dark:placeholder:text-slate-400",
                 !input && "overflow-hidden",
               )}
@@ -360,7 +380,7 @@ export function CopilotPromptBar({
                 type="button"
                 onClick={onStopGenerating}
                 aria-label="Stop generating"
-                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 text-xs font-semibold text-rose-700 transition-colors duration-150 hover:bg-rose-500/20 focus-visible:rounded-xl dark:text-rose-400"
+                className="inline-flex h-8 max-md:min-h-11 pointer-coarse:min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 text-xs font-semibold text-rose-700 transition-colors duration-150 hover:bg-rose-500/20 focus-visible:rounded-xl dark:text-rose-400"
               >
                 <Square className="size-3 fill-current" aria-hidden />
                 <span>Stop</span>
@@ -370,7 +390,7 @@ export function CopilotPromptBar({
                 type="submit"
                 disabled={!input.trim() || aiDisabled}
                 aria-label="Send study prompt"
-                className="inline-flex size-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-r from-sky-600 to-blue-600 text-white shadow-xs shadow-sky-600/20 transition duration-150 hover:brightness-110 disabled:cursor-not-allowed disabled:bg-muted disabled:bg-none disabled:text-slate-400 disabled:shadow-none focus-visible:rounded-xl"
+                className="inline-flex size-8 max-md:size-11 pointer-coarse:size-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-r from-sky-600 to-blue-600 text-white shadow-xs shadow-sky-600/20 transition duration-150 hover:brightness-110 disabled:cursor-not-allowed disabled:bg-muted disabled:bg-none disabled:text-slate-400 disabled:shadow-none focus-visible:rounded-xl"
               >
                 <ArrowUp className="size-4" />
               </button>

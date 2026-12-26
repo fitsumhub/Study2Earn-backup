@@ -22,7 +22,9 @@ const { completeJson, parseModelJson } = await import("../src/lib/aplus/aplus.se
 const admin = await import("../src/lib/ai-providers-admin.server.ts");
 const { resolveAiRoutes } = await import("../src/lib/ai-call-params.server.ts");
 const { readAiUsage } = await import("../src/lib/ai-usage.server.ts");
-const { providerForKey } = await import("../src/lib/ai-providers.ts");
+const providerMetaMod = await import("../src/lib/ai-providers.ts");
+const adminConfigMod = await import("../src/lib/admin-api-config.server.ts");
+const { providerForKey } = providerMetaMod;
 const { adaptivePool, createLimit, sleep, withRetry } =
   await import("../src/lib/aplus/concurrency.ts");
 const { checkedRef, cleanNoteRefs } = await import("../src/lib/aplus/validate.ts");
@@ -248,7 +250,7 @@ await test("on the server's key a caller may only pick a listed model", () => {
   const model = (name) =>
     resolveAiRoutes({ provider: "groq", model: name }).find((r) => r.provider === "groq").model;
   assert.equal(model("openai/gpt-oss-20b"), "openai/gpt-oss-20b");
-  assert.equal(model("some-expensive-model"), "llama-3.3-70b-versatile");
+  assert.equal(model("some-expensive-model"), "openai/gpt-oss-120b");
   delete process.env.GROQ_API_KEY;
   fs.writeFileSync(process.env.ADMIN_API_CONFIG_PATH, kept);
 });
@@ -365,7 +367,143 @@ await test("a cut-off answer keeps the complete cards and questions", () => {
   assert.equal(out.questions.length, 1);
 });
 
+console.log("\n[6] Free-only routing, Groq & Gemini 3.8 Flash fallback order, DB cooldowns");
+
+await test("Groq defaults to openai/gpt-oss-120b with openai/gpt-oss-20b fallback and drops retired Llama/Mixtral models", () => {
+  const { AI_PROVIDERS_META } = providerMetaMod;
+  assert.equal(AI_PROVIDERS_META.groq.defaultModel, "openai/gpt-oss-120b");
+  assert.deepEqual(AI_PROVIDERS_META.groq.models, ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]);
+  assert.deepEqual(router.modelCandidates(route("groq", "openai/gpt-oss-120b")), [
+    "openai/gpt-oss-120b",
+    "openai/gpt-oss-20b",
+  ]);
+  assert.deepEqual(router.modelCandidates(route("groq", "openai/gpt-oss-20b")), [
+    "openai/gpt-oss-20b",
+    "openai/gpt-oss-120b",
+  ]);
+  for (const old of ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "mixtral-8x7b-32768"]) {
+    assert.deepEqual(router.modelCandidates(route("groq", old)), [
+      "openai/gpt-oss-120b",
+      "openai/gpt-oss-20b",
+    ]);
+  }
+  // Legacy saved config containing llama-3.3-70b-versatile is upgraded automatically on read.
+  const kept = fs.readFileSync(process.env.ADMIN_API_CONFIG_PATH, "utf-8");
+  try {
+    const legacy = JSON.parse(kept);
+    legacy.providers.groq = { apiKey: "", model: "llama-3.3-70b-versatile", enabled: true };
+    fs.writeFileSync(process.env.ADMIN_API_CONFIG_PATH, JSON.stringify(legacy));
+    assert.equal(adminConfigMod.readAdminApiConfig().providers.groq.model, "openai/gpt-oss-120b");
+  } finally {
+    fs.writeFileSync(process.env.ADMIN_API_CONFIG_PATH, kept);
+  }
+});
+
+await test("Gemini tries gemini-3.8-flash first only for smart_notes and exam_mcq, keeping gemini-3.5-flash-lite for other tasks", () => {
+  const gem = route("gemini", "gemini-3.5-flash-lite");
+  assert.deepEqual(router.modelCandidates(gem, "smart_notes"), [
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-flash-lite-latest",
+    "gemini-flash-latest",
+  ]);
+  assert.deepEqual(router.modelCandidates(gem, "exam_mcq"), [
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-flash-lite-latest",
+    "gemini-flash-latest",
+  ]);
+  assert.deepEqual(router.modelCandidates(gem, "flashcards"), [
+    "gemini-3.5-flash-lite",
+    "gemini-flash-lite-latest",
+    "gemini-flash-latest",
+  ]);
+  assert.deepEqual(router.modelCandidates(gem, "tutor-chat"), [
+    "gemini-3.5-flash-lite",
+    "gemini-flash-lite-latest",
+    "gemini-flash-latest",
+  ]);
+});
+
+await test("free-only is the default and blocks paid providers unless AI_FREE_ONLY=false", () => {
+  const kept = fs.existsSync(process.env.ADMIN_API_CONFIG_PATH)
+    ? fs.readFileSync(process.env.ADMIN_API_CONFIG_PATH, "utf-8")
+    : null;
+  const prevFree = process.env.AI_FREE_ONLY;
+  const savedKeys = {
+    GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+    GROQ_API_KEY: process.env.GROQ_API_KEY,
+    OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY,
+    OPENAI_API_KEY: process.env.OPENAI_API_KEY,
+    ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
+    DEEPSEEK_API_KEY: process.env.DEEPSEEK_API_KEY,
+  };
+  try {
+    if (kept) fs.rmSync(process.env.ADMIN_API_CONFIG_PATH);
+    delete process.env.AI_FREE_ONLY;
+    process.env.GEMINI_API_KEY = "AIzaTestGeminiKey";
+    process.env.GROQ_API_KEY = "gsk_TestGroqKey";
+    process.env.OPENROUTER_API_KEY = "sk-or-TestOrKey";
+    process.env.OPENAI_API_KEY = "sk-proj-TestPaidKey";
+    process.env.ANTHROPIC_API_KEY = "sk-ant-TestPaidKey";
+    process.env.DEEPSEEK_API_KEY = "sk-TestDeepseekKey";
+    assert.deepEqual(
+      resolveAiRoutes({}).map((r) => r.provider),
+      ["gemini", "groq", "openrouter"],
+    );
+    process.env.AI_FREE_ONLY = "false";
+    assert.deepEqual(
+      resolveAiRoutes({}).map((r) => r.provider),
+      ["gemini", "groq", "openrouter", "openai", "anthropic", "deepseek"],
+    );
+  } finally {
+    if (kept) fs.writeFileSync(process.env.ADMIN_API_CONFIG_PATH, kept);
+    if (prevFree === undefined) delete process.env.AI_FREE_ONLY;
+    else process.env.AI_FREE_ONLY = prevFree;
+    for (const [k, v] of Object.entries(savedKeys)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});
+
+await test("DB quota cooldown sync skips exhausted models and degrades gracefully on error or timeout", async () => {
+  const routes = [route("gemini", "gemini-3.5-flash-lite"), route("groq", "openai/gpt-oss-120b")];
+  const now = Date.now();
+  const synced = await router.syncQuotaBlocksFromDb(routes, {
+    now,
+    force: true,
+    windowMs: 3_600_000,
+    loader: async () => [
+      { provider: "gemini", model: "gemini-3.5-flash-lite", at: now - 5_000, message: "RPD hit" },
+    ],
+  });
+  assert.equal(synced, true);
+  assert.equal(router.blockFor(routes[0], "gemini-3.5-flash-lite", now)?.kind, "quota");
+  assert.equal(router.blockFor(routes[1], "openai/gpt-oss-120b", now), undefined);
+
+  const failed = await router.syncQuotaBlocksFromDb(routes, {
+    now: now + 1000,
+    force: true,
+    loader: async () => {
+      throw new Error("db unavailable");
+    },
+  });
+  assert.equal(failed, false);
+
+  const timedOut = await router.syncQuotaBlocksFromDb(routes, {
+    now: now + 2000,
+    force: true,
+    timeoutMs: 30,
+    loader: () => new Promise(() => {}),
+  });
+  assert.equal(timedOut, false);
+});
+
+server.closeAllConnections?.();
 server.close();
+const { resetDbForTests } = await import("../src/server/db/client.server.ts");
+await resetDbForTests().catch(() => {});
 await sleep(1800); // let the usage log flush before its folder goes
 fs.rmSync(scratch, { recursive: true, force: true });
 console.log(`\nAll ${passed} AI router checks passed.\n`);

@@ -173,6 +173,7 @@ export async function* streamModel(
           model,
           temperature,
           max_tokens: maxTokens,
+          ...reasoningOptions(route, model),
           stream: true,
           messages: [
             ...(opts.system ? [{ role: "system" as const, content: opts.system }] : []),
@@ -237,6 +238,12 @@ export async function* streamModel(
     if (!recorded) await record(null);
   }
 }
+
+/** GPT-OSS thinks before it answers; on Groq keep that short so the answer is not cut off. */
+const reasoningOptions = (route: AiRoute, model: string) =>
+  route.provider === "groq" && model.startsWith("openai/gpt-oss-")
+    ? { reasoning_effort: "low" as const }
+    : {};
 
 export interface CallOptions {
   timeoutMs?: number;
@@ -348,6 +355,7 @@ async function sendOnce(
         model,
         temperature,
         max_tokens: maxTokens,
+        ...reasoningOptions(route, model),
         ...(asJson ? { response_format: { type: "json_object" as const } } : {}),
         messages: [
           ...(opts.system ? [{ role: "system" as const, content: opts.system }] : []),

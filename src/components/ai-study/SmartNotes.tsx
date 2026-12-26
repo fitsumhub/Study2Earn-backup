@@ -1208,6 +1208,7 @@ export function SmartNotes({
                 <div className="text-slate-700 dark:text-slate-200">
                   <MarkdownRenderer
                     content={notes.summary}
+                    hideAnswers
                     highlightKeyPoints={highlightKeyPoints}
                     compact={isCompactText}
                   />
@@ -1515,6 +1516,7 @@ export function SmartNotes({
                         <div className="text-slate-700 dark:text-slate-200">
                           <MarkdownRenderer
                             content={item.explanation}
+                            hideAnswers
                             highlightKeyPoints={highlightKeyPoints}
                             compact={isCompactText}
                           />

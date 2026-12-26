@@ -34,6 +34,7 @@ import {
 } from "../../lib/ai-prompt-registry";
 import { AiCallError, callModel } from "../../lib/ai-call.server";
 import { resolveAiRoutes } from "../../lib/ai-call-params.server";
+import { loadAiSettings } from "../../lib/ai-settings-store.server";
 import { ApiError } from "../../lib/platform/constants";
 import type { Ctx } from "../auth/ctx.server";
 import { requirePerm } from "../auth/ctx.server";
@@ -191,10 +192,14 @@ function mapTestRun(row: Record<string, unknown>): PromptTestRunDTO {
     id: String(row.id),
     promptSlug: String(row.prompt_slug),
     promptVersionId: row.prompt_version_id ? String(row.prompt_version_id) : null,
-    promptVersion: row.prompt_version === null || row.prompt_version === undefined ? null : Number(row.prompt_version),
+    promptVersion:
+      row.prompt_version === null || row.prompt_version === undefined
+        ? null
+        : Number(row.prompt_version),
     provider: String(row.provider ?? ""),
     model: String(row.model ?? ""),
-    temperature: row.temperature === null || row.temperature === undefined ? null : Number(row.temperature),
+    temperature:
+      row.temperature === null || row.temperature === undefined ? null : Number(row.temperature),
     latencyMs: Number(row.latency_ms ?? 0),
     tokensIn: Number(row.tokens_in ?? 0),
     tokensOut: Number(row.tokens_out ?? 0),
@@ -213,106 +218,138 @@ function mapTestRun(row: Record<string, unknown>): PromptTestRunDTO {
  */
 export async function ensureSeeded(): Promise<boolean> {
   try {
-    const existing = await q<{ slug: string; active_version_id: string | null }>(
-      `select slug, active_version_id from ai_prompts`,
-    );
-    const have = new Map(existing.map((r) => [r.slug, r.active_version_id]));
+    await tx(async (db) => {
+      await db.query(`select pg_advisory_xact_lock(727275)`);
 
-    for (const def of PROMPT_DEFINITIONS) {
-      if (!have.has(def.slug)) {
-        const promptRow = await q1<{ id: string; active_version_id: string | null }>(
-          `insert into ai_prompts (slug, name, category, description)
-           values ($1, $2, $3, $4)
-           on conflict (slug) do update set name = excluded.name
-           returning id, active_version_id`,
-          [def.slug, def.name, def.category, def.description],
-        );
-        if (promptRow && !promptRow.active_version_id) {
-          const ver = await q1<{ id: string }>(
-            `insert into ai_prompt_versions
-               (prompt_id, version, content, status, temperature, max_output_tokens, change_note, created_by_name)
-             values ($1, 1, $2, 'active', $3, $4, 'Initial platform default prompt', 'Study2Earn System')
-             on conflict (prompt_id, version) do nothing
-             returning id`,
-            [promptRow.id, def.defaultContent, def.defaultTemperature, def.defaultMaxOutputTokens],
-          );
-          const activeId =
-            ver?.id ??
-            (
-              await q1<{ id: string }>(
-                `select id from ai_prompt_versions where prompt_id = $1 and version = 1`,
-                [promptRow.id],
+      const existing = (
+        await db.query<{ slug: string; active_version_id: string | null }>(
+          `select slug, active_version_id from ai_prompts`,
+        )
+      ).rows;
+      const have = new Map(existing.map((r) => [r.slug, r.active_version_id]));
+
+      for (const def of PROMPT_DEFINITIONS) {
+        if (!have.has(def.slug)) {
+          const promptRow = (
+            await db.query<{ id: string; active_version_id: string | null }>(
+              `insert into ai_prompts (slug, name, category, description)
+               values ($1, $2, $3, $4)
+               on conflict (slug) do update set name = excluded.name
+               returning id, active_version_id`,
+              [def.slug, def.name, def.category, def.description],
+            )
+          ).rows[0];
+          if (promptRow && !promptRow.active_version_id) {
+            const ver = (
+              await db.query<{ id: string }>(
+                `insert into ai_prompt_versions
+                   (prompt_id, version, content, status, temperature, max_output_tokens, change_note, created_by_name)
+                 values ($1, 1, $2, 'active', $3, $4, 'Initial platform default prompt', 'Study2Earn System')
+                 on conflict (prompt_id, version) do nothing
+                 returning id`,
+                [
+                  promptRow.id,
+                  def.defaultContent,
+                  def.defaultTemperature,
+                  def.defaultMaxOutputTokens,
+                ],
               )
-            )?.id;
-          if (activeId) {
-            await run(
-              `update ai_prompts set active_version_id = $1, updated_at = now() where id = $2 and active_version_id is null`,
-              [activeId, promptRow.id],
-            );
+            ).rows[0];
+            const activeId =
+              ver?.id ??
+              (
+                await db.query<{ id: string }>(
+                  `select id from ai_prompt_versions where prompt_id = $1 and version = 1`,
+                  [promptRow.id],
+                )
+              ).rows[0]?.id;
+            if (activeId) {
+              await db.query(
+                `update ai_prompts set active_version_id = $1, updated_at = now() where id = $2 and active_version_id is null`,
+                [activeId, promptRow.id],
+              );
+            }
           }
-        }
-      } else {
-        // Upgrade untouched v1 platform defaults to the latest registry prompt (v2) without touching admin-edited prompts.
-        const activeId = have.get(def.slug);
-        if (activeId) {
-          const cur = await q1<{
-            prompt_id: string;
-            version: number;
-            content: string;
-            change_note: string;
-          }>(
-            `select prompt_id, version, content, change_note from ai_prompt_versions where id = $1`,
-            [activeId],
-          );
-          if (
-            cur &&
-            cur.version === 1 &&
-            cur.change_note === "Initial platform default prompt" &&
-            cur.content !== def.defaultContent
-          ) {
-            const v2 = await q1<{ id: string }>(
-              `insert into ai_prompt_versions
-                 (prompt_id, version, content, status, temperature, max_output_tokens, change_note, created_by_name)
-               values ($1, 2, $2, 'active', $3, $4, 'Study2Earn v2 prompt upgrade', 'Study2Earn System')
-               on conflict (prompt_id, version) do update set content = excluded.content, status = 'active'
-               returning id`,
-              [cur.prompt_id, def.defaultContent, def.defaultTemperature, def.defaultMaxOutputTokens],
-            );
-            if (v2?.id) {
-              await run(
-                `update ai_prompt_versions set status = 'archived' where prompt_id = $1 and id <> $2 and status = 'active'`,
-                [cur.prompt_id, v2.id],
-              );
-              await run(
-                `update ai_prompts set active_version_id = $1, updated_at = now() where id = $2`,
-                [v2.id, cur.prompt_id],
-              );
+        } else {
+          // Upgrade untouched v1 platform defaults to v2 only when no v2+ version (including admin drafts) exists.
+          const activeId = have.get(def.slug);
+          if (activeId) {
+            const cur = (
+              await db.query<{
+                prompt_id: string;
+                version: number;
+                content: string;
+                change_note: string;
+              }>(
+                `select prompt_id, version, content, change_note from ai_prompt_versions where id = $1`,
+                [activeId],
+              )
+            ).rows[0];
+            if (
+              cur &&
+              cur.version === 1 &&
+              cur.change_note === "Initial platform default prompt" &&
+              cur.content !== def.defaultContent
+            ) {
+              const maxRow = (
+                await db.query<{ max_v: number }>(
+                  `select coalesce(max(version), 1)::int as max_v from ai_prompt_versions where prompt_id = $1`,
+                  [cur.prompt_id],
+                )
+              ).rows[0];
+              if (Number(maxRow?.max_v ?? 1) === 1) {
+                const v2 = (
+                  await db.query<{ id: string }>(
+                    `insert into ai_prompt_versions
+                       (prompt_id, version, content, status, temperature, max_output_tokens, change_note, created_by_name)
+                     values ($1, 2, $2, 'active', $3, $4, 'Study2Earn v2 prompt upgrade', 'Study2Earn System')
+                     on conflict (prompt_id, version) do nothing
+                     returning id`,
+                    [
+                      cur.prompt_id,
+                      def.defaultContent,
+                      def.defaultTemperature,
+                      def.defaultMaxOutputTokens,
+                    ],
+                  )
+                ).rows[0];
+                if (v2?.id) {
+                  await db.query(
+                    `update ai_prompt_versions set status = 'archived' where prompt_id = $1 and id <> $2 and status = 'active'`,
+                    [cur.prompt_id, v2.id],
+                  );
+                  await db.query(
+                    `update ai_prompts set active_version_id = $1, updated_at = now() where id = $2`,
+                    [v2.id, cur.prompt_id],
+                  );
+                }
+              }
             }
           }
         }
       }
-    }
 
-    const existingCfgs = await q<{ feature: string }>(
-      `select feature from ai_generation_configs`,
-    );
-    const haveCfgs = new Set(existingCfgs.map((r) => r.feature));
-    const defaults: Array<[GenerationFeatureKey, unknown]> = [
-      ["notes", DEFAULT_SMART_NOTES_CONFIG],
-      ["flashcards", DEFAULT_FLASHCARDS_CONFIG],
-      ["exam", DEFAULT_EXAM_QUIZ_CONFIG],
-      ["shared", DEFAULT_SHARED_PIPELINE_CONFIG],
-    ];
-    for (const [feature, cfg] of defaults) {
-      if (!haveCfgs.has(feature)) {
-        await run(
-          `insert into ai_generation_configs (feature, config_json)
-           values ($1, $2::jsonb)
-           on conflict (feature) do nothing`,
-          [feature, JSON.stringify(cfg)],
-        );
+      const existingCfgs = (
+        await db.query<{ feature: string }>(`select feature from ai_generation_configs`)
+      ).rows;
+      const haveCfgs = new Set(existingCfgs.map((r) => r.feature));
+      const defaults: Array<[GenerationFeatureKey, unknown]> = [
+        ["notes", DEFAULT_SMART_NOTES_CONFIG],
+        ["flashcards", DEFAULT_FLASHCARDS_CONFIG],
+        ["exam", DEFAULT_EXAM_QUIZ_CONFIG],
+        ["shared", DEFAULT_SHARED_PIPELINE_CONFIG],
+      ];
+      for (const [feature, cfg] of defaults) {
+        if (!haveCfgs.has(feature)) {
+          await db.query(
+            `insert into ai_generation_configs (feature, config_json)
+             values ($1, $2::jsonb)
+             on conflict (feature) do nothing`,
+            [feature, JSON.stringify(cfg)],
+          );
+        }
       }
-    }
+    });
     return true;
   } catch (err) {
     if (isMissingTableErr(err)) return false;
@@ -759,10 +796,7 @@ async function syncAiTutorPolicyIfNeeded(ctx: Ctx, slug: PromptSlug, content: st
   }
 }
 
-export async function publishPromptVersion(
-  ctx: Ctx,
-  input: { slug: string; versionId: string },
-) {
+export async function publishPromptVersion(ctx: Ctx, input: { slug: string; versionId: string }) {
   requirePerm(ctx, "academics.manage");
   const slug = requireValidSlug(input.slug);
   const seeded = await ensureSeeded();
@@ -1025,7 +1059,10 @@ export async function saveGenerationConfig(
       );
     }
     const cog = raw.cognitiveDist ?? DEFAULT_FLASHCARDS_CONFIG.cognitiveDist;
-    sumEquals100([cog.foundational, cog.conceptual, cog.application], "Flashcard cognitive distribution");
+    sumEquals100(
+      [cog.foundational, cog.conceptual, cog.application],
+      "Flashcard cognitive distribution",
+    );
     const diff = raw.difficultyDist ?? DEFAULT_FLASHCARDS_CONFIG.difficultyDist;
     sumEquals100([diff.easy, diff.medium, diff.hard], "Flashcard difficulty distribution");
     const validTypes = Array.isArray(raw.enabledTypes)
@@ -1073,7 +1110,10 @@ export async function saveGenerationConfig(
       perDocument: Math.max(1, Math.min(200, Math.round(Number(raw.perDocument ?? 30)))),
       answerChoices: Math.max(2, Math.min(6, Math.round(Number(raw.answerChoices ?? 4)))),
       marksPerQuestion: Math.max(0.5, Math.min(20, Number(raw.marksPerQuestion ?? 1))),
-      secondsPerQuestion: Math.max(15, Math.min(600, Math.round(Number(raw.secondsPerQuestion ?? 75)))),
+      secondsPerQuestion: Math.max(
+        15,
+        Math.min(600, Math.round(Number(raw.secondsPerQuestion ?? 75))),
+      ),
       enabledTypes: raw.strictMcqCompatibility ? ["mcq"] : validTypes,
       difficultyDist: {
         easy: Math.round(diff.easy),
@@ -1211,6 +1251,7 @@ export async function runPromptSandboxTest(
     );
   }
 
+  await loadAiSettings();
   const routes = await resolveAiRoutes({
     provider: preferredProvider,
     model: preferredModel,
@@ -1227,7 +1268,8 @@ export async function runPromptSandboxTest(
     );
   }
   const modelToUse = preferredModel || activeRoute.model;
-  const expectsJson = String(input.variables.output_format ?? "").toUpperCase() === "JSON" ||
+  const expectsJson =
+    String(input.variables.output_format ?? "").toUpperCase() === "JSON" ||
     /respond (with only|strictly in) json/i.test(content);
 
   const t0 = Date.now();

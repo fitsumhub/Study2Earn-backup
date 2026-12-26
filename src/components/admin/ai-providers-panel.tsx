@@ -61,13 +61,18 @@ import { cn } from "@/lib/utils";
 
 export type { AiProvidersView };
 type Row = AiProvidersView["providers"][number];
-type TestResult = { ok: boolean; message: string };
+type TestResult = { ok: boolean; message: string; kind?: string; suggestedModel?: string };
 
 const label = (id: string) => (isAiProviderId(id) ? AI_PROVIDERS_META[id].label : id);
 const fieldClass = "rounded-xl text-xs font-mono";
 
 /** Green / amber / red / grey, in words first so colour is never the only signal. */
 function statusOf(row: Row): { text: string; tone: string } {
+  if (row.blockedByFreeOnly)
+    return {
+      text: "Blocked (free-only)",
+      tone: "bg-muted text-muted-foreground border-border",
+    };
   if (!row.enabled) return { text: "Off", tone: "bg-muted text-muted-foreground border-border" };
   if (!row.usable)
     return {
@@ -89,6 +94,13 @@ function statusOf(row: Row): { text: string; tone: string } {
     tone: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30",
   };
 }
+
+const ROUTING_NOTES: Partial<Record<AiProviderId, string>> = {
+  gemini:
+    "Uses gemini-3.8-flash first for smart_notes & exam_mcq; gemini-3.5-flash-lite otherwise.",
+  groq: "Auto-falls back openai/gpt-oss-120b ↔ openai/gpt-oss-20b (reasoning_effort: low).",
+  openrouter: "Tier 3 free fallback via openrouter/free (add OPENROUTER_API_KEY to activate).",
+};
 
 function ResultLine({ result }: { result: TestResult }) {
   return (
@@ -122,8 +134,6 @@ export function AiProvidersPanel({
   const [view, setView] = useState<AiProvidersView | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [editing, setEditing] = useState<AiProviderId | null>(null);
-  const [removing, setRemoving] = useState<AiProviderId | null>(null);
   const [results, setResults] = useState<Partial<Record<AiProviderId, TestResult>>>({});
   const [platformJobs, setPlatformJobs] = useState<AdminAiStudyOverview["jobs"]>([]);
   const [quotasToday, setQuotasToday] = useState<AdminAiStudyOverview["quotasToday"]>([]);
@@ -132,6 +142,7 @@ export function AiProvidersPanel({
   const [loadedAt, setLoadedAt] = useState<Date | null>(null);
   const [jobsLoaded, setJobsLoaded] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [filter, setFilter] = useState<"all" | "free" | "configured">("all");
 
   const applyOverview = useCallback((data: AdminAiStudyOverview) => {
     setJobsLoaded(true);
@@ -220,16 +231,41 @@ export function AiProvidersPanel({
     }
   };
 
-  const test = async (id: AiProviderId) => {
+  const testOne = async (id: AiProviderId) => {
     setBusy(`test:${id}`);
     try {
       const res = await testAiProviderFn({ data: { id } });
       setResults((r) => ({ ...r, [id]: res }));
-      await refresh();
     } catch (e) {
       setResults((r) => ({ ...r, [id]: { ok: false, message: errorText(e) } }));
-    } finally {
-      setBusy(null);
+    }
+  };
+
+  const test = async (id: AiProviderId) => {
+    await testOne(id);
+    await refresh();
+    setBusy(null);
+  };
+
+  /** One at a time: a burst would trip the providers' own per-minute limits. */
+  const testAll = async (ids: AiProviderId[]) => {
+    setResults({});
+    let passed = 0;
+    for (const id of ids) {
+      setBusy(`test:${id}`);
+      try {
+        const res = await testAiProviderFn({ data: { id } });
+        setResults((r) => ({ ...r, [id]: res }));
+        if (res.ok) passed++;
+      } catch (e) {
+        setResults((r) => ({ ...r, [id]: { ok: false, message: errorText(e) } }));
+      }
+    }
+    await refresh();
+    setBusy(null);
+    if (ids.length > 0) {
+      if (passed === ids.length) toast.success(`All ${passed} providers passed`);
+      else toast.warning(`${passed} of ${ids.length} providers passed`);
     }
   };
 
@@ -255,17 +291,20 @@ export function AiProvidersPanel({
     );
   }
 
-  const { writable, providers } = view;
+  const { writable, providers, readOnlyReason, freeOnly } = view;
+  const canEditKeys = writable && Boolean(view.canEditKeys);
   const configured = providers.filter((p) => p.keySource);
-  const others = providers.filter((p) => !p.keySource);
   const chain = configured.filter((p) => p.usable && p.health?.state !== "down");
+  const visibleProviders = providers
+    .map((row, index) => ({ row, index }))
+    .filter(({ row }) =>
+      filter === "free" ? row.freeTier : filter === "configured" ? Boolean(row.keySource) : true,
+    );
 
   const move = (index: number, by: -1 | 1) => {
-    const ids = configured.map((p) => p.id);
+    const ids = providers.map((p) => p.id);
     [ids[index], ids[index + by]] = [ids[index + by], ids[index]];
-    void run(`move:${ids[index]}`, () =>
-      orderAiProvidersFn({ data: { order: [...ids, ...others.map((p) => p.id)] } }),
-    );
+    void run(`move:${ids[index]}`, () => orderAiProvidersFn({ data: { order: ids } }));
   };
 
   return (
@@ -311,8 +350,8 @@ export function AiProvidersPanel({
                 {chain.length > 1
                   ? ". The next one takes over when one fails."
                   : configured.length > 1
-                    ? ". There is no fallback right now: the other providers are off or not working."
-                    : ". Add a second provider so there is a fallback."}
+                    ? ". There is no fallback right now: the other providers are off, blocked, or not working."
+                    : ". Add a second provider (e.g. Groq or OpenRouter) so there is a fallback."}
               </span>
             </>
           ) : (
@@ -322,6 +361,11 @@ export function AiProvidersPanel({
                 Students still get study material from the offline builder, marked as such.
               </span>
             </>
+          )}
+          {freeOnly && (
+            <span className="ml-1 text-xs font-medium text-sky-700 dark:text-sky-300">
+              (Free-only mode active — paid providers stay disabled unless AI_FREE_ONLY=false.)
+            </span>
           )}
         </p>
         <Button
@@ -335,247 +379,111 @@ export function AiProvidersPanel({
         </Button>
       </div>
 
-      {!writable && !compact && (
+      {!writable && (
         <p className="flex items-start gap-2 rounded-2xl border border-sky-500/30 bg-sky-500/10 px-4 py-3 text-xs text-foreground">
           <ShieldCheck className="mt-0.5 size-4 shrink-0 text-sky-600" />
-          <span>
-            This is the live site, where keys cannot be saved from a browser. Set them as server
-            environment variables:{" "}
-            <code className="font-mono">
-              {AI_PROVIDER_IDS.map((id) => AI_PROVIDERS_META[id].envVar).join(", ")}
-            </code>
-            . Set <code className="font-mono">AI_PROVIDER_ORDER</code> (for example{" "}
-            <code className="font-mono">gemini,groq,openrouter</code>) to choose the order.
+          <span className="min-w-0 break-words">
+            <span className="font-semibold">Read-only. </span>
+            {readOnlyReason}
           </span>
         </p>
       )}
-
-      {!writable && compact && (
-        <details className="rounded-2xl border border-border px-4 py-3 text-xs">
-          <summary className="cursor-pointer font-semibold">How to add or change an AI key</summary>
-          <p className="mt-2 text-muted-foreground">
-            Keys cannot be typed into the live site. Add them as server environment variables (
-            <code className="font-mono">
-              {AI_PROVIDER_IDS.map((id) => AI_PROVIDERS_META[id].envVar).join(", ")}
-            </code>
-            ), then redeploy. Set <code className="font-mono">AI_PROVIDER_ORDER</code> (for example{" "}
-            <code className="font-mono">gemini,groq,openrouter</code>) to choose the order.
-          </p>
-        </details>
+      {writable && !view.canEditKeys && (
+        <p className="flex items-start gap-2 rounded-2xl border border-border px-4 py-3 text-xs text-muted-foreground">
+          <ShieldCheck className="mt-0.5 size-4 shrink-0" />
+          Only a superadmin can add, replace or remove keys. You can test, order and switch
+          providers on or off.
+        </p>
       )}
 
-      {writable && <BrowserKeys view={view} onSaved={apply} />}
-      {writable && <QuickAdd hasUsable={chain.length > 0} onSaved={apply} />}
+      {canEditKeys && <BrowserKeys view={view} onSaved={apply} />}
+      {canEditKeys && <QuickAdd hasUsable={chain.length > 0} onSaved={apply} />}
 
-      <Card className="rounded-2xl">
-        <CardHeader className="pb-3">
-          <CardTitle className="font-serif text-base">
-            Providers, in the order they are tried
-          </CardTitle>
-          <CardDescription className="text-xs">
-            Only the first working provider is used. Others are contacted only when it fails.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {configured.length === 0 && (
-            <p className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
-              No provider has a key yet. Add one above, or set its environment variable.
-            </p>
-          )}
-
-          <ol className="space-y-2">
-            {configured.map((row, index) => {
-              const status = statusOf(row);
-              const name = label(row.id);
-              return (
-                <li
-                  key={row.id}
-                  className="rounded-xl border border-border bg-muted/20 p-3"
-                  data-provider={row.id}
+      <Card className="rounded-2xl dark:border-white/[0.08] dark:bg-[#18233B]">
+        <CardHeader className="flex-row flex-wrap items-start justify-between gap-3 space-y-0 pb-3">
+          <div className="space-y-1.5">
+            <CardTitle className="font-serif text-base">
+              Providers, in the order they are tried
+            </CardTitle>
+            <CardDescription className="text-xs">
+              Only the first working provider is used. Others are contacted only when it fails.
+            </CardDescription>
+          </div>
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <div
+              role="group"
+              aria-label="Filter providers"
+              className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5 text-[11px] dark:border-white/[0.08] dark:bg-[#111A2E]"
+            >
+              {(
+                [
+                  ["all", "All"],
+                  ["free", "Free tier"],
+                  ["configured", "Configured"],
+                ] as const
+              ).map(([key, text]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setFilter(key)}
+                  className={cn(
+                    "rounded-md px-2.5 py-1 font-medium transition-colors cursor-pointer",
+                    filter === key
+                      ? "bg-background text-foreground shadow-2xs dark:bg-[#18233B]"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
                 >
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                    <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-background text-xs font-bold">
-                      {index + 1}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-                        {name}
-                        <span
-                          className={cn(
-                            "rounded-full border px-2 py-0.5 text-[11px] font-medium",
-                            status.tone,
-                          )}
-                        >
-                          {status.text}
-                        </span>
-                      </p>
-                      <p className="truncate text-[11px] text-muted-foreground">
-                        {row.keySource === "env"
-                          ? "Key from environment"
-                          : "Key saved on the server"}{" "}
-                        {row.keyHint} · {row.model || "no model set"}
-                        {row.rpm > 0 &&
-                          ` · ${row.requestsLastMinute}/${row.rpm} requests this minute`}
-                      </p>
-                    </div>
-
-                    <div className="flex items-center gap-1">
-                      {writable && (
-                        <>
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            className="size-8"
-                            disabled={index === 0 || !!busy}
-                            aria-label={`Move ${name} up`}
-                            onClick={() => move(index, -1)}
-                          >
-                            <ArrowUp className="size-4" />
-                          </Button>
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            className="size-8"
-                            disabled={index === configured.length - 1 || !!busy}
-                            aria-label={`Move ${name} down`}
-                            onClick={() => move(index, 1)}
-                          >
-                            <ArrowDown className="size-4" />
-                          </Button>
-                          <Switch
-                            checked={row.enabled}
-                            disabled={!!busy}
-                            aria-label={`Use ${name}`}
-                            onCheckedChange={(enabled) =>
-                              void run(
-                                `toggle:${row.id}`,
-                                () => saveAiProviderFn({ data: { id: row.id, enabled } }),
-                                `${name} ${enabled ? "turned on" : "turned off"}`,
-                              )
-                            }
-                          />
-                        </>
-                      )}
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-8 gap-1.5 text-xs"
-                        disabled={!!busy}
-                        onClick={() => void test(row.id)}
-                      >
-                        {busy === `test:${row.id}` ? (
-                          <Loader2 className="size-3.5 animate-spin" />
-                        ) : (
-                          <Zap className="size-3.5" />
-                        )}
-                        Test
-                      </Button>
-                      {writable && (
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="size-8"
-                          aria-label={`Edit ${name}`}
-                          aria-expanded={editing === row.id}
-                          onClick={() => setEditing(editing === row.id ? null : row.id)}
-                        >
-                          <Pencil className="size-4" />
-                        </Button>
-                      )}
-                      {writable &&
-                        row.keySource === "saved" &&
-                        (removing === row.id ? (
-                          <Button
-                            // Focused, so that clicking anywhere else cancels the confirmation.
-                            autoFocus
-                            size="sm"
-                            variant="destructive"
-                            className="h-8 text-xs"
-                            disabled={!!busy}
-                            onClick={() => {
-                              setRemoving(null);
-                              void run(
-                                `remove:${row.id}`,
-                                () => removeAiProviderFn({ data: { id: row.id } }),
-                                `${name} key removed`,
-                              );
-                            }}
-                            onBlur={() => setRemoving(null)}
-                          >
-                            Remove key?
-                          </Button>
-                        ) : (
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            className="size-8 text-destructive"
-                            aria-label={`Remove the ${name} key`}
-                            onClick={() => setRemoving(row.id)}
-                          >
-                            <Trash2 className="size-4" />
-                          </Button>
-                        ))}
-                    </div>
-                  </div>
-
-                  {row.health && row.health.state !== "ready" && (
-                    <p className="mt-2 break-words text-[11px] text-muted-foreground">
-                      {row.health.message} — tried again after{" "}
-                      {new Date(row.health.until).toLocaleTimeString()}.
-                    </p>
-                  )}
-
-                  {results[row.id] && (
-                    <div className="mt-2">
-                      <ResultLine result={results[row.id]!} />
-                    </div>
-                  )}
-                  {editing === row.id && writable && (
-                    <ProviderEditor
-                      key={row.id}
-                      row={row}
-                      onSaved={(next) => {
-                        apply(next);
-                        setEditing(null);
-                      }}
-                    />
-                  )}
-                </li>
-              );
-            })}
-          </ol>
-
-          {writable && others.length > 0 && (
-            <div className="space-y-2 border-t border-border pt-3">
-              <p className="text-xs text-muted-foreground">Not set up yet</p>
-              <div className="flex flex-wrap gap-2">
-                {others.map((row) => (
-                  <Button
-                    key={row.id}
-                    size="sm"
-                    variant={editing === row.id ? "secondary" : "outline"}
-                    className="h-8 text-xs"
-                    aria-expanded={editing === row.id}
-                    onClick={() => setEditing(editing === row.id ? null : row.id)}
-                  >
-                    + {label(row.id)}
-                  </Button>
-                ))}
-              </div>
-              {others.map(
-                (row) =>
-                  editing === row.id && (
-                    <ProviderEditor
-                      key={row.id}
-                      row={row}
-                      onSaved={(next) => {
-                        apply(next);
-                        setEditing(null);
-                      }}
-                    />
-                  ),
-              )}
+                  {text}
+                </button>
+              ))}
             </div>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-9 flex-1 gap-1.5 text-xs sm:h-8 sm:flex-none"
+              disabled={!!busy || configured.length === 0}
+              onClick={() => void testAll(configured.map((p) => p.id))}
+            >
+              {busy?.startsWith("test:") ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <Zap className="size-3.5" />
+              )}
+              Test all
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-3 px-3 sm:px-6">
+          <ol className="grid gap-3 lg:grid-cols-2">
+            {visibleProviders.map(({ row, index }) => (
+              <ProviderCard
+                key={row.id}
+                row={row}
+                position={index + 1}
+                first={index === 0}
+                last={index === providers.length - 1}
+                writable={writable}
+                canEditKeys={canEditKeys}
+                busy={busy}
+                result={results[row.id]}
+                onTest={() => void test(row.id)}
+                onMove={(by) => move(index, by)}
+                onRun={(tag, action, done) => {
+                  // A removed key makes the last test result wrong.
+                  if (tag === "remove") setResults((r) => ({ ...r, [row.id]: undefined }));
+                  return run(`${tag}:${row.id}`, action, done);
+                }}
+                onSaved={(next) => {
+                  setResults((r) => ({ ...r, [row.id]: undefined }));
+                  apply(next);
+                }}
+              />
+            ))}
+          </ol>
+          {visibleProviders.length === 0 && (
+            <p className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+              No providers match this filter.
+            </p>
           )}
 
           <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
@@ -584,7 +492,7 @@ export function AiProvidersPanel({
             </Label>
             <select
               id="ai-attempts"
-              className="h-8 rounded-lg border border-border bg-background px-2 text-xs"
+              className="h-10 rounded-lg border border-border bg-background px-2 text-xs sm:h-8"
               value={view.maxAttempts}
               disabled={!writable || !!busy}
               onChange={(e) =>
@@ -648,31 +556,19 @@ function QuickAdd({
   const target = picked || detected;
   const inputId = useId();
 
-  const save = async (id: AiProviderId) => {
-    const next = await saveAiProviderFn({
-      data: { id, apiKey: key.trim(), enabled: true, makePrimary: !hasUsable },
-    });
-    onSaved(next);
-    setKey("");
-    setPicked("");
-    setResult(null);
-    toast.success(`${label(id)} added`);
-  };
-
-  const submit = async (e: FormEvent, skipTest = false) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!target || !key.trim()) return;
     setBusy(true);
     setResult(null);
     try {
-      if (!skipTest) {
-        const res = await testAiProviderFn({ data: { id: target, apiKey: key.trim() } });
-        if (!res.ok) {
-          setResult(res);
-          return;
-        }
-      }
-      await save(target);
+      const next = await saveAiProviderFn({
+        data: { id: target, apiKey: key.trim(), enabled: true, makePrimary: !hasUsable },
+      });
+      onSaved(next);
+      setKey("");
+      setPicked("");
+      toast.success(`${label(target)} added`);
     } catch (err) {
       setResult({ ok: false, message: errorText(err) });
     } finally {
@@ -723,7 +619,7 @@ function QuickAdd({
             />
             <select
               aria-label="Provider for this key"
-              className="h-9 rounded-xl border border-border bg-background px-2 text-xs"
+              className="h-10 rounded-xl border border-border bg-background px-2 text-xs sm:h-9"
               value={target ?? ""}
               onChange={(e) => setPicked(e.target.value as AiProviderId | "")}
             >
@@ -739,174 +635,421 @@ function QuickAdd({
               Test and add
             </Button>
           </div>
-          {result && !result.ok && (
-            <div className="space-y-2">
-              <ResultLine result={result} />
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="h-8 text-xs"
-                disabled={busy}
-                onClick={(e) => void submit(e, true)}
-              >
-                Save it anyway
-              </Button>
-            </div>
-          )}
+          {result && !result.ok && <ResultLine result={result} />}
         </form>
       </CardContent>
     </Card>
   );
 }
 
-/* ── One provider's settings ───────────────────────────────── */
+/* ── One provider ──────────────────────────────────────────── */
 
-function ProviderEditor({ row, onSaved }: { row: Row; onSaved: (view: AiProvidersView) => void }) {
+/** Full-width, finger-sized on a phone; compact from small screens up. */
+const actionClass = "h-10 flex-1 gap-1.5 text-xs sm:h-8 sm:flex-none";
+
+function ProviderCard({
+  row,
+  position,
+  first,
+  last,
+  writable,
+  canEditKeys,
+  busy,
+  result,
+  onTest,
+  onMove,
+  onRun,
+  onSaved,
+}: {
+  row: Row;
+  position: number;
+  first: boolean;
+  last: boolean;
+  writable: boolean;
+  canEditKeys: boolean;
+  busy: string | null;
+  result?: TestResult;
+  onTest: () => void;
+  onMove: (by: -1 | 1) => void;
+  onRun: (tag: string, action: () => Promise<AiProvidersView>, done: string) => Promise<boolean>;
+  onSaved: (view: AiProvidersView) => void;
+}) {
   const meta = AI_PROVIDERS_META[row.id];
-  const [apiKey, setApiKey] = useState("");
-  const [model, setModel] = useState(row.model);
-  const [baseUrl, setBaseUrl] = useState(row.baseUrl);
-  const [rpm, setRpm] = useState(String(row.rpm));
-  const [models, setModels] = useState<string[]>(meta.models);
-  const [busy, setBusy] = useState<"save" | "test" | "models" | null>(null);
-  const [result, setResult] = useState<TestResult | null>(null);
+  const name = label(row.id);
+  const status = statusOf(row);
+  const [open, setOpen] = useState<"key" | "advanced" | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [loaded, setLoaded] = useState<string[]>([]);
+  const [loadingModels, setLoadingModels] = useState(false);
+  const [modelNote, setModelNote] = useState<TestResult | null>(null);
   const uid = useId();
 
-  const typed = () => ({
-    id: row.id,
-    apiKey: apiKey.trim() || undefined,
-    model: model.trim() || undefined,
-    baseUrl: baseUrl.trim() || undefined,
-  });
+  const models = [...new Set([...meta.models, ...loaded, row.model].filter(Boolean))];
+  const hasSavedKey = row.keySource === "saved" || row.keyUnreadable;
+  // The model is gone: either the test just said so, or the live requests did.
+  const gone =
+    result?.kind === "model" || (row.health?.state === "down" && row.health.kind === "model");
+  const replacement = gone
+    ? (result?.suggestedModel ?? meta.models.find((m) => m !== row.model))
+    : undefined;
 
-  const act = async (kind: "save" | "test" | "models") => {
-    setBusy(kind);
-    setResult(null);
-    try {
-      if (kind === "test") setResult(await testAiProviderFn({ data: typed() }));
-      else if (kind === "models") {
-        const res = await listAiModelsFn({ data: typed() });
-        if (res.models.length) setModels(res.models);
-        setResult(res);
-      } else {
-        const limit = Number(rpm);
-        const next = await saveAiProviderFn({
-          data: {
-            ...typed(),
-            rpm: Number.isFinite(limit)
-              ? Math.min(10_000, Math.max(0, Math.round(limit)))
-              : undefined,
-          },
-        });
-        setApiKey("");
-        toast.success(`${meta.label} saved`);
+  const setModel = (model: string) =>
+    void onRun(
+      "model",
+      async () => {
+        const next = await saveAiProviderFn({ data: { id: row.id, model } });
         onSaved(next);
-      }
+        return next;
+      },
+      `${name} now uses ${model}`,
+    );
+
+  const loadModels = async () => {
+    setLoadingModels(true);
+    setModelNote(null);
+    try {
+      const res = await listAiModelsFn({ data: { id: row.id } });
+      setLoaded(res.models);
+      setModelNote(res);
     } catch (e) {
-      setResult({ ok: false, message: errorText(e) });
+      setModelNote({ ok: false, message: errorText(e) });
     } finally {
-      setBusy(null);
+      setLoadingModels(false);
     }
   };
 
   return (
-    <form
-      className="mt-3 space-y-3 rounded-xl border border-border bg-background p-3"
-      autoComplete="off"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void act("save");
-      }}
+    <li
+      className={cn(
+        "flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-muted/20 p-3 dark:border-white/[0.08] dark:bg-[#111A2E]",
+        row.blockedByFreeOnly && "opacity-75",
+      )}
+      data-provider={row.id}
     >
-      {meta.note && <p className="text-[11px] text-muted-foreground">{meta.note}</p>}
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="space-y-1">
-          <Label htmlFor={`${uid}-key`} className="text-xs">
-            API key
-          </Label>
-          <Input
-            id={`${uid}-key`}
-            type="password"
-            autoComplete="new-password"
-            className={fieldClass}
-            value={apiKey}
-            placeholder={row.keySource ? `Leave blank to keep ${row.keyHint}` : "Paste the key"}
-            onChange={(e) => setApiKey(e.target.value)}
-          />
+      <div className="flex items-start gap-2">
+        <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-background text-xs font-bold dark:bg-[#18233B]">
+          {position}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
+            {name}
+            <span
+              className={cn(
+                "rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
+                row.freeTier
+                  ? "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300"
+                  : "border-border bg-muted text-muted-foreground",
+              )}
+            >
+              {row.freeTier ? "Free tier" : "Paid"}
+            </span>
+            <span
+              className={cn("rounded-full border px-2 py-0.5 text-[11px] font-medium", status.tone)}
+            >
+              {status.text}
+            </span>
+          </p>
+          <p className="break-words text-[11px] text-muted-foreground">
+            {row.keySource === "saved"
+              ? `Key saved here ${row.keyHint}`
+              : row.keySource === "env"
+                ? `Key from environment ${row.keyHint}`
+                : "No key"}
+            {row.rpm > 0 &&
+              row.keySource &&
+              ` · ${row.requestsLastMinute}/${row.rpm} requests this minute`}
+          </p>
+          {ROUTING_NOTES[row.id] && (
+            <p className="mt-1 text-[11px] text-muted-foreground/90">{ROUTING_NOTES[row.id]}</p>
+          )}
         </div>
-        <div className="space-y-1">
-          <div className="flex items-center justify-between">
-            <Label htmlFor={`${uid}-model`} className="text-xs">
-              Model
-            </Label>
+        <Switch
+          checked={row.enabled}
+          disabled={!writable || !!busy}
+          aria-label={`Use ${name}`}
+          onCheckedChange={(enabled) =>
+            void onRun(
+              "toggle",
+              () => saveAiProviderFn({ data: { id: row.id, enabled } }),
+              `${name} ${enabled ? "turned on" : "turned off"}`,
+            )
+          }
+        />
+      </div>
+
+      {row.keyUnreadable && (
+        <p role="alert" className="text-[11px] text-rose-700 dark:text-rose-300">
+          The key saved here cannot be read (AI_KEYS_SECRET changed?). Replace it.
+        </p>
+      )}
+
+      <div className="space-y-1">
+        <div className="flex items-center justify-between gap-2">
+          <Label htmlFor={`${uid}-model`} className="text-xs">
+            Model
+          </Label>
+          {row.keySource && (
             <button
               type="button"
-              className="text-[11px] font-semibold text-sky-700 underline disabled:opacity-50 dark:text-sky-300"
-              disabled={!!busy}
-              onClick={() => void act("models")}
+              className="min-h-10 py-1 sm:min-h-0 text-[11px] font-semibold text-sky-700 underline disabled:opacity-50 dark:text-sky-300"
+              disabled={loadingModels || !!busy}
+              onClick={() => void loadModels()}
             >
-              {busy === "models" ? "Loading…" : "Load models"}
+              {loadingModels ? "Loading…" : "Load more models"}
             </button>
-          </div>
-          <Input
-            id={`${uid}-model`}
-            list={`${uid}-models`}
-            className={fieldClass}
-            value={model}
-            placeholder={meta.defaultModel || "model name"}
-            onChange={(e) => setModel(e.target.value)}
-          />
-          <datalist id={`${uid}-models`}>
-            {models.map((m) => (
-              <option key={m} value={m} />
-            ))}
-          </datalist>
+          )}
         </div>
-        <div className="space-y-1">
-          <Label htmlFor={`${uid}-url`} className="text-xs">
-            Address (base URL)
-          </Label>
-          <Input
-            id={`${uid}-url`}
-            className={fieldClass}
-            value={baseUrl}
-            placeholder={meta.baseUrl || "https://your-server/v1"}
-            onChange={(e) => setBaseUrl(e.target.value)}
-          />
-        </div>
-        <div className="space-y-1">
-          <Label htmlFor={`${uid}-rpm`} className="text-xs">
-            Requests per minute (0 = no limit)
-          </Label>
-          <Input
-            id={`${uid}-rpm`}
-            type="number"
-            min={0}
-            max={10000}
-            className={fieldClass}
-            value={rpm}
-            onChange={(e) => setRpm(e.target.value)}
-          />
-        </div>
+        <select
+          id={`${uid}-model`}
+          className="h-10 w-full min-w-0 rounded-lg border border-border bg-background px-2 font-mono text-xs sm:h-9"
+          value={row.model}
+          disabled={!writable || !!busy || models.length === 0}
+          onChange={(e) => setModel(e.target.value)}
+        >
+          {!row.model && <option value="">No model yet</option>}
+          {models.map((m) => (
+            <option key={m} value={m}>
+              {m}
+            </option>
+          ))}
+        </select>
+        {modelNote && !modelNote.ok && <ResultLine result={modelNote} />}
       </div>
+
+      {row.health && row.health.state !== "ready" && (
+        <p className="break-words text-[11px] text-muted-foreground">
+          {row.health.message} — tried again after {new Date(row.health.until).toLocaleTimeString()}
+          .
+        </p>
+      )}
       {result && <ResultLine result={result} />}
-      <div className="flex flex-wrap justify-end gap-2">
+      {replacement && writable && (
         <Button
-          type="button"
+          size="sm"
+          className="h-auto min-h-10 whitespace-normal break-all text-xs sm:min-h-8"
+          disabled={!!busy}
+          onClick={() => setModel(replacement)}
+        >
+          Switch to {replacement}
+        </Button>
+      )}
+
+      <div className="mt-auto flex flex-wrap items-center gap-2">
+        <Button
+          size="icon"
+          variant="outline"
+          className="size-10 sm:size-8"
+          disabled={!writable || first || !!busy}
+          aria-label={`Move ${name} up`}
+          onClick={() => onMove(-1)}
+        >
+          <ArrowUp className="size-4" />
+        </Button>
+        <Button
+          size="icon"
+          variant="outline"
+          className="size-10 sm:size-8"
+          disabled={!writable || last || !!busy}
+          aria-label={`Move ${name} down`}
+          onClick={() => onMove(1)}
+        >
+          <ArrowDown className="size-4" />
+        </Button>
+        <Button
           size="sm"
           variant="outline"
-          disabled={!!busy}
-          onClick={() => void act("test")}
+          className={actionClass}
+          disabled={!!busy || !row.keySource}
+          onClick={onTest}
         >
-          {busy === "test" && <Loader2 className="mr-1.5 size-3.5 animate-spin" />}
-          Test these settings
+          {busy === `test:${row.id}` ? (
+            <Loader2 className="size-3.5 animate-spin" />
+          ) : (
+            <Zap className="size-3.5" />
+          )}
+          Test
         </Button>
-        <Button type="submit" size="sm" disabled={!!busy}>
-          {busy === "save" && <Loader2 className="mr-1.5 size-3.5 animate-spin" />}
-          Save
-        </Button>
+        {canEditKeys && (
+          <Button
+            size="sm"
+            variant="outline"
+            className={actionClass}
+            aria-expanded={open === "key"}
+            disabled={!!busy}
+            onClick={() => setOpen(open === "key" ? null : "key")}
+          >
+            <Pencil className="size-3.5" />
+            {row.keySource ? "Replace key" : "Add key"}
+          </Button>
+        )}
+        {canEditKeys &&
+          hasSavedKey &&
+          (confirming ? (
+            <Button
+              // Focused, so that clicking anywhere else cancels the confirmation.
+              autoFocus
+              size="sm"
+              variant="destructive"
+              className={actionClass}
+              disabled={!!busy}
+              onClick={() => {
+                setConfirming(false);
+                void onRun(
+                  "remove",
+                  () => removeAiProviderFn({ data: { id: row.id } }),
+                  `${name} key removed`,
+                );
+              }}
+              onBlur={() => setConfirming(false)}
+            >
+              Confirm remove
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              variant="ghost"
+              className={cn(actionClass, "text-destructive")}
+              disabled={!!busy}
+              onClick={() => setConfirming(true)}
+            >
+              <Trash2 className="size-3.5" />
+              Remove key
+            </Button>
+          ))}
+        {writable && (
+          <button
+            type="button"
+            className="min-h-10 py-2 sm:min-h-0 text-[11px] font-semibold text-muted-foreground underline"
+            aria-expanded={open === "advanced"}
+            onClick={() => setOpen(open === "advanced" ? null : "advanced")}
+          >
+            Advanced
+          </button>
+        )}
       </div>
+
+      {open && writable && (
+        <ProviderForm
+          key={open}
+          row={row}
+          mode={open}
+          canEditKeys={canEditKeys}
+          onSaved={(next) => {
+            onSaved(next);
+            setOpen(null);
+          }}
+        />
+      )}
+    </li>
+  );
+}
+
+/** A new key (tested by the server before it is stored), or the address and request limit. */
+function ProviderForm({
+  row,
+  mode,
+  canEditKeys,
+  onSaved,
+}: {
+  row: Row;
+  mode: "key" | "advanced";
+  canEditKeys: boolean;
+  onSaved: (view: AiProvidersView) => void;
+}) {
+  const meta = AI_PROVIDERS_META[row.id];
+  const custom = row.id === "custom";
+  const [apiKey, setApiKey] = useState("");
+  const [model, setModel] = useState(row.model);
+  const [baseUrl, setBaseUrl] = useState(row.baseUrl);
+  const [rpm, setRpm] = useState(String(row.rpm));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<TestResult | null>(null);
+  const uid = useId();
+  const showAddress = canEditKeys && (mode === "advanced" || custom);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    const limit = Number(rpm);
+    try {
+      const next = await saveAiProviderFn({
+        data: {
+          id: row.id,
+          // A key may be needed here too: a stored one is never sent to a new address.
+          apiKey: apiKey.trim() || undefined,
+          model: custom && mode === "key" ? model.trim() || undefined : undefined,
+          baseUrl: showAddress && baseUrl !== row.baseUrl ? baseUrl.trim() || undefined : undefined,
+          rpm:
+            mode === "advanced" && Number.isFinite(limit)
+              ? Math.min(10_000, Math.max(0, Math.round(limit)))
+              : undefined,
+        },
+      });
+      toast.success(`${meta.label} saved`);
+      onSaved(next);
+    } catch (err) {
+      setError({ ok: false, message: errorText(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const field = (
+    id: string,
+    text: string,
+    props: React.ComponentProps<typeof Input>,
+  ): ReactNode => (
+    <div className="space-y-1">
+      <Label htmlFor={`${uid}-${id}`} className="text-xs">
+        {text}
+      </Label>
+      <Input id={`${uid}-${id}`} className={cn(fieldClass, "h-10 sm:h-9")} {...props} />
+    </div>
+  );
+
+  return (
+    <form
+      className="space-y-3 rounded-xl border border-border bg-background p-3"
+      autoComplete="off"
+      onSubmit={submit}
+    >
+      {meta.note && <p className="text-[11px] text-muted-foreground">{meta.note}</p>}
+      {canEditKeys &&
+        field("key", mode === "key" ? "New API key" : "API key (only to change the address)", {
+          type: "password",
+          autoComplete: "new-password",
+          value: apiKey,
+          required: mode === "key",
+          placeholder: "Paste the key",
+          onChange: (e) => setApiKey(e.target.value),
+        })}
+      {custom &&
+        mode === "key" &&
+        field("model", "Model", {
+          value: model,
+          placeholder: "model name",
+          onChange: (e) => setModel(e.target.value),
+        })}
+      {showAddress &&
+        field("url", "Address (base URL)", {
+          value: baseUrl,
+          placeholder: meta.baseUrl || "https://your-server/v1",
+          onChange: (e) => setBaseUrl(e.target.value),
+        })}
+      {mode === "advanced" &&
+        field("rpm", "Requests per minute (0 = no limit)", {
+          type: "number",
+          min: 0,
+          max: 10000,
+          value: rpm,
+          onChange: (e) => setRpm(e.target.value),
+        })}
+      {error && <ResultLine result={error} />}
+      <Button type="submit" size="sm" className="h-10 w-full sm:h-8 sm:w-auto" disabled={busy}>
+        {busy && <Loader2 className="mr-1.5 size-3.5 animate-spin" />}
+        {apiKey.trim() ? "Test and save" : "Save"}
+      </Button>
     </form>
   );
 }
@@ -1204,7 +1347,7 @@ function FailedJobs({
   }, []);
 
   const unfinished = (status: string) =>
-    status === "failed" || status === "partial" || status === "running";
+    status === "failed" || status === "partial" || status === "running" || status === "queued";
   const dbAttentionJobs = platformJobs.filter(
     (j) => unfinished(j.status) || (j.generation && j.generation.source !== "ai"),
   );
@@ -1264,7 +1407,18 @@ function FailedJobs({
                 </summary>
                 <p className="mt-2">
                   Stage: {j.stage} — {j.message || "In progress"}
+                  {typeof j.retryCount === "number" && j.retryCount > 0
+                    ? ` · Retry #${j.retryCount}`
+                    : ""}
+                  {j.nextRetryAt
+                    ? ` · Next retry: ${new Date(j.nextRetryAt).toLocaleString()}`
+                    : ""}
                 </p>
+                {j.fallbackReason && (
+                  <p className="mt-1 text-amber-700 dark:text-amber-300">
+                    Fallback reason: {j.fallbackReason}
+                  </p>
+                )}
                 {j.error && <p className="mt-1 text-rose-600 dark:text-rose-400">{j.error}</p>}
                 {j.generation && j.generation.source !== "ai" && (
                   <OfflineChapters

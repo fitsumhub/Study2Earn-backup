@@ -1,10 +1,10 @@
 /**
  * Server-only admin API configuration persistence.
- * Writes admin-saved API keys and provider settings to `.admin-api-config.json`
- * in the project root, so they survive server restarts without .env edits.
+ * Production keeps admin-saved keys and provider settings encrypted in the database
+ * (ai-settings-store.server.ts); local development writes `.admin-api-config.json`.
  *
  * Priority chain for API key resolution (highest to lowest):
- *   1. Admin-saved config (this file, .admin-api-config.json)
+ *   1. Admin-saved config (the database, or the local file)
  *   2. process.env (deployment env vars / .env file)
  *   3. Empty string (no key)
  */
@@ -13,7 +13,19 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
-import { AI_PROVIDER_IDS, AI_PROVIDERS_META, type AiProviderId } from "./ai-providers";
+import {
+  AI_PROVIDER_IDS,
+  AI_PROVIDERS_META,
+  isAiProviderId,
+  RETIRED_AI_MODELS,
+  type AiProviderId,
+} from "./ai-providers";
+import {
+  aiSettingsRows,
+  databaseReadOnlyReason,
+  queueAiSettings,
+  usesDatabaseSettings,
+} from "./ai-settings-store.server";
 
 // The file lives next to package.json and is gitignored. ADMIN_API_CONFIG_PATH points elsewhere,
 // so tests can run against a scratch file without touching (or deleting) the real keys.
@@ -64,19 +76,53 @@ const defaults = (): AdminApiConfig => ({
 });
 
 export function hasSavedConfig(): boolean {
-  return fs.existsSync(configPath());
+  return usesDatabaseSettings() ? aiSettingsRows().length > 0 : fs.existsSync(configPath());
+}
+
+/** The database rows in the shape the file has always had. */
+function configFromDatabase(): AdminApiConfig {
+  const base = defaults();
+  const rows = aiSettingsRows();
+  if (!rows.length) return base;
+  for (const row of rows) {
+    if (!isAiProviderId(row.provider)) continue;
+    const meta = AI_PROVIDERS_META[row.provider];
+    const retired = RETIRED_AI_MODELS[row.provider]?.includes(row.model);
+    base.providers[row.provider] = {
+      apiKey: row.apiKey,
+      model: (!retired && row.model) || meta.defaultModel,
+      // Without its key, the saved address is dropped: the environment key must not be sent there.
+      baseUrl: row.hasKey && !row.apiKey ? meta.baseUrl : row.baseUrl || meta.baseUrl,
+      enabled: row.enabled,
+      ...(row.rpm !== null ? { rpm: row.rpm } : {}),
+    };
+  }
+  const priority = rows.map((row) => row.provider).filter(isAiProviderId);
+  return {
+    ...base,
+    version: 2,
+    priority,
+    activeProvider: priority[0] ?? base.activeProvider,
+    maxAttempts: rows[0].maxAttempts,
+  };
 }
 
 /** Read the persisted admin API config file. Returns defaults if not found or invalid. */
 export function readAdminApiConfig(): AdminApiConfig {
+  if (usesDatabaseSettings()) return configFromDatabase();
   const base = defaults();
   try {
     if (hasSavedConfig()) {
       const parsed = JSON.parse(fs.readFileSync(configPath(), "utf-8")) as Partial<AdminApiConfig>;
       // Deep merge with defaults to handle partial/old configs
       const providers = { ...base.providers, ...(parsed.providers || {}) };
-      for (const id of AI_PROVIDER_IDS)
+      for (const id of AI_PROVIDER_IDS) {
         providers[id] = { ...base.providers[id], ...(parsed.providers?.[id] || {}) };
+        const retired = RETIRED_AI_MODELS[id];
+        if (retired?.includes(providers[id].model)) {
+          providers[id].model = AI_PROVIDERS_META[id].defaultModel;
+        }
+      }
       return { ...base, ...parsed, providers };
     }
   } catch {
@@ -86,25 +132,51 @@ export function readAdminApiConfig(): AdminApiConfig {
 }
 
 /**
- * The save endpoints have no server-side login check (auth is client-only), so on
- * the live site anyone could replace our keys or point a provider at their own
- * server. Production builds therefore refuse; serverless hosts can't persist this
- * file anyway. Keys for the live site come from environment variables.
+ * Why nothing can be saved, or null. A production build has no file to write, so it needs the
+ * database and AI_KEYS_SECRET.
  */
+export function adminApiConfigReadOnlyReason(
+  env: { PROD?: boolean } | undefined = import.meta.env,
+): string | null {
+  return usesDatabaseSettings(env) ? databaseReadOnlyReason() : null;
+}
+
 export function assertAdminApiConfigWritable(
   env: { PROD?: boolean } | undefined = import.meta.env,
 ): void {
-  if (env?.PROD) {
-    throw new Error(
-      "AI keys can't be saved from the live site. Set them as environment variables " +
-        "(e.g. GEMINI_API_KEY) in your hosting dashboard, or save them from the local dev server.",
-    );
-  }
+  const reason = adminApiConfigReadOnlyReason(env);
+  if (reason) throw new Error(reason);
 }
 
-/** Persist admin API config to the JSON file. */
-export function writeAdminApiConfig(config: AdminApiConfig): void {
+/**
+ * Persist the config. In database mode it is queued, and `flushAiSettings` writes it: a key that is
+ * not supplied stays as stored unless `removeKey` names its provider.
+ */
+export function writeAdminApiConfig(
+  config: AdminApiConfig,
+  opts: { removeKey?: string } = {},
+): void {
   assertAdminApiConfigWritable();
+  if (usesDatabaseSettings()) {
+    const order = [...new Set([...(config.priority ?? []), ...AI_PROVIDER_IDS])];
+    queueAiSettings({
+      removeKey: opts.removeKey,
+      rows: order.filter(isAiProviderId).map((id, sortOrder) => {
+        const cfg = config.providers[id];
+        return {
+          provider: id,
+          apiKey: cfg.apiKey.trim(),
+          baseUrl: cfg.baseUrl?.trim() ?? "",
+          model: cfg.model?.trim() ?? "",
+          enabled: cfg.enabled !== false,
+          rpm: cfg.rpm ?? null,
+          sortOrder,
+          maxAttempts: config.maxAttempts ?? 3,
+        };
+      }),
+    });
+    return;
+  }
   const updated = { ...config, updatedAt: new Date().toISOString() };
   fs.writeFileSync(configPath(), JSON.stringify(updated, null, 2), "utf-8");
 }

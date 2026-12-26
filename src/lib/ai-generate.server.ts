@@ -11,9 +11,11 @@ import {
   blockFor,
   modelCandidates,
   msUntilOpen,
+  openAttempts,
   recordFailure,
   recordSuccess,
   slotWaitMs,
+  syncQuotaBlocksFromDb,
   takeSlot,
   type AiFailureKind,
   type AiRoute,
@@ -168,10 +170,16 @@ export async function generateValidated<T>(input: {
   let temperature = input.temperature ?? 0.2;
   let last: { problem: AiProblem; reason: string } | undefined;
 
-  routes: for (const route of input.routes) {
-    const models = pin ? [route.model] : modelCandidates(route);
+  await syncQuotaBlocksFromDb(input.routes);
+
+  routes: for (const [index, route] of input.routes.entries()) {
+    const models = pin ? [route.model] : modelCandidates(route, input.task);
     const tried = new Set<string>();
-    while (attempts.length < t.maxAttempts) {
+    // Keep one attempt for each later provider that could answer now, so an overloaded first
+    // provider cannot spend them all on its own model names.
+    const later = input.routes.slice(index + 1).filter((r) => openAttempts([r]).length > 0).length;
+    const limit = Math.min(t.maxAttempts, Math.max(attempts.length + 1, t.maxAttempts - later));
+    while (attempts.length < limit) {
       const left = deadline - Date.now();
       if (left < minLeft) break routes;
       const open = models.filter((m) => !blockFor(route, m));
@@ -277,6 +285,7 @@ export async function generateValidated<T>(input: {
       if (problem === "blocked" || problem === "empty")
         temperature = Math.min(1, temperature + 0.3);
       if (attempts.length >= t.maxAttempts) break routes;
+      if (attempts.length >= limit) continue routes;
       if (NEEDS_PAUSE.has(problem)) {
         const pause = Math.max(
           t.backoffMs * 2 ** (attempts.length - 1),

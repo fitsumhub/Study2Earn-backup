@@ -18,6 +18,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useIntegrations } from "@/hooks/use-integrations";
 import { generateMoreFillBlanksFn } from "@/lib/api/ai-study.functions";
+import { gradeFillBlankFn } from "@/lib/api/ai-study-db.functions";
+import { maskClozeSentence } from "@/lib/aplus/validate";
 import {
   recordFillBlankAttempt,
   updateStudySet,
@@ -44,9 +46,16 @@ export function StudySetFillBlanksTab({
   const [isChecked, setIsChecked] = useState(false);
   const [isCorrect, setIsCorrect] = useState(false);
   const [isAiGenerating, setIsAiGenerating] = useState(false);
+  const [isGrading, setIsGrading] = useState(false);
+  const [revealed, setRevealed] = useState<
+    Record<string, { blankAnswer: string; explanation?: string; acceptedAlternatives?: string[] }>
+  >({});
 
   const blanks = studySet.fillBlanks;
   const currentB = blanks[currentIndex] || blanks[0];
+  const currentReveal = currentB ? revealed[currentB.id] : undefined;
+  const effectiveAnswer = currentReveal?.blankAnswer ?? currentB?.blankAnswer ?? "";
+  const effectiveExplanation = currentReveal?.explanation ?? currentB?.explanation ?? "";
   const total = blanks.length;
 
   const handleGenerateAiFillBlanks = async () => {
@@ -138,9 +147,45 @@ export function StudySetFillBlanksTab({
     );
   }
 
-  const handleCheck = () => {
-    if (!userInput.trim()) return;
+  const handleCheck = async () => {
+    if (!userInput.trim() || !currentB || isGrading) return;
 
+    // Server-backed / redacted items are ALWAYS graded on the server so the answer never ships early.
+    if (currentB.redacted || !currentB.blankAnswer) {
+      setIsGrading(true);
+      try {
+        const res = await gradeFillBlankFn({
+          data: {
+            studySetId: studySet.id,
+            blankId: currentB.id,
+            answer: userInput.trim(),
+          },
+        });
+        if (!res.ok) {
+          toast.error(res.error.message);
+          return;
+        }
+        setRevealed((prev) => ({
+          ...prev,
+          [currentB.id]: {
+            blankAnswer: res.data.blankAnswer,
+            explanation: res.data.explanation,
+            acceptedAlternatives: res.data.acceptedAlternatives,
+          },
+        }));
+        setIsCorrect(res.data.isCorrect);
+        setIsChecked(true);
+        recordFillBlankAttempt(studySet.id, currentB.id, userInput.trim(), res.data.isCorrect);
+        onStudySetUpdated?.();
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Could not grade answer on server.");
+      } finally {
+        setIsGrading(false);
+      }
+      return;
+    }
+
+    // Local-only / offline fallback sets: graded locally (earns 0 XP).
     const normalize = (s: string) =>
       s
         .trim()
@@ -169,9 +214,18 @@ export function StudySetFillBlanksTab({
     }
   };
 
-  // Split sentence around blank [word]
+  // Split sentence around blank markers and mask the answer everywhere before submission.
   const sentence = currentB.sentenceWithBlank;
-  const parts = sentence.split(/\[.*?\]/);
+  const masked = maskClozeSentence(sentence, effectiveAnswer);
+  const parts = masked.segments;
+  const safeHint =
+    currentB.hint &&
+    effectiveAnswer.trim().length >= 3 &&
+    new RegExp(effectiveAnswer.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i").test(
+      currentB.hint,
+    )
+      ? undefined
+      : currentB.hint;
 
   return (
     <div className="mx-auto max-w-3xl space-y-6 animate-in fade-in duration-200">
@@ -207,7 +261,7 @@ export function StudySetFillBlanksTab({
             )}
           </Button>
 
-          {currentB.hint && (
+          {safeHint && (
             <button
               type="button"
               onClick={() => setShowHint((prev) => !prev)}
@@ -229,44 +283,51 @@ export function StudySetFillBlanksTab({
           </span>
 
           <div className="mt-4 font-serif text-lg sm:text-xl leading-relaxed text-slate-900 dark:text-slate-100 tracking-tight">
-            {parts[0]}
-            <span
-              className={cn(
-                "mx-1.5 inline-block font-sans font-bold text-base min-w-[130px] text-center px-3 py-0.5 rounded-xl border transition-all",
-                isChecked
-                  ? isCorrect
-                    ? "border-emerald-400 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 shadow-xs"
-                    : "border-rose-300 bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
-                  : userInput
-                    ? "border-cyan-400 bg-cyan-50/50 text-cyan-800 dark:bg-cyan-950/50 dark:text-cyan-300"
-                    : "border-dashed border-cyan-400/80 bg-cyan-50/30 text-cyan-600/70 dark:bg-cyan-950/20 dark:text-cyan-400",
-              )}
-            >
-              {isChecked ? (
-                isCorrect ? (
-                  <span>{userInput}</span>
-                ) : (
-                  <span>
-                    <span className="line-through text-rose-500 mr-2">{userInput}</span>
-                    <span className="text-emerald-600 dark:text-emerald-400 font-bold">
-                      [{currentB.blankAnswer}]
-                    </span>
+            {parts.map((segment, idx) => (
+              <span key={idx}>
+                {segment}
+                {idx < parts.length - 1 && (
+                  <span
+                    className={cn(
+                      "mx-1.5 inline-block font-sans font-bold text-base min-w-[130px] text-center px-3 py-0.5 rounded-xl border transition-all",
+                      isChecked
+                        ? isCorrect
+                          ? "border-emerald-400 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 shadow-xs"
+                          : "border-rose-300 bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+                        : userInput
+                          ? "border-cyan-400 bg-cyan-50/50 text-cyan-800 dark:bg-cyan-950/50 dark:text-cyan-300"
+                          : "border-dashed border-cyan-400/80 bg-cyan-50/30 text-cyan-600/70 dark:bg-cyan-950/20 dark:text-cyan-400",
+                    )}
+                  >
+                    {isChecked && idx === 0 ? (
+                      isCorrect ? (
+                        <span>{userInput}</span>
+                      ) : (
+                        <span>
+                          <span className="line-through text-rose-500 mr-2">{userInput}</span>
+                          <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+                            [{effectiveAnswer}]
+                          </span>
+                        </span>
+                      )
+                    ) : isChecked ? (
+                      <span>{effectiveAnswer}</span>
+                    ) : (
+                      (idx === 0 ? userInput : "") || "__________"
+                    )}
                   </span>
-                )
-              ) : (
-                userInput || "__________"
-              )}
-            </span>
-            {parts[1] || ""}
+                )}
+              </span>
+            ))}
           </div>
         </div>
 
         {/* Clue banner */}
-        {showHint && currentB.hint && (
+        {showHint && safeHint && (
           <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200 flex items-center gap-2.5 animate-in fade-in duration-150 shadow-2xs">
             <Lightbulb className="size-4 shrink-0 text-amber-500" />
             <span className="font-medium leading-relaxed">
-              <strong>Academic Clue:</strong> {currentB.hint}
+              <strong>Academic Clue:</strong> {safeHint}
             </span>
           </div>
         )}
@@ -276,7 +337,7 @@ export function StudySetFillBlanksTab({
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              handleCheck();
+              void handleCheck();
             }}
             className="flex flex-col sm:flex-row gap-2.5"
           >
@@ -289,10 +350,10 @@ export function StudySetFillBlanksTab({
             />
             <Button
               type="submit"
-              disabled={!userInput.trim()}
+              disabled={!userInput.trim() || isGrading}
               className="bg-cyan-600 hover:bg-cyan-700 text-white font-bold text-xs rounded-xl h-10 px-5 shrink-0 shadow-xs cursor-pointer"
             >
-              Verify Term
+              {isGrading ? "Checking..." : "Verify Term"}
             </Button>
           </form>
         ) : (
@@ -316,14 +377,14 @@ export function StudySetFillBlanksTab({
                   <span>
                     Incorrect. Target Term:{" "}
                     <strong className="underline text-emerald-700 dark:text-emerald-300">
-                      {currentB.blankAnswer}
+                      {effectiveAnswer}
                     </strong>
                   </span>
                 </>
               )}
             </div>
             <p className="text-slate-600 dark:text-slate-300 leading-relaxed font-normal">
-              💡 {currentB.explanation}
+              💡 {effectiveExplanation}
             </p>
           </div>
         )}

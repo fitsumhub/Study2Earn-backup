@@ -298,7 +298,7 @@ runTest("Persists Gemini API settings to disk and resolves correctly", () => {
       openai: { apiKey: "", model: "gpt-4o-mini", enabled: false },
       anthropic: { apiKey: "", model: "claude-3-5-haiku-20241022", enabled: false },
       deepseek: { apiKey: "", model: "deepseek-chat", enabled: false },
-      groq: { apiKey: "", model: "llama-3.3-70b-versatile", enabled: false },
+      groq: { apiKey: "", model: "openai/gpt-oss-120b", enabled: false },
       custom: { apiKey: "", model: "", enabled: false },
     },
     updatedAt: new Date().toISOString(),

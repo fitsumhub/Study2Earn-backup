@@ -19,6 +19,8 @@ const chunkSchema = z.object({
 
 /** The server's providers in order — or only the caller's, when they bring their own key. */
 async function routesFor(data: z.infer<z.ZodObject<typeof creds>>) {
+  const { loadAiSettings } = await import("../ai-settings-store.server");
+  await loadAiSettings();
   if (!data.apiKey?.trim()) {
     const { getAiStudyPolicy } = await import("../../server/services/ai-study.server");
     const policy = await getAiStudyPolicy().catch(() => null);
@@ -141,6 +143,34 @@ export const aplusExamFn = createServerFn({ method: "POST" })
     chargedRequest(data, Math.round(data.chunk.text.length / 4), async (userId) => {
       const { genExam } = await import("../aplus/aplus.server");
       return genExam(await routesFor(data), data.chunk, data.count, { userId });
+    }),
+  );
+
+export const aplusRegenerateItemsFn = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      ...creds,
+      chunk: chunkSchema,
+      kind: z.enum(["cards", "questions"]),
+      rejected: z
+        .array(
+          z.object({
+            item: z.any(),
+            reasons: z.array(z.string()).max(10),
+          }),
+        )
+        .min(1)
+        .max(12),
+      retryNumber: z.number().int().min(1).max(2).optional(),
+    }),
+  )
+  .handler(async ({ data }) =>
+    chargedRequest(data, Math.round(data.chunk.text.length / 4), async (userId) => {
+      const { regenerateRejectedItems } = await import("../aplus/aplus.server");
+      return regenerateRejectedItems(await routesFor(data), data.chunk, data.kind, data.rejected, {
+        userId,
+        retryNumber: data.retryNumber,
+      });
     }),
   );
 

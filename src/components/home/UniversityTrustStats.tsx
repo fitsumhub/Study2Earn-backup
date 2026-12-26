@@ -75,7 +75,7 @@ function UniversityPill({ uni }: { uni: TrustCohort }) {
   return (
     <span
       title={resolved?.name ?? uni.name}
-      className="group/uni mx-1.5 inline-flex shrink-0 items-center gap-2 rounded-full border border-slate-200/90 bg-white/95 py-1 pl-1.5 pr-3 text-xs font-semibold text-slate-700 shadow-[0_2px_8px_-3px_rgba(15,23,42,0.08)] transition-all duration-200 hover:-translate-y-0.5 hover:border-sky-400/70 hover:text-brand-navy hover:shadow-[0_6px_16px_-6px_rgba(2,132,199,0.28)] dark:border-white/12 dark:bg-slate-900/85 dark:text-slate-200 dark:hover:border-sky-400/55 dark:hover:text-white cursor-default"
+      className="group/uni mx-1.5 inline-flex shrink-0 items-center gap-2 rounded-full border border-slate-200/90 bg-white/95 py-1 pl-1.5 pr-3 text-xs font-semibold text-slate-700 shadow-[0_2px_8px_-3px_rgba(15,23,42,0.08)] transition-all duration-200 hover:-translate-y-0.5 hover:border-sky-400/70 hover:text-brand-navy hover:shadow-[0_6px_16px_-6px_rgba(2,132,199,0.28)] dark:border-white/[0.08] dark:bg-[#18233B] dark:text-slate-200 dark:hover:border-sky-400/55 dark:hover:text-white cursor-default"
     >
       {resolved?.logo ? (
         <span className="grid size-5.5 shrink-0 place-items-center overflow-hidden rounded-full bg-white ring-1 ring-slate-200/80 transition-transform duration-200 group-hover/uni:scale-110">
@@ -142,7 +142,7 @@ function StatCard3D({
           } as CSSProperties
         }
         className={cn(
-          "s2et-stat-card group relative h-full min-w-0 overflow-hidden rounded-2xl border border-slate-200/90 bg-white/95 p-4 xl:p-5 shadow-[0_6px_24px_-6px_rgba(15,23,42,0.08)] backdrop-blur-md hover:shadow-[0_18px_36px_-10px_rgba(15,23,42,0.16)] dark:border-white/12 dark:bg-[#0d1729]/90 dark:shadow-[0_10px_28px_-8px_rgba(0,0,0,0.55)] cursor-default",
+          "s2et-stat-card group relative h-full min-w-0 overflow-hidden rounded-2xl border border-slate-200/90 bg-white/95 p-4 xl:p-5 shadow-[0_6px_24px_-6px_rgba(15,23,42,0.08)] backdrop-blur-md hover:shadow-[0_18px_36px_-10px_rgba(15,23,42,0.16)] dark:border-white/[0.08] dark:bg-[#18233B] dark:shadow-[0_10px_28px_-8px_rgba(0,0,0,0.55)] cursor-default",
           item.borderAccent,
         )}
       >
@@ -274,7 +274,7 @@ export function UniversityTrustStats({
     <div ref={sectionRef} className="relative">
       {/* ─── Animated Official-Logo University Bar ─────────────────── */}
       {showCohorts && cohortItems.length > 0 && (
-        <section className="relative overflow-hidden border-y border-slate-200/80 bg-white/95 py-4 shadow-2xs backdrop-blur-md dark:border-white/10 dark:bg-[#0b1323]/92">
+        <section className="relative overflow-hidden border-y border-slate-200/80 bg-white/95 py-4 shadow-2xs backdrop-blur-md dark:border-white/[0.08] dark:bg-[#111A2E]/95">
           {/* Subtle animated Ethiopian tricolor hairline */}
           <div
             aria-hidden="true"

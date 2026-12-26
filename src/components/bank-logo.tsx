@@ -41,7 +41,7 @@ export function BankLogo({
   return (
     <div
       className={cn(
-        "relative flex shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-xs transition-transform duration-200 hover:scale-105 dark:border-slate-800 dark:bg-slate-900",
+        "relative flex shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-200/90 bg-[#ffffff] shadow-xs transition-transform duration-200 hover:scale-105 dark:border-white/20 dark:bg-[#f8fafc]",
         sizes[size],
         className,
       )}

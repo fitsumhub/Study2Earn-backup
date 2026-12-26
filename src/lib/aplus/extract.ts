@@ -421,6 +421,174 @@ async function extractPdf(
   };
 }
 
+/* ── Text cleaning (shared by browser & server) ──────────── */
+
+const UNIT_MARKER_LINE =
+  /^(?:---\s*\[(?:Page|Slide)\s+\d+\s+of\s+\d+\]\s*---|\[(?:Page|Slide|Section)\s+\d+\]|===\s*\[Document:[^\]]+\]\s*===)$/i;
+const STANDALONE_PAGE_NUM =
+  /^(?:[-–—"'“”‘’•.\s]*\d{1,4}\s*(?:[-–—.)"'“”‘’]|\/\s*\d{1,4})*|(?:page|slide|p\.?|ገጽ)\s*\d{1,4}(?:\s*(?:of|\/|ከ)\s*\d{1,4})?\.?)$/iu;
+const STRUCTURAL_LIST = /^(?:[•\-–—*▪◦●+]|\d{1,2}(?:\.\d{1,2})*[.)]|\(?[a-zA-Z]\)[.)]?)\s+/u;
+const STRUCTURAL_HEADING =
+  /^(?:#{1,6}\s+|(?:chapter|unit|module|part|lecture|section|week|topic|ምዕራፍ|ክፍል)\s+(?:\d+|[ivxlc]+|[፩-፼]+)\b|\d{1,2}(?:\.\d{1,2})+\s+[\p{Lu}\u1200-\u137F])/iu;
+const MEDIA_MARKER = /^(?:\[(?:Table|Image|Chart|Diagram)\b|Speaker notes:)/i;
+const FORMULA_LINE = /[=≈≤≥∝∑∫√±→←×÷Δσμλθπ]|(?:\b[a-zA-Z]\([a-zA-Z0-9,\s]+\)\s*=)/;
+const SENTENCE_END = /[.!?።]["”')\]»]*$/u;
+const HANGING_END =
+  /(?:^|\s)(?:a|an|the|and|or|nor|but|of|to|in|on|at|for|with|by|from|as|that|which|who|whose|is|are|was|were|be|been|being|such|than|if|when|while|where|because|into|onto|upon|about|between|through|via|per|its|their|his|her|your|our|this|these|those|can|may|will|should|would|could|not|including|showing|called|means|represents)$|[,(\-–—&/:]$/iu;
+
+function normHeaderKey(line: string): string {
+  return line
+    .trim()
+    .replace(/\b(?:page|slide|p\.?|ገጽ)\s*\d+(?:\s*(?:of|\/|ከ)\s*\d+)?/giu, "")
+    .replace(/\b\d+\s*\/\s*\d+\b/g, "")
+    .replace(/\s+/g, " ")
+    .replace(/^[-–—|\s]+|[-–—|\s]+$/g, "")
+    .toLowerCase();
+}
+
+function isProtectedLine(line: string): boolean {
+  const t = line.trim();
+  if (!t) return true;
+  if (UNIT_MARKER_LINE.test(t) || MEDIA_MARKER.test(t)) return true;
+  if (t.startsWith("```") || t.startsWith(">") || t.includes(" | ")) return true;
+  if (STRUCTURAL_HEADING.test(t) || STRUCTURAL_LIST.test(t)) return true;
+  if (FORMULA_LINE.test(t) && t.split(/\s+/).length <= 16) return true;
+  // Short title-like ALL-CAPS or Title Case Latin lines without sentence-ending punctuation
+  const words = t.split(/\s+/);
+  const letters = t.match(/\p{L}/gu)?.length ?? 0;
+  const hasLatin = /[A-Za-z]/.test(t);
+  if (
+    hasLatin &&
+    words.length <= 10 &&
+    t.length <= 75 &&
+    letters >= 4 &&
+    !SENTENCE_END.test(t) &&
+    !HANGING_END.test(t) &&
+    (t === t.toUpperCase() ||
+      (t.replace(/[^A-Z]/g, "").length >= 2 &&
+        words.every((w) => w.length <= 3 || /^[\p{Lu}\d]/u.test(w))))
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function canJoinLines(prev: string, next: string): boolean {
+  if (!prev || !next) return false;
+  if (isProtectedLine(prev) || isProtectedLine(next)) return false;
+  if (SENTENCE_END.test(prev) || prev.endsWith(":")) return false;
+  // Indented continuation could be code
+  if (/^\s{4,}\S/.test(next)) return false;
+  const p = prev.trim();
+  const n = next.trim();
+  // Hyphenated word wrap ("introduc-" + "tion")
+  if (/\p{L}-$/u.test(p) && /^\p{Ll}/u.test(n)) return true;
+  // Lowercase / Ethiopic continuation or dangling end on previous line
+  if (/^[\p{Ll}(]/u.test(n) || HANGING_END.test(p)) return true;
+  // Ethiopic text has no case; join prose lines inside the same paragraph when prev lacks '።' / '.'
+  if (/[\u1200-\u137F]/u.test(p) && /[\u1200-\u137F]/u.test(n) && !SENTENCE_END.test(p))
+    return true;
+  return false;
+}
+
+/**
+ * Clean extracted PDF/PPTX/DOCX/TXT (English, Amharic, or mixed) text:
+ * - Removes standalone page numbers and repeated running headers/footers.
+ * - Joins broken wrapped lines and mends end-of-line hyphenation.
+ * - Preserves headings, lists, tables, formulas, code blocks, media markers, and unit markers.
+ */
+export function cleanExtractedText(raw: string): string {
+  const text = raw.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  const lines = text.split("\n");
+
+  // Detect repeated running headers/footers across pages/slides (ignore structural/marker lines).
+  const unitMarkers = lines.filter((l) => UNIT_MARKER_LINE.test(l.trim())).length;
+  const repeatedHeaders = new Set<string>();
+  if (unitMarkers >= 4) {
+    const unitHits = new Map<string, Set<number>>();
+    let unitIdx = -1;
+    for (const rawLine of lines) {
+      const t = rawLine.trim();
+      if (UNIT_MARKER_LINE.test(t)) {
+        unitIdx++;
+        continue;
+      }
+      if (!t || t.length > 100 || MEDIA_MARKER.test(t) || t.includes(" | ")) continue;
+      const key = normHeaderKey(t);
+      if (key.length < 4 || /^\d+$/.test(key)) continue;
+      const set = unitHits.get(key) ?? new Set<number>();
+      set.add(unitIdx);
+      unitHits.set(key, set);
+    }
+    const minUnits = Math.max(3, Math.ceil(unitMarkers * 0.4));
+    for (const [key, units] of unitHits.entries()) {
+      if (units.size >= minUnits) repeatedHeaders.add(key);
+    }
+  }
+
+  const out: string[] = [];
+  let inCodeFence = false;
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+
+    // Keep fenced code blocks verbatim
+    if (trimmed.startsWith("```")) {
+      inCodeFence = !inCodeFence;
+      out.push(rawLine);
+      continue;
+    }
+    if (inCodeFence) {
+      out.push(rawLine);
+      continue;
+    }
+
+    if (!trimmed) {
+      if (out.length && out[out.length - 1] !== "") out.push("");
+      continue;
+    }
+
+    if (UNIT_MARKER_LINE.test(trimmed)) {
+      if (out.length && out[out.length - 1] !== "") out.push("");
+      out.push(trimmed);
+      continue;
+    }
+
+    // Remove standalone page numbers and OCR stray numeric punctuation ("“41 .")
+    if (STANDALONE_PAGE_NUM.test(trimmed) && (trimmed.match(/\p{L}/gu)?.length ?? 0) <= 5) {
+      continue;
+    }
+
+    // Remove repeated running headers/footers
+    if (repeatedHeaders.size > 0 && repeatedHeaders.has(normHeaderKey(trimmed))) {
+      continue;
+    }
+
+    // Keep indented code lines untouched
+    if (/^(?:\t| {4,})\S/.test(rawLine)) {
+      out.push(rawLine);
+      continue;
+    }
+
+    const prev = out[out.length - 1];
+    if (prev && prev !== "" && canJoinLines(prev, rawLine)) {
+      const pTrim = prev.trimEnd();
+      if (/\p{L}-$/u.test(pTrim) && /^\p{Ll}/u.test(trimmed)) {
+        out[out.length - 1] = pTrim.slice(0, -1) + trimmed;
+      } else {
+        out[out.length - 1] = `${pTrim} ${trimmed}`;
+      }
+    } else {
+      out.push(trimmed);
+    }
+  }
+
+  return out
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 /* ── Entry point ──────────────────────────────────────────── */
 
 function extractTxt(buffer: Uint8Array): ExtractResult {

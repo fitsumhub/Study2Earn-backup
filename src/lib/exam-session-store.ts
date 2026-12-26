@@ -10,6 +10,7 @@
  */
 
 import { isThemePreview } from "./theme/preview";
+import { historyKey } from "./user-scope";
 
 export type ActiveExamSession = {
   courseId: string;
@@ -31,7 +32,7 @@ const STORAGE_KEY = "study2earn-active-exam";
 export function readExamSession(): ActiveExamSession | null {
   if (typeof window === "undefined") return null;
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(historyKey(STORAGE_KEY));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as ActiveExamSession;
     if (!parsed.courseId || !parsed.chapterId || typeof parsed.endsAt !== "number") return null;
@@ -43,10 +44,10 @@ export function readExamSession(): ActiveExamSession | null {
 
 export function writeExamSession(session: ActiveExamSession) {
   if (typeof window === "undefined" || isThemePreview()) return; // never from a theme preview
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
+  localStorage.setItem(historyKey(STORAGE_KEY), JSON.stringify(session));
 }
 
 export function clearExamSession() {
   if (typeof window === "undefined" || isThemePreview()) return;
-  localStorage.removeItem(STORAGE_KEY);
+  localStorage.removeItem(historyKey(STORAGE_KEY));
 }

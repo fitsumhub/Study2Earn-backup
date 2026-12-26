@@ -10,6 +10,7 @@ import {
   resolveModel as resolveAdminModel,
   resolveBaseUrl as resolveAdminBaseUrl,
 } from "../admin-api-config.server";
+import { loadAiSettings } from "../ai-settings-store.server";
 import {
   callerBaseUrl,
   chooseModel,
@@ -53,6 +54,7 @@ async function serverAiPaused(apiKey: string | undefined): Promise<boolean> {
 
 /** Provider settings for one request. While AI is paused no server key is handed out. */
 async function callParams(input: AiCallerInput) {
+  await loadAiSettings();
   const params = resolveAiCallParams(input);
   return (await serverAiPaused(input.apiKey)) ? { ...params, apiKey: "" } : params;
 }
@@ -66,6 +68,7 @@ async function chargedRequest<T>(
   tokens: number,
   work: (params: ReturnType<typeof resolveAiCallParams>) => Promise<T>,
   failed: (result: T) => boolean,
+  metric?: { feature: string; promptSlug: string; sourceChars?: number },
 ) {
   const user = await requireAiUser();
   const { chargedAiCall } = await import("../../server/services/ai-study.server");
@@ -78,6 +81,7 @@ async function chargedRequest<T>(
     exact: staff && input.exactModel,
   });
   const ownKey = Boolean(input.apiKey?.trim());
+  const startedAt = Date.now();
   const run = await chargedAiCall(
     user.id,
     tokens,
@@ -85,6 +89,27 @@ async function chargedRequest<T>(
       withAiOutcome({ pinModel: choice.pinned }, () => work({ ...params, model: choice.model })),
     ({ result, outcome }) => failed(result) && isRefundable(outcome.problem, ownKey),
   );
+  if (metric) {
+    try {
+      const { recordGenerationMetric } = await import("../../server/services/ai-prompts.server");
+      const ok = !failed(run.result);
+      await recordGenerationMetric({
+        userId: user.id,
+        feature: metric.feature,
+        promptSlug: metric.promptSlug,
+        provider: run.outcome.provider ?? params.provider ?? "",
+        model: run.outcome.model ?? choice.model ?? "",
+        ok,
+        latencyMs: Date.now() - startedAt,
+        tokensIn: Math.max(0, tokens),
+        itemsGenerated: ok ? 1 : 0,
+        sourceChars: metric.sourceChars ?? 0,
+        errorMessage: ok ? undefined : (run.outcome.reason ?? "Generation failed"),
+      });
+    } catch {
+      // Logging must never break generation.
+    }
+  }
   return { ...run, staff, note: choice.note };
 }
 
@@ -112,6 +137,7 @@ export const getAiStudyStatus = createServerFn({ method: "POST" }).handler(async
   const { getAiStudyPolicy } = await import("../../server/services/ai-study.server");
   const ctx = await ctxFromRequest(getRequest()).catch(() => ({ user: null }));
   const policy = await getAiStudyPolicy().catch(() => null);
+  await loadAiSettings();
   const config = getServerConfig();
   const enabled = policy ? policy.aiEnabled : true;
   return {
@@ -147,6 +173,7 @@ export const testAiConnection = createServerFn({ method: "POST" })
     if (!data.apiKey?.trim() && !can(user, "settings.manage")) {
       return { ok: false, latencyMs: 0, message: "Add your own API key to test a connection." };
     }
+    await loadAiSettings();
     const config = getServerConfig();
     const { runAiConnectionTest } = await import("../ai-study-generation.server");
 
@@ -186,7 +213,7 @@ export const testAiConnection = createServerFn({ method: "POST" })
       if (data.provider === "openai") model = "gpt-4o-mini";
       else if (data.provider === "anthropic") model = "claude-3-5-haiku-20241022";
       else if (data.provider === "deepseek") model = "deepseek-chat";
-      else if (data.provider === "groq") model = "llama-3.3-70b-versatile";
+      else if (data.provider === "groq") model = "openai/gpt-oss-120b";
       else if (data.provider === "gemini") model = "gemini-3.5-flash-lite";
       else model = "gemini-3.5-flash-lite";
     }
@@ -255,6 +282,7 @@ export const generateStudyPack = createServerFn({ method: "POST" })
         });
       },
       (result) => !result.ok,
+      { feature: "study_pack", promptSlug: "exam_mcq", sourceChars: data.text.length },
     );
     const { result } = run;
     if (result.ok) return { ...result, ...(run.note ? { modelNote: run.note } : {}) };
@@ -353,6 +381,11 @@ export const generateCompleteStudySetFn = createServerFn({ method: "POST" })
             ...route,
           }),
         notAi,
+        {
+          feature: "complete_study_set",
+          promptSlug: "exam_mcq",
+          sourceChars: data.text.length,
+        },
       ),
     );
   });
@@ -385,6 +418,11 @@ export const evaluateWrittenAnswerFn = createServerFn({ method: "POST" })
         }),
       // The offline keyword check is shown, but it is not an AI call.
       notAi,
+      {
+        feature: "evaluate_written",
+        promptSlug: "answer_verification",
+        sourceChars: data.userAnswer.length,
+      },
     );
     return run.result;
   });
@@ -416,6 +454,11 @@ export const generateMoreFlashcardsFn = createServerFn({ method: "POST" })
             ...route,
           }),
         notAi,
+        {
+          feature: "flashcards",
+          promptSlug: "flashcards",
+          sourceChars: data.contextText?.length ?? data.topic.length,
+        },
       ),
     );
   });
@@ -452,6 +495,11 @@ export const generateMoreQuizQuestionsFn = createServerFn({ method: "POST" })
             ...route,
           }),
         notAi,
+        {
+          feature: "exam",
+          promptSlug: "exam_mcq",
+          sourceChars: data.contextText?.length ?? data.topic.length,
+        },
       ),
     );
   });
@@ -483,6 +531,11 @@ export const generateMoreWrittenTestsFn = createServerFn({ method: "POST" })
             ...route,
           }),
         notAi,
+        {
+          feature: "written",
+          promptSlug: "exam_mcq",
+          sourceChars: data.contextText?.length ?? data.topic.length,
+        },
       ),
     );
   });
@@ -514,6 +567,11 @@ export const generateMoreFillBlanksFn = createServerFn({ method: "POST" })
             ...route,
           }),
         notAi,
+        {
+          feature: "fill_blanks",
+          promptSlug: "exam_mcq",
+          sourceChars: data.contextText?.length ?? data.topic.length,
+        },
       ),
     );
   });
@@ -546,6 +604,11 @@ export const generateOverviewFn = createServerFn({ method: "POST" })
             ...route,
           }),
         notAi,
+        {
+          feature: "overview",
+          promptSlug: "smart_notes",
+          sourceChars: data.contextText?.length ?? data.title.length,
+        },
       ),
     );
   });
@@ -587,6 +650,7 @@ export const summarizeNotesFn = createServerFn({ method: "POST" })
             ...route,
           }),
         notAi,
+        { feature: "notes", promptSlug: "smart_notes", sourceChars: data.text.length },
       ),
     );
   });
@@ -617,6 +681,11 @@ export const generateCheatSheetFn = createServerFn({ method: "POST" })
             ...route,
           }),
         notAi,
+        {
+          feature: "cheat_sheet",
+          promptSlug: "smart_notes",
+          sourceChars: data.contextText?.length ?? data.title.length,
+        },
       ),
     );
   });
@@ -669,6 +738,11 @@ export const deepLearningToolFn = createServerFn({ method: "POST" })
             ...route,
           }),
         notAi,
+        {
+          feature: `tool_${data.tool}`,
+          promptSlug: "smart_notes",
+          sourceChars: data.contextText?.length ?? data.query.length,
+        },
       ),
     );
   });

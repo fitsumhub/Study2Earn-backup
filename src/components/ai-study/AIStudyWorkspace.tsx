@@ -18,7 +18,7 @@ import {
   Target,
   Upload,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   Dialog,
@@ -70,37 +70,63 @@ import {
   type StudySetFlashcard,
   type StudySetQuizQuestion,
 } from "@/lib/study-set-store";
-import { scopedKey, setActiveStorageUserId } from "@/lib/user-scope";
+import { scopedKey } from "@/lib/user-scope";
 import { cn } from "@/lib/utils";
 import { AIStudyHome, UPLOAD_ACCEPT } from "./AIStudyHome";
-import { AiProviderSettingsModal } from "./AiProviderSettingsModal";
 import { CopilotPromptBar } from "./CopilotPromptBar";
-import { CreateStudySetModal, type IngestionTab } from "./CreateStudySetModal";
+import type { IngestionTab } from "./CreateStudySetModal";
 import { StudyAutopilot } from "./StudyAutopilot";
 import { getBlob } from "@/lib/aplus/blob";
 import { offlineShare } from "@/lib/aplus/validate";
-import { APlusExam } from "./APlusExam";
 import {
   APlusFlashcardsBar,
   DEFAULT_APLUS_FILTER,
   filterAplusCards,
   type APlusCardFilter,
 } from "./APlusFlashcardsBar";
-import { APlusNotesViewer } from "./APlusNotesViewer";
 import { APlusUploader } from "./APlusUploader";
 import { OfflineNotice } from "./OfflineNotice";
-import { ExamQuiz } from "./ExamQuiz";
-import { FlashcardDeck } from "./FlashcardDeck";
-import { MistakesNotebookPanel } from "./MistakesNotebookPanel";
-import { PasteNotesModal } from "./PasteNotesModal";
-import { SmartNotes } from "./SmartNotes";
-import { StudyProgress } from "./StudyProgress";
-import { StudySetFillBlanksTab } from "./StudySetFillBlanksTab";
-import { StudySetLibrary } from "./StudySetLibrary";
-import { StudySetSourcesTab } from "./StudySetSourcesTab";
-import { StudySetWrittenTab } from "./StudySetWrittenTab";
+import { StudyPanelSkeleton } from "./StudySkeletons";
 import { StudySidebar } from "./StudySidebar";
 import { TutorChat } from "./TutorChat";
+
+// Code-split heavy study modes and dialogs so /ai-study opens immediately with minimal JS.
+const AiProviderSettingsModal = lazy(() =>
+  import("./AiProviderSettingsModal").then((m) => ({ default: m.AiProviderSettingsModal })),
+);
+const CreateStudySetModal = lazy(() =>
+  import("./CreateStudySetModal").then((m) => ({ default: m.CreateStudySetModal })),
+);
+const PasteNotesModal = lazy(() =>
+  import("./PasteNotesModal").then((m) => ({ default: m.PasteNotesModal })),
+);
+const APlusNotesViewer = lazy(() =>
+  import("./APlusNotesViewer").then((m) => ({ default: m.APlusNotesViewer })),
+);
+const APlusExam = lazy(() => import("./APlusExam").then((m) => ({ default: m.APlusExam })));
+const SmartNotes = lazy(() => import("./SmartNotes").then((m) => ({ default: m.SmartNotes })));
+const FlashcardDeck = lazy(() =>
+  import("./FlashcardDeck").then((m) => ({ default: m.FlashcardDeck })),
+);
+const ExamQuiz = lazy(() => import("./ExamQuiz").then((m) => ({ default: m.ExamQuiz })));
+const StudySetLibrary = lazy(() =>
+  import("./StudySetLibrary").then((m) => ({ default: m.StudySetLibrary })),
+);
+const StudyProgress = lazy(() =>
+  import("./StudyProgress").then((m) => ({ default: m.StudyProgress })),
+);
+const MistakesNotebookPanel = lazy(() =>
+  import("./MistakesNotebookPanel").then((m) => ({ default: m.MistakesNotebookPanel })),
+);
+const StudySetWrittenTab = lazy(() =>
+  import("./StudySetWrittenTab").then((m) => ({ default: m.StudySetWrittenTab })),
+);
+const StudySetFillBlanksTab = lazy(() =>
+  import("./StudySetFillBlanksTab").then((m) => ({ default: m.StudySetFillBlanksTab })),
+);
+const StudySetSourcesTab = lazy(() =>
+  import("./StudySetSourcesTab").then((m) => ({ default: m.StudySetSourcesTab })),
+);
 import {
   buildSessionContextText,
   type FlashcardSessionProgress,
@@ -344,15 +370,9 @@ export function AIStudyWorkspace({
   const [savedMessageIds, setSavedMessageIds] = useState<string[]>([]);
   const [aiPolicy, setAiPolicy] = useState<{
     aiEnabled: boolean;
-    tutorPersona: "socratic" | "strict_exam" | "friendly_tutor";
-    tutorTone: "academic" | "simplified" | "exam_prep";
     enableAmharicSupport: boolean;
     maxQuestionLimit: number;
-    fallbackMode: "question_bank" | "strict_error";
-    systemPrompt: string;
     suggestedPrompts: string[];
-    dailyCallLimit: number;
-    dailyUploadLimit: number;
     updatedAt: string;
   } | null>(null);
 
@@ -398,7 +418,6 @@ export function AIStudyWorkspace({
     const uid = user?.id ?? null;
     if (lastAuthUserRef.current === uid && hasHydratedRef.current) return;
     lastAuthUserRef.current = uid;
-    setActiveStorageUserId(uid);
 
     const hydratedSets = getStudySets();
     setStudySets(hydratedSets);
@@ -456,7 +475,6 @@ export function AIStudyWorkspace({
   useEffect(() => {
     const uid = user?.id ?? null;
     if (!loggedIn || !uid) return;
-    setActiveStorageUserId(uid);
 
     let cancelled = false;
     let retryTimer: number | undefined;
@@ -1725,19 +1743,30 @@ export function AIStudyWorkspace({
       {/* Zone 2 & 3: Fluid Center Reading Stage + Sticky Bottom Copilot Bar */}
       <div className="flex flex-1 flex-col min-w-0 overflow-hidden">
         {/* Docked Stage Top Bar + Segmented Mode Switcher */}
-        <header className="shrink-0 z-20 border-b border-border bg-card/95 px-3 py-2.5 backdrop-blur-md sm:px-6 print:hidden">
-          {/* From xl up the title, the mode switcher and the tools share one row (the top-row
-              wrapper uses `contents` so its two halves flank the switcher); below that the
-              switcher drops to a second row. */}
-          <div className="mx-auto max-w-3xl space-y-2.5 xl:flex xl:max-w-5xl xl:items-center xl:gap-4 xl:space-y-0">
+        <header
+          className={cn(
+            "shrink-0 z-20 border-b border-border bg-card/95 px-3 py-2 backdrop-blur-md @container sm:px-6 print:hidden",
+            stageMode === "notes" && "overflow-hidden [scrollbar-gutter:stable_both-edges]",
+          )}
+        >
+          {/* Where the header is wide enough, title, mode switcher and tools share one row (the
+              top-row wrapper uses `contents` so its two halves flank the switcher) and the tools
+              are icons only; narrower, the switcher drops to a second row. */}
+          <div
+            className={cn(
+              "mx-auto space-y-2 @[52rem]:flex @[52rem]:items-center @[52rem]:gap-3 @[52rem]:space-y-0",
+              // Same column as the notes below, which are wider for sets with a chapter outline.
+              stageMode === "notes" && activeStudySet?.aplus ? "max-w-6xl" : "max-w-4xl",
+            )}
+          >
             {/* Top Row: Toggle + Title + Course Code + Utility Buttons */}
-            <div className="flex items-center justify-between gap-2.5 xl:contents">
-              <div className="flex min-w-0 items-center gap-2 xl:order-1 xl:flex-1">
+            <div className="flex items-center justify-between gap-2.5 max-sm:flex-wrap max-sm:gap-y-1 @[52rem]:contents">
+              <div className="flex min-w-0 items-center gap-2 max-sm:contents @[52rem]:order-1 @[52rem]:flex-1">
                 <button
                   type="button"
                   onClick={() => setMobileDrawerOpen(true)}
                   aria-label="Open study sidebar"
-                  className="inline-flex lg:hidden size-8 shrink-0 items-center justify-center rounded-xl border border-border bg-muted/40 text-foreground transition-colors duration-150 hover:bg-muted focus-visible:rounded-xl"
+                  className="inline-flex lg:hidden size-8 max-md:size-11 pointer-coarse:size-11 shrink-0 items-center justify-center rounded-xl border border-border bg-muted/40 text-foreground transition-colors duration-150 hover:bg-muted focus-visible:rounded-xl"
                 >
                   <PanelLeft className="size-4" />
                 </button>
@@ -1748,7 +1777,7 @@ export function AIStudyWorkspace({
                     onClick={() => setSidebarCollapsed(false)}
                     aria-label="Expand sidebar"
                     title="Expand sidebar"
-                    className="hidden lg:inline-flex size-8 shrink-0 items-center justify-center rounded-xl border border-border bg-muted/40 text-foreground transition-colors duration-150 hover:bg-muted focus-visible:rounded-xl"
+                    className="hidden lg:inline-flex size-8 max-md:size-11 pointer-coarse:size-11 shrink-0 items-center justify-center rounded-xl border border-border bg-muted/40 text-foreground transition-colors duration-150 hover:bg-muted focus-visible:rounded-xl"
                   >
                     <PanelLeft className="size-4" />
                   </button>
@@ -1760,13 +1789,16 @@ export function AIStudyWorkspace({
                     onClick={goHome}
                     aria-label="Back to the start screen"
                     title="Start screen"
-                    className="inline-flex size-8 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-slate-600 transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:rounded-xl dark:text-slate-300"
+                    className="inline-flex size-8 max-md:size-11 pointer-coarse:size-11 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-slate-600 transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:rounded-xl dark:text-slate-300"
                   >
                     <House className="size-4" aria-hidden />
                   </button>
                 )}
 
-                <h1 className="truncate font-serif text-lg sm:text-xl font-bold tracking-tight text-foreground">
+                <h1
+                  title={activeStudySet?.title || activeSession.pastedNote?.title}
+                  className="truncate max-sm:order-last max-sm:basis-full max-sm:text-base font-serif text-lg sm:text-xl font-bold tracking-tight text-foreground @[52rem]:text-base"
+                >
                   {showHome || linkState
                     ? "AI Study"
                     : activeStudySet?.title ||
@@ -1775,22 +1807,22 @@ export function AIStudyWorkspace({
                 </h1>
 
                 {!showHome && !linkState && activeStudySet?.courseCode && (
-                  <span className="hidden sm:inline-flex shrink-0 rounded-full border border-sky-500/25 bg-sky-500/10 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-sky-700 dark:text-sky-300">
+                  <span className="hidden sm:inline-flex shrink-0 rounded-full border border-sky-500/25 bg-sky-500/10 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-sky-700 dark:text-sky-300 @[52rem]:hidden">
                     {activeStudySet.courseCode}
                   </span>
                 )}
               </div>
 
-              <div className="flex shrink-0 items-center gap-1.5 xl:order-3 xl:flex-1 xl:justify-end">
+              <div className="flex shrink-0 items-center gap-1.5 max-sm:ml-auto @[52rem]:order-3">
                 {!showHome && (
                   <button
                     type="button"
                     onClick={chooseFile}
                     aria-label="Upload PDF, PowerPoint, Word or TXT files"
-                    className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-600 to-blue-600 px-3 text-xs font-bold text-white shadow-xs transition hover:brightness-110 focus-visible:rounded-xl"
+                    className="inline-flex h-8 max-md:min-h-11 max-md:min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-600 to-blue-600 px-3 text-xs font-bold text-white shadow-xs transition hover:brightness-110 focus-visible:rounded-xl"
                   >
                     <Upload className="size-3.5" aria-hidden />
-                    <span className="hidden sm:inline">Upload</span>
+                    <span className="hidden sm:inline @[52rem]:hidden">Upload</span>
                   </button>
                 )}
                 {!showHome && !linkState && activeStudySet && (
@@ -1799,10 +1831,10 @@ export function AIStudyWorkspace({
                     onClick={() => setExtraToolOpen("sources")}
                     aria-label="Preview uploaded source documents"
                     title="Source Document Preview & Search"
-                    className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-border bg-card px-2.5 text-xs font-medium text-slate-600 transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:rounded-xl dark:text-slate-300"
+                    className="inline-flex h-8 max-md:min-h-11 max-md:min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-2.5 text-xs font-medium text-slate-600 transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:rounded-xl dark:text-slate-300"
                   >
                     <FileSearch className="size-3.5" aria-hidden />
-                    <span className="hidden lg:inline">Sources</span>
+                    <span className="hidden lg:inline @[52rem]:hidden">Sources</span>
                   </button>
                 )}
                 <button
@@ -1810,17 +1842,17 @@ export function AIStudyWorkspace({
                   onClick={() => setExtraToolOpen("library")}
                   aria-label="Open study sets, progress, mistakes, and extra study modes"
                   title="Study Library, Analytics, Mistakes & Written Practice"
-                  className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-border bg-card px-2.5 text-xs font-medium text-slate-600 transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:rounded-xl dark:text-slate-300"
+                  className="inline-flex h-8 max-md:min-h-11 max-md:min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-2.5 text-xs font-medium text-slate-600 transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:rounded-xl dark:text-slate-300"
                 >
                   <LayoutGrid className="size-3.5" aria-hidden />
-                  <span className="hidden md:inline">Tools</span>
+                  <span className="hidden md:inline @[52rem]:hidden">Tools</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setIsSettingsOpen(true)}
                   aria-label="Configure AI model settings"
                   title="AI Model & Provider Settings"
-                  className="inline-flex size-8 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-slate-600 transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:rounded-xl dark:text-slate-300"
+                  className="inline-flex size-8 max-md:size-11 pointer-coarse:size-11 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-slate-600 transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:rounded-xl dark:text-slate-300"
                 >
                   <SlidersHorizontal className="size-3.5" />
                 </button>
@@ -1831,7 +1863,7 @@ export function AIStudyWorkspace({
             <nav
               aria-label="Study workspace modes"
               className={cn(
-                "grid grid-cols-4 sm:inline-flex w-full sm:w-auto items-center rounded-xl border border-border bg-muted/50 p-0.5 xl:order-2 xl:shrink-0",
+                "grid grid-cols-4 sm:inline-flex w-full sm:w-auto items-center rounded-xl border border-border bg-muted/50 p-0.5 @[52rem]:order-2 @[52rem]:shrink-0",
                 (showHome || linkState) && "hidden sm:hidden",
               )}
             >
@@ -1864,7 +1896,7 @@ export function AIStudyWorkspace({
                     onClick={() => setActiveMode(mode.id)}
                     aria-current={isActive ? "page" : undefined}
                     className={cn(
-                      "inline-flex items-center justify-center gap-1.5 rounded-lg px-2 sm:px-3 py-1.5 text-xs font-medium transition-colors duration-150 focus-visible:rounded-lg",
+                      "inline-flex max-md:min-h-11 pointer-coarse:min-h-11 items-center justify-center gap-1.5 rounded-lg px-2 sm:px-3 py-1.5 text-xs font-medium transition-colors duration-150 focus-visible:rounded-lg",
                       isActive
                         ? "bg-card text-foreground shadow-xs"
                         : "text-slate-600 hover:text-foreground dark:text-slate-300",
@@ -1933,9 +1965,23 @@ export function AIStudyWorkspace({
         <div
           key={stageKey}
           data-scroll-restoration-id={`ai-study-stage:${stageKey}`}
-          className="min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6 sm:py-5"
+          // No top padding here: a bar stuck to the top would sit below it, with notes showing in the gap.
+          className={cn(
+            "min-h-0 flex-1 overflow-y-auto px-3 pb-4 sm:px-6 sm:pb-5",
+            // Equal room on both sides, so the notes line up with the header and the chat box.
+            stageMode === "notes" && "[scrollbar-gutter:stable_both-edges]",
+          )}
         >
-          <div className={cn("mx-auto w-full", stageMode === "notes" ? "max-w-4xl" : "max-w-3xl")}>
+          <div
+            className={cn(
+              "mx-auto w-full pt-4 sm:pt-5",
+              stageMode === "notes"
+                ? activeStudySet?.aplus
+                  ? "max-w-6xl"
+                  : "max-w-4xl"
+                : "max-w-3xl",
+            )}
+          >
             {showHome && (
               <AIStudyHome
                 studySets={mounted ? studySets : []}
@@ -2005,73 +2051,81 @@ export function AIStudyWorkspace({
             )}
 
             {stageMode === "notes" && activeStudySet?.aplus && (
-              <APlusNotesViewer
-                key={activeStudySet.id}
-                studySet={activeStudySet}
-                onUpgrade={() => retryWithAi(activeStudySet.id)}
-                onRegenerate={() => {
-                  setAplusRegen({ setId: activeStudySet.id, target: "notes" });
-                  setAplusUpgradeSetId(null);
-                  setIsAplusOpen(true);
-                }}
-                onAskChapter={(chapterTitle, excerpt) =>
-                  void handleSendPrompt(
-                    `Using chapter "${chapterTitle}", explain the core concepts clearly with exam takeaways:\n\n${excerpt}`,
-                    `Explain chapter: ${chapterTitle}`,
-                  )
-                }
-              />
+              <Suspense fallback={<StudyPanelSkeleton variant="notes" />}>
+                <APlusNotesViewer
+                  key={activeStudySet.id}
+                  studySet={activeStudySet}
+                  onUpgrade={() => retryWithAi(activeStudySet.id)}
+                  onRegenerate={() => {
+                    setAplusRegen({ setId: activeStudySet.id, target: "notes" });
+                    setAplusUpgradeSetId(null);
+                    setIsAplusOpen(true);
+                  }}
+                  onAskChapter={(chapterTitle, excerpt) =>
+                    void handleSendPrompt(
+                      `Using chapter "${chapterTitle}", explain the core concepts clearly with exam takeaways:\n\n${excerpt}`,
+                      `Explain chapter: ${chapterTitle}`,
+                    )
+                  }
+                />
+              </Suspense>
             )}
 
             {stageMode === "notes" && !activeStudySet?.aplus && (
-              <SmartNotes
-                activeStudySet={activeStudySet}
-                pastedNote={activeSession.pastedNote}
-                customNotes={activeSession.customNotes}
-                savedSnippets={activeSession.savedSnippets}
-                sectionState={currentNotesSections}
-                isGenerating={isGeneratingNotes}
-                errorBanner={notesError}
-                onToggleSection={(section) =>
-                  setNotesSectionMap((prev) => {
-                    const current = prev[activeSession.id] ?? makeDefaultNotesSections();
-                    return {
+              <Suspense fallback={<StudyPanelSkeleton variant="notes" />}>
+                <SmartNotes
+                  activeStudySet={activeStudySet}
+                  pastedNote={activeSession.pastedNote}
+                  customNotes={activeSession.customNotes}
+                  savedSnippets={activeSession.savedSnippets}
+                  sectionState={currentNotesSections}
+                  isGenerating={isGeneratingNotes}
+                  errorBanner={notesError}
+                  onToggleSection={(section) =>
+                    setNotesSectionMap((prev) => {
+                      const current = prev[activeSession.id] ?? makeDefaultNotesSections();
+                      return {
+                        ...prev,
+                        [activeSession.id]: {
+                          ...current,
+                          [section]: !current[section],
+                        },
+                      };
+                    })
+                  }
+                  onSetAllSections={(expanded) =>
+                    setNotesSectionMap((prev) => ({
                       ...prev,
                       [activeSession.id]: {
-                        ...current,
-                        [section]: !current[section],
+                        overviewOutcomes: expanded,
+                        coreConcepts: expanded,
+                        comparisons: expanded,
+                        workflows: expanded,
+                        definitionsFormulas: expanded,
+                        scenarios: expanded,
+                        examTraps: expanded,
+                        savedSnippets: expanded,
                       },
-                    };
-                  })
-                }
-                onSetAllSections={(expanded) =>
-                  setNotesSectionMap((prev) => ({
-                    ...prev,
-                    [activeSession.id]: {
-                      overviewOutcomes: expanded,
-                      coreConcepts: expanded,
-                      comparisons: expanded,
-                      workflows: expanded,
-                      definitionsFormulas: expanded,
-                      scenarios: expanded,
-                      examTraps: expanded,
-                      savedSnippets: expanded,
-                    },
-                  }))
-                }
-                onRegenerateNotes={(options) => void handleRegenerateSmartNotes(undefined, options)}
-                onRemoveSnippet={(snippetId) =>
-                  updateActiveSession((s) => ({
-                    ...s,
-                    savedSnippets: s.savedSnippets.filter((sn) => sn.id !== snippetId),
-                  }))
-                }
-                onAskTutorAboutSection={(prompt) => void handleSendPrompt(prompt)}
-                onAddFlashcard={handleAddManualCard}
-                onQuickQuiz={(snippet) => void handleHighlightAction("quiz", snippet)}
-                onHighlightAction={(action, snippet) => void handleHighlightAction(action, snippet)}
-                onOpenPasteNotes={() => setIsPasteModalOpen(true)}
-              />
+                    }))
+                  }
+                  onRegenerateNotes={(options) =>
+                    void handleRegenerateSmartNotes(undefined, options)
+                  }
+                  onRemoveSnippet={(snippetId) =>
+                    updateActiveSession((s) => ({
+                      ...s,
+                      savedSnippets: s.savedSnippets.filter((sn) => sn.id !== snippetId),
+                    }))
+                  }
+                  onAskTutorAboutSection={(prompt) => void handleSendPrompt(prompt)}
+                  onAddFlashcard={handleAddManualCard}
+                  onQuickQuiz={(snippet) => void handleHighlightAction("quiz", snippet)}
+                  onHighlightAction={(action, snippet) =>
+                    void handleHighlightAction(action, snippet)
+                  }
+                  onOpenPasteNotes={() => setIsPasteModalOpen(true)}
+                />
+              </Suspense>
             )}
 
             {stageMode === "flashcards" && activeStudySet?.aplus && (
@@ -2092,76 +2146,82 @@ export function AIStudyWorkspace({
             )}
 
             {stageMode === "flashcards" && (
-              <FlashcardDeck
-                cards={flashcardsForDeck}
-                topicTitle={
-                  activeStudySet?.title || activeSession.pastedNote?.title || "Active Recall Deck"
-                }
-                progress={currentFlashcardProgress}
-                isGenerating={isGeneratingCards}
-                onProgressChange={(next) =>
-                  setFlashcardProgressMap((prev) => ({
-                    ...prev,
-                    [activeSession.id]: next,
-                  }))
-                }
-                onGradeCard={handleGradeCard}
-                onGenerateMoreCards={() => void handleGenerateMoreCards()}
-                onAddManualCard={handleAddManualCard}
-                onRegenerateCards={
-                  activeStudySet?.aplus
-                    ? () => {
-                        setAplusRegen({ setId: activeStudySet.id, target: "flashcards" });
-                        setAplusUpgradeSetId(null);
-                        setIsAplusOpen(true);
-                      }
-                    : undefined
-                }
-              />
+              <Suspense fallback={<StudyPanelSkeleton variant="cards" />}>
+                <FlashcardDeck
+                  cards={flashcardsForDeck}
+                  topicTitle={
+                    activeStudySet?.title || activeSession.pastedNote?.title || "Active Recall Deck"
+                  }
+                  progress={currentFlashcardProgress}
+                  isGenerating={isGeneratingCards}
+                  onProgressChange={(next) =>
+                    setFlashcardProgressMap((prev) => ({
+                      ...prev,
+                      [activeSession.id]: next,
+                    }))
+                  }
+                  onGradeCard={handleGradeCard}
+                  onGenerateMoreCards={() => void handleGenerateMoreCards()}
+                  onAddManualCard={handleAddManualCard}
+                  onRegenerateCards={
+                    activeStudySet?.aplus
+                      ? () => {
+                          setAplusRegen({ setId: activeStudySet.id, target: "flashcards" });
+                          setAplusUpgradeSetId(null);
+                          setIsAplusOpen(true);
+                        }
+                      : undefined
+                  }
+                />
+              </Suspense>
             )}
 
             {stageMode === "quiz" && activeStudySet?.aplus && (
-              <APlusExam
-                key={activeStudySet.id}
-                studySet={activeStudySet}
-                onRegenerate={() => {
-                  setAplusRegen({ setId: activeStudySet.id, target: "exam" });
-                  setAplusUpgradeSetId(null);
-                  setIsAplusOpen(true);
-                }}
-                onRetryWithAi={() => retryWithAi(activeStudySet.id)}
-                onPracticeWeakWithAi={(topics) =>
-                  void handleSendPrompt(
-                    `Generate additional targeted practice questions and clear explanations for my weak topics: ${topics.join(", ")}. Ground every question strictly in the uploaded material.`,
-                    `Practice weak topics: ${topics.join(", ")}`,
-                  )
-                }
-              />
+              <Suspense fallback={<StudyPanelSkeleton variant="quiz" />}>
+                <APlusExam
+                  key={activeStudySet.id}
+                  studySet={activeStudySet}
+                  onRegenerate={() => {
+                    setAplusRegen({ setId: activeStudySet.id, target: "exam" });
+                    setAplusUpgradeSetId(null);
+                    setIsAplusOpen(true);
+                  }}
+                  onRetryWithAi={() => retryWithAi(activeStudySet.id)}
+                  onPracticeWeakWithAi={(topics) =>
+                    void handleSendPrompt(
+                      `Generate additional targeted practice questions and clear explanations for my weak topics: ${topics.join(", ")}. Ground every question strictly in the uploaded material.`,
+                      `Practice weak topics: ${topics.join(", ")}`,
+                    )
+                  }
+                />
+              </Suspense>
             )}
 
             {stageMode === "quiz" && !activeStudySet?.aplus && (
-              <ExamQuiz
-                questions={combinedQuizzes}
-                topicTitle={
-                  activeStudySet?.title || activeSession.pastedNote?.title || "Exam Arena"
-                }
-                progress={currentQuizProgress}
-                isGenerating={isGeneratingQuiz}
-                onProgressChange={(next) =>
-                  setQuizProgressMap((prev) => ({
-                    ...prev,
-                    [activeSession.id]: next,
-                  }))
-                }
-                onGenerateMoreQuestions={(count) => void handleGenerateMoreQuestions(count)}
-                onCompleteQuiz={handleCompleteQuiz}
-                onReviewWeakInTutor={(topics) =>
-                  void handleSendPrompt(
-                    `Focus on teaching me the concepts behind these missed exam topics: ${topics.join(", ")}. Include common exam traps.`,
-                    `Review weak topics: ${topics.join(", ")}`,
-                  )
-                }
-              />
+              <Suspense fallback={<StudyPanelSkeleton variant="quiz" />}>
+                <ExamQuiz
+                  questions={combinedQuizzes}
+                  topicTitle={
+                    activeStudySet?.title || activeSession.pastedNote?.title || "Exam Arena"
+                  }
+                  progress={currentQuizProgress}
+                  isGenerating={isGeneratingQuiz}
+                  onProgressChange={(next) =>
+                    setQuizProgressMap((prev) => ({
+                      ...prev,
+                      [activeSession.id]: next,
+                    }))
+                  }
+                  onGenerateMoreQuestions={(count) => void handleGenerateMoreQuestions(count)}
+                  onCompleteQuiz={handleCompleteQuiz}
+                  onReviewWeakInTutor={(topics) =>
+                    void handleSendPrompt(
+                      `Focus on teaching me the concepts behind these missed exam topics: ${topics.join(", ")}. Include common exam traps.`,
+                      `Review weak topics: ${topics.join(", ")}`,
+                    )
+                  }
+                />
+              </Suspense>
             )}
           </div>
         </div>
@@ -2195,12 +2255,16 @@ export function AIStudyWorkspace({
       </div>
 
       {/* Paste Lecture Notes Modal */}
-      <PasteNotesModal
-        isOpen={isPasteModalOpen}
-        initialNote={activeSession.pastedNote}
-        onClose={() => setIsPasteModalOpen(false)}
-        onLoadNotes={handleLoadPastedNotes}
-      />
+      {isPasteModalOpen && (
+        <Suspense fallback={null}>
+          <PasteNotesModal
+            isOpen={isPasteModalOpen}
+            initialNote={activeSession.pastedNote}
+            onClose={() => setIsPasteModalOpen(false)}
+            onLoadNotes={handleLoadPastedNotes}
+          />
+        </Suspense>
+      )}
 
       {/* Chapter Picker Dialog from Starter Card */}
       <Dialog open={isChapterPickerOpen} onOpenChange={setIsChapterPickerOpen}>
@@ -2308,117 +2372,130 @@ export function AIStudyWorkspace({
           </DialogHeader>
 
           <div className="pt-2">
-            {extraToolOpen === "library" && (
-              <StudySetLibrary
-                onOpenStudySet={(setId, tab) => {
-                  setExtraToolOpen(null);
-                  handleSelectStudySet(setId, normalizeUrlTab(tab ?? null));
-                }}
-                onOpenCreateWithTab={(tab) => {
-                  setExtraToolOpen(null);
-                  setUploadModalTab(tab);
-                  setIsUploadModalOpen(true);
-                }}
-              />
-            )}
-
-            {extraToolOpen === "sources" && extraToolStudySet && (
-              <StudySetSourcesTab studySet={extraToolStudySet} />
-            )}
-
-            {extraToolOpen === "progress" && (
-              <StudyProgress
-                onStartStudy={() => setExtraToolOpen("library")}
-                onOpenStudySet={(setId, tab) => {
-                  setExtraToolOpen(null);
-                  handleSelectStudySet(setId, normalizeUrlTab(tab ?? null));
-                }}
-              />
-            )}
-
-            {extraToolOpen === "mistakes" && (
-              <MistakesNotebookPanel
-                studySet={activeStudySet}
-                onAskTutor={(prompt, label) => {
-                  setExtraToolOpen(null);
-                  void handleSendPrompt(prompt, label);
-                }}
-                onPracticeWeak={(setId) => {
-                  setExtraToolOpen(null);
-                  handleSelectStudySet(setId, "quiz");
-                }}
-              />
-            )}
-
-            {extraToolOpen === "written" && extraToolStudySet && (
-              <>
-                <OfflineNotice
-                  share={offlineShare(
-                    extraToolStudySet.writtenTests,
-                    extraToolStudySet.aplus?.report.engine,
-                  )}
-                  what="questions"
-                  onRetry={
-                    extraToolStudySet.aplus
-                      ? () => {
-                          setExtraToolOpen(null);
-                          retryWithAi(extraToolStudySet.id);
-                        }
-                      : undefined
-                  }
+            <Suspense fallback={<StudyPanelSkeleton variant="list" />}>
+              {extraToolOpen === "library" && (
+                <StudySetLibrary
+                  onOpenStudySet={(setId, tab) => {
+                    setExtraToolOpen(null);
+                    handleSelectStudySet(setId, normalizeUrlTab(tab ?? null));
+                  }}
+                  onOpenCreateWithTab={(tab) => {
+                    setExtraToolOpen(null);
+                    setUploadModalTab(tab);
+                    setIsUploadModalOpen(true);
+                  }}
                 />
-                <StudySetWrittenTab
-                  studySet={extraToolStudySet}
-                  onStudySetUpdated={() => setStudySets(getStudySets())}
-                />
-              </>
-            )}
+              )}
 
-            {extraToolOpen === "fillblanks" && extraToolStudySet && (
-              <>
-                <OfflineNotice
-                  share={offlineShare(
-                    extraToolStudySet.fillBlanks,
-                    extraToolStudySet.aplus?.report.engine,
-                  )}
-                  what="questions"
-                  onRetry={
-                    extraToolStudySet.aplus
-                      ? () => {
-                          setExtraToolOpen(null);
-                          retryWithAi(extraToolStudySet.id);
-                        }
-                      : undefined
-                  }
+              {extraToolOpen === "sources" && extraToolStudySet && (
+                <StudySetSourcesTab studySet={extraToolStudySet} />
+              )}
+
+              {extraToolOpen === "progress" && (
+                <StudyProgress
+                  onStartStudy={() => setExtraToolOpen("library")}
+                  onOpenStudySet={(setId, tab) => {
+                    setExtraToolOpen(null);
+                    handleSelectStudySet(setId, normalizeUrlTab(tab ?? null));
+                  }}
                 />
-                <StudySetFillBlanksTab
-                  studySet={extraToolStudySet}
-                  onStudySetUpdated={() => setStudySets(getStudySets())}
+              )}
+
+              {extraToolOpen === "mistakes" && (
+                <MistakesNotebookPanel
+                  studySet={activeStudySet}
+                  onAskTutor={(prompt, label) => {
+                    setExtraToolOpen(null);
+                    void handleSendPrompt(prompt, label);
+                  }}
+                  onPracticeWeak={(setId) => {
+                    setExtraToolOpen(null);
+                    handleSelectStudySet(setId, "quiz");
+                  }}
                 />
-              </>
-            )}
+              )}
+
+              {extraToolOpen === "written" && extraToolStudySet && (
+                <>
+                  <OfflineNotice
+                    share={offlineShare(
+                      extraToolStudySet.writtenTests,
+                      extraToolStudySet.aplus?.report.engine,
+                    )}
+                    what="questions"
+                    onRetry={
+                      extraToolStudySet.aplus
+                        ? () => {
+                            setExtraToolOpen(null);
+                            retryWithAi(extraToolStudySet.id);
+                          }
+                        : undefined
+                    }
+                  />
+                  <StudySetWrittenTab
+                    studySet={extraToolStudySet}
+                    onStudySetUpdated={() => setStudySets(getStudySets())}
+                  />
+                </>
+              )}
+
+              {extraToolOpen === "fillblanks" && extraToolStudySet && (
+                <>
+                  <OfflineNotice
+                    share={offlineShare(
+                      extraToolStudySet.fillBlanks,
+                      extraToolStudySet.aplus?.report.engine,
+                    )}
+                    what="questions"
+                    onRetry={
+                      extraToolStudySet.aplus
+                        ? () => {
+                            setExtraToolOpen(null);
+                            retryWithAi(extraToolStudySet.id);
+                          }
+                        : undefined
+                    }
+                  />
+                  <StudySetFillBlanksTab
+                    studySet={extraToolStudySet}
+                    onStudySetUpdated={() => setStudySets(getStudySets())}
+                  />
+                </>
+              )}
+            </Suspense>
           </div>
         </DialogContent>
       </Dialog>
 
       {/* Full File/Media Ingestion Pipeline */}
-      <CreateStudySetModal
-        isOpen={isUploadModalOpen}
-        onAplusUpload={(files) => {
-          setIsUploadModalOpen(false);
-          startUpload(files);
-        }}
-        initialTab={uploadModalTab}
-        onClose={() => setIsUploadModalOpen(false)}
-        onSuccess={(newSetId) => {
-          setStudySets(getStudySets());
-          setIsUploadModalOpen(false);
-          handleSelectStudySet(newSetId);
-        }}
-      />
+      {isUploadModalOpen && (
+        <Suspense fallback={null}>
+          <CreateStudySetModal
+            isOpen={isUploadModalOpen}
+            onAplusUpload={(files) => {
+              setIsUploadModalOpen(false);
+              startUpload(files);
+            }}
+            initialTab={uploadModalTab}
+            onClose={() => setIsUploadModalOpen(false)}
+            onSuccess={(newSetId) => {
+              setStudySets(getStudySets());
+              setIsUploadModalOpen(false);
+              handleSelectStudySet(newSetId);
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* AI Provider & Model Settings Modal */}
-      <AiProviderSettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
+      {isSettingsOpen && (
+        <Suspense fallback={null}>
+          <AiProviderSettingsModal
+            isOpen={isSettingsOpen}
+            onClose={() => setIsSettingsOpen(false)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

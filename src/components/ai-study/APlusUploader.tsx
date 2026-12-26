@@ -160,11 +160,16 @@ export function APlusUploader({
   const runRef = useRef(0);
   const notesToldFor = useRef<string | null>(null);
 
+  /** A retry of an existing set keeps its job on Cancel: without it, it cannot be retried again. */
+  const keepJobOnCancel = useRef(false);
+
   const launch = useCallback(
     async (
       run: (signal: AbortSignal, onProgress: (p: EngineProgress) => void) => Promise<EngineResult>,
       file?: File,
+      keepJob = false,
     ) => {
+      keepJobOnCancel.current = keepJob;
       abortRef.current?.abort();
       const ac = new AbortController();
       abortRef.current = ac;
@@ -270,7 +275,11 @@ export function APlusUploader({
 
   const upgrade = useCallback(
     (setId: string) =>
-      launch((signal, onProgress) => upgradeAplus({ setId, creds: creds(), signal, onProgress })),
+      launch(
+        (signal, onProgress) => upgradeAplus({ setId, creds: creds(), signal, onProgress }),
+        undefined,
+        true,
+      ),
     [creds, launch],
   );
 
@@ -286,7 +295,7 @@ export function APlusUploader({
     const jobId = progress?.jobId;
     abortRef.current?.abort();
     runRef.current++; // ignore whatever the abandoned run still reports
-    if (jobId) {
+    if (jobId && !keepJobOnCancel.current) {
       deleteJob(jobId);
       void deleteAiStudyJobFn({ data: { jobId } }).catch(() => {});
     }

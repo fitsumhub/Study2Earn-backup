@@ -296,13 +296,13 @@ function ExitExamQuickChallenge() {
   };
 
   return (
-    <div className="relative w-full max-w-3xl lg:max-w-4xl overflow-hidden rounded-3xl bg-white/95 dark:bg-[color:var(--s2e-night-2,#0c1527)]/95 backdrop-blur-xl border border-sky-200/90 dark:border-sky-500/25 shadow-[0_24px_60px_-15px_rgba(14,116,204,0.2)] dark:shadow-[0_24px_60px_-15px_rgba(0,0,0,0.65)] text-left mt-10 transition-colors">
+    <div className="relative w-full max-w-3xl lg:max-w-4xl overflow-hidden rounded-3xl bg-white/95 dark:bg-[#18233B] backdrop-blur-xl border border-sky-200/90 dark:border-white/[0.08] shadow-[0_24px_60px_-15px_rgba(14,116,204,0.2)] dark:shadow-[0_24px_60px_-15px_rgba(0,0,0,0.65)] text-left mt-10 transition-colors">
       {/* Top luminous gradient bar */}
       <div className="h-1.5 w-full bg-gradient-to-r from-sky-400 via-blue-500 to-cyan-400" />
 
       <div className="p-5 sm:p-7">
         {/* Challenge Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-sky-100 dark:border-slate-800">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-sky-100 dark:border-white/[0.08]">
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-2 rounded-full bg-sky-50 dark:bg-sky-500/15 border border-sky-200/90 dark:border-sky-500/30 px-3 py-1 text-[11px] font-mono font-bold uppercase tracking-wider text-sky-700 dark:text-sky-300">
               <span className="size-2 rounded-full bg-emerald-500 animate-pulse" />
@@ -372,7 +372,7 @@ function ExitExamQuickChallenge() {
             const isSelected = selectedOption === opt.id;
             const isTargetCorrect = opt.id === currentQ.correctId;
             let btnStyle =
-              "bg-sky-50/55 border-sky-200/90 text-slate-800 hover:bg-sky-100/75 hover:border-sky-400 hover:-translate-y-0.5 hover:shadow-md dark:bg-slate-900/75 dark:border-slate-700/80 dark:text-slate-100 dark:hover:bg-slate-800/90 dark:hover:border-sky-500/60 cursor-pointer";
+              "bg-sky-50/55 border-sky-200/90 text-slate-800 hover:bg-sky-100/75 hover:border-sky-400 hover:-translate-y-0.5 hover:shadow-md dark:bg-[#111A2E] dark:border-white/[0.08] dark:text-slate-100 dark:hover:bg-[#1e2c4a] dark:hover:border-sky-500/60 cursor-pointer";
 
             if (hasSubmitted) {
               if (isTargetCorrect) {
@@ -383,7 +383,7 @@ function ExitExamQuickChallenge() {
                   "bg-rose-50 border-rose-400 text-rose-950 dark:bg-rose-500/15 dark:border-rose-400 dark:text-rose-100";
               } else {
                 btnStyle =
-                  "bg-slate-50/75 border-slate-200/70 text-slate-400 opacity-75 dark:bg-slate-900/35 dark:border-slate-800 dark:text-slate-500";
+                  "bg-slate-50/75 border-slate-200/70 text-slate-400 opacity-75 dark:bg-[#111A2E]/60 dark:border-white/[0.08] dark:text-slate-400";
               }
             }
 
@@ -424,9 +424,9 @@ function ExitExamQuickChallenge() {
 
         {/* Hint bar before answering OR Feedback & Rationale after submitting */}
         {!hasSubmitted ? (
-          <div className="mt-4 pt-3.5 border-t border-sky-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+          <div className="mt-4 pt-3.5 border-t border-sky-100 dark:border-white/[0.08] flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
             <span className="inline-flex items-center gap-1.5">
-              <Zap className="size-3.5 text-amber-500" />
+              <Zap className="size-3.5 text-amber-500 dark:text-sky-400" />
               Pick an answer to see the explanation
             </span>
             <Link
@@ -438,7 +438,7 @@ function ExitExamQuickChallenge() {
             </Link>
           </div>
         ) : (
-          <div className="mt-4 rounded-2xl bg-sky-50/85 dark:bg-[color:var(--s2e-night-1,#08101f)] border border-sky-200/80 dark:border-slate-800 p-4 space-y-2.5 animate-in fade-in slide-in-from-top-2 duration-300">
+          <div className="mt-4 rounded-2xl bg-sky-50/85 dark:bg-[#111A2E] border border-sky-200/80 dark:border-white/[0.08] p-4 space-y-2.5 animate-in fade-in slide-in-from-top-2 duration-300">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span
                 className={cn(
@@ -550,21 +550,21 @@ function HomePage() {
   const { heroCard } = Route.useLoaderData();
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col selection:bg-brand-gold/30">
+    <div className="min-h-screen overflow-x-clip bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 flex flex-col selection:bg-brand-gold/30">
       <JsonLd data={buildFaqPageSchema(faqs)} />
       <SiteHeader />
 
       {/* ─── Hero Section ────────────────────────────────────────────── */}
-      <header className="relative overflow-hidden bg-gradient-to-b from-white/85 via-sky-50/75 to-blue-100/50 dark:from-[color:var(--s2e-night-1,#090e1a)]/90 dark:via-[color:var(--s2e-night-2,#0d172e)]/88 dark:to-[color:var(--s2e-night-1,#090e1a)]/92 text-slate-900 dark:text-white pt-10 pb-14 md:pt-14 md:pb-20 xl:pt-16 xl:pb-24 border-b border-sky-200/70 dark:border-slate-800/80">
+      <header className="relative overflow-hidden bg-gradient-to-b from-white/85 via-sky-50/75 to-blue-100/50 dark:from-[#111A2E] dark:via-[#111A2E] dark:to-[#0B1120] text-slate-900 dark:text-white pt-10 pb-14 md:pt-14 md:pb-20 xl:pt-16 xl:pb-24 border-b border-sky-200/70 dark:border-white/[0.08]">
         <div
-          className="pointer-events-none absolute inset-0 opacity-85"
+          className="pointer-events-none absolute inset-0 opacity-85 dark:opacity-45"
           style={{ backgroundImage: "var(--s2e-pattern)" }}
           aria-hidden="true"
         />
         {/* Decorative background glows */}
-        <div className="pointer-events-none absolute -top-32 -right-32 size-[520px] xl:size-[620px] rounded-full bg-gradient-to-br from-sky-300/25 to-blue-400/15 dark:from-sky-500/10 dark:to-blue-600/10 blur-3xl" />
-        <div className="pointer-events-none absolute top-1/3 -left-32 size-[440px] xl:size-[520px] rounded-full bg-sky-400/15 blur-3xl" />
-        <div className="pointer-events-none absolute bottom-10 right-1/4 size-[360px] rounded-full bg-emerald-400/10 blur-3xl" />
+        <div className="pointer-events-none absolute -top-32 -right-32 size-[520px] xl:size-[620px] rounded-full bg-gradient-to-br from-sky-300/25 to-blue-400/15 dark:from-sky-500/5 dark:to-blue-600/5 blur-3xl" />
+        <div className="pointer-events-none absolute top-1/3 -left-32 size-[440px] xl:size-[520px] rounded-full bg-sky-400/15 dark:bg-sky-400/[0.07] blur-3xl" />
+        <div className="pointer-events-none absolute bottom-10 right-1/4 size-[360px] rounded-full bg-emerald-400/10 dark:bg-emerald-400/5 blur-3xl" />
 
         <div className="relative mx-auto max-w-7xl 2xl:max-w-[1440px] px-4 sm:px-6 lg:px-8 lg:grid lg:grid-cols-12 lg:gap-8 xl:gap-12 2xl:gap-16 lg:items-center">
           {/* Left Column: Value Prop & Conversion Engine */}
@@ -629,20 +629,20 @@ function HomePage() {
 
               <Link
                 to="/library"
-                className="group inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-sky-200 bg-white px-5 py-3.5 xl:px-4.5 2xl:px-6 2xl:py-4 text-sm xl:text-[14.5px] 2xl:text-base font-bold text-sky-900 shadow-xs hover:border-sky-300 hover:bg-sky-50 hover:-translate-y-0.5 transition-all duration-200"
+                className="group inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-sky-200 bg-white px-5 py-3.5 xl:px-4.5 2xl:px-6 2xl:py-4 text-sm xl:text-[14.5px] 2xl:text-base font-bold text-sky-900 shadow-xs hover:border-sky-300 hover:bg-sky-50 hover:-translate-y-0.5 transition-all duration-200 dark:border-white/[0.08] dark:bg-[#18233B] dark:text-sky-200 dark:hover:border-sky-400/40 dark:hover:bg-[#1e2c4a]"
               >
-                <BookOpen className="size-4.5 text-sky-600 transition-transform duration-200 group-hover:scale-105" />
+                <BookOpen className="size-4.5 text-sky-600 dark:text-sky-400 transition-transform duration-200 group-hover:scale-105" />
                 <span>{hero.secondaryCta}</span>
               </Link>
 
               <Link
                 to="/ai-study"
-                className="group inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-amber-300/80 bg-amber-50/70 px-4 py-3.5 xl:px-3.5 2xl:px-5 2xl:py-4 text-sm 2xl:text-[15px] font-bold text-amber-950 shadow-xs hover:bg-amber-100/80 hover:-translate-y-0.5 transition-all duration-200"
+                className="group inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-amber-300/80 bg-amber-50/70 px-4 py-3.5 xl:px-3.5 2xl:px-5 2xl:py-4 text-sm 2xl:text-[15px] font-bold text-amber-950 shadow-xs hover:bg-amber-100/80 hover:-translate-y-0.5 transition-all duration-200 dark:border-sky-400/30 dark:bg-sky-500/15 dark:text-sky-200 dark:hover:bg-sky-500/25"
               >
-                <Sparkles className="size-4 text-amber-600" />
+                <Sparkles className="size-4 text-amber-600 dark:text-sky-300" />
                 <span>{hero.tertiaryCta}</span>
                 {hero.tertiaryBadge && (
-                  <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-800">
+                  <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-800 dark:bg-sky-400/20 dark:text-sky-200">
                     {hero.tertiaryBadge}
                   </span>
                 )}
@@ -660,7 +660,7 @@ function HomePage() {
                 .map(({ Icon, color, label }, idx) => (
                   <span
                     key={idx}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-slate-200/80 bg-white/95 px-3 py-1 font-semibold text-slate-800 shadow-2xs"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-slate-200/80 bg-white/95 px-3 py-1 font-semibold text-slate-800 shadow-2xs dark:border-white/[0.08] dark:bg-[#18233B] dark:text-slate-200"
                   >
                     <Icon className={cn("size-3.5 shrink-0", color)} />
                     <span>{label}</span>
@@ -669,9 +669,9 @@ function HomePage() {
             </div>
 
             {/* Quick Course Jump Pills */}
-            <div className="mt-6 pt-5 border-t border-slate-200/80">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2.5 flex items-center gap-1.5">
-                <Zap className="size-3 text-amber-500" />
+            <div className="mt-6 pt-5 border-t border-slate-200/80 dark:border-white/[0.08]">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-400 mb-2.5 flex items-center gap-1.5">
+                <Zap className="size-3 text-amber-500 dark:text-sky-400" />
                 <span>Popular High-Yield Exit Exam Courses:</span>
               </p>
               <div className="flex flex-wrap gap-1.5 sm:gap-2">
@@ -724,7 +724,7 @@ function HomePage() {
                     <Link
                       key={c.label}
                       to={c.to}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-white/95 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:border-brand-navy hover:text-brand-navy hover:shadow-xs hover:-translate-y-0.5 transition-all duration-150 group/pill"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-white/95 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:border-brand-navy hover:text-brand-navy hover:shadow-xs hover:-translate-y-0.5 transition-all duration-150 group/pill dark:border-white/[0.08] dark:bg-[#18233B] dark:text-slate-200 dark:hover:border-sky-400/50 dark:hover:text-sky-300"
                     >
                       <span
                         className={cn(
@@ -748,10 +748,10 @@ function HomePage() {
               {heroCard.background ? (
                 <>
                   {/* Multi-layered ambient illumination halo */}
-                  <div className="pointer-events-none absolute -inset-4 rounded-3xl bg-gradient-to-tr from-brand-gold/20 via-emerald-500/10 to-blue-600/10 blur-3xl opacity-70" />
+                  <div className="pointer-events-none absolute -inset-4 rounded-3xl bg-gradient-to-tr from-brand-gold/20 via-emerald-500/10 to-blue-600/10 blur-3xl opacity-70 dark:opacity-35" />
 
                   {/* Main Product Showcase Card */}
-                  <div className="group relative overflow-hidden rounded-3xl bg-white shadow-[0_20px_50px_-12px_rgba(15,23,42,0.18)] ring-1 ring-slate-900/10 border border-slate-200/80 transition-all duration-500 hover:shadow-[0_25px_60px_-12px_rgba(15,23,42,0.22)]">
+                  <div className="group relative overflow-hidden rounded-3xl bg-white shadow-[0_20px_50px_-12px_rgba(15,23,42,0.18)] ring-1 ring-slate-900/10 border border-slate-200/80 transition-all duration-500 hover:shadow-[0_25px_60px_-12px_rgba(15,23,42,0.22)] dark:bg-[#18233B] dark:border-white/[0.08] dark:ring-white/[0.08]">
                     {/* Ethiopian Flag Tricolor Micro-Ribbon on Top */}
                     <div className="relative z-30 h-1.5 w-full bg-gradient-to-r from-emerald-500 via-amber-400 to-rose-500" />
 
@@ -840,10 +840,10 @@ function HomePage() {
       />
 
       {/* ─── OFFICIAL ETHIOPIAN BANK & CRYPTO PAYOUT SHOWCASE ────────── */}
-      <section className="mx-auto max-w-7xl 2xl:max-w-[1440px] px-4 sm:px-6 lg:px-8 py-14 sm:py-20">
-        <div className="rounded-3xl border border-slate-200/80 dark:border-slate-800/90 bg-gradient-to-br from-white via-slate-50 to-amber-50/20 dark:from-[color:var(--s2e-night-1,#090e1a)] dark:via-[color:var(--s2e-night-2,#0d172e)] dark:to-[color:var(--s2e-night-3,#111c3a)] p-5 sm:p-8 lg:p-9 xl:p-12 shadow-xl shadow-slate-200/40 dark:shadow-2xl relative overflow-hidden">
+      <section className="mx-auto w-full max-w-7xl 2xl:max-w-[1440px] overflow-x-hidden px-4 sm:px-6 lg:px-8 py-14 sm:py-20">
+        <div className="rounded-3xl border border-slate-200/80 dark:border-white/[0.08] bg-gradient-to-br from-white via-slate-50 to-amber-50/20 dark:from-[#111A2E] dark:via-[#111A2E] dark:to-[#111A2E] p-5 sm:p-8 lg:p-9 xl:p-12 shadow-xl shadow-slate-200/40 dark:shadow-2xl relative overflow-hidden">
           {/* Subtle background glow */}
-          <div className="pointer-events-none absolute -right-20 -bottom-20 size-72 rounded-full bg-brand-gold/10 dark:bg-amber-500/10 blur-3xl" />
+          <div className="pointer-events-none absolute -right-20 -bottom-20 size-72 rounded-full bg-brand-gold/10 dark:bg-amber-500/5 blur-3xl" />
 
           <div className="relative z-10 lg:grid lg:grid-cols-12 lg:gap-8 xl:gap-12 lg:items-center">
             {/* Left Column: Bank Explainer */}
@@ -902,10 +902,10 @@ function HomePage() {
 
       {/* ─── AI STUDY HUB SPOTLIGHT ──────────────────────────────────── */}
       <section className="mx-auto max-w-7xl 2xl:max-w-[1440px] px-4 sm:px-6 lg:px-8 pb-14 sm:pb-20">
-        <div className="rounded-3xl bg-gradient-to-br from-white via-sky-50/90 to-blue-100/80 dark:from-[color:var(--s2e-night-1,#090e1a)] dark:via-[color:var(--s2e-night-2,#0d172e)] dark:to-[color:var(--s2e-night-3,#0c1c38)] p-5 sm:p-8 lg:p-9 xl:p-12 text-slate-900 dark:text-white border border-sky-200/90 dark:border-slate-800 relative overflow-hidden shadow-xl">
+        <div className="rounded-3xl bg-gradient-to-br from-white via-sky-50/90 to-blue-100/80 dark:from-[#111A2E] dark:via-[#111A2E] dark:to-[#111A2E] p-5 sm:p-8 lg:p-9 xl:p-12 text-slate-900 dark:text-white border border-sky-200/90 dark:border-white/[0.08] relative overflow-hidden shadow-xl">
           {/* Luminous white-blue ambient orbs */}
-          <div className="pointer-events-none absolute -top-24 -right-24 size-96 rounded-full bg-sky-300/25 dark:bg-sky-500/15 blur-3xl" />
-          <div className="pointer-events-none absolute -bottom-24 -left-24 size-96 rounded-full bg-blue-300/20 dark:bg-blue-500/15 blur-3xl" />
+          <div className="pointer-events-none absolute -top-24 -right-24 size-96 rounded-full bg-sky-300/25 dark:bg-sky-500/[0.07] blur-3xl" />
+          <div className="pointer-events-none absolute -bottom-24 -left-24 size-96 rounded-full bg-blue-300/20 dark:bg-blue-500/[0.07] blur-3xl" />
 
           <div className="relative lg:grid lg:grid-cols-12 lg:gap-8 xl:gap-12 lg:items-center">
             {/* Left Column: AI Study sets info */}
@@ -945,7 +945,7 @@ function HomePage() {
                 ].map((item) => (
                   <div
                     key={item.title}
-                    className="min-w-0 rounded-xl bg-white/90 dark:bg-white/5 border border-sky-200/80 dark:border-white/10 p-3 xl:p-3.5 shadow-2xs transition hover:bg-white dark:hover:bg-white/10"
+                    className="min-w-0 rounded-xl bg-white/90 dark:bg-[#18233B] border border-sky-200/80 dark:border-white/[0.08] p-3 xl:p-3.5 shadow-2xs transition hover:bg-white dark:hover:bg-[#1e2c4a]"
                   >
                     <item.icon className="size-5 text-sky-600 dark:text-sky-400 mb-2" />
                     <p className="text-xs font-bold text-slate-900 dark:text-white">{item.title}</p>
@@ -988,7 +988,7 @@ function HomePage() {
                 aria-label="3D AI Flashcard. Click to flip between question and formula derivation."
               >
                 {/* ── Front Face ── */}
-                <div className="absolute inset-0 backface-hidden rounded-2xl border border-sky-200 dark:border-sky-500/30 bg-white/95 dark:bg-slate-900/90 backdrop-blur-md p-6 shadow-xl flex flex-col justify-between">
+                <div className="absolute inset-0 backface-hidden rounded-2xl border border-sky-200 dark:border-white/[0.08] bg-white/95 dark:bg-[#18233B] backdrop-blur-md p-6 shadow-xl flex flex-col justify-between">
                   <div className="flex items-center justify-between pb-3 border-b border-sky-100 dark:border-white/15">
                     <div className="flex items-center gap-2">
                       <span className="rounded bg-sky-100 dark:bg-sky-500/25 text-sky-700 dark:text-sky-300 font-mono text-[10px] font-bold px-2 py-0.5 border border-sky-200 dark:border-sky-500/40 shadow-xs">
@@ -1028,7 +1028,7 @@ function HomePage() {
                 </div>
 
                 {/* ── Back Face (Derivation & Formula) ── */}
-                <div className="absolute inset-0 backface-hidden rotate-y-180 rounded-2xl border border-brand-gold/40 bg-gradient-to-br from-[#1b264e] via-[#151f40] to-[#0e1630] backdrop-blur-md p-6 shadow-2xl flex flex-col justify-between text-left">
+                <div className="absolute inset-0 backface-hidden rotate-y-180 rounded-2xl border border-brand-gold/40 dark:border-sky-400/30 bg-gradient-to-br from-[#1b264e] via-[#151f40] to-[#0e1630] backdrop-blur-md p-6 shadow-2xl flex flex-col justify-between text-left">
                   <div className="flex items-center justify-between pb-2 border-b border-white/15">
                     <div className="flex items-center gap-2">
                       <span className="rounded bg-emerald-500/20 text-emerald-400 font-mono text-[10px] font-bold px-2 py-0.5 border border-emerald-500/30">
@@ -1072,7 +1072,7 @@ function HomePage() {
       </section>
 
       {/* ─── COLLECTIBLE PROFILE FRAMES SHOWCASE ─────────────────────── */}
-      <section className="mx-auto w-full min-w-0 max-w-7xl 2xl:max-w-[1440px] px-4 sm:px-6 lg:px-8 pb-14 sm:pb-20">
+      <section className="mx-auto w-full min-w-0 max-w-7xl 2xl:max-w-[1440px] overflow-x-hidden px-4 sm:px-6 lg:px-8 pb-14 sm:pb-20">
         <div className="text-center mb-4 sm:mb-6">
           <div className="inline-flex items-center gap-1.5 rounded-full bg-brand-gold/15 px-3 py-1 text-xs font-bold text-amber-900 border border-brand-gold/30 mb-2.5">
             <Trophy className="size-3.5 text-brand-gold" />
@@ -1092,7 +1092,7 @@ function HomePage() {
         <div className="mt-8 text-center">
           <Link
             to="/rewards"
-            className="inline-flex items-center gap-2 text-sm font-bold text-brand-navy hover:text-brand-gold underline decoration-brand-gold underline-offset-4 transition-colors"
+            className="inline-flex items-center gap-2 text-sm font-bold text-brand-navy hover:text-brand-gold underline decoration-brand-gold underline-offset-4 transition-colors dark:text-sky-300 dark:hover:text-sky-200 dark:decoration-sky-400"
           >
             <span>Explore All Collectible Frames in Rewards Catalog</span>
             <ArrowRight className="size-4" />
@@ -1101,7 +1101,7 @@ function HomePage() {
       </section>
 
       {/* ─── How it works ────────────────────────────────────────────── */}
-      <section className="mx-auto max-w-7xl 2xl:max-w-[1440px] px-4 sm:px-6 lg:px-8 py-12 sm:py-20 border-t border-slate-200/80">
+      <section className="mx-auto max-w-7xl 2xl:max-w-[1440px] px-4 sm:px-6 lg:px-8 py-12 sm:py-20 border-t border-slate-200/80 dark:border-white/[0.08]">
         <div className="text-center mb-10 sm:mb-14">
           <h2 className="font-serif text-2xl sm:text-3xl font-bold text-brand-navy">
             {howItWorks.title}
@@ -1111,7 +1111,7 @@ function HomePage() {
 
         <div className="relative grid grid-cols-1 md:grid-cols-3 gap-6 sm:gap-8">
           {/* Connector line for desktop */}
-          <div className="hidden md:block absolute top-14 left-[calc(16.67%+1rem)] right-[calc(16.67%+1rem)] h-px bg-gradient-to-r from-brand-gold/30 via-brand-gold/60 to-brand-gold/30" />
+          <div className="hidden md:block absolute top-14 left-[calc(16.67%+1rem)] right-[calc(16.67%+1rem)] h-px bg-gradient-to-r from-brand-gold/30 via-brand-gold/60 to-brand-gold/30 dark:from-sky-500/20 dark:via-sky-400/40 dark:to-sky-500/20" />
 
           {howItWorks.steps
             .map((st, i) => ({
@@ -1122,9 +1122,9 @@ function HomePage() {
             .map((step) => (
               <div
                 key={step.n}
-                className="card-iso-3d rounded-2xl bg-white border border-slate-200/80 p-6 sm:p-8 relative group"
+                className="card-iso-3d rounded-2xl bg-white border border-slate-200/80 p-6 sm:p-8 relative group dark:bg-[#18233B] dark:border-white/[0.08]"
               >
-                <div className="size-12 sm:size-14 rounded-2xl bg-brand-navy text-brand-gold grid place-items-center font-serif text-xl sm:text-2xl font-bold mb-5 shadow-sm border border-brand-navy/15 group-hover:scale-105 transition-transform">
+                <div className="size-12 sm:size-14 rounded-2xl bg-brand-navy text-brand-gold grid place-items-center font-serif text-xl sm:text-2xl font-bold mb-5 shadow-sm border border-brand-navy/15 group-hover:scale-105 transition-transform dark:bg-sky-600 dark:text-white dark:border-sky-400/30">
                   {step.n}
                 </div>
                 <h3 className="font-serif text-lg sm:text-xl font-bold text-brand-navy">
@@ -1153,14 +1153,14 @@ function HomePage() {
           </div>
           <Link
             to="/library"
-            className="text-xs sm:text-sm font-bold text-brand-navy underline decoration-brand-gold underline-offset-4 hover:text-brand-gold transition-colors shrink-0"
+            className="text-xs sm:text-sm font-bold text-brand-navy underline decoration-brand-gold underline-offset-4 hover:text-brand-gold transition-colors shrink-0 dark:text-sky-300 dark:decoration-sky-400 dark:hover:text-sky-200"
           >
             Explore Complete Library ({books.length} Books) →
           </Link>
         </div>
 
         {/* Academic Stream Filter Tabs */}
-        <div className="flex flex-wrap items-center gap-2 mb-8 border-b border-slate-200/80 pb-3">
+        <div className="flex flex-wrap items-center gap-2 mb-8 border-b border-slate-200/80 dark:border-white/[0.08] pb-3">
           {[
             { id: "all", label: "Featured Books", count: "Top 6" },
             {
@@ -1182,8 +1182,8 @@ function HomePage() {
               className={cn(
                 "rounded-xl px-4 py-2 text-xs font-bold transition-all border flex items-center gap-2",
                 selectedTrack === tab.id
-                  ? "bg-brand-navy text-white border-brand-navy shadow-sm"
-                  : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-slate-900",
+                  ? "bg-brand-navy text-white border-brand-navy shadow-sm dark:bg-sky-600 dark:border-sky-500"
+                  : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-slate-900 dark:bg-[#18233B] dark:text-slate-200 dark:border-white/[0.08] dark:hover:bg-[#1e2c4a] dark:hover:text-white",
               )}
             >
               <span>{tab.label}</span>
@@ -1192,7 +1192,7 @@ function HomePage() {
                   "rounded-full px-2 py-0.5 text-[10px] font-mono",
                   selectedTrack === tab.id
                     ? "bg-white/20 text-white"
-                    : "bg-slate-100 text-slate-500",
+                    : "bg-slate-100 text-slate-500 dark:bg-[#111A2E] dark:text-slate-300",
                 )}
               >
                 {tab.count}
@@ -1243,13 +1243,13 @@ function HomePage() {
       </section>
 
       {/* ─── Exit Exam Mock Simulation CTA with Interactive Challenge ─ */}
-      <section className="bg-gradient-to-b from-white/88 via-sky-50/82 to-blue-100/70 dark:from-[color:var(--s2e-night-1,#090e1a)]/90 dark:via-[color:var(--s2e-night-2,#0d172e)]/88 dark:to-[color:var(--s2e-night-3,#0c1c38)]/90 py-20 text-slate-900 dark:text-white relative overflow-hidden border-y border-sky-200/80 dark:border-slate-800">
+      <section className="bg-gradient-to-b from-white/88 via-sky-50/82 to-blue-100/70 dark:from-[#111A2E] dark:via-[#111A2E] dark:to-[#111A2E] py-20 text-slate-900 dark:text-white relative overflow-hidden border-y border-sky-200/80 dark:border-white/[0.08]">
         <div
-          className="pointer-events-none absolute inset-0 opacity-70"
+          className="pointer-events-none absolute inset-0 opacity-70 dark:opacity-35"
           style={{ backgroundImage: "var(--s2e-pattern)" }}
           aria-hidden="true"
         />
-        <div className="pointer-events-none absolute -right-24 -top-24 size-80 rounded-full bg-sky-300/25 dark:bg-sky-500/15 blur-3xl" />
+        <div className="pointer-events-none absolute -right-24 -top-24 size-80 rounded-full bg-sky-300/25 dark:bg-sky-500/[0.07] blur-3xl" />
 
         <div className="mx-auto max-w-7xl 2xl:max-w-[1440px] px-4 sm:px-6 lg:px-8 flex flex-col items-center text-center relative z-10">
           <div className="size-16 rounded-2xl bg-sky-100 dark:bg-white/10 flex items-center justify-center mb-6 ring-1 ring-sky-200 dark:ring-white/20 shadow-md">
@@ -1306,7 +1306,7 @@ function HomePage() {
         </p>
         <Link
           to="/leaderboard"
-          className="inline-flex items-center gap-2 text-sm font-bold text-brand-navy dark:text-sky-300 hover:text-brand-gold dark:hover:text-amber-300 underline decoration-brand-gold underline-offset-4 transition-colors"
+          className="inline-flex items-center gap-2 text-sm font-bold text-brand-navy dark:text-sky-300 hover:text-brand-gold dark:hover:text-sky-200 underline decoration-brand-gold dark:decoration-sky-400 underline-offset-4 transition-colors"
         >
           <span>View Full National & University Leaderboards</span>
           <ArrowRight className="size-4" />
@@ -1315,11 +1315,11 @@ function HomePage() {
 
       {/* ─── Student Testimonials ───────────────────────────────────── */}
       {testimonials.items.length > 0 && (
-        <section className="mx-auto max-w-7xl 2xl:max-w-[1440px] px-4 sm:px-6 lg:px-8 pb-16 sm:pb-24 border-t border-slate-200/80 pt-16">
+        <section className="mx-auto max-w-7xl 2xl:max-w-[1440px] px-4 sm:px-6 lg:px-8 pb-16 sm:pb-24 border-t border-slate-200/80 dark:border-white/[0.08] pt-16">
           <div className="text-center mb-12">
             {testimonials.badge && (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-amber-800 mb-3">
-                <span className="size-1.5 rounded-full bg-amber-500" />
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-amber-800 mb-3 dark:border-sky-400/25 dark:bg-sky-500/10 dark:text-sky-300">
+                <span className="size-1.5 rounded-full bg-amber-500 dark:bg-sky-400" />
                 {testimonials.badge}
               </span>
             )}
@@ -1335,7 +1335,7 @@ function HomePage() {
             {testimonials.items.map((t) => (
               <div
                 key={t.id}
-                className="card-iso-3d min-w-0 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm flex flex-col justify-between hover:shadow-lg transition-all"
+                className="card-iso-3d min-w-0 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm flex flex-col justify-between hover:shadow-lg transition-all dark:border-white/[0.08] dark:bg-[#18233B]"
               >
                 <div>
                   <div className="flex gap-1 text-amber-400 mb-3">
@@ -1346,7 +1346,7 @@ function HomePage() {
                   <p className="text-sm text-slate-600 leading-relaxed italic">"{t.quote}"</p>
                 </div>
 
-                <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between gap-2">
+                <div className="mt-6 pt-4 border-t border-slate-100 dark:border-white/[0.08] flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <p className="font-bold text-sm text-brand-navy">{t.author}</p>
                     <p className="text-[11px] text-slate-500">{t.university}</p>
@@ -1354,7 +1354,7 @@ function HomePage() {
                   </div>
                   {testimonials.cardBadge && (
                     <div className="shrink-0 text-right">
-                      <span className="text-[11px] font-bold text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                      <span className="text-[11px] font-bold text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200 dark:text-sky-300 dark:bg-sky-500/15 dark:border-sky-400/25">
                         {testimonials.cardBadge}
                       </span>
                     </div>
@@ -1381,8 +1381,8 @@ function HomePage() {
 
       {/* ─── Final CTA Banner ────────────────────────────────────────── */}
       <section className="mx-auto max-w-6xl 2xl:max-w-7xl px-4 sm:px-6 lg:px-8 pb-16">
-        <div className="rounded-3xl bg-gradient-to-br from-white via-sky-50 to-blue-100/90 dark:from-[color:var(--s2e-night-1,#090e1a)] dark:via-[color:var(--s2e-night-2,#0d172e)] dark:to-[color:var(--s2e-night-3,#0c1c38)] p-8 sm:p-12 text-slate-900 dark:text-white text-center shadow-xl relative overflow-hidden border border-sky-200/90 dark:border-slate-800">
-          <div className="pointer-events-none absolute -right-20 -bottom-20 size-64 bg-sky-300/25 dark:bg-sky-500/15 rounded-full blur-3xl" />
+        <div className="rounded-3xl bg-gradient-to-br from-white via-sky-50 to-blue-100/90 dark:from-[#111A2E] dark:via-[#111A2E] dark:to-[#111A2E] p-8 sm:p-12 text-slate-900 dark:text-white text-center shadow-xl relative overflow-hidden border border-sky-200/90 dark:border-white/[0.08]">
+          <div className="pointer-events-none absolute -right-20 -bottom-20 size-64 bg-sky-300/25 dark:bg-sky-500/[0.07] rounded-full blur-3xl" />
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/90 dark:bg-white/10 text-xs font-semibold text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-white/10 mb-4">
             <GraduationCap className="size-3.5" />
             {finalCta.badge}
@@ -1423,13 +1423,13 @@ function FaqList({ faqs }: { faqs: FaqEntry[] }) {
   const rates = useLiveRates();
   const [open, setOpen] = useState<number | null>(null);
   return (
-    <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200/90 bg-white shadow-sm overflow-hidden">
+    <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200/90 bg-white shadow-sm overflow-hidden dark:divide-white/[0.08] dark:border-white/[0.08] dark:bg-[#18233B]">
       {faqs.map((faq, i) => (
         <div key={faq.id}>
           <button
             type="button"
             onClick={() => setOpen(open === i ? null : i)}
-            className="flex w-full items-center justify-between gap-4 px-6 py-5 text-left transition-colors hover:bg-slate-50"
+            className="flex w-full items-center justify-between gap-4 px-6 py-5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-white/[0.04]"
           >
             <span className="font-semibold text-brand-navy text-sm sm:text-base">{faq.q}</span>
             <ChevronDown

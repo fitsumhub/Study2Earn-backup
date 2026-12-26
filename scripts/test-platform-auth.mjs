@@ -668,6 +668,251 @@ await check(
   },
 );
 
+await check("wrong local password + valid Supabase password = denied at staffLogin", async () => {
+  resetRateLimits();
+  const staff = await users.register(ctx(), {
+    name: "Staff LocalPw",
+    email: "staff-localpw@example.test",
+    password: "local-password-123",
+  });
+  await q(`update users set role = 'admin', supabase_uid = $2 where id = $1`, [
+    staff.user.id,
+    "00000000-0000-4000-8000-000000000101",
+  ]);
+  let sbCalled = false;
+  const fakeSb = {
+    auth: {
+      signInWithPassword: async () => {
+        sbCalled = true;
+        return {
+          data: {
+            user: {
+              id: "00000000-0000-4000-8000-000000000101",
+              email_confirmed_at: "2026-01-01T00:00:00Z",
+            },
+            session: {
+              access_token: "sb-jwt-token",
+              expires_at: Math.floor(Date.now() / 1000) + 3600,
+            },
+          },
+          error: null,
+        };
+      },
+      signOut: async () => ({ error: null }),
+    },
+  };
+  await rejects(
+    () =>
+      users.staffLogin(
+        { ...ctx(), supabase: fakeSb },
+        { email: "staff-localpw@example.test", password: "wrong-local-password" },
+      ),
+    "invalid_credentials",
+    401,
+  );
+  assert(!sbCalled, "Supabase fallback must not be called when password_hash is set");
+});
+
+await check("Supabase user who is not staff = denied at staffLogin", async () => {
+  resetRateLimits();
+  const student = await users.register(ctx(), {
+    name: "Supabase Student",
+    email: "sb-student@example.test",
+    password: "student-password-123",
+  });
+  await q(`update users set password_hash = null, supabase_uid = $2 where id = $1`, [
+    student.user.id,
+    "00000000-0000-4000-8000-000000000102",
+  ]);
+  let signedOut = false;
+  const fakeSb = {
+    auth: {
+      signInWithPassword: async () => ({
+        data: {
+          user: {
+            id: "00000000-0000-4000-8000-000000000102",
+            email_confirmed_at: "2026-01-01T00:00:00Z",
+          },
+          session: {
+            access_token: "sb-jwt-token",
+            expires_at: Math.floor(Date.now() / 1000) + 3600,
+          },
+        },
+        error: null,
+      }),
+      signOut: async () => {
+        signedOut = true;
+        return { error: null };
+      },
+    },
+  };
+  await rejects(
+    () =>
+      users.staffLogin(
+        { ...ctx(), supabase: fakeSb },
+        { email: "sb-student@example.test", password: "any-sb-password" },
+      ),
+    "not_staff",
+    403,
+  );
+  assert(signedOut, "Supabase session must be signed out when non-staff is denied");
+});
+
+await check("old s2e_session cookie is cleared on Supabase login", async () => {
+  resetRateLimits();
+  const { applyAuthCookies } = await import("@/server/api/wrap.server");
+  const student = await users.register(ctx(), {
+    name: "Cookie Clear Student",
+    email: "cookie-clear@example.test",
+    password: "student-password-123",
+  });
+  await q(`update users set supabase_uid = $2 where id = $1`, [
+    student.user.id,
+    "00000000-0000-4000-8000-000000000103",
+  ]);
+  const fakeSb = {
+    auth: {
+      signInWithPassword: async () => ({
+        data: {
+          user: {
+            id: "00000000-0000-4000-8000-000000000103",
+            email_confirmed_at: "2026-01-01T00:00:00Z",
+          },
+          session: {
+            access_token: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.payload.sig",
+            expires_at: Math.floor(Date.now() / 1000) + 3600,
+          },
+        },
+        error: null,
+      }),
+    },
+  };
+  const res = await users.login(
+    { ...ctx(), supabase: fakeSb },
+    { email: "cookie-clear@example.test", password: "student-password-123" },
+  );
+  eq(res.tokenType, "supabase");
+  let setCalled = false;
+  let clearCalled = false;
+  applyAuthCookies({ secure: false }, res, {
+    setSession: () => {
+      setCalled = true;
+    },
+    clearSession: () => {
+      clearCalled = true;
+    },
+  });
+  assert(!setCalled, "applyAuthCookies must not set s2e_session for supabase tokenType");
+  assert(clearCalled, "applyAuthCookies should clear s2e_session when tokenType === 'supabase'");
+});
+
+await check("logout still clears cookies when signOut returns an error", async () => {
+  const { clearSupabaseCookies } = await import("@/server/api/wrap.server");
+  const errLogs = [];
+  const realErr = console.error;
+  console.error = (...a) => errLogs.push(a.join(" "));
+  const pendingCookies = [];
+  let localCleared = false;
+  try {
+    const out = await users.logout(
+      {
+        ...ctx(),
+        pendingCookies,
+        supabaseCookieNames: ["sb-test-auth-token"],
+        supabase: {
+          auth: {
+            signOut: async () => ({ error: { message: "network_error" } }),
+          },
+        },
+      },
+      () => {
+        localCleared = true;
+        clearSupabaseCookies({
+          secure: false,
+          pendingCookies,
+          supabaseCookieNames: ["sb-test-auth-token"],
+        });
+      },
+    );
+    eq(out.ok, true);
+  } finally {
+    console.error = realErr;
+  }
+  assert(localCleared, "local s2e_session clear callback must still run");
+  assert(
+    pendingCookies.some((c) => c.name === "sb-test-auth-token" && c.options.maxAge === 0),
+    "Supabase auth cookies must still be cleared with maxAge=0",
+  );
+  assert(
+    errLogs.some((l) => l.includes("network_error")),
+    "signOut error must be logged",
+  );
+});
+
+await check(
+  "migration 026 repairs content_manager role check when v23 was recorded under another name",
+  async () => {
+    const { PGlite } = await import("@electric-sql/pglite");
+    const { MIGRATIONS } = await import("@/server/db/migrations/index");
+    const pg = new PGlite();
+    try {
+      await pg.exec(
+        "create table if not exists schema_migrations (version int primary key, name text not null, applied_at timestamptz not null default now())",
+      );
+      const runPending = async (maxVersion) => {
+        const done = new Set(
+          (await pg.query("select version from schema_migrations")).rows.map((r) =>
+            Number(r.version),
+          ),
+        );
+        for (const m of MIGRATIONS) {
+          if (m.version > maxVersion || done.has(m.version)) continue;
+          await pg.exec(m.sql);
+          await pg.query("insert into schema_migrations (version, name) values ($1, $2)", [
+            m.version,
+            m.name,
+          ]);
+        }
+      };
+      // Run migrations up to 22 (before 023_content_manager_role), then simulate production having v23 recorded as supabase_auth_repair.
+      await runPending(22);
+      await pg.query(
+        "insert into schema_migrations (version, name) values (23, 'supabase_auth_repair')",
+      );
+      await runPending(25);
+
+      const inserted = await pg.query(
+        "insert into users (email, name, role) values ('cm-repair@example.test', 'CM Repair', 'student') returning id",
+      );
+      const uid = inserted.rows[0].id;
+
+      let failedBefore = false;
+      try {
+        await pg.query("update users set role = 'content_manager' where id = $1", [uid]);
+      } catch {
+        failedBefore = true;
+      }
+      assert(failedBefore, "content_manager should fail before migration 026 when v23 was skipped");
+
+      // Now run migration 26 (and confirm idempotency by running up to 26).
+      await runPending(26);
+      await pg.query("update users set role = 'content_manager' where id = $1", [uid]);
+      const checkRow = await pg.query("select role from users where id = $1", [uid]);
+      eq(checkRow.rows[0].role, "content_manager");
+
+      let invalidRejected = false;
+      try {
+        await pg.query("update users set role = 'not_a_real_role' where id = $1", [uid]);
+      } catch {
+        invalidRejected = true;
+      }
+      assert(invalidRejected, "invalid role must still be rejected after migration 026");
+    } finally {
+      await pg.close();
+    }
+  },
+);
+
 await check("audit trail captured the security-relevant events", async () => {
   const acts = (await q("select distinct action from audit_logs")).map((r) => r.action);
   for (const want of [

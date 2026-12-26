@@ -190,12 +190,28 @@ export function sectionStandIn(
   field: ChunkField,
   previous: ChunkResult | undefined,
   offline: () => ChunkResult,
+  /** A retry with AI: what the AI does not answer stays as it was, also when it was offline-built. */
+  keepOffline = false,
 ): { value: unknown; usedOffline: boolean } {
   const before = previous?.[field];
   const written = before !== undefined && !(Array.isArray(before) && before.length === 0);
-  if (written && !offlineFieldsOf(previous).includes(field))
-    return { value: before, usedOffline: false };
+  if (written) {
+    const wasOffline = offlineFieldsOf(previous).includes(field);
+    if (!wasOffline || keepOffline) return { value: before, usedOffline: wasOffline };
+  }
   return { value: offline()[field], usedOffline: true };
+}
+
+/** Did a retry put AI-written content where the offline engine's had been? */
+export function aiReplacedSomething(
+  before: Record<string, ChunkResult>,
+  after: Record<string, ChunkResult>,
+) {
+  return Object.entries(before).some(([key, value]) =>
+    offlineFieldsOf(value).some(
+      (f) => after[key]?.[f] !== undefined && !offlineFieldsOf(after[key]).includes(f),
+    ),
+  );
 }
 
 /** Rebuild `engine` / `offline` from the set of fields that are still offline-built. */
@@ -241,4 +257,20 @@ export function dropOfflineFields(r: ChunkResult): {
   for (const f of off) delete next[f];
   const left = CHUNK_FIELDS.some((f) => next[f] !== undefined);
   return { result: left ? withProvenance(next, new Set()) : undefined, removed: off.length };
+}
+
+/**
+ * What "Retry with AI" works from: the results with only the offline-written parts cleared, and how
+ * many parts that was. `null` when nothing records how the set was built.
+ */
+export function withoutOfflineParts(results: Record<string, ChunkResult>) {
+  if (!Object.keys(results).length) return null;
+  const kept: Record<string, ChunkResult> = {};
+  let cleared = 0;
+  for (const [key, value] of Object.entries(results)) {
+    const { result, removed } = dropOfflineFields(value);
+    cleared += removed;
+    if (result) kept[key] = result;
+  }
+  return { results: kept, cleared };
 }

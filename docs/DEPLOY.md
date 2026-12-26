@@ -46,8 +46,29 @@ the `study2earn-files` bucket only. It shows an Access Key ID and a Secret Acces
 | --- | --- |
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | from step 2 |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME` | creates the first admin; password 10+ characters. Delete all three after you've signed in |
-| `GEMINI_API_KEY` | your key. The live admin panel can't save AI keys |
+| `GEMINI_API_KEY` | primary free-tier AI key (used when no key is saved in Admin, or the DB is unreachable) |
+| `GROQ_API_KEY` | secondary free-tier AI key (`openai/gpt-oss-120b` → `openai/gpt-oss-20b`) |
+| `OPENROUTER_API_KEY` | fallback free-tier AI key (`openrouter/free`) |
+| `AI_PROVIDER_ORDER` | optional override, default `gemini,groq,openrouter` |
+| `AI_FREE_ONLY` | defaults to free-only (`true`); set `false` only if paid fallback is intentionally allowed |
+| `AI_KEYS_SECRET` | 32+ random characters (`openssl rand -base64 48`). Encrypts AI keys saved in Admin → AI Study → Engines & Keys; without it that tab is read-only. Changing it means typing the saved keys in again |
+| `CRON_SECRET` | 16+ random characters (`openssl rand -base64 32`). Protects `/api/cron/ai-study-jobs`; route fails closed (`401`) if missing or shorter than 16 chars |
 | `RESEND_API_KEY`, `MAIL_FROM` | for password-reset emails (needs a verified domain). Without them no email is sent |
+
+### Queued AI job retry scheduler
+
+`vercel.json` keeps a daily safety-net cron (`0 3 * * *`) for `/api/cron/ai-study-jobs`. Because
+the retry backoff is `2m / 5m / 15m / 30m / 60m`, add an external scheduler (e.g. cron-job.org or
+Upstash QStash) that sends `POST https://study2earn.vercel.app/api/cron/ai-study-jobs` every
+5 minutes with header `Authorization: Bearer <CRON_SECRET>`. Each run processes up to 1 job / 2
+chunks inside the 60s function limit (`vite.config.ts`).
+
+### Database migrations (026–028)
+
+New migrations run automatically on first request after deploy, or can be verified read-only first:
+- `026_content_manager_role_repair` — repairs `content_manager` check constraints if v23 was recorded under another name.
+- `027_ai_provider_settings` — encrypted server-side provider settings table.
+- `028_ai_job_fallback_retry` — additive retry/lock/fallback columns on `ai_study_jobs` and `previous_snapshot_json` on `ai_study_sets` (safe to run before deploying new code).
 
 Not needed: `DATABASE_URL` (the app uses `POSTGRES_URL`), `APP_SECRET` (derived from it) and
 `SITE_URL` (Vercel's own production address is used). Do not add `VITE_ENABLE_DEMO`.

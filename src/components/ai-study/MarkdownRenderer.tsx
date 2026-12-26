@@ -15,28 +15,49 @@ import {
   Terminal,
   Zap,
 } from "lucide-react";
-import React, { useState } from "react";
-import katex from "katex";
+import React, { useId, useState } from "react";
+import {
+  CITATION_CLASS,
+  readCitation,
+  readMathBlock,
+  renderKatex,
+  repairInlineMath,
+} from "@/lib/math-text";
+import { splitQuestionAnswer, withAnswerLine } from "@/lib/quiz-item";
 import { cn } from "@/lib/utils";
 
-export function renderKatex(tex: string, displayMode = false): string {
-  try {
-    return katex.renderToString(tex, {
-      displayMode,
-      throwOnError: false,
-      output: "htmlAndMathml",
-      strict: false,
-    });
-  } catch {
-    return tex;
-  }
-}
+export { renderKatex };
 
 interface MarkdownRendererProps {
   content: string;
   className?: string;
   highlightKeyPoints?: boolean;
   compact?: boolean;
+  /** Hide the answer of "Question: … Answer: …" items behind a toggle. */
+  hideAnswers?: boolean;
+}
+
+/** An exam question whose answer stays hidden until asked for. */
+function QuizItem({ question, answer }: { question: React.ReactNode; answer: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div>
+      <div>{question}</div>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => setOpen((o) => !o)}
+        className="my-1 inline-flex min-h-7 items-center rounded-lg border border-border px-2.5 text-xs font-semibold text-sky-700 transition-colors hover:bg-muted max-md:min-h-11 pointer-coarse:min-h-11 dark:border-white/[0.08] dark:text-sky-300 print:hidden cursor-pointer"
+      >
+        {open ? "Hide answer" : "Show answer"}
+      </button>
+      <div id={id} hidden={!open} className="border-l-2 border-sky-500/40 pl-3 print:!block">
+        {answer}
+      </div>
+    </div>
+  );
 }
 
 export function MarkdownRenderer({
@@ -44,6 +65,7 @@ export function MarkdownRenderer({
   className,
   highlightKeyPoints = false,
   compact = false,
+  hideAnswers = false,
 }: MarkdownRendererProps) {
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
 
@@ -136,15 +158,28 @@ export function MarkdownRenderer({
   };
 
   // Parse lines into tokens
-  const renderFormattedText = (text: string) => {
+  const citationChip = (citation: { label: string; title: string }, key: number) => (
+    <span key={`cite-${key}`} className={CITATION_CLASS} title={citation.title}>
+      {citation.label}
+    </span>
+  );
+
+  const renderFormattedText = (text: string): React.ReactNode[] => {
     // Process inline bold, italic, code, math
     const parts: React.ReactNode[] = [];
-    let remaining = text;
+    let remaining = repairInlineMath(text);
     let key = 0;
 
     while (remaining.length > 0) {
+      // $$...$$ inside a line of prose reads as inline math; a `$$` with no partner is dropped.
+      const doubled = remaining.match(/^\$\$([^$\n]+)\$\$/);
+      if (!doubled && remaining.startsWith("$$")) {
+        remaining = remaining.slice(2);
+        continue;
+      }
+
       // Inline math $...$
-      const mathMatch = remaining.match(/^\$([^$\n]+)\$/);
+      const mathMatch = doubled ?? remaining.match(/^\$([^$\n]+)\$/);
       if (mathMatch) {
         const mathExpr = mathMatch[1].trim();
         parts.push(
@@ -176,7 +211,12 @@ export function MarkdownRenderer({
       // Bold **...**
       const boldMatch = remaining.match(/^\*\*([^*]+)\*\*/);
       if (boldMatch) {
-        parts.push(renderBoldBadgeOrText(boldMatch[1], key++));
+        const bold = boldMatch[1];
+        // Citations inside bold text are chips beside it, not part of the label.
+        const cited = bold.match(/\s*(\[[^\]]*\])$/);
+        const trailing = cited && readCitation(cited[1]);
+        parts.push(renderBoldBadgeOrText(trailing ? bold.slice(0, cited.index) : bold, key++));
+        if (trailing) parts.push(citationChip(trailing, key++));
         remaining = remaining.slice(boldMatch[0].length);
         continue;
       }
@@ -189,7 +229,7 @@ export function MarkdownRenderer({
             key={`italic-${key++}`}
             className="italic text-slate-700 dark:text-slate-300 font-serif"
           >
-            {italicMatch[1]}
+            {renderFormattedText(italicMatch[1])}
           </em>,
         );
         remaining = remaining.slice(italicMatch[0].length);
@@ -214,6 +254,13 @@ export function MarkdownRenderer({
         continue;
       }
 
+      const citation = readCitation(remaining);
+      if (citation) {
+        parts.push(citationChip(citation, key++));
+        remaining = remaining.slice(citation.length);
+        continue;
+      }
+
       // Plain character
       const nextSpecial = remaining.search(/[$`*[]/);
       if (nextSpecial === -1) {
@@ -230,6 +277,22 @@ export function MarkdownRenderer({
 
     return parts;
   };
+
+  /** A list item or paragraph, with its answer tucked away when it is a quiz item. */
+  const renderItem = (text: string): React.ReactNode => {
+    const quiz = hideAnswers ? splitQuestionAnswer(text) : null;
+    return quiz ? (
+      <QuizItem
+        question={renderFormattedText(quiz.question)}
+        answer={renderFormattedText(quiz.answer)}
+      />
+    ) : (
+      renderFormattedText(text)
+    );
+  };
+  /** Joins a question to an answer written on the following line. */
+  const itemAt = (item: string, next: number) =>
+    hideAnswers ? withAnswerLine(item, lines, next) : { text: item, next };
 
   // Helper to render decorative thematic H2 banners
   const renderThematicH2 = (titleText: string, keyId: number) => {
@@ -309,7 +372,7 @@ export function MarkdownRenderer({
             {badgeText}
           </span>
         </div>
-        <h2 className="font-serif text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+        <h2 className="scroll-mt-20 font-serif text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
           {renderFormattedText(titleText)}
         </h2>
       </div>
@@ -351,7 +414,7 @@ export function MarkdownRenderer({
             <button
               type="button"
               onClick={() => handleCopyCode(fullCode, currentIdx)}
-              className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs text-slate-400 hover:bg-slate-800 hover:text-white transition cursor-pointer"
+              className="flex max-md:min-h-11 pointer-coarse:min-h-11 items-center gap-1 rounded-lg px-2.5 py-1 text-xs text-slate-400 hover:bg-slate-800 hover:text-white transition cursor-pointer"
             >
               {copiedIndex === currentIdx ? (
                 <>
@@ -375,27 +438,10 @@ export function MarkdownRenderer({
     }
 
     // Math block $$ (single-line or multi-line)
-    if (line.trim().startsWith("$$")) {
-      let mathContent = "";
-      if (line.trim().endsWith("$$") && line.trim().length > 4) {
-        mathContent = line.trim().slice(2, -2).trim();
-        i++;
-      } else {
-        const mathLines: string[] = [];
-        const firstLine = line.trim().slice(2).trim();
-        if (firstLine) mathLines.push(firstLine);
-        i++;
-        while (i < lines.length && !lines[i].trim().endsWith("$$")) {
-          mathLines.push(lines[i]);
-          i++;
-        }
-        if (i < lines.length) {
-          const lastLine = lines[i].trim().replace(/\$\$$/, "").trim();
-          if (lastLine) mathLines.push(lastLine);
-          i++;
-        }
-        mathContent = mathLines.join("\n").trim();
-      }
+    const mathBlock = readMathBlock(lines, i);
+    if (mathBlock) {
+      const mathContent = mathBlock.tex.trim();
+      i = mathBlock.next;
 
       if (mathContent) {
         blocks.push(
@@ -405,7 +451,7 @@ export function MarkdownRenderer({
           >
             <div className="flex items-center justify-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400 mb-2.5">
               <Zap className="size-3.5 text-amber-500" />
-              <span>Mathematical Axiom / Derivation</span>
+              <span>Formula</span>
             </div>
             <div
               className="flex justify-center overflow-x-auto py-1 text-slate-900 dark:text-amber-100"
@@ -414,6 +460,20 @@ export function MarkdownRenderer({
               }}
             />
           </div>,
+        );
+      }
+      // A citation or sentence written after the closing $$ stays ordinary text.
+      if (mathBlock.after.trim()) {
+        blocks.push(
+          <p
+            key={`math-after-${blockKey++}`}
+            className={cn(
+              "my-2 leading-relaxed text-slate-700 dark:text-slate-200",
+              compact ? "text-xs sm:text-[13px]" : "text-sm",
+            )}
+          >
+            {renderFormattedText(mathBlock.after.trim())}
+          </p>,
         );
       }
       continue;
@@ -426,7 +486,7 @@ export function MarkdownRenderer({
           key={`h1-${blockKey++}`}
           className="mt-2 mb-5 border-b border-border pb-3 scroll-mt-36"
         >
-          <h1 className="font-serif text-2xl sm:text-3xl font-bold tracking-tight text-foreground leading-tight">
+          <h1 className="scroll-mt-20 font-serif text-2xl sm:text-3xl font-bold tracking-tight text-foreground leading-tight">
             {renderFormattedText(line.slice(2))}
           </h1>
         </div>,
@@ -443,7 +503,7 @@ export function MarkdownRenderer({
       blocks.push(
         <h3
           key={`h3-${blockKey++}`}
-          className="mt-6 mb-2 font-serif text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2"
+          className="scroll-mt-20 mt-6 mb-2 font-serif text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2"
         >
           <span className="size-2 rounded-full bg-indigo-500 shrink-0" />
           <span>{renderFormattedText(line.slice(4))}</span>
@@ -456,7 +516,7 @@ export function MarkdownRenderer({
       blocks.push(
         <h4
           key={`h4-${blockKey++}`}
-          className="mt-4 mb-1 text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300"
+          className="scroll-mt-20 mt-4 mb-1 text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300"
         >
           {renderFormattedText(line.slice(5))}
         </h4>,
@@ -608,8 +668,8 @@ export function MarkdownRenderer({
 
     // List item (Unordered: * or -)
     if (line.trim().startsWith("* ") || line.trim().startsWith("- ")) {
-      const itemContent = line.trim().slice(2);
-      const isBoldStart = itemContent.startsWith("**");
+      const item = itemAt(line.trim().slice(2), i + 1);
+      const isBoldStart = item.text.startsWith("**");
 
       blocks.push(
         <div
@@ -625,16 +685,17 @@ export function MarkdownRenderer({
               isBoldStart ? "bg-sky-600 dark:bg-sky-400" : "bg-slate-400 dark:bg-slate-500",
             )}
           />
-          <div className="min-w-0 flex-1">{renderFormattedText(itemContent)}</div>
+          <div className="min-w-0 flex-1">{renderItem(item.text)}</div>
         </div>,
       );
-      i++;
+      i = item.next;
       continue;
     }
 
     // List item (Ordered: 1. 2. etc.) with Circular Number Badge
     const orderedMatch = line.trim().match(/^(\d+)\.\s+(.*)/);
     if (orderedMatch) {
+      const item = itemAt(orderedMatch[2], i + 1);
       blocks.push(
         <div
           key={`oli-${blockKey++}`}
@@ -646,10 +707,10 @@ export function MarkdownRenderer({
           <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border border-sky-500/25 bg-sky-500/10 text-[11px] font-semibold tabular-nums text-sky-700 dark:text-sky-300">
             {orderedMatch[1]}
           </span>
-          <div className="min-w-0 flex-1">{renderFormattedText(orderedMatch[2])}</div>
+          <div className="min-w-0 flex-1">{renderItem(item.text)}</div>
         </div>,
       );
-      i++;
+      i = item.next;
       continue;
     }
 
@@ -661,18 +722,21 @@ export function MarkdownRenderer({
     }
 
     // Standard paragraph with enhanced typography
+    const item = itemAt(line, i + 1);
+    // The toggle is made of blocks, which a <p> cannot hold.
+    const Tag = hideAnswers && splitQuestionAnswer(item.text) ? "div" : "p";
     blocks.push(
-      <p
+      <Tag
         key={`p-${blockKey++}`}
         className={cn(
           "my-2 leading-relaxed font-sans text-slate-700 dark:text-slate-200",
           compact ? "text-xs sm:text-[13px]" : "text-sm",
         )}
       >
-        {renderFormattedText(line)}
-      </p>,
+        {renderItem(item.text)}
+      </Tag>,
     );
-    i++;
+    i = item.next;
   }
 
   return (

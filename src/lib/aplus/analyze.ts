@@ -3,6 +3,7 @@
  * Pure functions (no DOM / network) so they run in the browser and in tests.
  */
 import type { AnalysisResult, APlusChapter, Chunk, SourceUnit } from "./types";
+import { cleanExtractedText } from "./extract";
 
 const MARKER = /^---\s*\[(Page|Slide)\s+(\d+)\s+of\s+\d+\]\s*---\s*$/gim;
 
@@ -81,7 +82,7 @@ export function splitUnits(text: string): SourceUnit[] {
 }
 
 const HEADING =
-  /^\s*(?:(?:chapter|unit|module|part|lecture|week|topic)\s+(?:\d+|[ivxlc]+)\b[:.\-–—)]?\s*.{0,90}|\d{1,2}(?:\.\d{1,2})?[.)]?\s+[A-Z][^.!?]{3,80})\s*$/i;
+  /^\s*(?:(?:chapter|unit|module|part|lecture|week|topic|ምዕራፍ|ክፍል)\s+(?:\d+|[ivxlc]+|[፩-፼]+)\b[:.\-–—)]?\s*.{0,90}|\d{1,2}(?:\.\d{1,2})+[.)]?\s+[\p{Lu}\u1200-\u137F][^.!?።]{3,80})\s*$/iu;
 
 function unitLabel(kind: SourceUnit["kind"], a: number, b: number): string {
   const word = kind === "slide" ? "Slide" : kind === "page" ? "Page" : "Section";
@@ -100,9 +101,13 @@ function firstLine(text: string): string {
 /** A unit "starts a chapter" when its first line looks like a chapter heading. */
 function chapterTitleAt(unit: SourceUnit): string | null {
   const line = firstLine(unit.text);
-  const md = line.match(/^#\s+(.{3,100})$/);
-  if (md && letterCount(md[1]) >= 3) return md[1].trim();
-  if (line && HEADING.test(line) && /^(chapter|unit|module|part|lecture|week|topic)\b/i.test(line))
+  const md = line.match(/^#{1,3}\s+(.{3,100})$/);
+  if (md && letterCount(md[1]) >= 3) return usableTitle(md[1]) ?? md[1].trim();
+  if (
+    line &&
+    HEADING.test(line) &&
+    /^(chapter|unit|module|part|lecture|week|topic|ምዕራፍ|ክፍል)\b/iu.test(line)
+  )
     return line.replace(/\s+/g, " ").slice(0, 100);
   // A heading anywhere in the first 3 lines for page-based docs.
   const head = unit.text
@@ -110,50 +115,81 @@ function chapterTitleAt(unit: SourceUnit): string | null {
     .slice(0, 3)
     .map((l) => l.trim());
   const hit = head.find((l) =>
-    /^(chapter|unit|module|part|lecture|week)\s+(\d+|[ivxlc]+)\b/i.test(l),
+    /^(?:chapter|unit|module|part|lecture|week|ምዕራፍ|ክፍል)\s+(?:\d+|[ivxlc]+|[፩-፼]+)\b/iu.test(l),
   );
   return hit ? hit.replace(/\s+/g, " ").slice(0, 100) : null;
 }
 
 const letterCount = (text: string): number => text.match(/\p{L}/gu)?.length ?? 0;
 
-/** A line fit to name a chapter: not a stray number, a fragment, a sentence or a footer. */
+/** A line fit to name a chapter: not a stray number, OCR artifact, fragment, sentence, or footer. */
 function usableTitle(line: string): string | null {
   const title = line
     .replace(/^#+\s*/, "")
     .replace(/\s+/g, " ")
-    // bullets, quotes and section numbers ("3.", "1.2") are not part of the name
-    .replace(/^(?:[•▪◦●*\-–—"'“”‘’]\s*)+/u, "")
-    .replace(/^\d{1,3}(?:(?:\.\d{1,3})+[.)]?|\s*[.)])\s*/, "")
-    .replace(/["'“”‘’\s]+$/u, "")
+    // bullets, quotes, OCR noise, and section numbers ("3.", "1.2", "“41 .") are not part of the name
+    .replace(/^(?:[•▪◦●*\-–—"'“”‘’«»]\s*)+/u, "")
+    .replace(/^\d{1,4}(?:\s*[.)]\s*|\.(?:\d{1,3})+[.)]?\s*)/, "")
+    .replace(/^(?:[•▪◦●*\-–—"'“”‘’«»]\s*)+/u, "")
+    .replace(/["'“”‘’»\s]+$/u, "")
     .trim();
-  const words = title.split(" ").length;
+  const words = title.split(" ").filter(Boolean).length;
   if (title.length < 4 || title.length > 80 || words > 12) return null;
   const letters = letterCount(title);
-  if (letters < 3 || letters < title.replace(/\s/g, "").length * 0.55) return null;
-  // a fragment carries on from elsewhere: it starts in the middle of a sentence or stops in one
-  if (!/^[\p{L}\p{N}]/u.test(title) || /^\p{Ll}/u.test(title)) return null;
-  if (/[.,;:(\-–—&/]$/.test(title) || /\b(?:a|an|the|and|or|of|to|in|for|with|by)$/.test(title))
+  if (letters < 4 || letters < title.replace(/\s/g, "").length * 0.6) return null;
+  // Reject OCR/page/code/table artifacts (allow real year-prefixed titles like "2008 Financial Crisis").
+  if (
+    /^\d/.test(title) &&
+    !/^(?:19|20)\d{2}\s+[\p{Lu}\u1200-\u137F]/u.test(title) &&
+    !/^\d{1,2}\.\d{1,2}\s+[\p{Lu}\u1200-\u137F]/u.test(title)
+  )
     return null;
-  // whole sentences, table rows, footers and addresses
-  if (/[.!?]\s+\p{Lu}/u.test(title)) return null;
-  if (!title.endsWith("?") && /\b(?:is|are|was|were)\s+(?:a|an|the)\b/.test(title)) return null;
-  if (/\||©|copyright|all rights reserved|www\.|https?:|@|^(?:page|slide)\b/i.test(title))
+  // Reject fragments that start mid-sentence or stop mid-thought
+  if (!/^[\p{L}\p{N}]/u.test(title) || /^\p{Ll}/u.test(title)) return null;
+  if (
+    /[.,;:(\-–—&/]$/.test(title) ||
+    /\b(?:a|an|the|and|or|of|to|in|for|with|by|from|on|at)$/i.test(title)
+  )
+    return null;
+  // Reject whole sentences, prose statements, table rows, footers, URLs, and "Page N"
+  if (/[.!?።]\s+[\p{Lu}\u1200-\u137F]/u.test(title)) return null;
+  if (/[.!?።]$/.test(title) && !title.endsWith("?")) return null;
+  if (
+    !title.endsWith("?") &&
+    /\b(?:is|are|was|were|means|refers|represents|shows|describes|consists|provides|content on)\b/i.test(
+      title,
+    )
+  )
+    return null;
+  if (
+    /\||©|copyright|all rights reserved|www\.|https?:|@|^(?:page|slide|section|figure|table|ገጽ)\b/iu.test(
+      title,
+    )
+  )
     return null;
   return title;
 }
 
-/** The first row of real words, if it reads as a heading; stray page numbers above it are skipped. */
+/** The first real heading in the opening lines; stray page numbers and prose are skipped. */
 function headingOf(text: string): string | null {
   const rows = text
     .split("\n")
     .map((l) => l.trim())
     .filter(Boolean);
-  const at = rows.findIndex((l) => letterCount(l) >= 3);
-  if (at < 0) return null;
-  // a row the next one carries on from is the start of a sentence, not a heading
-  if (/^\p{Ll}/u.test(rows[at + 1] ?? "")) return null;
-  return usableTitle(rows[at]);
+  for (let i = 0; i < Math.min(rows.length, 4); i++) {
+    const row = rows[i];
+    if (letterCount(row) < 4) continue;
+    // Skip lines that look like continuation prose
+    if (/^\p{Ll}/u.test(rows[i + 1] ?? "")) continue;
+    // Prefer markdown or numbered headings immediately
+    if (/^(?:#{1,3}\s+|\d{1,2}(?:\.\d{1,2})+\s+)/.test(row)) {
+      const t = usableTitle(row);
+      if (t) return t;
+    }
+    const candidate = usableTitle(row);
+    if (candidate) return candidate;
+  }
+  return null;
 }
 
 /** A short document is a single chapter, and its own first line usually names it. */
@@ -191,10 +227,10 @@ export function detectChapters(units: SourceUnit[]): Array<{ title: string; unit
   const leads = parts.map((part) => headingOf(part[0].text));
   return parts.map((part, i) => {
     const lead = leads[i];
-    const base = unitLabel(part[0].kind, part[0].n, part[part.length - 1].n);
     // a line that opens several parts is a running header, not the name of any one of them
     const own = lead && leads.indexOf(lead) === leads.lastIndexOf(lead);
-    return { title: own ? `${lead} (${base})` : `Part ${i + 1} (${base})`, units: part };
+    // The chapter's page range is shown beside the title, so the title is the topic alone.
+    return { title: own ? lead : `Part ${i + 1}`, units: part };
   });
 }
 
@@ -252,8 +288,9 @@ export function analyzeDocument(
   const maxChunkChars = opts.maxChunkChars ?? 9000;
   const minChars = opts.minCharsPerUnit ?? 40;
   const warnings: string[] = [];
-  const units = splitUnits(text);
-  const wordCount = countWords(text);
+  const cleanedText = cleanExtractedText(text);
+  const units = splitUnits(cleanedText);
+  const wordCount = countWords(cleanedText);
 
   const lowTextUnits = units
     .filter((u) => u.text.replace(/\s+/g, "").length < minChars)
@@ -300,7 +337,7 @@ export function analyzeDocument(
     });
   });
 
-  const language = detectLanguage(text);
+  const language = detectLanguage(cleanedText);
   return { units, chapters, chunks, wordCount, language, lowTextUnits, warnings };
 }
 

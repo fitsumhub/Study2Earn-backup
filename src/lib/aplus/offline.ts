@@ -105,32 +105,43 @@ const NOT_A_TERM =
 /** A clause or a whole sentence caught as a "term". */
 const CLAUSE =
   /,|\b(?:that|which|who|can|could|may|might|must|shall|should|will|would|do|does|did|has|have|had|not|was|were)\b/;
-/** Nouns that only stand in for something named elsewhere ("The reason is …"). */
+/** Nouns that are too generic to stand alone as a term ("Tables are…", "The reason is…"). */
 const STAND_IN =
-  /^(?:(?:main|first|second|third|last|next|final|other|major|primary|only|best|most \w+)\s+)?(?:reason|result|answer|question|solution|purpose|goal|aim|objective|point|idea|fact|way|step|thing|case|following|above|below|difference|advantage|disadvantage|importance|conclusion|summary|introduction|definition|chapter|section|page|slide|unit|lesson|course)s?$/i;
+  /^(?:(?:main|first|second|third|last|next|final|other|major|primary|only|best|most \w+)\s+)?(?:reason|result|answer|question|solution|purpose|goal|aim|objective|point|idea|fact|way|step|thing|table|figure|chart|diagram|graph|data|item|type|kind|list|example|note|following|above|below|difference|advantage|disadvantage|importance|conclusion|summary|introduction|definition|chapter|section|page|slide|unit|lesson|course)s?$/i;
+
+/** "Chapter 1", "Step IV": a numbered heading, not something that has a definition. */
+const NUMBERED_HEADING =
+  /^(?:chapter|unit|section|part|module|lecture|lesson|topic|week|page|slide|step|example|exercise|question|appendix)\s+(?:\d+|[ivx]+|[a-h])\b/i;
 
 /** The term without its article, or null when it is not a name for anything. */
 function cleanTerm(raw: string): string | null {
   const text = raw.trim();
-  const article = /^(a|an|the)\s+/i.exec(text)?.[1].toLowerCase();
   const term = text.replace(/^(?:a|an|the)\s+/i, "");
   if (term.length < 3 || term.split(/\s+/).length > 6) return null;
-  if (NOT_A_TERM.test(term) || CLAUSE.test(text)) return null;
-  // "A point is …" defines a point; "The point is …" refers back to one.
-  if (article !== "a" && article !== "an" && STAND_IN.test(term)) return null;
+  if (NOT_A_TERM.test(term) || NUMBERED_HEADING.test(term) || CLAUSE.test(text)) return null;
+  // Bare generic nouns ("Tables", "Data", "Point") cannot stand alone as terms.
+  if (STAND_IN.test(term)) return null;
   return term.charAt(0).toUpperCase() + term.slice(1);
 }
 
-/** What a definition after "is"/"are" opens with: a noun phrase, not an adjective or participle. */
+/** What a definition after "is"/"are" opens with: a noun phrase, not an adjective, verb or participle. */
 const DEFINES =
   /^(?:a|an|the|any|one|each|all|those|both|when|how|where|what)\b|^[\p{Ll}-]+ing\s+(?:a|an|the|of)\b|^(?:[\p{Ll}-]+\s+){0,2}[\p{Ll}-]+\s+(?:of|that|which|who|in which|by which)\b/u;
+/** Verb-first fragments after "is"/"are" produce broken grammar like "is represents". */
+const BROKEN_IS_VERB =
+  /^(?:represents?|means?|describes?|shows?|contains?|consists?|provides?|measures?|studies?|explains?|stores?|uses?|defines?|gives?|makes?|causes?|produces?|allows?|enables?|helps?|forms?|creates?|builds?|calculates?|computes?|displays?)\b/i;
 /** "Important in research": a remark about the term, not a definition of it. */
 const REMARK =
   /^(?:not|no|never|very|widely|often|usually|generally|commonly|mainly|primarily|particularly|especially|typically|sometimes|always|also|more|less|highly|quite|really|important|essential|useful|necessary|common|crucial|vital|critical|possible|difficult|easy|available|needed|required|expected|able|unable|likely|that|why|because|if)\b/i;
 
 /** True when a definition stops mid-thought, however it was punctuated. */
 function isCutOff(text: string, stopped: boolean): boolean {
-  if (/(?:^|\s)(?:and|or|nor|the|a|an|of|such|than)\.?$/.test(text)) return true;
+  if (
+    /(?:^|\s)(?:and|or|nor|the|a|an|of|such|than|to|in|on|for|with|by|from|showing\s+the\s+count|displaying\s+the\s+count|showing\s+the\s+number)\.?$/i.test(
+      text,
+    )
+  )
+    return true;
   if (!stopped && HANGING.test(text)) return true;
   const opened = text.match(/[([“]/g)?.length ?? 0;
   const closed = text.match(/[)\]”]/g)?.length ?? 0;
@@ -147,7 +158,8 @@ export function extractDefinitions(chunk: Chunk): Def[] {
     const body = m.groups.def.trim();
     const term = cleanTerm(m.groups.term);
     if (!term || seen.has(term.toLowerCase()) || isCutOff(body, stopped)) continue;
-    if ((verb === "is" || verb === "are") && !DEFINES.test(body)) continue;
+    if ((verb === "is" || verb === "are") && (BROKEN_IS_VERB.test(body) || !DEFINES.test(body)))
+      continue;
     if (!verb && REMARK.test(body)) continue;
     seen.add(term.toLowerCase());
     defs.push({ term, verb, definition: body.replace(/[.;\s]+$/, ""), ref });
@@ -344,14 +356,17 @@ export function offlineQuestions(
         }),
       );
     }
-    out.push(
-      mk(base + 3, "short-answer", "hard", {
-        question: `Explain ${d.term} and describe why it matters within "${chunk.chapterTitle}".`,
-        answer: `${d.term}: ${d.definition}.`,
-        explanation: `A full answer states the definition (${d.ref}) and connects it to the chapter's main ideas.`,
-        sourceRef: d.ref,
-      }),
-    );
+    // Do not emit 1-line stub answers as 10-mark written exam questions.
+    if (d.definition.split(/\s+/).length >= 20) {
+      out.push(
+        mk(base + 3, "short-answer", "hard", {
+          question: `Explain ${d.term} and describe why it matters within "${chunk.chapterTitle}".`,
+          answer: `${d.term}: ${d.definition}.`,
+          explanation: `A full answer states the definition (${d.ref}) and connects it to the chapter's main ideas.`,
+          sourceRef: d.ref,
+        }),
+      );
+    }
   });
 
   if (defs.length >= 4) {

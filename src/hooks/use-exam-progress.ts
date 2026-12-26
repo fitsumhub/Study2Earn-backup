@@ -1,7 +1,9 @@
 import { useCallback, useSyncExternalStore } from "react";
 
+import { subscribeAuth } from "@/lib/auth-store";
 import { RULES, examPassXp } from "@/lib/business-rules";
 import { examCourses, getChapter, getCourseById } from "@/lib/exam-data";
+import { historyKey, historySnapshot } from "@/lib/user-scope";
 
 /** Highest XP a single attempt can legitimately earn (perfect score, first pass). */
 const MAX_XP_PER_ATTEMPT = calculateExamXp(100, true);
@@ -49,7 +51,7 @@ const EMPTY_ARCHIVE: AttemptsArchive = { attempts: 0, xp: 0 };
 function readArchive(): AttemptsArchive {
   if (typeof window === "undefined") return EMPTY_ARCHIVE;
   try {
-    const raw = localStorage.getItem(ARCHIVE_KEY);
+    const raw = localStorage.getItem(historyKey(ARCHIVE_KEY));
     if (!raw) return EMPTY_ARCHIVE;
     const parsed = JSON.parse(raw) as Partial<AttemptsArchive> | null;
     const attempts = Math.max(0, Math.floor(Number(parsed?.attempts) || 0));
@@ -72,14 +74,14 @@ function claimSessionSeed(seed: string): boolean {
   if (typeof window === "undefined") return true;
   let seeds: string[] = [];
   try {
-    const raw = localStorage.getItem(RECORDED_SEEDS_KEY);
+    const raw = localStorage.getItem(historyKey(RECORDED_SEEDS_KEY));
     seeds = raw ? (JSON.parse(raw) as string[]) : [];
   } catch {
     seeds = [];
   }
   if (seeds.includes(seed)) return false;
   localStorage.setItem(
-    RECORDED_SEEDS_KEY,
+    historyKey(RECORDED_SEEDS_KEY),
     JSON.stringify([seed, ...seeds].slice(0, MAX_RECORDED_SEEDS)),
   );
   return true;
@@ -100,7 +102,7 @@ function progressKey(courseId: string, chapterId: string) {
 function readStore(): ProgressStore {
   if (typeof window === "undefined") return {};
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(historyKey(STORAGE_KEY));
     if (!raw) return {};
     const parsed = JSON.parse(raw) as ProgressStore;
     if (!parsed || typeof parsed !== "object") return {};
@@ -132,7 +134,7 @@ function readStore(): ProgressStore {
 function readAttempts(): AttemptsStore {
   if (typeof window === "undefined") return [];
   try {
-    const raw = localStorage.getItem(ATTEMPTS_KEY);
+    const raw = localStorage.getItem(historyKey(ATTEMPTS_KEY));
     if (!raw) return [];
     const parsed = JSON.parse(raw) as AttemptsStore;
     if (!Array.isArray(parsed)) return [];
@@ -160,7 +162,7 @@ export function readExamAttempts(): ExamAttemptRecord[] {
 }
 
 function writeStore(store: ProgressStore) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+  localStorage.setItem(historyKey(STORAGE_KEY), JSON.stringify(store));
   window.dispatchEvent(new Event("exam-progress-change"));
 }
 
@@ -171,47 +173,34 @@ function writeAttempts(attempts: AttemptsStore) {
   if (dropped.length > 0) {
     const archive = readArchive();
     localStorage.setItem(
-      ARCHIVE_KEY,
+      historyKey(ARCHIVE_KEY),
       JSON.stringify({
         attempts: archive.attempts + dropped.length,
         xp: archive.xp + dropped.reduce((sum, a) => sum + a.xp, 0),
       }),
     );
   }
-  localStorage.setItem(ATTEMPTS_KEY, JSON.stringify(attempts.slice(0, MAX_STORED_ATTEMPTS)));
+  localStorage.setItem(
+    historyKey(ATTEMPTS_KEY),
+    JSON.stringify(attempts.slice(0, MAX_STORED_ATTEMPTS)),
+  );
   window.dispatchEvent(new Event("exam-progress-change"));
 }
 
-let cachedSnapshot = readStore();
-let cachedAttempts = readAttempts();
-let cachedArchive = readArchive();
-
 function subscribe(callback: () => void) {
-  const handler = () => {
-    cachedSnapshot = readStore();
-    cachedAttempts = readAttempts();
-    cachedArchive = readArchive();
-    callback();
-  };
-  window.addEventListener("exam-progress-change", handler);
-  window.addEventListener("storage", handler);
+  window.addEventListener("exam-progress-change", callback);
+  window.addEventListener("storage", callback);
+  const unsubscribeAuth = subscribeAuth(callback); // signing in or out changes whose record this is
   return () => {
-    window.removeEventListener("exam-progress-change", handler);
-    window.removeEventListener("storage", handler);
+    window.removeEventListener("exam-progress-change", callback);
+    window.removeEventListener("storage", callback);
+    unsubscribeAuth();
   };
 }
 
-function getSnapshot() {
-  return cachedSnapshot;
-}
-
-function getAttemptsSnapshot() {
-  return cachedAttempts;
-}
-
-function getArchiveSnapshot() {
-  return cachedArchive;
-}
+const getSnapshot = historySnapshot(STORAGE_KEY, readStore);
+const getAttemptsSnapshot = historySnapshot(ATTEMPTS_KEY, readAttempts);
+const getArchiveSnapshot = historySnapshot(ARCHIVE_KEY, readArchive);
 
 function getServerArchiveSnapshot(): AttemptsArchive {
   return EMPTY_ARCHIVE;

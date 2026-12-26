@@ -303,7 +303,7 @@ export async function runAiConnectionTest(params: {
               : params.provider === "deepseek"
                 ? "deepseek-chat"
                 : params.provider === "groq"
-                  ? "llama-3.3-70b-versatile"
+                  ? "openai/gpt-oss-120b"
                   : "gpt-4o-mini"),
         ];
 
@@ -398,7 +398,7 @@ Formatting instructions:
 - Lead with the direct answer in your first sentence, then explain.
 - Use structured, clean Markdown with clear headings (## and ###).
 - Use bullet points, bold key terms, blockquotes, and tables where appropriate.
-- Include KaTeX/LaTeX math formatting ($formula$ or $$formula$$) for formulas.
+- Include KaTeX/LaTeX math formatting ($formula$ or $$formula$$) for formulas. Keep citations such as [Page 3] outside the math delimiters.
 - If writing code, always specify the language in markdown fences.
 - Highlight common Ethiopian university exam pitfalls and high-yield memory aids.
 - Be encouraging, precise, and pedagogically sound.`;

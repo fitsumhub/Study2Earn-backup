@@ -3,29 +3,15 @@ import { useSyncExternalStore } from "react";
 import {
   bumpMistake,
   clearResolvedMistakes,
+  MISTAKES_KEY,
   readMistakes,
   resolveMistake,
   subscribeMistakes,
   type MistakeEntry,
 } from "@/lib/mistake-store";
+import { historySnapshot } from "@/lib/user-scope";
 
-let cachedMistakes: MistakeEntry[] = [];
-
-function refreshCache() {
-  cachedMistakes = readMistakes();
-}
-
-function subscribe(callback: () => void) {
-  refreshCache();
-  return subscribeMistakes(() => {
-    refreshCache();
-    callback();
-  });
-}
-
-function getSnapshot() {
-  return cachedMistakes;
-}
+const getSnapshot = historySnapshot(MISTAKES_KEY, readMistakes);
 
 const EMPTY: MistakeEntry[] = [];
 
@@ -34,7 +20,7 @@ function getServerSnapshot() {
 }
 
 export function useMistakes() {
-  const mistakes = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  const mistakes = useSyncExternalStore(subscribeMistakes, getSnapshot, getServerSnapshot);
   const unresolved = mistakes.filter((m) => !m.resolved);
 
   return {

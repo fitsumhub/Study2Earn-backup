@@ -26,6 +26,7 @@ export type Ctx = {
   origin: string;
   supabase?: SupabaseClient | null;
   pendingCookies?: PendingCookie[];
+  supabaseCookieNames?: string[];
 };
 
 export function parseCookies(header: string | null | undefined): Record<string, string> {
@@ -75,6 +76,9 @@ export function ctxFromRequest(request: Request): Promise<Ctx> {
       const url = new URL(request.url);
       const proto = request.headers.get("x-forwarded-proto") ?? url.protocol.replace(":", "");
       const pendingCookies: PendingCookie[] = [];
+      const supabaseCookieNames = parseCookieList(cookieHeader)
+        .filter((c) => /^sb-[a-z0-9-]+-auth-token/i.test(c.name))
+        .map((c) => c.name);
       const supabase = supabaseAuthEnabled()
         ? createSupabaseServerClient(request, pendingCookies)
         : null;
@@ -82,9 +86,7 @@ export function ctxFromRequest(request: Request): Promise<Ctx> {
       let user: SessionUser | null = null;
       try {
         if (supabase) {
-          const hasSbCookie = parseCookieList(cookieHeader).some((c) =>
-            /^sb-[a-z0-9-]+-auth-token/i.test(c.name),
-          );
+          const hasSbCookie = supabaseCookieNames.length > 0;
           if (hasSbCookie) {
             const rawAccess = extractSupabaseAccessToken(cookieHeader);
             let claims = rawAccess ? await verifySupabaseJwt(rawAccess).catch(() => null) : null;
@@ -125,6 +127,7 @@ export function ctxFromRequest(request: Request): Promise<Ctx> {
         origin: `${proto}://${request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? url.host}`,
         supabase,
         pendingCookies,
+        supabaseCookieNames,
       };
     })();
     cache.set(request, p);

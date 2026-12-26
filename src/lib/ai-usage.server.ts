@@ -116,6 +116,16 @@ export async function logAiUsage(entry: AiUsageEntry, now = Date.now()): Promise
   }
 }
 
+/** Recent unresolved quota hits from Postgres, or [] when no database is open or the query fails. */
+export async function readRecentQuotaCooldowns(
+  windowMs = 3_600_000,
+  now = Date.now(),
+): Promise<Array<{ provider: string; model: string; at: number; message: string }>> {
+  if (!isDbOpen()) return [];
+  const { readRecentQuotaCooldownsFromDb } = await import("../server/services/ai-usage.server");
+  return readRecentQuotaCooldownsFromDb(windowMs, now);
+}
+
 /** What admins see: the database's figures, or this process's own when it has no database. */
 export async function readAiUsageSummary(now = Date.now()): Promise<AiUsageSummary> {
   if (isDbOpen()) {

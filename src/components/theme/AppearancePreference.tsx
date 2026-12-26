@@ -1,5 +1,5 @@
 /** The visitor's own choices: a theme from those the admin offers, and light or dark. */
-import { Check, Monitor, Moon, Sun } from "lucide-react";
+import { Check, Monitor, Moon, Palette, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { useTheme } from "@/hooks/use-theme";
@@ -8,24 +8,13 @@ import { cn } from "@/lib/utils";
 
 import { useActiveTheme } from "./ThemeProvider";
 
-const OPTIONS: { value: ModePreference; label: string; hint: string; icon: typeof Sun }[] = [
-  {
-    value: "platform",
-    label: "Automatic light or dark",
-    hint: "Follows the theme's own setting",
-    icon: Monitor,
-  },
-  { value: "light", label: "Light mode", hint: "Always bright", icon: Sun },
-  { value: "dark", label: "Dark mode", hint: "Easier on the eyes at night", icon: Moon },
-];
-
 function readPick(): string {
   const pair = document.cookie.split("; ").find((c) => c.startsWith(`${USER_THEME_COOKIE}=`));
   return pair?.slice(USER_THEME_COOKIE.length + 1) ?? "";
 }
 
 /** The themes the administrator offers. Nothing is shown when there are none. */
-function ThemePicker() {
+function ThemePicker({ compact }: { compact?: boolean }) {
   const { theme, refresh } = useActiveTheme();
   const [pick, setPick] = useState<string | null>(null);
   useEffect(() => setPick(readPick()), []);
@@ -41,9 +30,20 @@ function ThemePicker() {
   const options = [{ slug: "", name: "Platform default", swatches: null }, ...theme.choices];
 
   return (
-    <div className="mb-4">
-      <h3 className="mb-2 text-sm font-semibold text-foreground">Theme</h3>
-      <div role="radiogroup" aria-label="Theme" className="grid gap-2 sm:grid-cols-2">
+    <div className={compact ? "mb-3" : "mb-4"}>
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+          Platform Themes
+        </h3>
+        <span className="text-[11px] font-medium text-muted-foreground">
+          {theme.choices.length} available
+        </span>
+      </div>
+      <div
+        role="radiogroup"
+        aria-label="Theme"
+        className={cn("grid gap-2", compact ? "grid-cols-1" : "sm:grid-cols-2")}
+      >
         {options.map((o) => {
           const active = current === o.slug;
           return (
@@ -54,7 +54,8 @@ function ThemePicker() {
               aria-checked={active}
               onClick={() => choose(o.slug)}
               className={cn(
-                "flex items-center gap-2.5 rounded-xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-gold",
+                "flex items-center gap-2.5 rounded-xl border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 cursor-pointer",
+                compact ? "p-2.5" : "p-3",
                 active ? "border-primary bg-primary/5" : "border-border bg-card hover:bg-muted/50",
               )}
             >
@@ -71,7 +72,9 @@ function ThemePicker() {
               ) : (
                 <Monitor className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
               )}
-              <span className="min-w-0 flex-1 text-sm font-semibold text-foreground">{o.name}</span>
+              <span className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">
+                {o.name}
+              </span>
               {active && <Check className="size-3.5 shrink-0 text-primary" aria-hidden="true" />}
             </button>
           );
@@ -86,18 +89,32 @@ function ThemePicker() {
   );
 }
 
-export function AppearancePreference() {
+export function AppearancePreference({ compact = false }: { compact?: boolean }) {
   const { preference, setPreference } = useTheme();
   const { theme, config } = useActiveTheme();
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   const current = mounted ? preference : "platform";
 
+  const options: { value: ModePreference; label: string; hint: string; icon: typeof Sun }[] = [
+    {
+      value: "platform",
+      label: "Automatic light or dark",
+      hint:
+        mounted && theme
+          ? `Follows ${theme.name} (${config.defaultMode} mode)`
+          : "Follows the theme's own setting",
+      icon: Monitor,
+    },
+    { value: "light", label: "Light mode", hint: "Always bright", icon: Sun },
+    { value: "dark", label: "Dark mode", hint: "Easier on the eyes at night", icon: Moon },
+  ];
+
   return (
     <div>
-      <ThemePicker />
+      <ThemePicker compact={compact} />
       <div role="radiogroup" aria-label="Appearance" className="grid gap-2">
-        {OPTIONS.map((o) => {
+        {options.map((o) => {
           const active = current === o.value;
           return (
             <button
@@ -107,7 +124,8 @@ export function AppearancePreference() {
               aria-checked={active}
               onClick={() => setPreference(o.value)}
               className={cn(
-                "relative flex items-start gap-3 rounded-xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-gold",
+                "relative flex items-start gap-3 rounded-xl border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 cursor-pointer",
+                compact ? "p-2.5" : "p-3",
                 active ? "border-primary bg-primary/5" : "border-border bg-card hover:bg-muted/50",
               )}
             >
@@ -118,13 +136,13 @@ export function AppearancePreference() {
                 )}
                 aria-hidden="true"
               />
-              <span className="min-w-0">
+              <span className="min-w-0 pr-5">
                 <span className="block text-sm font-semibold text-foreground">{o.label}</span>
                 <span className="block text-xs text-muted-foreground">{o.hint}</span>
               </span>
               {active && (
                 <Check
-                  className="absolute right-2 top-2 size-3.5 text-primary"
+                  className="absolute right-2.5 top-2.5 size-3.5 text-primary"
                   aria-hidden="true"
                 />
               )}
@@ -134,11 +152,13 @@ export function AppearancePreference() {
       </div>
 
       {mounted && theme && (
-        <p className="mt-3 text-xs text-muted-foreground">
-          {theme.source === "personal" ? "Your theme: " : "Platform theme: "}
-          <span className="font-semibold text-foreground">{theme.name}</span> (designed for{" "}
-          {config.defaultMode} mode).
-        </p>
+        <div className="mt-3 flex items-center gap-2 rounded-xl border border-border/70 bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+          <Palette className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+          <span className="min-w-0 truncate">
+            {theme.source === "personal" ? "Your theme: " : "Active theme: "}
+            <span className="font-semibold text-foreground">{theme.name}</span>
+          </span>
+        </div>
       )}
     </div>
   );

@@ -52,6 +52,7 @@ import { Route as PastExamsSubmitRouteImport } from './routes/past-exams.submit'
 import { Route as RewardsIndexRouteImport } from './routes/rewards.index'
 import { Route as SitemapsFileRouteImport } from './routes/sitemaps.$file'
 import { Route as ApiAuthGoogleRouteImport } from './routes/api.auth.google'
+import { Route as ApiCronAiStudyJobsRouteImport } from './routes/api.cron.ai-study-jobs'
 import { Route as ApiFilesIdRouteImport } from './routes/api.files.$id'
 import { Route as ApiSharedNameRouteImport } from './routes/api.shared.$name'
 import { Route as ApiUploadTokenRouteImport } from './routes/api.upload.$token'
@@ -283,6 +284,11 @@ const ApiAuthGoogleRoute = ApiAuthGoogleRouteImport.update({
   path: '/api/auth/google',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiCronAiStudyJobsRoute = ApiCronAiStudyJobsRouteImport.update({
+  id: '/api/cron/ai-study-jobs',
+  path: '/api/cron/ai-study-jobs',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiFilesIdRoute = ApiFilesIdRouteImport.update({
   id: '/api/files/$id',
   path: '/api/files/$id',
@@ -404,6 +410,7 @@ export interface FileRoutesByFullPath {
   '/past-exams/': typeof PastExamsIndexRoute
   '/rewards/': typeof RewardsIndexRoute
   '/api/auth/google': typeof ApiAuthGoogleRoute
+  '/api/cron/ai-study-jobs': typeof ApiCronAiStudyJobsRoute
   '/api/files/$id': typeof ApiFilesIdRoute
   '/api/shared/$name': typeof ApiSharedNameRoute
   '/api/upload/$token': typeof ApiUploadTokenRoute
@@ -459,6 +466,7 @@ export interface FileRoutesByTo {
   '/past-exams': typeof PastExamsIndexRoute
   '/rewards': typeof RewardsIndexRoute
   '/api/auth/google': typeof ApiAuthGoogleRoute
+  '/api/cron/ai-study-jobs': typeof ApiCronAiStudyJobsRoute
   '/api/files/$id': typeof ApiFilesIdRoute
   '/api/shared/$name': typeof ApiSharedNameRoute
   '/api/upload/$token': typeof ApiUploadTokenRoute
@@ -520,6 +528,7 @@ export interface FileRoutesById {
   '/past-exams/': typeof PastExamsIndexRoute
   '/rewards/': typeof RewardsIndexRoute
   '/api/auth/google': typeof ApiAuthGoogleRoute
+  '/api/cron/ai-study-jobs': typeof ApiCronAiStudyJobsRoute
   '/api/files/$id': typeof ApiFilesIdRoute
   '/api/shared/$name': typeof ApiSharedNameRoute
   '/api/upload/$token': typeof ApiUploadTokenRoute
@@ -582,6 +591,7 @@ export interface FileRouteTypes {
     | '/past-exams/'
     | '/rewards/'
     | '/api/auth/google'
+    | '/api/cron/ai-study-jobs'
     | '/api/files/$id'
     | '/api/shared/$name'
     | '/api/upload/$token'
@@ -637,6 +647,7 @@ export interface FileRouteTypes {
     | '/past-exams'
     | '/rewards'
     | '/api/auth/google'
+    | '/api/cron/ai-study-jobs'
     | '/api/files/$id'
     | '/api/shared/$name'
     | '/api/upload/$token'
@@ -697,6 +708,7 @@ export interface FileRouteTypes {
     | '/past-exams/'
     | '/rewards/'
     | '/api/auth/google'
+    | '/api/cron/ai-study-jobs'
     | '/api/files/$id'
     | '/api/shared/$name'
     | '/api/upload/$token'
@@ -751,6 +763,7 @@ export interface RootRouteChildren {
   BlogIndexRoute: typeof BlogIndexRoute
   PastExamsIndexRoute: typeof PastExamsIndexRoute
   ApiAuthGoogleRoute: typeof ApiAuthGoogleRoute
+  ApiCronAiStudyJobsRoute: typeof ApiCronAiStudyJobsRoute
   ApiFilesIdRoute: typeof ApiFilesIdRoute
   ApiSharedNameRoute: typeof ApiSharedNameRoute
   ApiUploadTokenRoute: typeof ApiUploadTokenRoute
@@ -1067,6 +1080,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthGoogleRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/cron/ai-study-jobs': {
+      id: '/api/cron/ai-study-jobs'
+      path: '/api/cron/ai-study-jobs'
+      fullPath: '/api/cron/ai-study-jobs'
+      preLoaderRoute: typeof ApiCronAiStudyJobsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/files/$id': {
       id: '/api/files/$id'
       path: '/api/files/$id'
@@ -1278,6 +1298,7 @@ const rootRouteChildren: RootRouteChildren = {
   BlogIndexRoute: BlogIndexRoute,
   PastExamsIndexRoute: PastExamsIndexRoute,
   ApiAuthGoogleRoute: ApiAuthGoogleRoute,
+  ApiCronAiStudyJobsRoute: ApiCronAiStudyJobsRoute,
   ApiFilesIdRoute: ApiFilesIdRoute,
   ApiSharedNameRoute: ApiSharedNameRoute,
   ApiUploadTokenRoute: ApiUploadTokenRoute,

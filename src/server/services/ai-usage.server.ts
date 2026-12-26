@@ -87,3 +87,40 @@ export async function readAiUsageFromDb(days: number, now = Date.now()): Promise
   }));
   return summary;
 }
+
+/** Latest unresolved quota errors per (provider, model) so cold instances skip exhausted quotas. */
+export async function readRecentQuotaCooldownsFromDb(
+  windowMs = 3_600_000,
+  now = Date.now(),
+): Promise<Array<{ provider: string; model: string; at: number; message: string }>> {
+  const since = new Date(now - windowMs).toISOString();
+  const rows = await q<{
+    provider: string;
+    model: string;
+    at: string | Date;
+    message: string | null;
+  }>(
+    `with latest_quota as (
+       select distinct on (provider, model) provider, model, at, message
+       from ai_usage_events
+       where not ok and kind = 'quota' and at >= $1::timestamptz
+       order by provider, model, at desc
+     )
+     select l.provider, l.model, l.at, l.message
+     from latest_quota l
+     where not exists (
+       select 1 from ai_usage_events ok_ev
+       where ok_ev.ok
+         and ok_ev.provider = l.provider
+         and ok_ev.model = l.model
+         and ok_ev.at > l.at
+     )`,
+    [since],
+  );
+  return rows.map((r) => ({
+    provider: r.provider,
+    model: r.model,
+    at: new Date(r.at).getTime(),
+    message: r.message ?? "daily or billing quota exhausted",
+  }));
+}
