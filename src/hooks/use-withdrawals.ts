@@ -1,50 +1,23 @@
-import { useCallback, useSyncExternalStore } from "react";
+/**
+ * Cash-out requests live on the server: the student creates them there, and any admin on any
+ * device sees and processes the same list.
+ */
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useMemo } from "react";
 
-import { useAuth } from "@/hooks/use-auth";
-import { isAdminUser } from "@/lib/auth-data";
-import { getBankById } from "@/lib/ethiopian-banks";
+import { useServerUser, useRefreshWallet } from "@/hooks/use-server-account";
+import { errorMessage, unwrap } from "@/lib/api/client";
+import { roleCan } from "@/lib/platform/constants";
 import {
-  ETB_PER_USDT,
-  MIN_WITHDRAWAL_ETB,
-  MIN_WITHDRAWAL_USDT,
-  defaultWithdrawals,
-  etbToXp,
-  isValidBinanceUid,
-  usdtToXp,
-  type WithdrawalRequest,
-  type WithdrawalStatus,
-} from "@/lib/withdrawal-data";
-import { readWithdrawals, subscribeWithdrawals, writeWithdrawals } from "@/lib/withdrawal-store";
+  adminListWithdrawalsFn,
+  adminSetWithdrawalStatusFn,
+  createWithdrawalFn,
+  myWithdrawalsFn,
+} from "@/lib/api/money.functions";
+import type { WithdrawalRequest } from "@/lib/withdrawal-data";
+import type { Withdrawal } from "@/server/services/withdrawals.server";
 
-function nextId(requests: WithdrawalRequest[]) {
-  const nums = requests
-    .map((r) => parseInt(r.id.replace(/\D/g, ""), 10))
-    .filter((n) => !Number.isNaN(n));
-  const next = (nums.length ? Math.max(...nums) : 1000) + 1;
-  return `WD-${next}`;
-}
-
-let cachedWithdrawals: WithdrawalRequest[] = defaultWithdrawals;
-
-function refreshWithdrawalCache() {
-  cachedWithdrawals = readWithdrawals();
-}
-
-function subscribe(callback: () => void) {
-  refreshWithdrawalCache();
-  return subscribeWithdrawals(() => {
-    refreshWithdrawalCache();
-    callback();
-  });
-}
-
-function getSnapshot() {
-  return cachedWithdrawals;
-}
-
-function getServerSnapshot() {
-  return defaultWithdrawals;
-}
+export const WITHDRAWALS_KEY = ["platform", "withdrawals"] as const;
 
 export type SubmitBankWithdrawal = {
   method: "bank";
@@ -62,171 +35,127 @@ export type SubmitUsdtWithdrawal = {
 
 export type SubmitWithdrawalData = SubmitBankWithdrawal | SubmitUsdtWithdrawal;
 
-export function useWithdrawals() {
-  const { user } = useAuth();
-  const all = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
-
-  const userId = user?.id ?? "";
-  const myRequests = all.filter((r) => r.userId === userId);
-  // XP is reserved the moment a request is submitted and stays deducted through
-  // "paid" — only a "rejected" request releases it back to the spendable balance.
-  const pendingXp = myRequests
-    .filter((r) => r.status !== "rejected")
-    .reduce((sum, r) => sum + r.xpDeducted, 0);
-
-  const submitWithdrawal = useCallback(
-    (data: SubmitWithdrawalData, spendableXp: number) => {
-      if (!user) return { ok: false as const, error: "Sign in required" };
-
-      const requestedXp =
-        data.method === "bank" ? etbToXp(data.amountEtb) : usdtToXp(data.amountUsdt);
-      if (requestedXp > spendableXp) {
-        return { ok: false as const, error: "Amount exceeds your available XP balance" };
-      }
-
-      const base = {
-        id: nextId(all),
-        userId: user.id,
-        userName: user.name,
-        university: user.university,
-        status: "pending" as const,
-        requestedAt: new Date().toLocaleString("en-US", {
-          month: "short",
-          day: "numeric",
-          year: "numeric",
-          hour: "numeric",
-          minute: "2-digit",
-        }),
-      };
-
-      if (data.method === "bank") {
-        const bank = getBankById(data.bankId);
-        if (!bank) return { ok: false as const, error: "Invalid bank selected" };
-        if (data.amountEtb < MIN_WITHDRAWAL_ETB) {
-          return { ok: false as const, error: `Minimum withdrawal is ${MIN_WITHDRAWAL_ETB} ETB` };
-        }
-
-        const request: WithdrawalRequest = {
-          ...base,
-          method: "bank",
-          bankId: bank.id,
-          bankName: bank.name,
-          accountNumber: data.accountNumber,
-          accountName: data.accountName,
-          amountEtb: data.amountEtb,
-          xpDeducted: etbToXp(data.amountEtb),
-        };
-
-        writeWithdrawals([request, ...all]);
-        return { ok: true as const, request };
-      }
-
-      if (!isValidBinanceUid(data.binanceUid)) {
-        return { ok: false as const, error: "Enter a valid Binance UID (6–12 digits)" };
-      }
-      if (data.amountUsdt < MIN_WITHDRAWAL_USDT) {
-        return { ok: false as const, error: `Minimum withdrawal is ${MIN_WITHDRAWAL_USDT} USDT` };
-      }
-
-      const request: WithdrawalRequest = {
-        ...base,
-        method: "usdt",
-        binanceUid: data.binanceUid.trim(),
-        amountUsdt: data.amountUsdt,
-        amountEtb: Math.round(data.amountUsdt * ETB_PER_USDT),
-        xpDeducted: usdtToXp(data.amountUsdt),
-      };
-
-      writeWithdrawals([request, ...all]);
-      return { ok: true as const, request };
-    },
-    [all, user],
-  );
-
-  const updateStatus = useCallback(
-    (id: string, status: WithdrawalStatus, adminNote?: string, transactionReference?: string) => {
-      if (!isAdminUser(user)) {
-        return { ok: false as const, error: "Admin access required" };
-      }
-      const target = all.find((r) => r.id === id);
-      if (!target) return { ok: false as const, error: "Request not found" };
-      // In production, prevent conflict of interest; allow demo test account (STU-8842) for local E2E validation.
-      if (target.userId === user?.id && user?.id !== "STU-8842") {
-        return { ok: false as const, error: "You can't process your own withdrawal request" };
-      }
-
-      writeWithdrawals(
-        all.map((r) =>
-          r.id === id
-            ? {
-                ...r,
-                status,
-                adminNote: adminNote !== undefined ? adminNote : r.adminNote,
-                transactionReference:
-                  transactionReference !== undefined ? transactionReference : r.transactionReference,
-                processedAt: new Date().toLocaleString("en-US", {
-                  month: "short",
-                  day: "numeric",
-                  year: "numeric",
-                  hour: "numeric",
-                  minute: "2-digit",
-                }),
-              }
-            : r,
-        ),
-      );
-      return { ok: true as const };
-    },
-    [all, user],
-  );
-
-  const bulkUpdateStatus = useCallback(
-    (ids: string[], status: WithdrawalStatus, adminNote?: string, transactionReference?: string) => {
-      if (!isAdminUser(user)) {
-        return { ok: false as const, error: "Admin access required" };
-      }
-      const idSet = new Set(ids);
-      const timestamp = new Date().toLocaleString("en-US", {
+const when = (iso?: string) =>
+  iso
+    ? new Date(iso).toLocaleString("en-US", {
         month: "short",
         day: "numeric",
         year: "numeric",
         hour: "numeric",
         minute: "2-digit",
-      });
+      })
+    : undefined;
 
-      writeWithdrawals(
-        all.map((r) => {
-          if (!idSet.has(r.id)) return r;
-          return {
-            ...r,
-            status,
-            adminNote: adminNote !== undefined ? adminNote : r.adminNote,
-            transactionReference:
-              transactionReference !== undefined ? transactionReference : r.transactionReference,
-            processedAt: timestamp,
-          };
-        }),
-      );
-      return { ok: true as const, count: ids.length };
+function toRequest(w: Withdrawal): WithdrawalRequest {
+  return {
+    ...w,
+    requestedAt: when(w.requestedAt) ?? "",
+    processedAt: when(w.paidAt ?? w.rejectedAt ?? w.approvedAt),
+  };
+}
+
+const EMPTY: Withdrawal[] = [];
+
+/** The signed-in student's own requests. */
+export function useWithdrawals() {
+  const { user } = useServerUser();
+  const qc = useQueryClient();
+  const refreshWallet = useRefreshWallet();
+  const query = useQuery({
+    queryKey: [...WITHDRAWALS_KEY, "mine", user?.id ?? "nobody"],
+    queryFn: () => unwrap(myWithdrawalsFn()),
+    enabled: !!user,
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
+  });
+  const myRequests = useMemo(
+    () => ((user ? query.data : null) ?? EMPTY).map(toRequest),
+    [user, query.data],
+  );
+  const pendingXp = myRequests
+    .filter((r) => r.status === "pending" || r.status === "approved")
+    .reduce((sum, r) => sum + r.xpDeducted, 0);
+
+  /** `key` identifies one intended request, so a double click cannot create two. */
+  const submitWithdrawal = useCallback(
+    async (data: SubmitWithdrawalData, key: string) => {
+      try {
+        const created = await unwrap(
+          createWithdrawalFn({ data: { ...data, idempotencyKey: key } }),
+        );
+        await Promise.all([qc.invalidateQueries({ queryKey: WITHDRAWALS_KEY }), refreshWallet()]);
+        return { ok: true as const, request: toRequest(created) };
+      } catch (e) {
+        return { ok: false as const, error: errorMessage(e) };
+      }
     },
-    [all, user],
+    [qc, refreshWallet],
   );
 
-  const pendingCount = all.filter((r) => r.status === "pending").length;
+  return { myRequests, pendingXp, submitWithdrawal, loading: !!user && query.isPending };
+}
+
+/** Every request, for administrators and payment managers. Empty for everyone else. */
+export function useAdminWithdrawals() {
+  const { user } = useServerUser();
+  const canManagePayments = roleCan(user?.role, "payments.manage");
+  const qc = useQueryClient();
+  const query = useQuery({
+    queryKey: [...WITHDRAWALS_KEY, "all"],
+    queryFn: () => unwrap(adminListWithdrawalsFn()),
+    enabled: canManagePayments,
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
+  });
+  const all = useMemo(() => (query.data ?? EMPTY).map(toRequest), [query.data]);
+
+  const change = useMutation({
+    mutationFn: (input: {
+      ids: string[];
+      status: "approved" | "paid" | "rejected";
+      note?: string;
+      transactionReference?: string;
+    }) => unwrap(adminSetWithdrawalStatusFn({ data: input })),
+    onSettled: () => qc.invalidateQueries({ queryKey: WITHDRAWALS_KEY }),
+  });
+  const { mutateAsync } = change;
+
+  const setStatus = useCallback(
+    async (
+      ids: string[],
+      status: "approved" | "paid" | "rejected",
+      note?: string,
+      transactionReference?: string,
+    ) => {
+      try {
+        const result = await mutateAsync({ ids, status, note, transactionReference });
+        if (!result.updated.length)
+          return {
+            ok: false as const,
+            error: "Nothing changed: the request was already processed, or it is your own request.",
+          };
+        return {
+          ok: true as const,
+          count: result.updated.length,
+          skipped: result.skipped.length,
+        };
+      } catch (e) {
+        return { ok: false as const, error: errorMessage(e) };
+      }
+    },
+    [mutateAsync],
+  );
 
   return {
     all,
-    myRequests,
-    pendingXp,
-    pendingCount,
-    submitWithdrawal,
-    updateStatus,
-    bulkUpdateStatus,
-    approveWithdrawal: (id: string) => updateStatus(id, "approved"),
-    rejectWithdrawal: (id: string, note?: string) => updateStatus(id, "rejected", note),
-    markPaid: (id: string, txRef?: string, note?: string) => updateStatus(id, "paid", note, txRef),
-    bulkApprove: (ids: string[]) => bulkUpdateStatus(ids, "approved"),
-    bulkMarkPaid: (ids: string[], batchRef?: string) => bulkUpdateStatus(ids, "paid", undefined, batchRef),
-    bulkReject: (ids: string[], note?: string) => bulkUpdateStatus(ids, "rejected", note),
+    pendingCount: all.filter((r) => r.status === "pending").length,
+    loading: query.isPending && canManagePayments,
+    error: query.isError ? errorMessage(query.error) : null,
+    approveWithdrawal: (id: string) => setStatus([id], "approved"),
+    rejectWithdrawal: (id: string, note?: string) => setStatus([id], "rejected", note),
+    markPaid: (id: string, txRef?: string, note?: string) => setStatus([id], "paid", note, txRef),
+    bulkApprove: (ids: string[]) => setStatus(ids, "approved"),
+    bulkMarkPaid: (ids: string[], batchRef?: string) => setStatus(ids, "paid", undefined, batchRef),
+    bulkReject: (ids: string[], note?: string) => setStatus(ids, "rejected", note),
   };
 }

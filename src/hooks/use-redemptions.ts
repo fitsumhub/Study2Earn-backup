@@ -1,73 +1,116 @@
-import { useCallback, useSyncExternalStore } from "react";
+/**
+ * Spending XP happens on the server: it prices the item, checks the balance and keeps the record.
+ * These hooks show that record and ask for new purchases.
+ */
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useMemo, useRef } from "react";
 
-import { useAuth } from "@/hooks/use-auth";
-import {
-  addRedemption,
-  readRedemptions,
-  subscribeRedemptions,
-  type RedemptionRecord,
-} from "@/lib/redemption-store";
+import { useRefreshWallet, useServerUser } from "@/hooks/use-server-account";
+import { ApiError, errorMessage, unwrap } from "@/lib/api/client";
+import { roleCan } from "@/lib/platform/constants";
+import { adminListRedemptionsFn, myRedemptionsFn, redeemFn } from "@/lib/api/money.functions";
+import { voucherCodeFor, type RedemptionRecord } from "@/lib/redemption-store";
+import { newRequestKey } from "@/lib/request-key";
 
-let cachedRecords: RedemptionRecord[] = [];
-const EMPTY_RECORDS: RedemptionRecord[] = [];
+export const REDEMPTIONS_KEY = ["platform", "redemptions"] as const;
 
-function refreshRedemptionCache() {
-  cachedRecords = readRedemptions();
-}
+type ServerRecord = {
+  id: string;
+  title: string;
+  tag: string;
+  xp: number;
+  redeemedAt: string;
+  userId?: string;
+  userName?: string;
+};
 
-function subscribe(callback: () => void) {
-  refreshRedemptionCache();
-  return subscribeRedemptions(() => {
-    refreshRedemptionCache();
-    callback();
-  });
-}
+const toRecord = (r: ServerRecord, ownerId: string): RedemptionRecord => ({
+  id: r.id,
+  userId: r.userId ?? ownerId,
+  userName: r.userName,
+  title: r.title,
+  xp: r.xp,
+  tag: r.tag,
+  redeemedAt: new Date(r.redeemedAt).toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }),
+  voucherCode: voucherCodeFor(r.id),
+});
 
-function getSnapshot() {
-  return cachedRecords;
-}
+const NONE: RedemptionRecord[] = [];
 
-function getServerSnapshot() {
-  return EMPTY_RECORDS;
-}
-
+/** The signed-in student's own redemptions. */
 export function useRedemptions() {
-  const { user } = useAuth();
-  const userId = user?.id ?? "";
-  const all = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
-  // The store holds every account's redemptions on this device — scope to the
-  // signed-in user so one account's spend never eats into another's balance
-  // or shows up in their history.
-  const records = userId ? all.filter((r) => r.userId === userId) : EMPTY_RECORDS;
+  const { user, loading: sessionLoading } = useServerUser();
+  const qc = useQueryClient();
+  const refreshWallet = useRefreshWallet();
+  const userId = user?.id;
+  const query = useQuery({
+    queryKey: [...REDEMPTIONS_KEY, "mine", userId ?? "nobody"],
+    queryFn: () => unwrap(myRedemptionsFn()),
+    enabled: !!userId,
+    staleTime: 30_000,
+  });
+  const records = useMemo(
+    () => (userId && query.data ? query.data.map((r) => toRecord(r, userId)) : NONE),
+    [userId, query.data],
+  );
 
-  const totalRedeemedXp = records.reduce((sum, r) => sum + r.xp, 0);
+  // The key of a purchase whose answer never arrived is reused, so a retry cannot charge twice.
+  const pending = useRef(new Map<string, string>());
+  const busy = useRef(new Set<string>());
 
   const redeem = useCallback(
-    (item: { title: string; xp: number; tag: string }, currentBalance: number) => {
-      if (!userId) return { ok: false as const, error: "Sign in required" };
-      if (!Number.isFinite(item.xp) || item.xp <= 0) {
-        return { ok: false as const, error: "Invalid reward cost" };
+    async (item: { kind?: "reward" | "frame"; itemId: string; label?: string }) => {
+      if (!userId) return { ok: false as const, code: "unauthenticated", error: "Sign in first." };
+      const { kind = "reward", itemId, label } = item;
+      const what = `${kind}:${itemId}:${label ?? ""}`;
+      if (busy.current.has(what))
+        return { ok: false as const, code: "busy", error: "Still working on it…" };
+      busy.current.add(what);
+      const key = pending.current.get(what) ?? newRequestKey();
+      pending.current.set(what, key);
+      try {
+        const done = await unwrap(redeemFn({ data: { kind, itemId, label, key } }));
+        pending.current.delete(what);
+        await Promise.all([qc.invalidateQueries({ queryKey: REDEMPTIONS_KEY }), refreshWallet()]);
+        return { ok: true as const, record: toRecord(done, userId) };
+      } catch (e) {
+        const code = e instanceof ApiError ? e.code : "error";
+        if (code !== "network") pending.current.delete(what);
+        return { ok: false as const, code, error: errorMessage(e) };
+      } finally {
+        busy.current.delete(what);
       }
-      if (currentBalance < item.xp) {
-        return { ok: false as const, error: "Insufficient XP" };
-      }
-      // Ad-Free is designed to stack (redeeming again extends the perk);
-      // permanent one-time rewards (cosmetics & frames) can only be purchased once.
-      const isOneTime =
-        item.tag.toLowerCase() === "theme" || item.tag.toLowerCase() === "frame";
-      if (isOneTime && records.some((r) => r.title === item.title)) {
-        return { ok: false as const, error: "Already redeemed" };
-      }
-      const record = addRedemption({ ...item, userId });
-      return { ok: true as const, record };
     },
-    [userId, records],
+    [userId, qc, refreshWallet],
   );
 
   return {
     records,
     redemptionCount: records.length,
-    totalRedeemedXp,
     redeem,
+    loading: sessionLoading || (!!userId && query.isPending),
   };
+}
+
+/** Everyone's redemptions, for administrators. Empty for everyone else. */
+export function useAdminRedemptions() {
+  const { user } = useServerUser();
+  const isAdmin = roleCan(user?.role, "users.manage");
+  const query = useQuery({
+    queryKey: [...REDEMPTIONS_KEY, "all"],
+    queryFn: () => unwrap(adminListRedemptionsFn()),
+    enabled: isAdmin,
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
+  });
+  return useMemo(
+    () => (isAdmin && query.data ? query.data.map((r) => toRecord(r, "")) : NONE),
+    [isAdmin, query.data],
+  );
 }

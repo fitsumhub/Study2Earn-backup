@@ -1,4 +1,21 @@
+import { examPassXp, RULES } from "@/lib/business-rules";
+import { getEthiopianYear } from "@/lib/ethiopian-calendar";
+import { dropRetired } from "@/lib/retired-copy";
+
 export type FaqEntry = { id: string; q: string; a: string };
+
+export type CohortEntry = { id: string; name: string; short: string; students: string };
+
+export type TestimonialEntry = {
+  id: string;
+  quote: string;
+  author: string;
+  university: string;
+  department: string;
+  rating: number;
+};
+
+export type HowStep = { title: string; description: string };
 
 export type SiteContent = {
   hero: {
@@ -7,9 +24,12 @@ export type SiteContent = {
     headline: string;
     headlineAccent: string;
     amharic: string;
+    amharicCaption: string;
     description: string;
     primaryCta: string;
     secondaryCta: string;
+    tertiaryCta: string;
+    tertiaryBadge: string;
   };
   trustStrip: [string, string, string];
   announcement: {
@@ -18,46 +38,164 @@ export type SiteContent = {
     linkLabel: string;
     linkUrl: string;
   };
+  cohorts: {
+    enabled: boolean;
+    title: string;
+    items: CohortEntry[];
+  };
+  payoutStat: { label: string; value: string; badge: string; sub: string };
+  howItWorks: {
+    title: string;
+    subtitle: string;
+    steps: [HowStep, HowStep, HowStep];
+  };
+  exitExam: {
+    headline: string;
+    description: string;
+    primaryLabel: string;
+    secondaryLabel: string;
+    highlights: [string, string, string, string];
+  };
+  testimonials: {
+    badge: string;
+    title: string;
+    subtitle: string;
+    cardBadge: string;
+    items: TestimonialEntry[];
+  };
+  faqSection: {
+    title: string;
+    subtitle: string;
+  };
   faqs: FaqEntry[];
+  finalCta: {
+    badge: string;
+    headline: string;
+    description: string;
+    primaryLabel: string;
+    secondaryLabel: string;
+  };
 };
 
-// The exact copy that was hardcoded on the homepage before this store existed —
-// kept as the default so nothing on the public site changes until an admin
-// actually edits something here.
+// Default homepage copy matching the actual user-side homepage (/). /login reads the same FAQ.
 export const DEFAULT_SITE_CONTENT: SiteContent = {
   hero: {
-    eyebrow: "2026 Freshman Exit Prep",
-    eyebrowFlash: "🔥 Exam season is here",
-    headline: "Master your exams,",
-    headlineAccent: "Earn your future.",
+    // A getter: a Worker reads 1970 while its code loads, so the year is worked out on each read.
+    get eyebrow() {
+      return `${getEthiopianYear()} E.C. Exit Exam prep`;
+    },
+    eyebrowFlash: "Based on the MoE freshman curriculum",
+    headline: "Master Your Exit Exams.",
+    headlineAccent: "Earn Real Ethiopian Birr.",
     amharic: "የፈተናዎን ያሸንፉ፣ የወደፊትዎን ይሰሩ።",
+    amharicCaption: "For Ethiopian university freshmen",
     description:
-      "The first gamified preparation platform built specifically for Ethiopian freshman students. Access the full MoE curriculum, practice real exam scenarios, and earn rewards as you learn.",
+      "Read freshman course textbooks, practise timed mock exit exams, and earn XP you can withdraw as Ethiopian Birr.",
     primaryCta: "Start Studying — It's Free",
     secondaryCta: "Browse Library",
+    tertiaryCta: "AI Study Hub",
+    tertiaryBadge: "NEW",
   },
-  trustStrip: ["12,470 students enrolled", "95% first-attempt pass rate", "100% free — always"],
+  trustStrip: [
+    "Withdraw to 15 banks, Telebirr or USDT",
+    "Based on the MoE freshman curriculum",
+    "100% Free Platform",
+  ],
   announcement: {
     enabled: false,
-    message: "New: withdraw straight to USDT via Binance — no minimum wait.",
+    message: "New: you can also withdraw to USDT via Binance.",
     linkLabel: "Learn more",
     linkUrl: "/rewards",
+  },
+  cohorts: {
+    enabled: true,
+    title: "For students at Ethiopian universities:",
+    items: [
+      { id: "coh-1", name: "Addis Ababa University", short: "AAU", students: "" },
+      { id: "coh-2", name: "Adama Science & Technology", short: "ASTU", students: "" },
+      { id: "coh-3", name: "Addis Ababa Science & Tech", short: "AASTU", students: "" },
+      { id: "coh-4", name: "Bahir Dar University", short: "BDU", students: "" },
+      { id: "coh-5", name: "Jimma University", short: "JU", students: "" },
+      { id: "coh-6", name: "Mekelle University", short: "MU", students: "" },
+      { id: "coh-7", name: "Hawassa University", short: "HU", students: "" },
+      { id: "coh-8", name: "University of Gondar", short: "UoG", students: "" },
+      { id: "coh-9", name: "Haramaya University", short: "Haramaya", students: "" },
+      { id: "coh-10", name: "Arba Minch University", short: "AMU", students: "" },
+    ],
+  },
+  payoutStat: {
+    label: "Minimum withdrawal",
+    value: "50 ETB",
+    badge: "15 banks + Telebirr",
+    sub: "or 3 USDT via Binance",
+  },
+  howItWorks: {
+    title: "How Study2Earn Works",
+    subtitle: "Three simple steps from opening your first book to receiving your bank transfer.",
+    steps: [
+      {
+        title: "Read Your Course Books",
+        description:
+          "Read course books based on the MoE freshman curriculum, organized by chapter. Earn 50 XP for every 30 minutes of study time.",
+      },
+      {
+        title: "Take Timed Mock Exams",
+        description: `Practise with timed chapter questions, instant explanations and mistake tracking. Your first pass of a chapter earns up to ${examPassXp(100)} XP.`,
+      },
+      {
+        title: "Withdraw Cash to Your Bank",
+        description: `Exchange your XP for Ethiopian Birr (${RULES.xpPerEtb} XP = 1 ETB) and withdraw it to a bank, Telebirr or Binance USDT.`,
+      },
+    ],
+  },
+  exitExam: {
+    headline: "Practise for the Ethiopian University Exit Exam Under Timed Conditions",
+    description:
+      "Timed practice papers with automatic marking, an explanation for every question and a review of your mistakes. These are practice questions, not official exam papers.",
+    primaryLabel: "Start Free Mock Exam",
+    secondaryLabel: "Mistake Notebook",
+    highlights: [
+      "Hand-written and generated practice questions",
+      "Timed practice papers",
+      "XP leaderboard",
+      "XP Rewards on Pass",
+    ],
+  },
+  // Empty until an admin adds reviews students have agreed to share; the section stays hidden.
+  testimonials: {
+    badge: "Student reviews",
+    title: "What students say",
+    subtitle: "",
+    cardBadge: "",
+    items: [],
+  },
+  faqSection: {
+    title: "Frequently Asked Questions",
+    subtitle: "Everything an Ethiopian freshman needs to know about Study2Earn.",
+  },
+  finalCta: {
+    badge: "For Ethiopian university freshmen",
+    headline: "Start Preparing for Your Exit Exam Today",
+    description:
+      "Read freshman course textbooks, practise timed mock exit exams, and earn XP you can withdraw as Ethiopian Birr.",
+    primaryLabel: "Create Free Student Account",
+    secondaryLabel: "Browse Courseware",
   },
   faqs: [
     {
       id: "faq-1",
       q: "What is the Ethiopian freshman Exit Exam?",
-      a: "The Exit Exam (formerly Matric Exam) is a national standardized test that all first-year university students in Ethiopia must pass to continue their studies. It covers core subjects including Math, English, Physics, Biology, Chemistry, History, and more.",
+      a: "The Exit Exam is a national exam set by the Ministry of Education for students finishing an undergraduate degree. It is not the school-leaving (matric) exam. Study2Earn offers practice for freshman courses and exit exam practice sets for selected degree programmes.",
     },
     {
       id: "faq-2",
       q: "How do I earn XP and ETB on Study2Earn?",
-      a: "You earn XP in two ways: verified reading time (every 30 minutes of PDF reading earns XP) and mock exam performance (up to 200 XP per chapter, with bonus XP for first-time passes). 8 XP = 1 ETB, withdrawable to any major Ethiopian bank.",
+      a: `You earn XP by reading and by passing mock exams: ${RULES.readingXpPerBlock} XP for every ${RULES.readingBlockMinutes} minutes of reading, and up to ${examPassXp(100)} XP the first time you pass a chapter. ${RULES.xpPerEtb} XP = 1 ETB, withdrawable to a major Ethiopian bank or Telebirr.`,
     },
     {
       id: "faq-3",
       q: "Is the content from the official curriculum?",
-      a: "Yes. All textbooks are sourced from the Ministry of Education's official freshman curriculum. We do not add external or unofficial materials. Chapter mock exams mirror the style and difficulty of the real Exit Exam.",
+      a: "The course books follow the MoE freshman curriculum. Chapter mock exams are practice questions written in the style of the Exit Exam, not official exam papers. The Library also has extra reading, such as business books, poetry and novels.",
     },
     {
       id: "faq-4",
@@ -72,7 +210,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
     {
       id: "faq-6",
       q: "How does the referral program work?",
-      a: "Share your unique referral link with a classmate. When they register and complete their first exam, you both earn bonus XP. There's no limit on how many friends you can refer.",
+      a: "Share your unique referral link with a classmate. When they create an account with it, you both earn bonus XP.",
     },
   ],
 };
@@ -89,38 +227,141 @@ function isFaqEntry(x: unknown): x is FaqEntry {
   );
 }
 
+function isCohortEntry(x: unknown): x is CohortEntry {
+  return (
+    !!x &&
+    typeof x === "object" &&
+    typeof (x as CohortEntry).id === "string" &&
+    typeof (x as CohortEntry).name === "string" &&
+    typeof (x as CohortEntry).short === "string" &&
+    typeof (x as CohortEntry).students === "string"
+  );
+}
+
+function isTestimonialEntry(x: unknown): x is TestimonialEntry {
+  return (
+    !!x &&
+    typeof x === "object" &&
+    typeof (x as TestimonialEntry).id === "string" &&
+    typeof (x as TestimonialEntry).quote === "string" &&
+    typeof (x as TestimonialEntry).author === "string" &&
+    typeof (x as TestimonialEntry).university === "string" &&
+    typeof (x as TestimonialEntry).department === "string"
+  );
+}
+
 /** Merges stored data over the defaults so a partially-old shape (after an app update) never crashes the page. */
-function normalize(raw: Partial<SiteContent> | null | undefined): SiteContent {
+/** Saved copies of an earlier year's built-in eyebrow move on to this year's. */
+function currentYearHero(hero: SiteContent["hero"]): SiteContent["hero"] {
+  return /^20\d\d E\.C\. Exit Exam prep$/.test(hero.eyebrow)
+    ? { ...hero, eyebrow: DEFAULT_SITE_CONTENT.hero.eyebrow }
+    : hero;
+}
+
+/** The made-up reviews that once shipped as built-in copy; a saved section may still hold them. */
+const SAMPLE_REVIEWERS: Record<string, string> = {
+  "rev-1": "Kidus Yohannes",
+  "rev-2": "Bethlehem Haile",
+  "rev-3": "Abinet Tadesse",
+};
+
+/** Enrolment figures that once shipped with the built-in university list; none were measured. */
+const SAMPLE_COHORT_COUNTS: Record<string, string> = {
+  "coh-1": "3.4k",
+  "coh-2": "2.8k",
+  "coh-3": "2.1k",
+  "coh-4": "2.2k",
+  "coh-5": "1.9k",
+  "coh-6": "1.7k",
+  "coh-7": "1.6k",
+  "coh-8": "1.5k",
+  "coh-9": "1.4k",
+  "coh-10": "1.2k",
+};
+
+export function normalizeSiteContent(raw: Partial<SiteContent> | null | undefined): SiteContent {
   if (!raw) return DEFAULT_SITE_CONTENT;
-  return {
-    hero: { ...DEFAULT_SITE_CONTENT.hero, ...raw.hero },
+  const rawHighlights = raw.exitExam?.highlights;
+  const highlights =
+    Array.isArray(rawHighlights) && rawHighlights.length === 4
+      ? (rawHighlights.map((h, i) =>
+          typeof h === "string" ? h : DEFAULT_SITE_CONTENT.exitExam.highlights[i],
+        ) as [string, string, string, string])
+      : DEFAULT_SITE_CONTENT.exitExam.highlights;
+  const content: SiteContent = {
+    hero: currentYearHero({ ...DEFAULT_SITE_CONTENT.hero, ...raw.hero }),
     trustStrip:
       Array.isArray(raw.trustStrip) && raw.trustStrip.length === 3
-        ? (raw.trustStrip as [string, string, string])
+        ? (raw.trustStrip.map((t, i) =>
+            typeof t === "string" ? t : DEFAULT_SITE_CONTENT.trustStrip[i],
+          ) as [string, string, string])
         : DEFAULT_SITE_CONTENT.trustStrip,
     announcement: { ...DEFAULT_SITE_CONTENT.announcement, ...raw.announcement },
+    cohorts: {
+      enabled: raw.cohorts?.enabled ?? DEFAULT_SITE_CONTENT.cohorts.enabled,
+      title: raw.cohorts?.title ?? DEFAULT_SITE_CONTENT.cohorts.title,
+      items:
+        Array.isArray(raw.cohorts?.items) && raw.cohorts.items.every(isCohortEntry)
+          ? raw.cohorts.items.map((c) =>
+              SAMPLE_COHORT_COUNTS[c.id] === c.students ? { ...c, students: "" } : c,
+            )
+          : DEFAULT_SITE_CONTENT.cohorts.items,
+    },
+    payoutStat: { ...DEFAULT_SITE_CONTENT.payoutStat, ...raw.payoutStat },
+    howItWorks: {
+      title: raw.howItWorks?.title ?? DEFAULT_SITE_CONTENT.howItWorks.title,
+      subtitle: raw.howItWorks?.subtitle ?? DEFAULT_SITE_CONTENT.howItWorks.subtitle,
+      steps: DEFAULT_SITE_CONTENT.howItWorks.steps.map((d, i) => ({
+        ...d,
+        ...raw.howItWorks?.steps?.[i],
+      })) as SiteContent["howItWorks"]["steps"],
+    },
+    exitExam: {
+      headline: raw.exitExam?.headline ?? DEFAULT_SITE_CONTENT.exitExam.headline,
+      description: raw.exitExam?.description ?? DEFAULT_SITE_CONTENT.exitExam.description,
+      primaryLabel: raw.exitExam?.primaryLabel ?? DEFAULT_SITE_CONTENT.exitExam.primaryLabel,
+      secondaryLabel: raw.exitExam?.secondaryLabel ?? DEFAULT_SITE_CONTENT.exitExam.secondaryLabel,
+      highlights,
+    },
+    testimonials: {
+      badge: raw.testimonials?.badge ?? DEFAULT_SITE_CONTENT.testimonials.badge,
+      title: raw.testimonials?.title ?? DEFAULT_SITE_CONTENT.testimonials.title,
+      subtitle: raw.testimonials?.subtitle ?? DEFAULT_SITE_CONTENT.testimonials.subtitle,
+      cardBadge: raw.testimonials?.cardBadge ?? DEFAULT_SITE_CONTENT.testimonials.cardBadge,
+      items:
+        Array.isArray(raw.testimonials?.items) && raw.testimonials.items.every(isTestimonialEntry)
+          ? raw.testimonials.items
+              .filter((item) => SAMPLE_REVIEWERS[item.id] !== item.author)
+              .map((item) => ({
+                ...item,
+                rating: Math.min(5, Math.max(1, Math.round(Number(item.rating) || 5))),
+              }))
+          : DEFAULT_SITE_CONTENT.testimonials.items,
+    },
+    faqSection: { ...DEFAULT_SITE_CONTENT.faqSection, ...raw.faqSection },
+    finalCta: { ...DEFAULT_SITE_CONTENT.finalCta, ...raw.finalCta },
     faqs:
       Array.isArray(raw.faqs) && raw.faqs.every(isFaqEntry) ? raw.faqs : DEFAULT_SITE_CONTENT.faqs,
   };
+  return dropRetired(content, DEFAULT_SITE_CONTENT);
 }
 
-export function readSiteContent(): SiteContent {
-  if (typeof window === "undefined") return DEFAULT_SITE_CONTENT;
+/**
+ * Edits made before the content moved to the server were kept in this browser only. The admin
+ * screen offers to publish them once; null when there is nothing worth keeping.
+ */
+export function readLegacySiteContent(): SiteContent | null {
+  if (typeof window === "undefined") return null;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? normalize(JSON.parse(raw) as Partial<SiteContent>) : DEFAULT_SITE_CONTENT;
+    if (!raw) return null;
+    const content = normalizeSiteContent(JSON.parse(raw) as Partial<SiteContent>);
+    return JSON.stringify(content) === JSON.stringify(DEFAULT_SITE_CONTENT) ? null : content;
   } catch {
-    return DEFAULT_SITE_CONTENT;
+    return null;
   }
 }
 
-export function writeSiteContent(content: SiteContent) {
-  if (typeof window === "undefined") return;
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(content));
-  window.dispatchEvent(new Event("site-content-change"));
-}
-
-export function subscribeSiteContent(cb: () => void) {
-  window.addEventListener("site-content-change", cb);
-  return () => window.removeEventListener("site-content-change", cb);
+export function clearLegacySiteContent() {
+  localStorage.removeItem(STORAGE_KEY);
 }

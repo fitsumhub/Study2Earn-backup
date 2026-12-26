@@ -31,10 +31,10 @@ import { generateDemoTxReference } from "../src/lib/withdrawal-export.ts";
 console.log("=== Testing Enterprise Withdrawal & Treasury Engine ===");
 
 // 1. Math conversions
-assert.equal(xpToEtb(800), 100, "800 XP = 100 ETB");
-assert.equal(etbToXp(100), 800, "100 ETB = 800 XP");
-assert.equal(xpToUsdt(1080), 1, "1080 XP = 1 USDT");
-assert.equal(usdtToXp(1), 1080, "1 USDT = 1080 XP");
+assert.equal(xpToEtb(1000), 100, "1,000 XP = 100 ETB");
+assert.equal(etbToXp(100), 1000, "100 ETB = 1,000 XP");
+assert.equal(xpToUsdt(1350), 1, "1,350 XP = 1 USDT");
+assert.equal(usdtToXp(1), 1350, "1 USDT = 1,350 XP");
 console.log("✓ Financial rate conversions verified");
 
 // 2. Initial state & persistence
@@ -55,7 +55,7 @@ const testRequest = {
   accountNumber: "100029384756",
   accountName: "Abebe Balcha",
   amountEtb: 300,
-  xpDeducted: 2400,
+  xpDeducted: 3000,
   status: "pending",
   requestedAt: "Oct 13, 2026 · 10:00 PM",
 };
@@ -71,7 +71,11 @@ assert.equal(created.status, "pending");
 const approved = updated.map((r) => (r.id === "WD-9999" ? { ...r, status: "approved" } : r));
 writeWithdrawals(approved);
 updated = readWithdrawals();
-assert.equal(updated.find((r) => r.id === "WD-9999")?.status, "approved", "Status transitioned to approved");
+assert.equal(
+  updated.find((r) => r.id === "WD-9999")?.status,
+  "approved",
+  "Status transitioned to approved",
+);
 
 // Simulate Admin Settlement & Payment with FT Ref
 const ftRef = generateDemoTxReference("bank");

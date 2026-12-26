@@ -87,9 +87,7 @@ async function getWsUrl() {
       const tabs = await res.json();
       const pageTarget = tabs.find(
         (t) =>
-          t.type === "page" &&
-          !t.url.startsWith("chrome-extension://") &&
-          t.webSocketDebuggerUrl,
+          t.type === "page" && !t.url.startsWith("chrome-extension://") && t.webSocketDebuggerUrl,
       );
       if (pageTarget) return pageTarget.webSocketDebuggerUrl;
     } catch {}
@@ -160,10 +158,10 @@ async function runUserTester() {
     const landingTitle = await cdp.eval("document.title");
     console.log(`  ✓ Title: "${landingTitle}"`);
 
-    const has3dButtons = await cdp.eval(`
-      Boolean(document.querySelector('.btn-3d-navy') && document.querySelector('.btn-3d-gold'))
+    const hasHeroCtas = await cdp.eval(`
+      Boolean(document.querySelector('a[href="/register"], a[href="/dashboard"]') && document.querySelector('a[href="/exams"], a[href="/library"]'))
     `);
-    console.log(`  ✓ 3D Tactile Buttons rendered: ${has3dButtons}`);
+    console.log(`  ✓ Primary Hero CTAs rendered: ${hasHeroCtas}`);
 
     const hasCoinStack = await cdp.eval(`
       Boolean(document.querySelector('.preserve-3d'))
@@ -318,7 +316,7 @@ async function runUserTester() {
     const studySetsCount = await cdp.eval(`
       (() => {
         const text = document.body.innerText;
-        const setNames = ['General Physics', 'Calculus', 'Network', 'Psychology'];
+        const setNames = ['General Physics', 'Freshman Mathematics', 'Network Design', 'Database Systems'];
         return setNames.filter(name => text.includes(name)).length;
       })()
     `);
@@ -367,7 +365,9 @@ async function runUserTester() {
         return text.includes('Commercial Bank') || text.includes('CBE') || text.includes('Telebirr') || text.includes('Withdrawal') || text.includes('Bank') || text.includes('ETB');
       })()
     `);
-    console.log(`  ✓ Ethiopian Bank payout methods and withdrawal interface available: ${hasBankSection}`);
+    console.log(
+      `  ✓ Ethiopian Bank payout methods and withdrawal interface available: ${hasBankSection}`,
+    );
 
     // ─── USER TEST 8: National Top Scholars Leaderboard (/leaderboard) ────────
     console.log("\n[USER TEST 8] Testing National & University Leaderboard (/leaderboard)...");
@@ -394,7 +394,10 @@ async function runUserTester() {
         return val || document.body.innerText;
       })()
     `);
-    const hasStudentName = profileName.includes('Selamawit') || profileName.includes('Tadesse') || profileName.includes('Addis Ababa');
+    const hasStudentName =
+      profileName.includes("Selamawit") ||
+      profileName.includes("Tadesse") ||
+      profileName.includes("Addis Ababa");
     console.log(`  ✓ Profile loaded with student credentials: ${hasStudentName}`);
 
     // ─── USER TEST 10: Overall Console & Error Health ─────────────────────────

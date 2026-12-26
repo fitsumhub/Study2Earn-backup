@@ -12,7 +12,12 @@
       "Bash(curl -s -o /dev/null -w \"library HTTP %{http_code}\\\\n\" http://localhost:3001/library)",
       "Bash(node drive-admin.mjs sponsors)",
       "Bash(node drive-adtypes.mjs)",
-      "Bash(curl -s -o /dev/null -w \"admin HTTP %{http_code}\\\\n\" http://localhost:3001/admin)"
+      "Bash(curl -s -o /dev/null -w \"admin HTTP %{http_code}\\\\n\" http://localhost:3001/admin)",
+      "mcp__claude-in-chrome__tabs_create_mcp",
+      "ClaudeInChromeDomain(127.0.0.1:3010)",
+      "ClaudeInChromeDomain(localhost:3010)",
+      "mcp__claude-in-chrome__tabs_context_mcp",
+      "ClaudeInChromeDomain(localhost:3011)"
     ]
   }
 }

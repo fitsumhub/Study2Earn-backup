@@ -1,0 +1,21 @@
+# Files Cloudflare must not publish (gitignore syntax). The same list as .vercelignore keeps off
+# Vercel; `npm run check:production` fails if the two ever differ.
+
+# The app only uses these four prize images; the rest of the folder is loose downloads.
+prizes/*
+!prizes/cash-prize.svg
+!prizes/galaxy-tab.jpg
+!prizes/iphone-15.jpg
+!prizes/wireless-earbuds.svg
+
+# Over Cloudflare's 25 MB file limit (the app serves the smaller _web copy), and two byte-identical
+# copies of the Logic module.
+pdfs/General_Chemistry_Module.pdf
+pdfs/Logic and Critical Thinking (Final) (1)  FINAL (1).pdf
+pdfs/Logic and Critical Thinking %28Final%29 %281%29  FINAL.pdf
+
+# Commercial textbooks. Remove a line only if you have the right to publish that book.
+pdfs/Patrick_J_Hurley_A_concise_introduction_to_logicBookZZ_org.pdf
+pdfs/ANSWER_Patrick_Hurley_A_Concise_Introduction_To_Logic_Exercise_Answers.pdf
+pdfs/raymond_a_serway_john_w_jewett_student_solutibookzz_org_1.pdf
+pdfs/Physics_for_Scientists_and_Engineers_with_Modern_Physics_Instructor.pdf

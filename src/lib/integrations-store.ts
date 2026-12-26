@@ -11,13 +11,7 @@ export type CustomApiKey = {
   value: string;
 };
 
-export type AiStudyProvider =
-  | "openai"
-  | "anthropic"
-  | "deepseek"
-  | "groq"
-  | "gemini"
-  | "custom";
+export type AiStudyProvider = "openai" | "anthropic" | "deepseek" | "groq" | "gemini" | "custom";
 
 export type ProviderConnectionSettings = {
   apiKey: string;
@@ -46,12 +40,12 @@ export const DEFAULT_PROVIDER_SETTINGS: Record<AiStudyProvider, ProviderConnecti
   },
   groq: {
     apiKey: "",
-    model: "llama-3.3-70b-versatile",
+    model: "openai/gpt-oss-120b",
     baseUrl: "https://api.groq.com/openai/v1",
   },
   gemini: {
     apiKey: "",
-    model: "gemini-flash-lite-latest",
+    model: "gemini-3.5-flash-lite",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai/",
   },
   custom: {
@@ -183,7 +177,8 @@ function normalize(raw: unknown): IntegrationsConfig {
       ...(rawProviders.gemini || {}),
       apiKey:
         rawProviders.gemini?.apiKey?.trim() &&
-        (rawProviders.gemini.apiKey.startsWith("AQ.") || rawProviders.gemini.apiKey.startsWith("AIza"))
+        (rawProviders.gemini.apiKey.startsWith("AQ.") ||
+          rawProviders.gemini.apiKey.startsWith("AIza"))
           ? rawProviders.gemini.apiKey.trim()
           : DEFAULT_PROVIDER_SETTINGS.gemini.apiKey,
       model:
@@ -234,11 +229,11 @@ function normalize(raw: unknown): IntegrationsConfig {
       },
       apiKey:
         typeof aiStudy?.apiKey === "string" && aiStudy.apiKey.trim().length > 0
-          ? (currentProvider === "gemini" &&
-             !aiStudy.apiKey.startsWith("AQ.") &&
-             !aiStudy.apiKey.startsWith("AIza")
-              ? DEFAULT_PROVIDER_SETTINGS.gemini.apiKey
-              : aiStudy.apiKey.trim())
+          ? currentProvider === "gemini" &&
+            !aiStudy.apiKey.startsWith("AQ.") &&
+            !aiStudy.apiKey.startsWith("AIza")
+            ? DEFAULT_PROVIDER_SETTINGS.gemini.apiKey
+            : aiStudy.apiKey.trim()
           : mergedProviders[currentProvider]?.apiKey || DEFAULT_PROVIDER_SETTINGS.gemini.apiKey,
       systemPrompt:
         typeof aiStudy?.systemPrompt === "string" && aiStudy.systemPrompt.trim()
@@ -249,15 +244,17 @@ function normalize(raw: unknown): IntegrationsConfig {
           ? Math.max(0, Math.min(1, aiStudy.temperature))
           : 0.3,
       defaultQuestionCount:
-        typeof aiStudy?.defaultQuestionCount === "number" && !Number.isNaN(aiStudy.defaultQuestionCount)
-          ? Math.max(1, Math.min(20, aiStudy.defaultQuestionCount))
+        typeof aiStudy?.defaultQuestionCount === "number" &&
+        !Number.isNaN(aiStudy.defaultQuestionCount)
+          ? Math.max(1, Math.min(25, aiStudy.defaultQuestionCount))
           : 5,
       maxQuestionLimit:
         typeof aiStudy?.maxQuestionLimit === "number" && !Number.isNaN(aiStudy.maxQuestionLimit)
           ? Math.max(3, Math.min(50, aiStudy.maxQuestionLimit))
-          : 20,
+          : 25,
       tutorPersona:
-        aiStudy?.tutorPersona && ["socratic", "strict_exam", "friendly_tutor"].includes(aiStudy.tutorPersona)
+        aiStudy?.tutorPersona &&
+        ["socratic", "strict_exam", "friendly_tutor"].includes(aiStudy.tutorPersona)
           ? aiStudy.tutorPersona
           : "socratic",
       tutorTone:
@@ -314,4 +311,89 @@ export function subscribeIntegrations(cb: () => void) {
 /** Basic shape check for a Google AdSense publisher id, e.g. "ca-pub-1234567890123456". */
 export function isValidAdsensePublisherId(value: string): boolean {
   return /^ca-pub-\d{10,20}$/.test(value.trim());
+}
+
+export type DetectedProviderInfo = {
+  provider: AiStudyProvider;
+  confidence: "high" | "medium" | "low";
+  cleanKey: string;
+  name: string;
+  hint: string;
+};
+
+/** Smart detector that analyzes raw pasted text to recognize the target AI provider */
+export function detectProviderFromKey(raw: string): DetectedProviderInfo | null {
+  const clean = raw
+    .trim()
+    .replace(/^["']|["']$/g, "")
+    .trim();
+  if (!clean) return null;
+
+  if (clean.startsWith("AIzaSy") || clean.startsWith("AQ.Ab")) {
+    return {
+      provider: "gemini",
+      confidence: "high",
+      cleanKey: clean,
+      name: "Google Gemini",
+      hint: "Recognized official Google AI Studio API key format.",
+    };
+  }
+  if (clean.startsWith("gsk_")) {
+    return {
+      provider: "groq",
+      confidence: "high",
+      cleanKey: clean,
+      name: "Groq LPU",
+      hint: "Recognized official Groq Cloud API key format.",
+    };
+  }
+  if (clean.startsWith("sk-ant-")) {
+    return {
+      provider: "anthropic",
+      confidence: "high",
+      cleanKey: clean,
+      name: "Anthropic Claude",
+      hint: "Recognized official Anthropic Console API key format.",
+    };
+  }
+  if (clean.startsWith("sk-proj-")) {
+    return {
+      provider: "openai",
+      confidence: "high",
+      cleanKey: clean,
+      name: "OpenAI GPT",
+      hint: "Recognized official OpenAI Project API key format.",
+    };
+  }
+  if (
+    clean.startsWith("http://") ||
+    clean.startsWith("https://") ||
+    clean.includes("localhost") ||
+    clean.includes(":11434")
+  ) {
+    return {
+      provider: "custom",
+      confidence: "high",
+      cleanKey: clean,
+      name: "Custom / Ollama Gateway",
+      hint: "Recognized local or custom OpenAI-compatible API endpoint.",
+    };
+  }
+  if (clean.startsWith("sk-")) {
+    return {
+      provider: "deepseek",
+      confidence: "medium",
+      cleanKey: clean,
+      name: "DeepSeek / OpenAI",
+      hint: "Standard sk- bearer key format. Pre-configured for DeepSeek or OpenAI.",
+    };
+  }
+
+  return {
+    provider: "gemini",
+    confidence: "low",
+    cleanKey: clean,
+    name: "Custom / Unrecognized Prefix",
+    hint: "Key doesn't match standard prefixes, but can still be configured and tested.",
+  };
 }

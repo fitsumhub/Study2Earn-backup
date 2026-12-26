@@ -3,6 +3,8 @@ import { useCallback, useEffect, useState } from "react";
 import {
   activeAdsFor,
   DEFAULT_ADS,
+  DRAFT_AD_TEMPLATES,
+  isDraftTemplate,
   readAds,
   slugifyAd,
   subscribeAds,
@@ -28,6 +30,10 @@ export type AdInput = {
   active: boolean;
   rotateEvery: number;
   rotateUnit: RotateUnit;
+  startDate?: string;
+  endDate?: string;
+  maxImpressions?: number;
+  notes?: string;
 };
 
 function sanitize(input: AdInput) {
@@ -45,6 +51,13 @@ function sanitize(input: AdInput) {
     active: input.active,
     rotateEvery: Math.max(Math.round(input.rotateEvery) || 30, 1),
     rotateUnit: input.rotateUnit,
+    startDate: input.startDate?.trim() || undefined,
+    endDate: input.endDate?.trim() || undefined,
+    maxImpressions:
+      input.maxImpressions && input.maxImpressions > 0
+        ? Math.round(input.maxImpressions)
+        : undefined,
+    notes: input.notes?.trim() || undefined,
   };
 }
 
@@ -69,6 +82,8 @@ export function useAds() {
   const validate = (input: AdInput) => {
     if (!input.sponsor.trim()) return "Sponsor name is required";
     if (input.format !== "google" && !input.title.trim()) return "Headline is required";
+    if (input.startDate && input.endDate && input.endDate < input.startDate)
+      return "End date must be after the start date";
     return null;
   };
 
@@ -82,6 +97,7 @@ export function useAds() {
         ...clean,
         impressions: 0,
         clicks: 0,
+        daily: {},
       };
       persist([...readAds(), ad]);
       return { ok: true as const, ad };
@@ -94,12 +110,19 @@ export function useAds() {
       const error = validate(input);
       if (error) return { ok: false as const, error };
       const clean = sanitize(input);
-      const current = readAds().find((a) => a.id === id);
-      // Clean up any browser-stored upload that's being replaced or cleared.
-      if (current && isLocalFileUrl(current.imageUrl) && current.imageUrl !== clean.imageUrl) {
+      const all = readAds();
+      const current = all.find((a) => a.id === id);
+      const next = all.map((a) => (a.id === id ? { ...a, ...clean } : a));
+      // Clean up any browser-stored upload only if no other ad still references it.
+      if (
+        current &&
+        isLocalFileUrl(current.imageUrl) &&
+        current.imageUrl !== clean.imageUrl &&
+        !next.some((a) => a.imageUrl === current.imageUrl)
+      ) {
         deleteLocalFile(current.imageUrl);
       }
-      persist(readAds().map((a) => (a.id === id ? { ...a, ...clean } : a)));
+      persist(next);
       return { ok: true as const };
     },
     [persist],
@@ -107,9 +130,13 @@ export function useAds() {
 
   const deleteAd = useCallback(
     (id: string) => {
-      const ad = readAds().find((a) => a.id === id);
-      if (ad && isLocalFileUrl(ad.imageUrl)) deleteLocalFile(ad.imageUrl);
-      persist(readAds().filter((a) => a.id !== id));
+      const all = readAds();
+      const ad = all.find((a) => a.id === id);
+      const remaining = all.filter((a) => a.id !== id);
+      if (ad && isLocalFileUrl(ad.imageUrl) && !remaining.some((a) => a.imageUrl === ad.imageUrl)) {
+        deleteLocalFile(ad.imageUrl);
+      }
+      persist(remaining);
     },
     [persist],
   );
@@ -128,6 +155,7 @@ export function useAds() {
         active: false,
         impressions: 0,
         clicks: 0,
+        daily: {},
       };
       persist([copy, ...readAds()]);
       return { ok: true as const, ad: copy };
@@ -142,11 +170,63 @@ export function useAds() {
     [persist],
   );
 
+  const resetStats = useCallback(
+    (id?: string) => {
+      persist(
+        readAds().map((a) =>
+          !id || a.id === id ? { ...a, impressions: 0, clicks: 0, daily: {} } : a,
+        ),
+      );
+    },
+    [persist],
+  );
+
   const resetToDefaults = useCallback(() => {
     persist(DEFAULT_ADS);
   }, [persist]);
 
-  return { ads, addAd, updateAd, deleteAd, duplicateAd, toggleActive, resetToDefaults };
+  /** Adds missing customizable draft templates as paused drafts without touching existing ads. */
+  const loadDraftTemplates = useCallback(
+    (templateId?: string) => {
+      const current = readAds();
+      const existingIds = new Set(current.map((a) => a.id));
+      const pool = templateId
+        ? DRAFT_AD_TEMPLATES.filter((t) => t.id === templateId)
+        : DRAFT_AD_TEMPLATES;
+      const toAdd = pool
+        .filter((t) => !existingIds.has(t.id))
+        .map((t) => ({ ...t, active: false, impressions: 0, clicks: 0, daily: {} }));
+      if (toAdd.length === 0) {
+        return { added: 0, total: current.length };
+      }
+      const next = [...current, ...toAdd];
+      persist(next);
+      return { added: toAdd.length, total: next.length };
+    },
+    [persist],
+  );
+
+  /** Removes paused draft templates (live/customized active campaigns are preserved). */
+  const removeDraftTemplates = useCallback(() => {
+    const current = readAds();
+    const remaining = current.filter((a) => !(isDraftTemplate(a) && !a.active));
+    const removed = current.length - remaining.length;
+    if (removed > 0) persist(remaining);
+    return removed;
+  }, [persist]);
+
+  return {
+    ads,
+    addAd,
+    updateAd,
+    deleteAd,
+    duplicateAd,
+    toggleActive,
+    resetStats,
+    resetToDefaults,
+    loadDraftTemplates,
+    removeDraftTemplates,
+  };
 }
 
 /** Live-synced active ads for a single placement (the slot rotates through them). */

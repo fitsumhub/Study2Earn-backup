@@ -1,33 +1,80 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
+import { toast } from "sonner";
 
 import { useAuth } from "@/hooks/use-auth";
-import { addReadingSeconds, penalizeReadingSeconds } from "@/lib/reading-time-store";
+import { READING_KEY } from "@/hooks/use-reading-time";
+import { useRefreshWallet, useServerUser } from "@/hooks/use-server-account";
+import { errorMessage, unwrap } from "@/lib/api/client";
+import { readingBeatFn, readingSummaryFn } from "@/lib/api/money.functions";
+import { RULES } from "@/lib/business-rules";
+import { addReadingSeconds, penalizeReadingSeconds, readingDayKey } from "@/lib/reading-time-store";
 import { addBookReadingSeconds } from "@/lib/library-store";
 import { readIntegrityRules, recordIntegrityEvent } from "@/lib/integrity-store";
 
 const TICK_SECONDS = 30;
 
+type Summary = Extract<Awaited<ReturnType<typeof readingSummaryFn>>, { ok: true }>["data"];
+
 /**
- * Accumulates verified reading time while a PDF is open and the tab is visible.
- * Pass bookId to additionally track per-book progress and award XP to the reader.
+ * While a PDF is open and in view, tells the server every half minute that reading is going on.
+ * The server keeps the clock and pays the XP; the browser cannot name a number of seconds.
+ * Pass bookId to also keep the per-book progress bar.
  *
- * Anti-abuse: honours the `idleReading` integrity rule. If the student stops
- * interacting for longer than the configured timeout, reward accrual is paused,
- * some already-earned reading time is clawed back, and a violation is logged so
- * admins can see it — this is what stops "open a PDF and walk away" farming.
+ * Anti-abuse: honours the `idleReading` integrity rule. If the student stops interacting for longer
+ * than the configured timeout, the messages stop, so the time is not counted, and a violation is
+ * logged so admins can see it.
  */
 export function useReadingTimer(active: boolean, bookId?: string, bookName?: string) {
   const { loggedIn, user } = useAuth();
   const userId = loggedIn && user ? user.id : "";
   const userName = loggedIn && user ? user.name : "";
+  const serverId = useServerUser().user?.id;
+  const qc = useQueryClient();
+  const refreshWallet = useRefreshWallet();
   const activeRef = useRef(active);
   activeRef.current = active;
 
   const lastActivity = useRef(Date.now());
   const idleStruck = useRef(false);
+  const warned = useRef(false);
 
   useEffect(() => {
     if (!userId || !active) return;
+
+    /** `start` resets the server's clock, so time away from the page is never counted. */
+    const beat = async (start: boolean) => {
+      if (!serverId) return;
+      try {
+        const state = await unwrap(readingBeatFn({ data: { start } }));
+        warned.current = false;
+        qc.setQueryData<Summary>([...READING_KEY, serverId], (old) =>
+          old
+            ? {
+                totalSeconds: state.totalSeconds,
+                secondsToNextXp: state.secondsToNextXp,
+                days: [
+                  { day: readingDayKey(), seconds: state.todaySeconds },
+                  ...old.days.filter((d) => d.day !== readingDayKey()),
+                ],
+              }
+            : old,
+        );
+        if (state.xpEarned > 0) {
+          toast.success(
+            `+${state.xpEarned} XP for ${RULES.readingBlockMinutes} minutes of reading`,
+          );
+          void refreshWallet();
+        }
+      } catch (e) {
+        if (!warned.current) {
+          warned.current = true;
+          toast.error("Reading time isn't being counted right now", {
+            description: errorMessage(e),
+          });
+        }
+      }
+    };
 
     // Any real interaction counts as "still reading" and resets the idle clock.
     const markActive = () => {
@@ -63,9 +110,7 @@ export function useReadingTimer(active: boolean, bookId?: string, bookName?: str
             recordIntegrityEvent({
               rule: "idleReading",
               student: userName || "A student",
-              detail: `Idle ${idle.threshold}m while "${bookName ?? "a book"}" was open — accrual paused${
-                idle.penalty > 0 ? `, ${idle.penalty}m reading time removed` : ""
-              }`,
+              detail: `Idle ${idle.threshold}m while "${bookName ?? "a book"}" was open — counting paused`,
               penalty: idle.penalty,
               severity: "medium",
             });
@@ -74,18 +119,18 @@ export function useReadingTimer(active: boolean, bookId?: string, bookName?: str
         }
       }
 
-      // Global reading-time counter (used for the 10h reading reward)
+      void beat(false);
+      // This device's own record: the admin analytics on this browser and the per-book bar.
       addReadingSeconds(userId, TICK_SECONDS);
-      // Per-book progress + XP reward
-      if (bookId) {
-        addBookReadingSeconds(userId, bookId, TICK_SECONDS);
-      }
+      if (bookId) addBookReadingSeconds(userId, bookId, TICK_SECONDS);
     };
 
+    if (document.visibilityState === "visible") void beat(true);
     const interval = window.setInterval(tick, TICK_SECONDS * 1000);
     const onVisible = () => {
       if (document.visibilityState === "visible" && activeRef.current) {
         markActive();
+        void beat(true);
       }
     };
     document.addEventListener("visibilitychange", onVisible);
@@ -96,5 +141,5 @@ export function useReadingTimer(active: boolean, bookId?: string, bookName?: str
       for (const ev of activityEvents) window.removeEventListener(ev, markActive);
       window.removeEventListener("scroll", markActive, { capture: true } as EventListenerOptions);
     };
-  }, [userId, userName, active, bookId, bookName]);
+  }, [userId, userName, serverId, active, bookId, bookName, qc, refreshWallet]);
 }

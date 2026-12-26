@@ -17,6 +17,6 @@ export const Route = createFileRoute("/login")({
 });
 
 function LoginPage() {
-  const { redirect } = Route.useSearch();
-  return <AuthShell mode="login" redirectTo={redirect} />;
+  const { redirect, ref } = Route.useSearch();
+  return <AuthShell mode="login" redirectTo={redirect} referralCode={ref} />;
 }

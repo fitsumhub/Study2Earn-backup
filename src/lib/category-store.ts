@@ -23,6 +23,8 @@ export type BookCategory = {
   name: string;
   color: CategoryColor;
   description?: string;
+  /** Whether this track appears in the /library filter strip (defaults to true). */
+  visible?: boolean;
 };
 
 /** Tailwind class fragments per color, used for badges, pills and swatches. */
@@ -177,6 +179,7 @@ export function readCategories(): BookCategory[] {
     const clean = parsed.filter(isCategory).map((c) => ({
       ...c,
       color: (CATEGORY_COLORS[c.color as CategoryColor] ? c.color : "slate") as CategoryColor,
+      visible: c.visible !== false,
     }));
     return clean.length > 0 ? clean : DEFAULT_CATEGORIES;
   } catch {

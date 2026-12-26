@@ -9,9 +9,11 @@ import {
   Lightbulb,
   RefreshCw,
   RotateCcw,
+  SlidersHorizontal,
   Sparkles,
   Timer,
   Trophy,
+  X,
   XCircle,
   Loader2,
 } from "lucide-react";
@@ -41,22 +43,51 @@ export function StudySetQuizTab({
   onNavigateTab,
   onStudySetUpdated,
 }: StudySetQuizTabProps) {
-  const [filterDifficulty, setFilterDifficulty] = useState<"all" | "easy" | "medium" | "hard">("all");
+  const [filterDifficulty, setFilterDifficulty] = useState<"all" | "easy" | "medium" | "hard">(
+    "all",
+  );
   const [focusWeakOnly, setFocusWeakOnly] = useState(initialFocusWeak);
+  const [feedbackMode, setFeedbackMode] = useState<"immediate" | "end_of_test">("immediate");
+  const [retryMissedOnly, setRetryMissedOnly] = useState(false);
+  const [missedIndices, setMissedIndices] = useState<number[]>([]);
+  const [timeSpentSeconds, setTimeSpentSeconds] = useState(0);
+
+  // Question count selection: 5, 10, 20, 25, or all
+  const [quizCountOption, setQuizCountOption] = useState<5 | 10 | 20 | 25 | "all">("all");
+  const [isAiGenModalOpen, setIsAiGenModalOpen] = useState(false);
+  const [aiGenCount, setAiGenCount] = useState<5 | 10 | 20 | 25>(10);
+  const [aiGenDifficulty, setAiGenDifficulty] = useState<"easy" | "medium" | "hard">("medium");
 
   // Filtered pool
-  const questions = React.useMemo(() => {
+  const basePool = React.useMemo(() => {
     let pool = studySet.quizzes;
-    if (focusWeakOnly && studySet.weakTopics.length > 0) {
-      const weakPool = pool.filter((q) => studySet.weakTopics.includes(q.topic));
-      if (weakPool.length > 0) pool = weakPool;
-    }
-    if (filterDifficulty !== "all") {
-      const diffPool = pool.filter((q) => q.difficulty === filterDifficulty);
-      if (diffPool.length > 0) pool = diffPool;
+    if (retryMissedOnly && missedIndices.length > 0) {
+      pool = pool.filter((_, idx) => missedIndices.includes(idx));
+    } else {
+      if (focusWeakOnly && studySet.weakTopics.length > 0) {
+        const weakPool = pool.filter((q) => studySet.weakTopics.includes(q.topic));
+        if (weakPool.length > 0) pool = weakPool;
+      }
+      if (filterDifficulty !== "all") {
+        const diffPool = pool.filter((q) => q.difficulty === filterDifficulty);
+        if (diffPool.length > 0) pool = diffPool;
+      }
     }
     return pool;
-  }, [studySet.quizzes, studySet.weakTopics, focusWeakOnly, filterDifficulty]);
+  }, [
+    studySet.quizzes,
+    studySet.weakTopics,
+    focusWeakOnly,
+    filterDifficulty,
+    retryMissedOnly,
+    missedIndices,
+  ]);
+
+  // Sliced questions based on chosen question count (5, 10, 20, 25, or all)
+  const questions = React.useMemo(() => {
+    if (quizCountOption === "all") return basePool;
+    return basePool.slice(0, quizCountOption);
+  }, [basePool, quizCountOption]);
 
   const [currentIndex, setCurrentIndex] = useState(0);
   const [selectedAnswers, setSelectedAnswers] = useState<Record<number, number>>({});
@@ -64,10 +95,19 @@ export function StudySetQuizTab({
   const [explainDifferently, setExplainDifferently] = useState<Record<number, boolean>>({});
   const [isFinished, setIsFinished] = useState(false);
 
+  // Time tracker
+  useEffect(() => {
+    if (isFinished) return;
+    const interval = setInterval(() => {
+      setTimeSpentSeconds((prev) => prev + 1);
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [isFinished]);
+
   const { config: integrations } = useIntegrations();
   const [isAiGenerating, setIsAiGenerating] = useState(false);
 
-  const handleGenerateAiQuestions = async () => {
+  const handleGenerateAiQuestions = async (countToGen: number = aiGenCount) => {
     setIsAiGenerating(true);
     try {
       const activeProvider = integrations.aiStudy.provider || "gemini";
@@ -77,8 +117,8 @@ export function StudySetQuizTab({
       const res = await generateMoreQuizQuestionsFn({
         data: {
           topic: studySet.title,
-          count: 5,
-          difficulty: filterDifficulty === "all" ? "medium" : filterDifficulty,
+          count: countToGen,
+          difficulty: aiGenDifficulty,
           provider: activeProvider,
           apiKey: apiKey || undefined,
           baseUrl: settings?.baseUrl || undefined,
@@ -101,11 +141,20 @@ export function StudySetQuizTab({
           quizzes: [...studySet.quizzes, ...newQuestions],
         });
         onStudySetUpdated?.();
+        setIsAiGenModalOpen(false);
+        if (([5, 10, 20, 25] as readonly number[]).includes(countToGen)) {
+          setQuizCountOption(countToGen as 5 | 10 | 20 | 25);
+        }
+        setCurrentIndex(0);
+        setSelectedAnswers({});
+        setShowExplanation({});
         toast.success(`Generated ${newQuestions.length} exit-exam questions with Google Gemini!`);
       }
     } catch (err) {
       console.error("AI quiz generation error:", err);
-      toast.error("Failed to generate AI quiz questions. Please check your Gemini API key.");
+      toast.error(
+        err instanceof Error && err.message ? err.message : "Failed to generate AI quiz questions.",
+      );
     } finally {
       setIsAiGenerating(false);
     }
@@ -159,41 +208,61 @@ export function StudySetQuizTab({
   }
 
   const handleSelectOption = (optIdx: number) => {
-    if (selectedAnswers[currentIndex] !== undefined) return; // already answered
+    if (selectedAnswers[currentIndex] !== undefined && feedbackMode === "immediate") return; // already answered in immediate mode
     setSelectedAnswers((prev) => ({ ...prev, [currentIndex]: optIdx }));
-    setShowExplanation((prev) => ({ ...prev, [currentIndex]: true }));
+    if (feedbackMode === "immediate") {
+      setShowExplanation((prev) => ({ ...prev, [currentIndex]: true }));
+    }
   };
 
   const handleFinish = () => {
     setIsFinished(true);
 
-    // Calculate score
+    // Calculate score & missed questions
     let correct = 0;
     const missedTopics: string[] = [];
+    const missed: number[] = [];
 
     questions.forEach((q, idx) => {
       const ans = selectedAnswers[idx];
       if (ans === q.correctIndex) {
         correct++;
       } else {
+        missed.push(idx);
         if (q.topic) missedTopics.push(q.topic);
       }
     });
+
+    setMissedIndices(missed);
 
     const scorePct = total > 0 ? Math.round((correct / total) * 100) : 0;
     recordQuizAttempt(studySet.id, {
       scorePct,
       weakTopics: Array.from(new Set(missedTopics)),
     });
+    onStudySetUpdated?.();
   };
 
   const handleRestart = () => {
+    setRetryMissedOnly(false);
     setSelectedAnswers({});
     setShowExplanation({});
     setExplainDifferently({});
     setCurrentIndex(0);
     setIsFinished(false);
     setTimeLeft(total * 45);
+    setTimeSpentSeconds(0);
+  };
+
+  const handleRetryMissed = () => {
+    setRetryMissedOnly(true);
+    setSelectedAnswers({});
+    setShowExplanation({});
+    setExplainDifferently({});
+    setCurrentIndex(0);
+    setIsFinished(false);
+    setTimeLeft(missedIndices.length * 45);
+    setTimeSpentSeconds(0);
   };
 
   // Score stats
@@ -209,6 +278,7 @@ export function StudySetQuizTab({
   if (isFinished) {
     const scorePct = total > 0 ? Math.round((correctCount / total) * 100) : 0;
     const passed = scorePct >= 70;
+    const formattedTime = `${Math.floor(timeSpentSeconds / 60)}m ${timeSpentSeconds % 60}s`;
 
     return (
       <div className="mx-auto max-w-2xl space-y-6 py-6 animate-in fade-in zoom-in-95 duration-200">
@@ -225,7 +295,7 @@ export function StudySetQuizTab({
           </div>
 
           <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-            {studySet.courseCode || studySet.subject} • Exit Exam Simulation
+            {studySet.courseCode || studySet.subject} • Practice Quiz Results
           </span>
 
           <h2 className="mt-3 font-serif text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
@@ -237,59 +307,96 @@ export function StudySetQuizTab({
               : "Review the question breakdowns below to target remaining misconceptions before exam day."}
           </p>
 
-          <div className="my-6 grid grid-cols-3 gap-3 rounded-2xl border border-slate-100 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-800/50">
+          <div className="my-6 grid grid-cols-2 sm:grid-cols-4 gap-3 rounded-2xl border border-slate-100 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-800/50">
             <div>
               <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
                 Final Score
               </p>
-              <p className="font-serif text-3xl font-black text-slate-900 dark:text-white mt-0.5">
+              <p className="font-serif text-2xl sm:text-3xl font-black text-slate-900 dark:text-white mt-0.5">
                 {scorePct}%
               </p>
             </div>
             <div>
               <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                Correct Answers
+                Correct
               </p>
-              <p className="font-serif text-3xl font-black text-emerald-600 dark:text-emerald-400 mt-0.5">
+              <p className="font-serif text-2xl sm:text-3xl font-black text-emerald-600 dark:text-emerald-400 mt-0.5">
                 {correctCount} / {total}
+              </p>
+            </div>
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                Time Spent
+              </p>
+              <p className="font-serif text-xl sm:text-2xl font-black text-slate-800 dark:text-slate-200 mt-0.5">
+                {formattedTime}
               </p>
             </div>
             <div>
               <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
                 Proficiency
               </p>
-              <p className="font-serif text-3xl font-black text-blue-600 dark:text-blue-400 mt-0.5">
+              <p className="font-serif text-2xl sm:text-3xl font-black text-blue-600 dark:text-blue-400 mt-0.5">
                 {passed ? "Advanced" : "Developing"}
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-center gap-3">
+          <div className="flex flex-wrap items-center justify-center gap-2.5">
+            {missedIndices.length > 0 && (
+              <Button
+                type="button"
+                onClick={handleRetryMissed}
+                className="bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-xl h-9 shadow-xs"
+              >
+                <RotateCcw className="size-3.5 mr-1.5" />
+                Retry Incorrect Questions ({missedIndices.length})
+              </Button>
+            )}
             <Button
               type="button"
               onClick={handleRestart}
               variant="outline"
               className="font-bold text-xs rounded-xl h-9"
             >
-              <RotateCcw className="size-3.5 mr-1.5" />
-              Retake Exam
+              <RefreshCw className="size-3.5 mr-1.5" />
+              Retake All Questions
             </Button>
             <Button
               type="button"
-              onClick={() => onNavigateTab("flashcards")}
-              className="bg-brand-navy hover:bg-brand-navy/90 text-white font-bold text-xs rounded-xl h-9 shadow-xs"
-            >
-              <Brain className="size-3.5 mr-1.5" />
-              Drill Flashcards
-            </Button>
-            <Button
-              type="button"
-              onClick={() => onNavigateTab("tutor")}
-              className="bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs rounded-xl h-9 shadow-xs"
+              onClick={() => onNavigateTab("notes")}
+              className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl h-9 shadow-xs"
             >
               <Sparkles className="size-3.5 mr-1.5 text-amber-300" />
-              Ask AI Tutor About Weak Areas
+              Review Weak Areas in AI Summary
             </Button>
+          </div>
+
+          {/* Quick Practice Next by Question Count (5, 10, 20, 25) */}
+          <div className="flex flex-wrap items-center justify-center gap-2 mt-4 pt-4 border-t border-slate-100 dark:border-slate-800">
+            <span className="text-xs font-bold text-slate-500 mr-1 flex items-center gap-1">
+              <SlidersHorizontal className="size-3 text-purple-500" />
+              Practice Next:
+            </span>
+            {([5, 10, 20, 25] as const).map((cnt) => (
+              <Button
+                key={cnt}
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setQuizCountOption(cnt);
+                  handleRestart();
+                }}
+                className={cn(
+                  "text-xs font-bold rounded-xl h-8 cursor-pointer",
+                  quizCountOption === cnt &&
+                    "border-purple-500 bg-purple-50 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300",
+                )}
+              >
+                {cnt} Questions
+              </Button>
+            ))}
           </div>
 
           {/* Identified Knowledge Gaps Banner */}
@@ -344,7 +451,10 @@ export function StudySetQuizTab({
                         {idx + 1}. {q.question}
                       </p>
                       <p className="text-slate-700 dark:text-slate-300">
-                        <strong className="text-emerald-700 dark:text-emerald-300">Correct Answer:</strong> {q.options[q.correctIndex]}
+                        <strong className="text-emerald-700 dark:text-emerald-300">
+                          Correct Answer:
+                        </strong>{" "}
+                        {q.options[q.correctIndex]}
                       </p>
                       {!isCorrect && userAns !== undefined && (
                         <p className="text-rose-700 dark:text-rose-300">
@@ -399,6 +509,34 @@ export function StudySetQuizTab({
         </div>
 
         <div className="flex items-center gap-2">
+          {/* Feedback mode toggle */}
+          <div className="hidden sm:inline-flex items-center rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100 p-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setFeedbackMode("immediate")}
+              className={cn(
+                "rounded-lg px-2.5 py-1 text-[11px] font-bold transition-all cursor-pointer",
+                feedbackMode === "immediate"
+                  ? "bg-white text-slate-900 shadow-2xs dark:bg-slate-800 dark:text-white"
+                  : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-300",
+              )}
+            >
+              Instant Feedback
+            </button>
+            <button
+              type="button"
+              onClick={() => setFeedbackMode("end_of_test")}
+              className={cn(
+                "rounded-lg px-2.5 py-1 text-[11px] font-bold transition-all cursor-pointer",
+                feedbackMode === "end_of_test"
+                  ? "bg-white text-slate-900 shadow-2xs dark:bg-slate-800 dark:text-white"
+                  : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-300",
+              )}
+            >
+              Exam Mode
+            </button>
+          </div>
+
           {/* Mistake notebook toggle */}
           {studySet.weakTopics && studySet.weakTopics.length > 0 && (
             <button
@@ -420,7 +558,7 @@ export function StudySetQuizTab({
           <Button
             type="button"
             size="sm"
-            onClick={handleGenerateAiQuestions}
+            onClick={() => setIsAiGenModalOpen(true)}
             disabled={isAiGenerating}
             className="rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 font-bold text-white text-xs h-8 shadow-xs cursor-pointer hover:from-purple-700 hover:to-indigo-700"
           >
@@ -467,6 +605,83 @@ export function StudySetQuizTab({
         </div>
       </div>
 
+      {/* ── Quiz Length Selection (5, 10, 20, 25, All) ── */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900 shadow-2xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+            <SlidersHorizontal className="size-3.5 text-purple-600 dark:text-purple-400" />
+            Quiz Length:
+          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {([5, 10, 20, 25] as const).map((count) => {
+              const isSelected = quizCountOption === count;
+              const hasEnough = basePool.length >= count;
+              return (
+                <button
+                  key={count}
+                  type="button"
+                  onClick={() => {
+                    setQuizCountOption(count);
+                    setCurrentIndex(0);
+                    setSelectedAnswers({});
+                    setShowExplanation({});
+                  }}
+                  className={cn(
+                    "rounded-xl px-3 py-1.5 text-xs font-bold transition-all cursor-pointer border",
+                    isSelected
+                      ? "bg-purple-600 border-purple-600 text-white shadow-xs"
+                      : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-700",
+                    !hasEnough && "border-dashed",
+                  )}
+                  title={
+                    hasEnough
+                      ? `${count} Questions`
+                      : `${count} Questions (${basePool.length} currently available)`
+                  }
+                >
+                  {count} Questions
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => {
+                setQuizCountOption("all");
+                setCurrentIndex(0);
+                setSelectedAnswers({});
+                setShowExplanation({});
+              }}
+              className={cn(
+                "rounded-xl px-3 py-1.5 text-xs font-bold transition-all cursor-pointer border",
+                quizCountOption === "all"
+                  ? "bg-purple-600 border-purple-600 text-white shadow-xs"
+                  : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-700",
+              )}
+            >
+              All ({basePool.length})
+            </button>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {typeof quizCountOption === "number" && basePool.length < quizCountOption && (
+            <span className="text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+              Set has {basePool.length} of {quizCountOption} questions
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              if (typeof quizCountOption === "number") setAiGenCount(quizCountOption);
+              setIsAiGenModalOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-purple-50 px-2.5 py-1 text-xs font-bold text-purple-700 hover:bg-purple-100 dark:bg-purple-950/60 dark:text-purple-300 dark:hover:bg-purple-900/60 transition cursor-pointer border border-purple-200/60 dark:border-purple-800/60"
+          >
+            <Sparkles className="size-3 text-amber-500" />+ Generate Questions (5, 10, 20, 25)
+          </button>
+        </div>
+      </div>
+
       {/* ── Question Navigator Ribbon ── */}
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar p-1">
         {questions.map((_, idx) => {
@@ -510,7 +725,7 @@ export function StudySetQuizTab({
           {currentQ.options.map((option, optIdx) => {
             const isSelected = selectedAnswers[currentIndex] === optIdx;
             const isCorrect = optIdx === currentQ.correctIndex;
-            const isRevealed = answeredThis;
+            const isRevealed = feedbackMode === "immediate" ? answeredThis : isFinished;
 
             let optionStyle =
               "border-slate-200 bg-slate-50/70 hover:border-purple-400 hover:bg-purple-50/30 text-slate-800 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-200";
@@ -525,6 +740,9 @@ export function StudySetQuizTab({
               } else {
                 optionStyle = "opacity-45 border-slate-200 dark:border-slate-800";
               }
+            } else if (isSelected) {
+              optionStyle =
+                "border-purple-500 bg-purple-50/70 text-purple-950 dark:border-purple-600 dark:bg-purple-950/40 dark:text-purple-200 font-semibold shadow-xs";
             }
 
             const letters = ["A", "B", "C", "D"];
@@ -534,7 +752,7 @@ export function StudySetQuizTab({
                 key={optIdx}
                 type="button"
                 onClick={() => handleSelectOption(optIdx)}
-                disabled={answeredThis}
+                disabled={answeredThis && feedbackMode === "immediate"}
                 className={cn(
                   "flex w-full items-center justify-between rounded-2xl border p-4 text-left text-xs sm:text-sm transition-all duration-150 cursor-pointer",
                   optionStyle,
@@ -548,7 +766,9 @@ export function StudySetQuizTab({
                         ? "bg-emerald-600 text-white shadow-2xs"
                         : isRevealed && isSelected
                           ? "bg-rose-600 text-white shadow-2xs"
-                          : "bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200",
+                          : isSelected
+                            ? "bg-purple-600 text-white shadow-2xs"
+                            : "bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200",
                     )}
                   >
                     {letters[optIdx]}
@@ -558,8 +778,17 @@ export function StudySetQuizTab({
 
                 {isRevealed && (
                   <div className="shrink-0 ml-2">
-                    {isCorrect && <CheckCircle2 className="size-5 text-emerald-600 dark:text-emerald-400" />}
-                    {!isCorrect && isSelected && <XCircle className="size-5 text-rose-600 dark:text-rose-400" />}
+                    {isCorrect && (
+                      <CheckCircle2 className="size-5 text-emerald-600 dark:text-emerald-400" />
+                    )}
+                    {!isCorrect && isSelected && (
+                      <XCircle className="size-5 text-rose-600 dark:text-rose-400" />
+                    )}
+                  </div>
+                )}
+                {!isRevealed && isSelected && (
+                  <div className="shrink-0 ml-2">
+                    <span className="size-2 rounded-full bg-purple-600 inline-block animate-pulse" />
                   </div>
                 )}
               </button>
@@ -567,8 +796,8 @@ export function StudySetQuizTab({
           })}
         </div>
 
-        {/* ── Socratic Explanation Drawer (Appears upon answer) ── */}
-        {answeredThis && (
+        {/* ── Socratic Explanation Drawer (Appears upon answer in immediate mode) ── */}
+        {answeredThis && feedbackMode === "immediate" && (
           <div className="rounded-2xl border border-slate-200/90 bg-slate-50/80 p-5 dark:border-slate-800 dark:bg-slate-800/60 space-y-3.5 animate-in fade-in duration-200 shadow-2xs">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -609,7 +838,11 @@ export function StudySetQuizTab({
                   <p className="font-bold text-purple-700 dark:text-purple-400 mb-1 flex items-center gap-1.5">
                     💡 Pedagogical Intuition:
                   </p>
-                  Think of it from first principles: rather than memorizing the option, remember that in Ethiopian University exams, instructors test whether you can recognize the governing constraint. In this case, <strong>{currentQ.options[currentQ.correctIndex]}</strong> is the only choice that satisfies all boundary conditions simultaneously!
+                  Think of it from first principles: rather than memorizing the option, remember
+                  that in Ethiopian University exams, instructors test whether you can recognize the
+                  governing constraint. In this case,{" "}
+                  <strong>{currentQ.options[currentQ.correctIndex]}</strong> is the only choice that
+                  satisfies all boundary conditions simultaneously!
                 </div>
               )}
             </div>
@@ -653,7 +886,120 @@ export function StudySetQuizTab({
           )}
         </div>
       </div>
+
+      {/* ── AI Question Generator Modal (5, 10, 20, 25) ── */}
+      {isAiGenModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs animate-in fade-in">
+          <div className="relative w-full max-w-md rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xl">
+            <button
+              type="button"
+              onClick={() => setIsAiGenModalOpen(false)}
+              className="absolute right-4 top-4 rounded-full p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+            >
+              <X className="size-4" />
+            </button>
+
+            <div className="flex items-center gap-3">
+              <div className="flex size-10 items-center justify-center rounded-2xl bg-purple-50 text-purple-600 dark:bg-purple-950/80 dark:text-purple-400 border border-purple-200/50">
+                <Brain className="size-5" />
+              </div>
+              <div>
+                <h3 className="font-serif text-base font-bold text-slate-900 dark:text-white">
+                  Generate Exam Questions
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Google Gemini Exit Exam Multiple-Choice Engine
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-5 space-y-4">
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1.5">
+                  Question Count
+                </label>
+                <div className="grid grid-cols-4 gap-2">
+                  {([5, 10, 20, 25] as const).map((opt) => (
+                    <button
+                      key={opt}
+                      type="button"
+                      onClick={() => setAiGenCount(opt)}
+                      className={cn(
+                        "rounded-xl py-2 px-2 text-xs font-bold transition-all border cursor-pointer text-center",
+                        aiGenCount === opt
+                          ? "border-purple-600 bg-purple-50 text-purple-900 dark:bg-purple-950/70 dark:text-purple-200 shadow-2xs"
+                          : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50",
+                      )}
+                    >
+                      {opt} Qs
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1.5">
+                  Exam Difficulty
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      { id: "easy", label: "Easy" },
+                      { id: "medium", label: "Medium" },
+                      { id: "hard", label: "Hard (Exit Exam)" },
+                    ] as const
+                  ).map((diff) => (
+                    <button
+                      key={diff.id}
+                      type="button"
+                      onClick={() => setAiGenDifficulty(diff.id)}
+                      className={cn(
+                        "rounded-xl py-2 px-2 text-xs font-bold transition-all border cursor-pointer text-center",
+                        aiGenDifficulty === diff.id
+                          ? "border-purple-600 bg-purple-50 text-purple-900 dark:bg-purple-950/70 dark:text-purple-200 shadow-2xs"
+                          : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50",
+                      )}
+                    >
+                      {diff.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-6 flex items-center justify-end gap-2 pt-4 border-t border-slate-100 dark:border-slate-800">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setIsAiGenModalOpen(false)}
+                className="rounded-xl text-xs"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => handleGenerateAiQuestions(aiGenCount)}
+                disabled={isAiGenerating}
+                className="rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs shadow-xs"
+              >
+                {isAiGenerating ? (
+                  <>
+                    <Loader2 className="size-3.5 mr-1.5 animate-spin" />
+                    Generating {aiGenCount} Qs...
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="size-3.5 mr-1.5 text-amber-300" />
+                    Generate {aiGenCount} Questions
+                  </>
+                )}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
-

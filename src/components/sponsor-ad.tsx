@@ -1,12 +1,15 @@
 import { ExternalLink, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { Interstitial, VideoCreative } from "@/components/sponsor-video";
 import { useActiveAds } from "@/hooks/use-ads";
 import { usePerks } from "@/hooks/use-perks";
+import { trackSponsorAdFn } from "@/lib/api/ads.functions";
 import {
   intervalMs,
   recordClick,
   recordImpression,
+  withUtm,
   type AdPlacement,
   type SponsorAd as SponsorAdType,
 } from "@/lib/ad-store";
@@ -35,11 +38,12 @@ function initials(sponsor: string) {
     .toUpperCase();
 }
 
-const FRAME = "relative overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm";
+const FRAME =
+  "relative overflow-hidden rounded-2xl border border-border bg-card text-foreground shadow-sm transition-colors";
 
 function SponsoredChip({ label = "Sponsored" }: { label?: string }) {
   return (
-    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+    <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
       {label}
     </span>
   );
@@ -52,7 +56,7 @@ function DismissButton({ onDismiss }: { onDismiss?: () => void }) {
       type="button"
       onClick={onDismiss}
       aria-label="Dismiss ad"
-      className="absolute right-2 top-2 z-10 rounded-lg bg-white/70 p-1 text-slate-400 backdrop-blur transition hover:bg-slate-100 hover:text-slate-600"
+      className="absolute right-2 top-2 z-10 rounded-lg bg-card/80 p-1 text-muted-foreground backdrop-blur transition hover:bg-muted hover:text-foreground"
     >
       <X className="size-3.5" />
     </button>
@@ -84,7 +88,7 @@ function CtaLink({
         onCta?.();
       }}
       className={cn(
-        "inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-brand-navy px-5 py-3 text-sm font-bold text-white transition hover:bg-brand-navy/90 active:scale-95",
+        "inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-bold text-primary-foreground transition hover:brightness-110 active:scale-95",
         className,
       )}
     >
@@ -122,12 +126,12 @@ function BannerAd({ ad, onCta, onDismiss, preview, className }: CardProps) {
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <SponsoredChip />
-            <span className="truncate text-xs font-semibold text-brand-navy">{ad.sponsor}</span>
+            <span className="truncate text-xs font-semibold text-foreground">{ad.sponsor}</span>
           </div>
-          <p className="mt-1.5 font-serif text-base font-bold leading-snug text-brand-navy sm:text-lg">
+          <p className="mt-1.5 font-serif text-base font-bold leading-snug text-foreground sm:text-lg">
             {ad.title || "Your headline here"}
           </p>
-          {ad.body && <p className="mt-1 line-clamp-2 text-sm text-slate-500">{ad.body}</p>}
+          {ad.body && <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{ad.body}</p>}
         </div>
         <CtaLink ad={ad} preview={preview} onCta={onCta} />
       </div>
@@ -156,7 +160,7 @@ function ImageAd({ ad, onCta, onDismiss, preview, className }: CardProps) {
         }}
         className="group block"
       >
-        <div className="relative min-h-[9rem] bg-slate-100 sm:min-h-[12rem]">
+        <div className="relative min-h-[9rem] bg-muted sm:min-h-[12rem]">
           {showImage ? (
             <img
               src={resolvedImage}
@@ -196,46 +200,12 @@ function ImageAd({ ad, onCta, onDismiss, preview, className }: CardProps) {
   );
 }
 
-/* ── Format: Video ──────────────────────────────────────────────── */
+/* ── Format: Video (and the in-page preview of full-screen) ─────── */
 function VideoAd({ ad, onCta, onDismiss, preview, className }: CardProps) {
-  const resolvedVideo = resolveMediaUrl(ad.videoUrl);
-  const resolvedPoster = resolveMediaUrl(ad.imageUrl);
   return (
     <aside aria-label={`Sponsored video from ${ad.sponsor}`} className={cn(FRAME, className)}>
-      <div className="relative min-h-[13rem] bg-black sm:min-h-[16rem]">
-        {resolvedVideo ? (
-          <video
-            src={resolvedVideo}
-            poster={resolvedPoster}
-            className="absolute inset-0 h-full w-full object-contain"
-            muted
-            autoPlay
-            loop
-            playsInline
-            controls
-          />
-        ) : (
-          <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-brand-navy to-slate-800">
-            <span className="text-sm font-semibold text-white/70">No video source</span>
-          </div>
-        )}
-        <div className="absolute left-2 top-2 flex items-center gap-2">
-          <SponsoredChip />
-          <span className="rounded-full bg-black/45 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur">
-            {ad.sponsor}
-          </span>
-        </div>
-        <DismissButton onDismiss={onDismiss} />
-      </div>
-      {(ad.title || ad.ctaLabel) && (
-        <div className="flex items-center justify-between gap-3 p-4">
-          <div className="min-w-0">
-            <p className="truncate font-serif text-base font-bold text-brand-navy">{ad.title}</p>
-            {ad.body && <p className="mt-0.5 line-clamp-1 text-xs text-slate-500">{ad.body}</p>}
-          </div>
-          <CtaLink ad={ad} preview={preview} onCta={onCta} className="px-4 py-2.5" />
-        </div>
-      )}
+      <VideoCreative ad={ad} preview={preview} onCta={onCta} />
+      <DismissButton onDismiss={onDismiss} />
     </aside>
   );
 }
@@ -245,15 +215,15 @@ function GoogleAdSlot({ adCode }: { adCode?: string }) {
   if (!adCode) {
     // Placeholder ad slot (no code configured yet).
     return (
-      <div className="flex min-h-[120px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 py-6">
+      <div className="flex min-h-[120px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-muted/40 py-6">
         <div className="flex items-center gap-1.5">
           <span className="size-2.5 rounded-full bg-[#4285F4]" />
           <span className="size-2.5 rounded-full bg-[#EA4335]" />
           <span className="size-2.5 rounded-full bg-[#FBBC05]" />
           <span className="size-2.5 rounded-full bg-[#34A853]" />
         </div>
-        <p className="text-xs font-semibold text-slate-500">Google Ads slot</p>
-        <p className="text-[10px] text-slate-400">
+        <p className="text-xs font-semibold text-muted-foreground">Google Ads slot</p>
+        <p className="text-[10px] text-muted-foreground/80">
           Fills programmatically · paste ad code in admin
         </p>
       </div>
@@ -276,8 +246,8 @@ function GoogleAdSlot({ adCode }: { adCode?: string }) {
 function GoogleAd({ ad, onDismiss, className }: CardProps) {
   return (
     <aside aria-label="Advertisement" className={cn(FRAME, className)}>
-      <div className="flex items-center justify-between border-b border-slate-100 px-3 py-1.5">
-        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+      <div className="flex items-center justify-between border-b border-border px-3 py-1.5">
+        <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
           Ad · {ad.sponsor}
         </span>
       </div>
@@ -307,6 +277,7 @@ export function SponsorAdCard(props: CardProps) {
     case "image":
       return <ImageAd {...props} />;
     case "video":
+    case "interstitial":
       return <VideoAd {...props} />;
     case "google":
       return <GoogleAd {...props} />;
@@ -330,9 +301,22 @@ export function SponsorAd({
   className?: string;
 }) {
   const { adFreeActive } = usePerks();
-  const ads = useActiveAds(placement);
-  const [dismissed, setDismissed] = useState(false);
+  const all = useActiveAds(placement);
+  const ads = all.filter((a) => a.format !== "interstitial");
+  const fullScreen = all.find((a) => a.format === "interstitial");
+  const dismissKey = `study2earn-ad-dismissed:${placement}`;
+  const [dismissed, setDismissed] = useState(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      return sessionStorage.getItem(dismissKey) === "1";
+    } catch {
+      return false;
+    }
+  });
   const [index, setIndex] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const [visible, setVisible] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
   const impressedId = useRef<string | null>(null);
 
   // Keep the index within range as ads are added/removed.
@@ -342,30 +326,134 @@ export function SponsorAd({
 
   const current = ads.length > 0 ? ads[index % ads.length] : null;
 
-  // Rotate to the next ad after the current ad's interval (only if >1 ad).
+  // Rotate after the current ad's interval — but not while the student is
+  // hovering or focusing the ad.
   useEffect(() => {
-    if (!current || ads.length <= 1) return;
+    if (!current || ads.length <= 1 || paused) return;
     const t = setTimeout(() => setIndex((i) => (i + 1) % ads.length), intervalMs(current));
     return () => clearTimeout(t);
-  }, [current, ads.length]);
+  }, [current, ads.length, paused]);
 
-  // Count one impression each time a different ad becomes visible — skipped
-  // entirely while ad-free is active, since nothing is actually shown.
+  // Track whether the slot is actually on screen (at least half visible).
+  const hasSlot = !adFreeActive && !dismissed && !!current;
   useEffect(() => {
-    if (!adFreeActive && current && impressedId.current !== current.id) {
+    const el = wrapRef.current;
+    if (!hasSlot || !el || typeof IntersectionObserver === "undefined") {
+      setVisible(hasSlot);
+      return;
+    }
+    const io = new IntersectionObserver(([entry]) => setVisible(entry.intersectionRatio >= 0.5), {
+      threshold: [0, 0.5, 1],
+    });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [hasSlot]);
+
+  // A billable impression = the ad was on screen for a full second (not just mounted).
+  useEffect(() => {
+    if (!hasSlot || !current || !visible || impressedId.current === current.id) return;
+    const t = setTimeout(() => {
       impressedId.current = current.id;
       recordImpression(current.id);
-    }
-  }, [adFreeActive, current]);
+      void trackSponsorAdFn({ data: { adId: current.id, event: "impression" } }).catch(
+        () => undefined,
+      );
+    }, 1000);
+    return () => clearTimeout(t);
+  }, [hasSlot, current, visible]);
 
-  if (adFreeActive || dismissed || !current) return null;
+  const overlay =
+    !adFreeActive && fullScreen ? <FullScreenAd key={fullScreen.id} ad={fullScreen} /> : null;
+  if (adFreeActive || dismissed || !current) return overlay;
+
+  const shown = { ...current, ctaUrl: withUtm(current.ctaUrl, current.id) };
 
   return (
-    <SponsorAdCard
-      ad={current}
-      className={className}
-      onCta={() => recordClick(current.id)}
-      onDismiss={() => setDismissed(true)}
+    <div
+      ref={wrapRef}
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onFocusCapture={() => setPaused(true)}
+      onBlurCapture={() => setPaused(false)}
+    >
+      <div key={current.id} className="animate-in fade-in duration-500">
+        <SponsorAdCard
+          ad={shown}
+          className={className}
+          onCta={() => {
+            recordClick(current.id);
+            void trackSponsorAdFn({ data: { adId: current.id, event: "click" } }).catch(
+              () => undefined,
+            );
+          }}
+          onDismiss={() => {
+            try {
+              sessionStorage.setItem(dismissKey, "1");
+            } catch {
+              /* ignore */
+            }
+            setDismissed(true);
+          }}
+        />
+      </div>
+      {ads.length > 1 && (
+        <div
+          className="mt-2 flex items-center justify-center gap-1.5"
+          role="tablist"
+          aria-label="Sponsored messages"
+        >
+          {ads.map((ad, i) => (
+            <button
+              key={ad.id}
+              type="button"
+              role="tab"
+              aria-selected={i === index % ads.length}
+              aria-label={`Show sponsored message ${i + 1} of ${ads.length}`}
+              onClick={() => setIndex(i)}
+              className={cn(
+                "h-1.5 rounded-full transition-all",
+                i === index % ads.length
+                  ? "w-5 bg-primary"
+                  : "w-1.5 bg-muted-foreground/30 hover:bg-muted-foreground/50",
+              )}
+            />
+          ))}
+        </div>
+      )}
+      {overlay}
+    </div>
+  );
+}
+
+/** Shown once per browser session, a moment after the page opens. */
+function FullScreenAd({ ad }: { ad: SponsorAdType }) {
+  const key = `study2earn-interstitial:${ad.id}`;
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem(key)) return;
+    } catch {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      sessionStorage.setItem(key, "1");
+      setOpen(true);
+      recordImpression(ad.id);
+      void trackSponsorAdFn({ data: { adId: ad.id, event: "impression" } }).catch(() => undefined);
+    }, 2500);
+    return () => window.clearTimeout(timer);
+  }, [ad.id, key]);
+
+  if (!open) return null;
+  return (
+    <Interstitial
+      ad={{ ...ad, ctaUrl: withUtm(ad.ctaUrl, ad.id) }}
+      onCta={() => {
+        recordClick(ad.id);
+        void trackSponsorAdFn({ data: { adId: ad.id, event: "click" } }).catch(() => undefined);
+      }}
+      onClose={() => setOpen(false)}
     />
   );
 }

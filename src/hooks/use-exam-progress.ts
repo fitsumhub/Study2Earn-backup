@@ -1,6 +1,9 @@
 import { useCallback, useSyncExternalStore } from "react";
 
+import { subscribeAuth } from "@/lib/auth-store";
+import { RULES, examPassXp } from "@/lib/business-rules";
 import { examCourses, getChapter, getCourseById } from "@/lib/exam-data";
+import { historyKey, historySnapshot } from "@/lib/user-scope";
 
 /** Highest XP a single attempt can legitimately earn (perfect score, first pass). */
 const MAX_XP_PER_ATTEMPT = calculateExamXp(100, true);
@@ -34,8 +37,33 @@ type AttemptsStore = ExamAttemptRecord[];
 
 const STORAGE_KEY = "study2earn-exam-progress";
 const ATTEMPTS_KEY = "study2earn-exam-attempts";
+/** Totals of attempts trimmed from the history, so their XP still counts in the wallet. */
+const ARCHIVE_KEY = "study2earn-exam-attempts-archive";
 const RECORDED_SEEDS_KEY = "study2earn-exam-recorded-seeds";
 const MAX_RECORDED_SEEDS = 200;
+/** Attempts kept in full in the history list. */
+const MAX_STORED_ATTEMPTS = 50;
+
+type AttemptsArchive = { attempts: number; xp: number };
+const EMPTY_ARCHIVE: AttemptsArchive = { attempts: 0, xp: 0 };
+
+/** Sanitized like the attempts: XP can never exceed what that many attempts could award. */
+function readArchive(): AttemptsArchive {
+  if (typeof window === "undefined") return EMPTY_ARCHIVE;
+  try {
+    const raw = localStorage.getItem(historyKey(ARCHIVE_KEY));
+    if (!raw) return EMPTY_ARCHIVE;
+    const parsed = JSON.parse(raw) as Partial<AttemptsArchive> | null;
+    const attempts = Math.max(0, Math.floor(Number(parsed?.attempts) || 0));
+    const xp = Math.min(
+      attempts * MAX_XP_PER_ATTEMPT,
+      Math.max(0, Math.floor(Number(parsed?.xp) || 0)),
+    );
+    return attempts === 0 && xp === 0 ? EMPTY_ARCHIVE : { attempts, xp };
+  } catch {
+    return EMPTY_ARCHIVE;
+  }
+}
 
 /**
  * Marks an exam session as "already graded" so the same resumed session
@@ -46,14 +74,14 @@ function claimSessionSeed(seed: string): boolean {
   if (typeof window === "undefined") return true;
   let seeds: string[] = [];
   try {
-    const raw = localStorage.getItem(RECORDED_SEEDS_KEY);
+    const raw = localStorage.getItem(historyKey(RECORDED_SEEDS_KEY));
     seeds = raw ? (JSON.parse(raw) as string[]) : [];
   } catch {
     seeds = [];
   }
   if (seeds.includes(seed)) return false;
   localStorage.setItem(
-    RECORDED_SEEDS_KEY,
+    historyKey(RECORDED_SEEDS_KEY),
     JSON.stringify([seed, ...seeds].slice(0, MAX_RECORDED_SEEDS)),
   );
   return true;
@@ -74,7 +102,7 @@ function progressKey(courseId: string, chapterId: string) {
 function readStore(): ProgressStore {
   if (typeof window === "undefined") return {};
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(historyKey(STORAGE_KEY));
     if (!raw) return {};
     const parsed = JSON.parse(raw) as ProgressStore;
     if (!parsed || typeof parsed !== "object") return {};
@@ -106,7 +134,7 @@ function readStore(): ProgressStore {
 function readAttempts(): AttemptsStore {
   if (typeof window === "undefined") return [];
   try {
-    const raw = localStorage.getItem(ATTEMPTS_KEY);
+    const raw = localStorage.getItem(historyKey(ATTEMPTS_KEY));
     if (!raw) return [];
     const parsed = JSON.parse(raw) as AttemptsStore;
     if (!Array.isArray(parsed)) return [];
@@ -134,38 +162,48 @@ export function readExamAttempts(): ExamAttemptRecord[] {
 }
 
 function writeStore(store: ProgressStore) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+  localStorage.setItem(historyKey(STORAGE_KEY), JSON.stringify(store));
   window.dispatchEvent(new Event("exam-progress-change"));
 }
 
 function writeAttempts(attempts: AttemptsStore) {
-  localStorage.setItem(ATTEMPTS_KEY, JSON.stringify(attempts.slice(0, 50)));
+  // Attempts beyond the history limit move into the archive totals instead of vanishing, so the
+  // XP they earned stays in the wallet (it used to drop out after the 50th attempt).
+  const dropped = attempts.slice(MAX_STORED_ATTEMPTS);
+  if (dropped.length > 0) {
+    const archive = readArchive();
+    localStorage.setItem(
+      historyKey(ARCHIVE_KEY),
+      JSON.stringify({
+        attempts: archive.attempts + dropped.length,
+        xp: archive.xp + dropped.reduce((sum, a) => sum + a.xp, 0),
+      }),
+    );
+  }
+  localStorage.setItem(
+    historyKey(ATTEMPTS_KEY),
+    JSON.stringify(attempts.slice(0, MAX_STORED_ATTEMPTS)),
+  );
   window.dispatchEvent(new Event("exam-progress-change"));
 }
 
-let cachedSnapshot = readStore();
-let cachedAttempts = readAttempts();
-
 function subscribe(callback: () => void) {
-  const handler = () => {
-    cachedSnapshot = readStore();
-    cachedAttempts = readAttempts();
-    callback();
-  };
-  window.addEventListener("exam-progress-change", handler);
-  window.addEventListener("storage", handler);
+  window.addEventListener("exam-progress-change", callback);
+  window.addEventListener("storage", callback);
+  const unsubscribeAuth = subscribeAuth(callback); // signing in or out changes whose record this is
   return () => {
-    window.removeEventListener("exam-progress-change", handler);
-    window.removeEventListener("storage", handler);
+    window.removeEventListener("exam-progress-change", callback);
+    window.removeEventListener("storage", callback);
+    unsubscribeAuth();
   };
 }
 
-function getSnapshot() {
-  return cachedSnapshot;
-}
+const getSnapshot = historySnapshot(STORAGE_KEY, readStore);
+const getAttemptsSnapshot = historySnapshot(ATTEMPTS_KEY, readAttempts);
+const getArchiveSnapshot = historySnapshot(ARCHIVE_KEY, readArchive);
 
-function getAttemptsSnapshot() {
-  return cachedAttempts;
+function getServerArchiveSnapshot(): AttemptsArchive {
+  return EMPTY_ARCHIVE;
 }
 
 // Stable module-level defaults — a fresh `{}`/`[]` literal on every call
@@ -182,15 +220,73 @@ function getServerAttemptsSnapshot(): AttemptsStore {
   return EMPTY_ATTEMPTS;
 }
 
-/** XP scales with score; bonus for first-time chapter completion. */
-export function calculateExamXp(score: number, firstCompletion: boolean) {
-  const base = Math.round(score / 10) * 5;
-  return base + (firstCompletion && score >= 60 ? 25 : 0);
+/** The XP an attempt is worth under the rules: only a chapter's first pass pays (examPassXp). */
+export function calculateExamXp(score: number, firstPass: boolean) {
+  return firstPass && score >= RULES.examPassPercent ? examPassXp(score) : 0;
+}
+
+/**
+ * Keeps this device's study history of a graded attempt (the server holds the XP): the chapter's
+ * progress and the attempt with the XP the server paid. One attempt is recorded once, even when
+ * two tabs show its result. Plain function (the hook calls it), so it can be tested without React.
+ */
+export function recordExamAttempt(
+  courseId: string,
+  chapterId: string,
+  score: number,
+  passed: boolean,
+  attemptId: string,
+  xpPaid: number,
+) {
+  if (!claimSessionSeed(`${courseId}:${chapterId}:${attemptId}`)) {
+    return { duplicate: true as const };
+  }
+
+  const key = progressKey(courseId, chapterId);
+  const current = readStore()[key];
+  const xp = Math.min(MAX_XP_PER_ATTEMPT, Math.max(0, Math.floor(xpPaid) || 0));
+
+  const next: ChapterProgress = {
+    completed: passed || (current?.completed ?? false),
+    bestScore: Math.max(score, current?.bestScore ?? 0),
+    attempts: (current?.attempts ?? 0) + 1,
+    lastAttempt: new Date().toISOString(),
+    lastScore: score,
+  };
+  writeStore({ ...readStore(), [key]: next });
+
+  const course = getCourseById(courseId);
+  const chapter = getChapter(courseId, chapterId);
+  const record: ExamAttemptRecord = {
+    id: `${Date.now()}-${courseId}-${chapterId}`,
+    courseId,
+    chapterId,
+    courseName: course?.name ?? courseId,
+    chapterTitle: chapter?.title ?? chapterId,
+    score,
+    xp,
+    passed,
+    date: new Date().toISOString(),
+  };
+  writeAttempts([record, ...readAttempts()]);
+
+  return { duplicate: false as const };
+}
+
+/** Exam XP and attempt totals: the history plus the archived (trimmed) attempts. Non-hook. */
+export function readExamTotals(): { xp: number; attempts: number } {
+  const attempts = readAttempts();
+  const archive = readArchive();
+  return {
+    xp: archive.xp + attempts.reduce((sum, a) => sum + a.xp, 0),
+    attempts: archive.attempts + attempts.length,
+  };
 }
 
 export function useExamProgress() {
   const store = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
   const attempts = useSyncExternalStore(subscribe, getAttemptsSnapshot, getServerAttemptsSnapshot);
+  const archive = useSyncExternalStore(subscribe, getArchiveSnapshot, getServerArchiveSnapshot);
 
   const getChapterProgress = useCallback(
     (courseId: string, chapterId: string): ChapterProgress | undefined => {
@@ -229,15 +325,16 @@ export function useExamProgress() {
         if (store[progressKey(course.id, ch.id)]?.completed) completed++;
       }
     }
-    const totalXp = attempts.reduce((sum, a) => sum + a.xp, 0);
+    // Archived attempts (trimmed from the history list) still count.
+    const totalXp = archive.xp + attempts.reduce((sum, a) => sum + a.xp, 0);
     return {
       completed,
       total,
       percent: total ? Math.round((completed / total) * 100) : 0,
-      totalAttempts: attempts.length,
+      totalAttempts: archive.attempts + attempts.length,
       totalXp,
     };
-  }, [store, attempts]);
+  }, [store, attempts, archive]);
 
   const getRecentAttempts = useCallback((limit = 5) => attempts.slice(0, limit), [attempts]);
 
@@ -259,45 +356,9 @@ export function useExamProgress() {
       chapterId: string,
       score: number,
       passed: boolean,
-      sessionSeed: string,
-      options?: { withholdXp?: boolean },
-    ) => {
-      if (!claimSessionSeed(`${courseId}:${chapterId}:${sessionSeed}`)) {
-        // Same resumed session already graded in another tab — don't double-award.
-        return { xp: 0, firstCompletion: false, duplicate: true as const };
-      }
-
-      const key = progressKey(courseId, chapterId);
-      const current = readStore()[key];
-      const firstCompletion = passed && !(current?.completed ?? false);
-      const xp = options?.withholdXp ? 0 : calculateExamXp(score, firstCompletion);
-
-      const next: ChapterProgress = {
-        completed: passed || (current?.completed ?? false),
-        bestScore: Math.max(score, current?.bestScore ?? 0),
-        attempts: (current?.attempts ?? 0) + 1,
-        lastAttempt: new Date().toISOString(),
-        lastScore: score,
-      };
-      writeStore({ ...readStore(), [key]: next });
-
-      const course = getCourseById(courseId);
-      const chapter = getChapter(courseId, chapterId);
-      const record: ExamAttemptRecord = {
-        id: `${Date.now()}-${courseId}-${chapterId}`,
-        courseId,
-        chapterId,
-        courseName: course?.name ?? courseId,
-        chapterTitle: chapter?.title ?? chapterId,
-        score,
-        xp,
-        passed,
-        date: new Date().toISOString(),
-      };
-      writeAttempts([record, ...readAttempts()]);
-
-      return { xp, firstCompletion, duplicate: false as const };
-    },
+      attemptId: string,
+      xpPaid: number,
+    ) => recordExamAttempt(courseId, chapterId, score, passed, attemptId, xpPaid),
     [],
   );
 

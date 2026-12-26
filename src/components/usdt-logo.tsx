@@ -5,10 +5,11 @@ export function UsdtLogo({
   size = "md",
   className,
 }: {
-  size?: "sm" | "md" | "lg";
+  size?: "xs" | "sm" | "md" | "lg";
   className?: string;
 }) {
   const sizes = {
+    xs: "size-6 rounded-md",
     sm: "size-10",
     md: "size-14",
     lg: "size-20",
@@ -32,7 +33,15 @@ export function UsdtLogo({
         </defs>
         <rect width="64" height="64" rx="14" fill="url(#usdt-grad)" />
         {/* Tether Token Ring */}
-        <circle cx="32" cy="27" r="15" stroke="#FFFFFF" strokeWidth="2.8" strokeOpacity="0.3" fill="none" />
+        <circle
+          cx="32"
+          cy="27"
+          r="15"
+          stroke="#FFFFFF"
+          strokeWidth="2.8"
+          strokeOpacity="0.3"
+          fill="none"
+        />
         {/* Tether Horizontal Bar & Stem */}
         <rect x="20" y="18" width="24" height="4.5" rx="1.5" fill="#FFFFFF" />
         <rect x="29.6" y="21" width="4.8" height="17" rx="1.5" fill="#FFFFFF" />

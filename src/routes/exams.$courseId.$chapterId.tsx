@@ -37,25 +37,33 @@ function ChapterExamPage() {
   if (!course || !chapter) throw notFound();
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-50">
+    <div className="flex min-h-screen flex-col bg-slate-50 dark:bg-[color:var(--s2e-night-1,#090e1a)] text-slate-900 dark:text-slate-100 transition-colors">
       <SiteHeader />
       <main className="flex-1">
-        <div className="mx-auto max-w-3xl px-6 py-12">
-          <Breadcrumbs
-            items={[
-              { label: "Mock Exams", to: "/exams" },
-              { label: course.short, to: "/exams/$courseId", params: { courseId: course.id } },
-              { label: chapter.title },
-            ]}
-          />
-          <Button variant="ghost" size="sm" className="mb-6 gap-2 -mt-2" asChild>
-            <Link to="/exams/$courseId" params={{ courseId: course.id }}>
-              <ArrowLeft className="size-4" />
-              {course.short} chapters
-            </Link>
-          </Button>
+        <div className="mx-auto max-w-6xl px-4 sm:px-6 py-8 sm:py-10">
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+            <Breadcrumbs
+              items={[
+                { label: "Mock Exams", to: "/exams" },
+                { label: course.short, to: "/exams/$courseId", params: { courseId: course.id } },
+                { label: chapter.title },
+              ]}
+            />
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1.5 rounded-xl border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
+              asChild
+            >
+              <Link to="/exams/$courseId" params={{ courseId: course.id }}>
+                <ArrowLeft className="size-3.5" />
+                {course.short} exams
+              </Link>
+            </Button>
+          </div>
 
-          <MockExamTaker course={course} chapter={chapter} />
+          {/* Keyed so the next chapter starts clean instead of showing this one's result. */}
+          <MockExamTaker key={`${course.id}:${chapter.id}`} course={course} chapter={chapter} />
         </div>
       </main>
       <SiteFooter />

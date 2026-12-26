@@ -2,6 +2,11 @@ node_modules
 dist
 .output
 .vinxi
+.vercel
+.wrangler
+.data
+.tanstack
+.nitro
 pnpm-lock.yaml
 package-lock.json
 bun.lock

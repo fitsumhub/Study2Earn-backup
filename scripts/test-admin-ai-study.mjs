@@ -9,10 +9,12 @@
  * 6. Live Web App routes: HTTP 200 checks for /admin and /ai-study on localhost:3002
  */
 
+import { existsSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join as joinPath } from "node:path";
 import assert from "node:assert/strict";
-import dotenv from "dotenv";
 
-dotenv.config();
+if (existsSync(".env")) process.loadEnvFile(".env");
 const apiKey = process.env.GEMINI_API_KEY?.trim();
 
 const {
@@ -22,11 +24,8 @@ const {
   runMoreFillBlanksGeneration,
 } = await import("../src/lib/ai-study-generation.server.ts");
 
-const {
-  writeAdminApiConfig,
-  readAdminApiConfig,
-  resolveApiKey,
-} = await import("../src/lib/admin-api-config.server.ts");
+const { writeAdminApiConfig, readAdminApiConfig, resolveApiKey } =
+  await import("../src/lib/admin-api-config.server.ts");
 
 const {
   getStudySets,
@@ -38,6 +37,11 @@ const {
   importStudySetsJson,
 } = await import("../src/lib/study-set-store.ts");
 
+// Never read, overwrite or delete the developer's saved AI settings.
+const scratchDir = mkdtempSync(joinPath(tmpdir(), "s2e-ai-test-"));
+process.env.ADMIN_API_CONFIG_PATH = joinPath(scratchDir, "config.json");
+process.env.AI_USAGE_LOG_PATH = joinPath(scratchDir, "usage.json");
+
 async function runAdminVerification() {
   console.log("======================================================================");
   console.log("   Study2Earn Admin Console: AI Study Section Verification Test Suite ");
@@ -48,7 +52,10 @@ async function runAdminVerification() {
   assert.ok(apiKey, "GEMINI_API_KEY must be defined in .env for real AI testing");
   const resolvedGemini = resolveApiKey("gemini");
   console.log(` -> Server resolved Gemini key present: ${Boolean(resolvedGemini || apiKey)}`);
-  assert.ok(resolvedGemini || apiKey, "Google Gemini key must resolve from admin config or server env");
+  assert.ok(
+    resolvedGemini || apiKey,
+    "Google Gemini key must resolve from admin config or server env",
+  );
   console.log("✓ Admin Test 1.1 Passed: Server detected and resolved Gemini credentials");
 
   // ── TEST 2: Admin Provider Latency & Connection Test ──
@@ -58,9 +65,14 @@ async function runAdminVerification() {
     apiKey,
     model: "gemini-flash-lite-latest",
   });
-  console.log(` -> Result: ok=${testRes.ok}, latency=${testRes.latencyMs}ms, message="${testRes.message}"`);
+  console.log(
+    ` -> Result: ok=${testRes.ok}, latency=${testRes.latencyMs}ms, message="${testRes.message}"`,
+  );
   assert.equal(testRes.ok, true, "Gemini connection test must succeed");
-  assert.ok(typeof testRes.latencyMs === "number" && testRes.latencyMs > 0, "Latency must be a positive number");
+  assert.ok(
+    typeof testRes.latencyMs === "number" && testRes.latencyMs > 0,
+    "Latency must be a positive number",
+  );
   console.log("✓ Admin Test 1.2 Passed: Live provider test verified in real-time");
 
   // ── TEST 3: Admin API Configuration Persistence ──
@@ -73,14 +85,16 @@ async function runAdminVerification() {
       openai: { apiKey: "", model: "gpt-4o-mini", enabled: false },
       anthropic: { apiKey: "", model: "claude-3-5-haiku-20241022", enabled: false },
       deepseek: { apiKey: "", model: "deepseek-chat", enabled: false },
-      groq: { apiKey: "", model: "llama-3.3-70b-versatile", enabled: false },
+      groq: { apiKey: "", model: "openai/gpt-oss-120b", enabled: false },
       custom: { apiKey: "", model: "llama3", enabled: false },
     },
     updatedAt: new Date().toISOString(),
   });
 
   const loadedConfig = readAdminApiConfig();
-  console.log(` -> Loaded active provider from server: "${loadedConfig.activeProvider}", aiEnabled: ${loadedConfig.aiEnabled}`);
+  console.log(
+    ` -> Loaded active provider from server: "${loadedConfig.activeProvider}", aiEnabled: ${loadedConfig.aiEnabled}`,
+  );
   assert.equal(loadedConfig.activeProvider, "gemini", "Loaded activeProvider must be gemini");
   assert.equal(loadedConfig.aiEnabled, true, "Loaded aiEnabled must be true");
   console.log("✓ Admin Test 1.3 Passed: Server-side API config saved and verified");
@@ -120,10 +134,12 @@ async function runAdminVerification() {
     quizzes: [
       {
         id: `qz-${Date.now()}-1`,
-        question: "In the Raft consensus algorithm, which state does a node transition to when its election timer expires?",
+        question:
+          "In the Raft consensus algorithm, which state does a node transition to when its election timer expires?",
         options: ["Candidate", "Leader", "Follower", "Observer"],
         correctIndex: 0,
-        explanation: "When an election timer expires without receiving heartbeats, a follower becomes a Candidate and initiates an election.",
+        explanation:
+          "When an election timer expires without receiving heartbeats, a follower becomes a Candidate and initiates an election.",
         topic: "Raft Consensus",
         difficulty: "medium",
       },
@@ -131,8 +147,10 @@ async function runAdminVerification() {
     writtenTests: [
       {
         id: `wt-${Date.now()}-1`,
-        prompt: "Compare and contrast Two-Phase Commit (2PC) and Raft consensus in distributed databases.",
-        modelAnswer: "2PC is a blocking atomic commitment protocol where coordinator failure blocks participants. Raft is a non-blocking consensus protocol tolerating minority failures.",
+        prompt:
+          "Compare and contrast Two-Phase Commit (2PC) and Raft consensus in distributed databases.",
+        modelAnswer:
+          "2PC is a blocking atomic commitment protocol where coordinator failure blocks participants. Raft is a non-blocking consensus protocol tolerating minority failures.",
         keyRubricPoints: [
           "Identification of 2PC coordinator as single point of failure",
           "Explanation of Raft leader election and log replication",
@@ -144,7 +162,8 @@ async function runAdminVerification() {
     fillBlanks: [
       {
         id: `fb-${Date.now()}-1`,
-        sentenceWithBlank: "In the Raft consensus protocol, terms act as a logical [clock] allowing servers to detect obsolete leaders.",
+        sentenceWithBlank:
+          "In the Raft consensus protocol, terms act as a logical [clock] allowing servers to detect obsolete leaders.",
         blankAnswer: "clock",
         acceptedAlternatives: ["logical clock", "counter"],
         hint: "Measures progressive discrete time in distributed algorithms",
@@ -155,10 +174,17 @@ async function runAdminVerification() {
     notes: {
       summary: "Comprehensive syllabus synthesis of distributed systems and consensus models.",
       keyConcepts: [
-        { concept: "Consensus", explanation: "Achieving agreement on a single data value among distributed processes." },
+        {
+          concept: "Consensus",
+          explanation: "Achieving agreement on a single data value among distributed processes.",
+        },
       ],
       definitions: [
-        { term: "Split-Brain", definition: "A condition where network partitions cause two sub-clusters to elect conflicting leaders." },
+        {
+          term: "Split-Brain",
+          definition:
+            "A condition where network partitions cause two sub-clusters to elect conflicting leaders.",
+        },
       ],
       formulasAndRules: [],
       studyTips: ["Focus on Paxos vs Raft leader election mechanics."],
@@ -168,7 +194,12 @@ async function runAdminVerification() {
       hosts: ["Alex (Tutor)", "Jordan (Student)"],
       durationEstimate: "5 mins",
       dialogue: [
-        { id: "p1", speaker: "Alex (Tutor)", role: "Tutor", text: "Welcome to Distributed Systems." },
+        {
+          id: "p1",
+          speaker: "Alex (Tutor)",
+          role: "Tutor",
+          text: "Welcome to Distributed Systems.",
+        },
       ],
     },
   });
@@ -196,7 +227,10 @@ async function runAdminVerification() {
 
   // 4d: Export All to JSON
   const exportedJson = exportAllStudySetsJson();
-  assert.ok(typeof exportedJson === "string" && exportedJson.length > 100, "Exported JSON must be valid string");
+  assert.ok(
+    typeof exportedJson === "string" && exportedJson.length > 100,
+    "Exported JSON must be valid string",
+  );
   console.log(` -> Exported JSON backup size: ${exportedJson.length} bytes`);
 
   // 4e: Import from JSON
@@ -232,7 +266,10 @@ async function runAdminVerification() {
     model: "gemini-flash-lite-latest",
   });
   assert.ok(wtRes?.data && wtRes.data.length >= 1, "Must return at least 1 written test");
-  assert.ok(Array.isArray(wtRes.data[0].keyRubricPoints), "Written test must include rubric points");
+  assert.ok(
+    Array.isArray(wtRes.data[0].keyRubricPoints),
+    "Written test must include rubric points",
+  );
   console.log(`    Generated Prompt: "${wtRes.data[0].prompt.slice(0, 70)}..."`);
   console.log(`    Rubric Criteria Count: ${wtRes.data[0].keyRubricPoints.length}`);
 
@@ -245,7 +282,9 @@ async function runAdminVerification() {
     model: "gemini-flash-lite-latest",
   });
   assert.ok(fbRes?.data && fbRes.data.length >= 2, "Must return at least 2 fill blanks");
-  console.log(`    Generated Cloze: "${fbRes.data[0].sentenceWithBlank.slice(0, 70)}..." (Answer: ${fbRes.data[0].blankAnswer})`);
+  console.log(
+    `    Generated Cloze: "${fbRes.data[0].sentenceWithBlank.slice(0, 70)}..." (Answer: ${fbRes.data[0].blankAnswer})`,
+  );
 
   console.log("✓ Admin Test 1.5 Passed: Admin Live Generation Studio fully operational");
 

@@ -132,9 +132,7 @@ export function ConversationSidebar({
         {/* Conversation list */}
         <div className="flex-1 overflow-y-auto p-2 space-y-1">
           {filtered.length === 0 ? (
-            <div className="p-4 text-center text-xs text-slate-400">
-              No conversations found.
-            </div>
+            <div className="p-4 text-center text-xs text-slate-400">No conversations found.</div>
           ) : (
             filtered.map((conv) => {
               const isActive = conv.id === activeId;
@@ -247,4 +245,3 @@ export function ConversationSidebar({
     </>
   );
 }
-

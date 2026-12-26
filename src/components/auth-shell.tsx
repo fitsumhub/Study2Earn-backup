@@ -1,75 +1,68 @@
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import {
+  AlertCircle,
+  ArrowDown,
+  ArrowLeft,
   ArrowRight,
   BadgeCheck,
   BookOpen,
+  Check,
   CheckCircle2,
-  ClipboardList,
   Eye,
   EyeOff,
   FlaskConical,
   Gift,
   Globe,
   GraduationCap,
-  Lock,
+  HelpCircle,
+  KeyRound,
+  Landmark,
   Loader2,
+  Lock,
   Mail,
-  Shield,
-  ShieldCheck,
+  Moon,
   Sparkles,
-  Trophy,
-  Users,
-  Wallet,
+  Sun,
+  User,
   Zap,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState, type CSSProperties } from "react";
 import { toast } from "sonner";
 
+import loginCampusBg from "@/assets/login-campus-bg.jpg";
+import { GoogleButton } from "@/components/auth/google-button";
+import { HowPayoutsModal } from "@/components/auth/HowPayoutsModal";
+import { SignInHero } from "@/components/auth/sign-in-hero";
+import { UniversityPicker } from "@/components/university-picker";
+import { LandingPage } from "@/components/landing/LandingPage";
+import { formatLoginText, getLoginCopy } from "@/content/loginI18n";
 import { useAuth } from "@/hooks/use-auth";
+import { useLang } from "@/hooks/use-lang";
+import { useReferralControl } from "@/hooks/use-referral-control";
+import { useRewardsControl } from "@/hooks/use-rewards-control";
+import { useTheme } from "@/hooks/use-theme";
+import { forgotPasswordFn } from "@/lib/api/auth.functions";
+import { errorMessage, unwrap } from "@/lib/api/client";
 import type { StudyTrack } from "@/lib/auth-data";
 import { getRedirectContext } from "@/lib/auth-redirect";
-import { getRememberedEmail, setRememberedEmail } from "@/lib/auth-store";
-import { leaderboard } from "@/lib/mock-data";
-import { REFERRAL_FRIEND_BONUS } from "@/lib/referral-data";
+import { safeRedirect } from "@/lib/platform/session-expiry";
+import { findRegisteredUser, getRememberedEmail, setRememberedEmail } from "@/lib/auth-store";
+import { RULES } from "@/lib/business-rules";
+import { getEthiopianYear } from "@/lib/ethiopian-calendar";
 import { cn } from "@/lib/utils";
 
-const GUEST_ACCESS_ITEMS = [
-  {
-    to: "/library" as const,
-    icon: BookOpen,
-    label: "Library",
-    desc: "Browse & read MoE textbooks and past exam papers",
-    iconColor: "bg-brand-navy/10 text-brand-navy",
-  },
-  {
-    to: "/exams" as const,
-    icon: ClipboardList,
-    label: "Mock Exams",
-    desc: "Take timed practice tests for any course",
-    iconColor: "bg-emerald-100 text-emerald-700",
-  },
-  {
-    to: "/ai-study" as const,
-    icon: Sparkles,
-    label: "AI Study",
-    desc: "Ask questions and get instant explanations",
-    iconColor: "bg-brand-gold/15 text-brand-gold",
-  },
-];
-
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
 const ETHIOPIAN_UNIVERSITIES = [
-  "Addis Ababa University",
-  "Addis Ababa Science and Technology University",
-  "Bahir Dar University",
-  "Jimma University",
-  "Hawassa University",
-  "Mekelle University",
+  "Addis Ababa University (AAU)",
+  "Addis Ababa Science and Technology University (AASTU)",
+  "Bahir Dar University (BDU)",
+  "Jimma University (JU)",
+  "Hawassa University (HU)",
+  "Mekelle University (MU)",
   "Gondar University (University of Gondar)",
   "Haramaya University",
   "Arba Minch University",
-  "Adama Science and Technology University",
+  "Adama Science and Technology University (ASTU)",
   "Dire Dawa University",
   "Wollo University",
   "Debre Markos University",
@@ -90,6 +83,38 @@ const ETHIOPIAN_UNIVERSITIES = [
   "Kebri Dehar University",
 ];
 
+function BrandCrest({ compact = false }: { compact?: boolean }) {
+  return (
+    <Link
+      to="/"
+      className="group inline-flex min-h-11 items-center gap-2 rounded-xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:gap-2.5"
+    >
+      <div
+        className={cn(
+          "relative grid shrink-0 place-items-center overflow-hidden rounded-xl bg-gradient-to-br from-sky-500 to-blue-600 font-serif font-bold text-white shadow-md shadow-sky-500/30 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105 group-hover:-rotate-3",
+          compact ? "size-8 text-base" : "size-8.5 text-base sm:size-9.5 sm:text-lg",
+        )}
+      >
+        <span aria-hidden="true" className="s2e-nav-sheen pointer-events-none absolute inset-0" />
+        <span className="relative z-10">S</span>
+      </div>
+      <div>
+        <span
+          className={cn(
+            "block font-serif font-bold tracking-tight text-slate-900 dark:text-white leading-none transition-colors group-hover:text-sky-600 dark:group-hover:text-sky-300",
+            compact ? "text-base" : "text-[15px] sm:text-xl",
+          )}
+        >
+          Study<span className="text-brand-gold">2</span>Earn
+        </span>
+        <span className="mt-0.5 hidden text-[9.5px] font-bold uppercase tracking-[0.14em] text-slate-600 sm:block dark:text-slate-300">
+          Ethiopia · MoE Exit Prep
+        </span>
+      </div>
+    </Link>
+  );
+}
+
 export function AuthShell({
   mode,
   referralCode,
@@ -102,43 +127,84 @@ export function AuthShell({
   const isLogin = mode === "login";
   const navigate = useNavigate();
   const router = useRouter();
-  const { signIn, authenticate } = useAuth();
+  const { authenticate } = useAuth();
+  const { lang, setLang } = useLang();
+  const { isDark, toggleTheme } = useTheme();
   const redirectContext = getRedirectContext(redirectTo);
+
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+  const showDark = mounted && isDark;
+  const showLang = mounted ? lang : "en";
+  const c = getLoginCopy(showLang);
+  const ecYear = getEthiopianYear();
+
+  // Live rate and minimum, the same values the Rewards page uses.
+  const { config: rewardsConfig } = useRewardsControl();
+
+  const emailInputRef = useRef<HTMLInputElement>(null);
+  const [payoutsOpen, setPayoutsOpen] = useState(false);
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [rememberMe, setRememberMe] = useState(false);
+  const [rememberedEmailLoaded, setRememberedEmailLoaded] = useState(false);
   const [emailTouched, setEmailTouched] = useState(false);
   const [passwordTouched, setPasswordTouched] = useState(false);
+  const [submitAttempted, setSubmitAttempted] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [authSuccess, setAuthSuccess] = useState(false);
 
-  // Restore remembered email on mount
+  const [forgotView, setForgotView] = useState(false);
+  const [forgotEmail, setForgotEmail] = useState("");
+  const [forgotBusy, setForgotBusy] = useState(false);
+  const [forgotError, setForgotError] = useState<string | null>(null);
+  const [forgotSentInfo, setForgotSentInfo] = useState<{
+    message: string;
+    devLink?: string;
+  } | null>(null);
+
+  useEffect(() => {
+    setForgotView(false);
+    setForgotError(null);
+    setForgotSentInfo(null);
+    setFormError(null);
+    setSubmitAttempted(false);
+    setAuthSuccess(false);
+    setSubmitting(false);
+  }, [mode]);
+
+  // Autofocus email on desktop only, without scrolling past the top of the page.
+  useEffect(() => {
+    if (!isLogin || forgotView) return;
+    if (window.matchMedia("(min-width: 1024px)").matches && window.scrollY === 0) {
+      emailInputRef.current?.focus({ preventScroll: true });
+    }
+  }, [isLogin, forgotView]);
+
   useEffect(() => {
     const remembered = getRememberedEmail();
     if (remembered) {
       setEmail(remembered);
       setRememberMe(true);
+      setRememberedEmailLoaded(true);
     }
   }, []);
 
-  const emailError =
-    emailTouched && email.length > 0 && !EMAIL_REGEX.test(email)
-      ? "Enter a valid email address"
-      : undefined;
-  const passwordError =
-    passwordTouched && password.length > 0 && password.length < 6
-      ? "Password must be at least 6 characters"
-      : undefined;
+  const handleClearRememberedEmail = () => {
+    setEmail("");
+    setEmailTouched(false);
+    setRememberMe(false);
+    setRememberedEmailLoaded(false);
+    setRememberedEmail("");
+    setFormError(null);
+  };
 
   const navigateToDestination = () => {
-    const destination =
-      redirectTo &&
-      redirectTo.startsWith("/") &&
-      !redirectTo.startsWith("//") &&
-      !redirectTo.startsWith("/login") &&
-      !redirectTo.startsWith("/register")
-        ? redirectTo
-        : "/dashboard";
+    const destination = safeRedirect(redirectTo) ?? "/dashboard";
 
     setTimeout(() => {
       if (destination === "/dashboard") {
@@ -146,758 +212,871 @@ export function AuthShell({
       } else {
         router.history.push(destination);
       }
-    }, 200);
+    }, 240);
   };
 
-  const handleDemoLogin = () => {
-    signIn();
-    toast.success(
-      redirectContext ? `Welcome back — opening ${redirectContext.label}` : "Welcome back, Abebe!",
-      {
-        description: "Authenticated with student demo account (1,240 XP).",
-        icon: "⚡",
-      },
-    );
-    navigateToDestination();
-  };
+  const trimmedEmailVal = email.trim();
+  const emailError =
+    emailTouched || submitAttempted
+      ? trimmedEmailVal.length === 0
+        ? c.emailEmptyError
+        : !EMAIL_REGEX.test(trimmedEmailVal)
+          ? c.emailInvalidError
+          : undefined
+      : undefined;
+  const passwordError =
+    passwordTouched || submitAttempted
+      ? password.length === 0
+        ? c.passwordEmptyError
+        : password.length < 6
+          ? c.passwordShortError
+          : undefined
+      : undefined;
 
-  const handleQuickLogin = (demoEmail: string, demoPass: string) => {
-    setEmail(demoEmail);
-    setPassword(demoPass);
-    setEmailTouched(false);
-    setPasswordTouched(false);
-
-    const res = authenticate(demoEmail, demoPass);
-    if (res.success && res.user) {
-      if (rememberMe) {
-        setRememberedEmail(demoEmail);
-      }
-      toast.success(`Welcome, ${res.user.name}!`, {
-        description: `Signed in to ${res.user.university || "Study2Earn"}.`,
-        icon: "🎓",
-      });
-      navigateToDestination();
-    }
-  };
-
-  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (submitting) return;
+    if (submitting || authSuccess) return;
 
+    setFormError(null);
     setEmailTouched(true);
     setPasswordTouched(true);
+    setSubmitAttempted(true);
 
     const trimmedEmail = email.trim();
-    if (!EMAIL_REGEX.test(trimmedEmail)) {
-      toast.error("Invalid email address", {
-        description: "Please enter a valid email address.",
-      });
-      return;
-    }
-    if (password.length < 6) {
-      toast.error("Invalid password", {
-        description: "Password must be at least 6 characters.",
-      });
+    if (!trimmedEmail || !EMAIL_REGEX.test(trimmedEmail) || password.length < 6) {
       return;
     }
 
     setSubmitting(true);
+    const res = await authenticate(trimmedEmail, password);
 
+    if (!res.success) {
+      setSubmitting(false);
+      const wrong = res.code === "invalid_credentials";
+      // An account made before server accounts exists only in this browser: say how to keep it.
+      const msg = !wrong
+        ? res.error
+        : findRegisteredUser(trimmedEmail)
+          ? `${c.wrongCredentials} ${c.browserOnlyHint}`
+          : c.wrongCredentials;
+      setFormError(msg);
+      toast.error(msg);
+      return;
+    }
+
+    setRememberedEmail(rememberMe ? trimmedEmail : "");
+    setAuthSuccess(true);
+    toast.success(
+      redirectContext
+        ? `Welcome back, ${res.user.name} — opening ${redirectContext.label}`
+        : `Welcome back, ${res.user.name}!`,
+      { description: "Ready to study and earn XP.", icon: "✨" },
+    );
+    navigateToDestination();
+  };
+
+  const handleForgotSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (forgotBusy) return;
+    setForgotError(null);
+    setForgotSentInfo(null);
+
+    const clean = forgotEmail.trim();
+    if (!EMAIL_REGEX.test(clean)) {
+      setForgotError("Enter the email address associated with your account.");
+      return;
+    }
+
+    setForgotBusy(true);
     try {
-      const res = authenticate(trimmedEmail, password);
-
-      if (!res.success) {
-        setSubmitting(false);
-        toast.error("Sign in failed", {
-          description: res.error || "Please verify your credentials and try again.",
-        });
+      const res = await unwrap(forgotPasswordFn({ data: { email: clean } }));
+      if (res.unavailable) {
+        setForgotError(
+          "Password reset by email isn't set up on this site yet. Contact Support to recover access.",
+        );
         return;
       }
-
-      // Update remembered email
-      if (rememberMe) {
-        setRememberedEmail(trimmedEmail);
-      } else {
-        setRememberedEmail("");
-      }
-
-      const userName = res.user?.name || "Student";
-      if (res.isNewAccount) {
-        toast.success(`Welcome to Study2Earn, ${userName}!`, {
-          description: "Your student profile is active with +50 welcome XP.",
-          icon: "🎉",
-        });
-      } else {
-        toast.success(
-          redirectContext
-            ? `Welcome back, ${userName} — opening ${redirectContext.label}`
-            : `Welcome back, ${userName}!`,
-          {
-            description: `Ready to study and earn XP.`,
-            icon: "✨",
-          },
-        );
-      }
-
-      navigateToDestination();
-    } catch {
-      setSubmitting(false);
-      toast.error("Unable to sign in", {
-        description: "An unexpected error occurred. Please try again.",
+      setForgotSentInfo({
+        message: res.devLink
+          ? "Recovery link generated for development testing."
+          : "If an account matches that email, a one-hour reset link has been sent to your inbox.",
+        devLink: res.devLink,
       });
+      toast.success("Password reset requested", {
+        description: res.devLink
+          ? "Development reset link is ready below."
+          : "Check your email inbox for reset instructions.",
+      });
+    } catch (err) {
+      setForgotError(errorMessage(err));
+    } finally {
+      setForgotBusy(false);
     }
   };
 
-  const topThree = leaderboard.slice(0, 3);
-  const isLeaderboardRedirect = redirectContext?.path === "/leaderboard";
-  const isRewardsRedirect = redirectContext?.path === "/rewards";
-
-  return (
-    <div className="min-h-screen bg-slate-50 lg:grid lg:grid-cols-2">
-      {/* Left panel */}
-      <div className="relative hidden flex-col justify-between overflow-hidden bg-brand-navy p-12 text-white lg:flex">
-        <div className="absolute -right-32 -top-32 size-96 rounded-full bg-brand-gold/20 blur-3xl pointer-events-none" />
-        <div className="absolute -bottom-20 -left-20 size-72 rounded-full bg-white/5 blur-3xl pointer-events-none" />
-
-        <Link to="/" className="relative flex items-center gap-2 group">
-          <div className="grid size-8 place-items-center rounded bg-white font-serif text-xl font-bold text-brand-navy shadow transition-transform group-hover:scale-105">
-            S
-          </div>
-          <span className="font-serif text-xl font-bold tracking-tight">Study2Earn</span>
-        </Link>
-
-        <div className="relative max-w-md space-y-8">
-          {redirectContext ? (
-            <>
-              <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-4 py-1.5 text-xs font-semibold uppercase tracking-wider text-brand-gold">
-                <Lock className="size-3.5" />
-                Sign in required
-              </div>
-              <div>
-                <p className="text-sm font-medium uppercase tracking-wider text-brand-gold">
-                  Access {redirectContext.label}
-                </p>
-                <h2 className="mt-2 font-serif text-4xl font-bold leading-tight">
-                  {redirectContext.title}
-                </h2>
-                <p className="mt-4 text-white/70">{redirectContext.subtitle}</p>
-              </div>
-
-              <ul className="space-y-3">
-                {redirectContext.perks.map((perk) => (
-                  <li key={perk} className="flex items-start gap-3 text-sm text-white/80">
-                    <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-brand-gold" />
-                    {perk}
-                  </li>
-                ))}
-              </ul>
-
-              {isLeaderboardRedirect && (
-                <div className="rounded-2xl border border-white/10 bg-white/5 p-5 backdrop-blur-sm">
-                  <div className="mb-4 flex items-center justify-between">
-                    <p className="text-xs font-bold uppercase tracking-wider text-white/60">
-                      This week's top scholars
-                    </p>
-                    <Trophy className="size-4 text-brand-gold" />
-                  </div>
-                  <div className="space-y-3">
-                    {topThree.map((student) => (
-                      <div
-                        key={student.rank}
-                        className="flex items-center gap-3 rounded-xl bg-white/5 px-3 py-2.5"
-                      >
-                        <span
-                          className={cn(
-                            "flex size-8 items-center justify-center rounded-lg font-serif text-sm font-bold",
-                            student.rank === 1
-                              ? "bg-brand-gold text-brand-navy"
-                              : "bg-white/10 text-white",
-                          )}
-                        >
-                          {student.rank}
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-semibold">{student.name}</p>
-                          <p className="truncate text-[11px] text-white/50">{student.uni}</p>
-                        </div>
-                        <p className="text-xs font-bold text-brand-gold">
-                          {student.xp.toLocaleString()} XP
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-                  <p className="mt-4 text-center text-[11px] text-white/45">
-                    Sign in to see the full top 10 and your rank
-                  </p>
-                </div>
-              )}
-
-              {isRewardsRedirect && (
-                <div className="rounded-2xl border border-brand-gold/20 bg-brand-gold/10 p-5">
-                  <div className="flex items-center gap-3">
-                    <div className="flex size-12 items-center justify-center rounded-xl bg-brand-gold/20">
-                      <Gift className="size-6 text-brand-gold" />
-                    </div>
-                    <div>
-                      <p className="font-serif text-2xl font-bold">8 XP = 1 ETB</p>
-                      <p className="text-xs text-white/60">Withdraw to 15 Ethiopian banks</p>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </>
-          ) : isLogin ? (
-            <>
-              <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-4 py-1.5 text-xs font-semibold uppercase tracking-wider text-brand-gold">
-                <Users className="size-3.5" />
-                Open to everyone in Ethiopia
-              </div>
-              <h2 className="font-serif text-4xl font-bold leading-tight">
-                Read a book,
-                <span className="block text-brand-gold italic">Earn real money.</span>
-              </h2>
-              <p className="mt-6 text-white/70">
-                Study2Earn isn't just for students — anyone can get free access to books and turn
-                reading time into verified XP you can withdraw as cash.
-              </p>
-
-              <div className="grid grid-cols-3 gap-3 border-t border-white/10 pt-6">
-                {[
-                  { value: "12,470+", label: "Active readers" },
-                  { value: "500+", label: "Free books" },
-                  { value: "15+", label: "Partner banks" },
-                ].map(({ value, label }) => (
-                  <div key={label} className="text-center">
-                    <p className="font-serif text-xl font-bold text-brand-gold">{value}</p>
-                    <p className="text-[11px] text-white/50">{label}</p>
-                  </div>
-                ))}
-              </div>
-            </>
-          ) : (
-            /* Register-specific left panel */
-            <>
-              <div className="inline-flex items-center gap-2 rounded-full border border-brand-gold/30 bg-brand-gold/10 px-4 py-1.5 text-xs font-semibold uppercase tracking-wider text-brand-gold">
-                <BadgeCheck className="size-3.5" />
-                Free to join
-              </div>
-
-              <div>
-                <h2 className="font-serif text-4xl font-bold leading-tight">
-                  Ethiopia's #1 rewards platform
-                  <span className="block text-brand-gold italic">for every reader.</span>
-                </h2>
-                <p className="mt-4 text-sm text-white/65">
-                  No student ID required. Read free books, prep for exams if you want to, and
-                  convert your reading time into cash withdrawals — all in one platform.
-                </p>
-              </div>
-
-              <div className="space-y-4">
-                {[
-                  {
-                    icon: GraduationCap,
-                    step: "01",
-                    title: "Create your account",
-                    desc: "Free forever — students and non-students welcome.",
-                  },
-                  {
-                    icon: CheckCircle2,
-                    step: "02",
-                    title: "Read & earn XP",
-                    desc: "Read free books, take mock exams, climb the leaderboard.",
-                  },
-                  {
-                    icon: Wallet,
-                    step: "03",
-                    title: "Withdraw real money",
-                    desc: "Convert XP to ETB via 15+ Ethiopian banks.",
-                  },
-                ].map(({ icon: Icon, step, title, desc }) => (
-                  <div key={step} className="flex items-start gap-4">
-                    <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white/10">
-                      <Icon className="size-5 text-brand-gold" />
-                    </div>
-                    <div>
-                      <p className="text-[10px] font-bold uppercase tracking-widest text-white/40">
-                        Step {step}
-                      </p>
-                      <p className="font-semibold leading-snug">{title}</p>
-                      <p className="text-sm text-white/55">{desc}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <div className="grid grid-cols-3 gap-3 border-t border-white/10 pt-6">
-                {[
-                  { value: "12,470+", label: "Active readers" },
-                  { value: "500+", label: "Free books" },
-                  { value: "15+", label: "Partner banks" },
-                ].map(({ value, label }) => (
-                  <div key={label} className="text-center">
-                    <p className="font-serif text-xl font-bold text-brand-gold">{value}</p>
-                    <p className="text-[11px] text-white/50">{label}</p>
-                  </div>
-                ))}
-              </div>
-            </>
-          )}
-        </div>
-
-        <p className="relative text-xs text-white/40">© 2026 Study2Earn Ethiopia</p>
-      </div>
-
-      {/* Right panel — form */}
-      <div className="flex items-center justify-center px-6 py-12">
-        <div className="w-full max-w-md">
-          <div className="mb-8 lg:hidden">
-            <Link to="/" className="flex items-center gap-2">
-              <div className="grid size-8 place-items-center rounded bg-brand-navy font-serif text-xl font-bold text-white shadow">
-                S
-              </div>
-              <span className="font-serif text-xl font-bold tracking-tight text-brand-navy">
-                Study2Earn
-              </span>
-            </Link>
-            <div className="mt-4 flex flex-wrap gap-2">
-              {[
-                { icon: Zap, label: "12,470 readers" },
-                { icon: BookOpen, label: "500+ free books" },
-                { icon: BadgeCheck, label: "Open to everyone" },
-              ].map((s) => (
-                <span
-                  key={s.label}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-[11px] font-semibold text-slate-600 shadow-sm"
-                >
-                  <s.icon className="size-3 text-brand-gold" />
-                  {s.label}
-                </span>
-              ))}
-            </div>
-          </div>
-
-          {isLogin ? (
-            <>
-              {redirectContext && (
-                <div
-                  className={cn(
-                    "mb-6 rounded-2xl border p-4",
-                    isLeaderboardRedirect
-                      ? "border-brand-navy/15 bg-brand-navy/5"
-                      : "border-brand-gold/25 bg-brand-gold/10",
-                  )}
-                >
-                  <div className="flex items-start gap-3">
-                    <div
-                      className={cn(
-                        "flex size-11 shrink-0 items-center justify-center rounded-xl",
-                        isLeaderboardRedirect
-                          ? "bg-brand-navy text-white"
-                          : "bg-brand-gold text-white",
-                      )}
-                    >
-                      {isLeaderboardRedirect ? (
-                        <Trophy className="size-5" />
-                      ) : (
-                        <Gift className="size-5" />
-                      )}
-                    </div>
-                    <div>
-                      <p className="text-xs font-bold uppercase tracking-wider text-brand-gold">
-                        Login required for {redirectContext.label}
-                      </p>
-                      <p className="mt-1 font-semibold text-brand-navy">{redirectContext.title}</p>
-                      <p className="mt-1 text-sm text-slate-600">{redirectContext.subtitle}</p>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              <h1 className="font-serif text-3xl font-bold text-brand-navy">Welcome back</h1>
-              <p className="mt-2 text-sm text-slate-500">
-                {redirectContext
-                  ? `Sign in below — you'll be taken straight to ${redirectContext.label}.`
-                  : "Sign in to keep reading, learning, and earning."}
-              </p>
-
-              {/* Sample test accounts quick selector for easy testing before deploy */}
-              <div className="mt-4 rounded-xl border border-slate-200/80 bg-slate-100/60 p-3">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                    Quick test login:
-                  </span>
-                  <span className="text-[10px] text-slate-400">1-click sign in</span>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => handleQuickLogin("aplusethiopia1@gmail.com", "demo123")}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 shadow-sm hover:border-brand-navy hover:text-brand-navy transition"
-                  >
-                    <span className="size-1.5 rounded-full bg-emerald-500" />
-                    Abebe (1,240 XP)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleQuickLogin("selamawit@aau.edu.et", "student123")}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 shadow-sm hover:border-brand-navy hover:text-brand-navy transition"
-                  >
-                    <span className="size-1.5 rounded-full bg-blue-500" />
-                    Selamawit (4,820 XP)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleQuickLogin("admin@study2earn.et", "admin123")}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 shadow-sm hover:border-brand-navy hover:text-brand-navy transition"
-                  >
-                    <span className="size-1.5 rounded-full bg-brand-gold" />
-                    Admin Account
-                  </button>
-                </div>
-              </div>
-
-              <form className="mt-5 space-y-4" onSubmit={handleSubmit}>
-                <Input
-                  label="Email address"
-                  name="email"
-                  type="email"
-                  placeholder="you@example.com or university email"
-                  icon={Mail}
-                  autoComplete="email"
-                  autoFocus={!email}
-                  required
-                  value={email}
-                  onChange={setEmail}
-                  onBlur={() => setEmailTouched(true)}
-                  error={emailError}
-                />
-
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <label
-                      htmlFor="login-password"
-                      className="block text-xs font-bold uppercase tracking-wider text-slate-500"
-                    >
-                      Password
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        toast.info("Password assistance", {
-                          description:
-                            'You can sign in with your registered password, or click any "Quick test login" above.',
-                        })
-                      }
-                      className="text-[11px] font-semibold text-brand-navy hover:underline"
-                    >
-                      Forgot password?
-                    </button>
-                  </div>
-                  <PasswordInput
-                    id="login-password"
-                    label={null}
-                    name="password"
-                    autoComplete="current-password"
-                    required
-                    showStrength={false}
-                    value={password}
-                    onChange={setPassword}
-                    onBlur={() => setPasswordTouched(true)}
-                    error={passwordError}
-                  />
-                </div>
-
-                {/* Remember me checkbox */}
-                <div className="flex items-center justify-between pt-1">
-                  <label className="flex items-center gap-2 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={rememberMe}
-                      onChange={(e) => setRememberMe(e.target.checked)}
-                      className="size-4 rounded border-slate-300 text-brand-navy focus:ring-brand-navy/20 accent-brand-navy cursor-pointer"
-                    />
-                    <span className="text-xs font-medium text-slate-600">
-                      Remember me on this device
-                    </span>
-                  </label>
-                </div>
-
-                <div className="pt-2">
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand-navy py-3.5 text-sm font-semibold text-white shadow-lg shadow-brand-navy/25 transition hover:bg-brand-navy/90 active:scale-[0.99] disabled:opacity-70"
-                  >
-                    {submitting ? (
-                      <>
-                        <Loader2 className="size-4 animate-spin" /> Signing in…
-                      </>
-                    ) : (
-                      <>
-                        {redirectContext?.cta ?? "Sign in"} <ArrowRight className="size-4" />
-                      </>
-                    )}
-                  </button>
-                  <p className="mt-3 flex items-center justify-center gap-1.5 text-[11px] text-slate-400">
-                    <ShieldCheck className="size-3.5 text-slate-300" />
-                    Your data is encrypted and securely stored
-                  </p>
-                </div>
-              </form>
-
-              <div className="mt-7">
-                <FormSectionLabel>or explore without an account</FormSectionLabel>
-              </div>
-              <div className="mt-4">
-                <DemoCard onLogin={handleDemoLogin} />
-              </div>
-              <GuestAccessCards />
-            </>
-          ) : (
-            <RegisterWizard referralCode={referralCode} redirectTo={redirectTo} />
-          )}
-
-          <div className="mt-6 flex items-center gap-3">
-            <div className="h-px flex-1 bg-slate-200" />
-            <p className="text-sm text-slate-500">
-              {isLogin ? (
-                <>
-                  No account?{" "}
-                  <Link
-                    to="/register"
-                    search={{ ref: undefined, redirect: redirectTo }}
-                    className="font-bold text-brand-navy underline decoration-brand-gold underline-offset-4"
-                  >
-                    Sign up free
-                  </Link>
-                </>
-              ) : (
-                <>
-                  Have an account?{" "}
-                  <Link
-                    to="/login"
-                    search={{ redirect: redirectTo, ref: undefined }}
-                    className="font-bold text-brand-navy underline decoration-brand-gold underline-offset-4"
-                  >
-                    Sign in
-                  </Link>
-                </>
-              )}
-            </p>
-            <div className="h-px flex-1 bg-slate-200" />
-          </div>
-
-          <div className="mt-4 text-center">
-            <Link
-              to="/admin/login"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 hover:text-brand-navy transition-colors"
-            >
-              <Shield className="size-3 text-slate-400" />
-              Admin &amp; Developer Console Sign In
-            </Link>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function DemoCard({ onLogin }: { onLogin: () => void }) {
-  const [loading, setLoading] = useState(false);
-
-  const handleClick = () => {
-    setLoading(true);
-    setTimeout(() => {
-      onLogin();
-    }, 600);
+  const openForgotView = () => {
+    setFormError(null);
+    setForgotEmail(email.trim());
+    setForgotError(null);
+    setForgotSentInfo(null);
+    setForgotView(true);
   };
 
-  return (
-    <div className="flex items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white px-4 py-3.5 shadow-sm">
-      <div className="flex min-w-0 items-center gap-3">
-        <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand-navy/10 text-brand-navy">
-          <Zap className="size-5" />
-        </div>
-        <div className="min-w-0">
-          <p className="text-sm font-bold text-brand-navy">Try the demo account</p>
-          <p className="truncate text-[11px] text-slate-500">
-            Full platform access, no signup required
-          </p>
-        </div>
-      </div>
-      <button
-        type="button"
-        onClick={handleClick}
-        disabled={loading}
-        className="flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-brand-navy px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-brand-navy/90 active:scale-[0.98] disabled:opacity-70"
-      >
-        {loading ? <Loader2 className="size-3.5 animate-spin" /> : "Enter demo"}
-      </button>
-    </div>
-  );
-}
+  const isRewardsRedirect = redirectContext?.path === "/rewards";
+  const safeRedirectTarget = !redirectContext ? safeRedirect(redirectTo) : null;
+  const redirectTargetLabel =
+    safeRedirectTarget === "/profile"
+      ? "your Student Profile"
+      : safeRedirectTarget === "/dashboard"
+        ? "your Dashboard"
+        : safeRedirectTarget === "/ai-study"
+          ? "AI Study Workspace"
+          : safeRedirectTarget === "/exams"
+            ? "Mock Exams"
+            : safeRedirectTarget === "/library"
+              ? "Study Library"
+              : safeRedirectTarget;
 
-function GuestAccessCards() {
   return (
-    <div className="mt-3 space-y-2">
-      {GUEST_ACCESS_ITEMS.map((item) => (
-        <Link
-          key={item.to}
-          to={item.to}
-          className="group flex w-full items-center gap-3.5 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-left transition hover:border-brand-navy/30 hover:shadow-md active:scale-[0.99]"
-        >
-          <div
-            className={cn(
-              "flex size-11 shrink-0 items-center justify-center rounded-xl",
-              item.iconColor,
-            )}
-          >
-            <item.icon className="size-5" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-bold text-brand-navy">{item.label}</p>
-            <p className="truncate text-[11px] text-slate-500">{item.desc}</p>
-          </div>
-          <ArrowRight className="size-4 shrink-0 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-brand-navy" />
-        </Link>
-      ))}
-    </div>
-  );
-}
-
-function FormSectionLabel({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="flex items-center gap-2 pt-1">
-      <div className="h-px flex-1 bg-slate-100" />
-      <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
-        {children}
-      </span>
-      <div className="h-px flex-1 bg-slate-100" />
-    </div>
-  );
-}
-
-function Input({
-  label,
-  name,
-  type,
-  placeholder,
-  value,
-  onChange,
-  onBlur,
-  helper,
-  error,
-  list,
-  icon: Icon,
-  autoComplete,
-  required,
-  autoFocus,
-}: {
-  label: string;
-  name?: string;
-  type: string;
-  placeholder: string;
-  value?: string;
-  onChange?: (value: string) => void;
-  onBlur?: () => void;
-  helper?: string;
-  error?: string;
-  list?: string;
-  icon?: typeof Mail;
-  autoComplete?: string;
-  required?: boolean;
-  autoFocus?: boolean;
-}) {
-  const id = `field-${name ?? label.toLowerCase().replace(/\s+/g, "-")}`;
-  return (
-    <div className="space-y-1.5">
-      <label
-        htmlFor={id}
-        className="block text-xs font-bold uppercase tracking-wider text-slate-500"
-      >
-        {label}
-      </label>
-      <div className="relative">
-        {Icon && (
-          <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-300">
-            <Icon className="size-4" />
-          </div>
-        )}
-        <input
-          id={id}
-          name={name}
-          type={type}
-          placeholder={placeholder}
-          value={value}
-          onChange={(e) => onChange?.(e.target.value)}
-          onBlur={onBlur}
-          list={list}
-          autoComplete={autoComplete}
-          required={required}
-          autoFocus={autoFocus}
-          className={cn(
-            "w-full rounded-xl border bg-white py-3 text-sm text-slate-800 placeholder:text-slate-300 focus:outline-none focus:ring-2 transition",
-            Icon ? "pl-10 pr-4" : "px-4",
-            error
-              ? "border-red-300 focus:border-red-400 focus:ring-red-100"
-              : "border-slate-200 focus:border-brand-navy focus:ring-brand-navy/20",
-          )}
+    <div className="relative flex min-h-screen flex-col overflow-x-clip bg-[#F6F8F4] text-slate-900 dark:bg-[#0B1218] dark:text-slate-100">
+      {/* Full-Viewport Architectural Ethiopian Campus Study Background */}
+      <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
+        <img
+          src={loginCampusBg}
+          alt=""
+          width={1344}
+          height={756}
+          fetchPriority="high"
+          decoding="async"
+          className="s2e-auth-bg-image size-full object-cover object-center select-none"
+        />
+        {/* Calibrated daylight & nocturnal scrims: architecture stays rich while frosted cards stay razor-sharp */}
+        <div className="absolute inset-0 bg-gradient-to-br from-[#F6F8F4]/72 via-[#F2F7FB]/54 to-sky-100/62 dark:from-[#070d16]/82 dark:via-[#0b1523]/72 dark:to-[#08121a]/84" />
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              "radial-gradient(ellipse 85% 75% at 50% 45%, transparent 28%, rgba(15, 23, 42, 0.16) 100%)",
+          }}
+        />
+        <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[#F6F8F4]/75 to-transparent dark:from-[#070d16]/80" />
+        <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-[#F6F8F4]/80 to-transparent dark:from-[#070d16]/85" />
+        <div
+          className="absolute inset-0 opacity-30 dark:opacity-20"
+          style={{ backgroundImage: "var(--s2e-pattern)" }}
         />
       </div>
-      {error ? (
-        <p className="text-[11px] font-medium text-red-500">{error}</p>
-      ) : helper ? (
-        <p className="text-[11px] text-slate-400">{helper}</p>
-      ) : null}
+
+      {/* Unified Top Spatial Navigation Bar (generous top padding prevents header pill clipping) */}
+      <header className="relative z-20 mx-auto flex w-full max-w-[calc(1160px+5rem)] items-center justify-between gap-2 px-3 pt-5 pb-2 sm:gap-3 sm:px-6 sm:pt-6 lg:px-10">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+          <div className="shrink-0 rounded-2xl border border-white/90 bg-white/92 px-2 py-0.5 shadow-xs backdrop-blur-xl sm:px-3 sm:py-1 dark:border-white/15 dark:bg-slate-900/88">
+            <BrandCrest />
+          </div>
+
+          <Link
+            to="/"
+            className="s2e-3d-pill group hidden min-h-11 items-center gap-1.5 rounded-full border border-white/90 bg-white/92 px-3.5 text-xs font-semibold text-slate-800 shadow-xs backdrop-blur-xl hover:border-sky-300 hover:text-sky-700 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none sm:inline-flex dark:border-white/15 dark:bg-slate-900/88 dark:text-slate-100 dark:hover:border-sky-500/40 dark:hover:text-sky-300"
+          >
+            <ArrowLeft className="size-3.5 transition-transform duration-200 group-hover:-translate-x-0.5" />
+            <span>{c.backToHome}</span>
+          </Link>
+
+          {isLogin ? (
+            <button
+              type="button"
+              onClick={() =>
+                document
+                  .getElementById("universities")
+                  ?.scrollIntoView({ behavior: "smooth", block: "start" })
+              }
+              className="s2e-3d-pill group hidden min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-white/90 bg-white/92 px-3.5 text-xs font-semibold text-slate-800 shadow-xs backdrop-blur-xl hover:border-sky-300 hover:text-sky-700 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none lg:inline-flex dark:border-white/15 dark:bg-slate-900/88 dark:text-slate-100 dark:hover:border-sky-500/40 dark:hover:text-sky-300"
+            >
+              <span>{c.exploreFeatures}</span>
+              <ArrowDown className="size-3.5 transition-transform duration-200 group-hover:translate-y-0.5" />
+            </button>
+          ) : null}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <div className="hidden items-center gap-1 rounded-full border border-emerald-300/90 bg-emerald-50/95 px-2.5 text-[11px] font-bold text-emerald-900 shadow-xs backdrop-blur-md xl:inline-flex dark:border-emerald-600/50 dark:bg-emerald-950/85 dark:text-emerald-200">
+            <Landmark aria-hidden="true" className="size-3.5 shrink-0" />
+            <span>{rewardsConfig.xpPerEtb} XP = 1 ETB</span>
+            <button
+              type="button"
+              onClick={() => setPayoutsOpen(true)}
+              className="ml-1 inline-flex min-h-11 cursor-pointer items-center gap-1 border-l border-emerald-300/80 pl-2 text-[11px] font-bold underline decoration-emerald-700/40 underline-offset-2 hover:decoration-emerald-700 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:border-emerald-700/60"
+            >
+              <HelpCircle aria-hidden="true" className="size-3.5 shrink-0" />
+              <span>{c.howPayoutsWork}</span>
+            </button>
+          </div>
+
+          <div
+            role="group"
+            aria-label={c.langGroupLabel}
+            className="inline-flex min-h-11 shrink-0 items-center rounded-xl border border-slate-200/95 bg-white/95 p-0.5 text-[11px] font-bold shadow-xs backdrop-blur-md dark:border-slate-700 dark:bg-slate-900/92"
+          >
+            {(["en", "am"] as const).map((code) => (
+              <button
+                key={code}
+                type="button"
+                aria-pressed={showLang === code}
+                onClick={() => setLang(code)}
+                className={cn(
+                  "min-h-11 min-w-11 cursor-pointer rounded-lg px-2 transition focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                  showLang === code
+                    ? "bg-primary text-primary-foreground shadow-2xs"
+                    : "text-slate-700 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800",
+                )}
+              >
+                {code === "en" ? "EN" : "አማ"}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={showDark ? c.switchToLight : c.switchToDark}
+            className="group/theme inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-slate-200/95 bg-white/95 text-slate-700 shadow-xs backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:border-sky-300 hover:text-sky-700 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:scale-95 dark:border-slate-700 dark:bg-slate-900/92 dark:text-slate-200 dark:hover:text-sky-300"
+          >
+            <span className="relative size-4 transition-transform duration-300 group-hover/theme:rotate-12">
+              <Sun
+                className={cn(
+                  "absolute inset-0 size-4 transition-all duration-300",
+                  showDark
+                    ? "rotate-0 scale-100 opacity-100 text-amber-400"
+                    : "-rotate-90 scale-0 opacity-0",
+                )}
+              />
+              <Moon
+                className={cn(
+                  "absolute inset-0 size-4 transition-all duration-300",
+                  showDark ? "rotate-90 scale-0 opacity-0" : "rotate-0 scale-100 opacity-100",
+                )}
+              />
+            </span>
+          </button>
+        </div>
+      </header>
+
+      {/* Hero on the left, sign-in card on the right; below 1024px the card comes first */}
+      <main className="relative z-10 mx-auto flex w-full max-w-[calc(1160px+5rem)] flex-1 items-start px-4 pb-8 pt-3 sm:px-6 lg:px-10 lg:pt-5">
+        <div className="grid w-full grid-cols-[minmax(0,1fr)] items-start gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,492px)] lg:gap-14">
+          {/* Leaderboard and Rewards sign-ins keep their own panel (desktop only, as before) */}
+          {redirectContext ? (
+            <section
+              data-auth="redirect-panel"
+              className="order-2 hidden space-y-4 rounded-[28px] border border-white/85 bg-white/80 p-7 shadow-[0_24px_64px_-16px_rgba(15,23,42,0.18)] ring-1 ring-slate-900/5 backdrop-blur-2xl sm:p-8 lg:order-1 lg:block dark:border-white/12 dark:bg-[#0b141d]/80 dark:ring-white/10"
+            >
+              <div
+                className="s2e-fluid-enter space-y-2.5"
+                style={{ "--s2e-stagger": 1 } as CSSProperties}
+              >
+                {/* Heritage & Blueprint Pill */}
+                <div className="inline-flex flex-wrap items-center gap-2 rounded-full border border-sky-200/90 bg-white/95 p-1 pr-3.5 shadow-2xs backdrop-blur-md dark:border-sky-500/30 dark:bg-slate-900/85">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-sky-500 to-blue-600 px-2.5 py-0.5 text-[10.5px] font-bold uppercase tracking-wider text-white">
+                    <span className="relative flex size-1.5">
+                      <span className="s2e-live-beacon absolute inline-flex size-full rounded-full bg-emerald-300 opacity-75" />
+                      <span className="relative inline-flex size-1.5 rounded-full bg-emerald-300" />
+                    </span>
+                    {formatLoginText(c.ecBadge, { year: ecYear })}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-slate-700 dark:text-slate-300">
+                    <span
+                      aria-hidden="true"
+                      className="inline-flex h-2.5 w-3.5 overflow-hidden rounded-[2px] ring-1 ring-black/10"
+                    >
+                      <span className="flex-1 bg-emerald-600" />
+                      <span className="flex-1 bg-amber-400" />
+                      <span className="flex-1 bg-rose-600" />
+                    </span>
+                    ተምረህ ሽልማት አግኝ! · Learn, Excel &amp; Earn
+                  </span>
+                </div>
+                <h2 className="font-serif text-4xl font-black leading-[1.08] tracking-tight text-slate-900 dark:text-white xl:text-[44px]">
+                  {redirectContext.title}
+                </h2>
+                <p className="max-w-xl text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                  {redirectContext.subtitle}
+                </p>
+              </div>
+              <div className="space-y-4">
+                {isRewardsRedirect && (
+                  <div className="rounded-3xl border border-amber-300/60 bg-white/92 p-5 shadow-lg backdrop-blur-xl dark:border-amber-500/30 dark:bg-slate-900/90">
+                    <p className="font-serif text-2xl font-extrabold text-slate-900 dark:text-white">
+                      {rewardsConfig.xpPerEtb} XP = 1 ETB
+                    </p>
+                    <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-300">
+                      Withdraw to CBE, Telebirr, other Ethiopian banks or Binance USDT. Minimum{" "}
+                      {rewardsConfig.minWithdrawalEtb} ETB.
+                    </p>
+                  </div>
+                )}
+
+                <ul className="space-y-2">
+                  {redirectContext.perks.map((perk) => (
+                    <li
+                      key={perk}
+                      className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300"
+                    >
+                      <CheckCircle2 className="size-4 shrink-0 text-emerald-500" />
+                      <span>{perk}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </section>
+          ) : (
+            <div className="order-2 mx-auto w-full max-w-[476px] lg:order-1 lg:mx-0 lg:max-w-none">
+              <SignInHero onOpenPayouts={() => setPayoutsOpen(true)} />
+            </div>
+          )}
+
+          {/* ── Right column: sign-in card ── */}
+          <section
+            data-auth="form-column"
+            className="order-1 mx-auto w-full max-w-[476px] space-y-4 lg:order-2 lg:max-w-[492px]"
+          >
+            {/* Animated Magnetic Mode Switcher */}
+            {!forgotView && (
+              <div
+                className="s2e-fluid-enter relative grid grid-cols-2 rounded-2xl border border-white/85 bg-white/78 p-1 shadow-sm backdrop-blur-2xl dark:border-white/12 dark:bg-slate-900/78"
+                style={{ "--s2e-stagger": 1 } as CSSProperties}
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "pointer-events-none absolute inset-y-1 left-1 w-[calc(50%-0.25rem)] rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 shadow-sm shadow-sky-500/25 transition-transform duration-350 ease-[cubic-bezier(0.22,1,0.36,1)]",
+                    isLogin ? "translate-x-0" : "translate-x-full",
+                  )}
+                />
+                <Link
+                  to="/login"
+                  search={{ redirect: redirectTo, ref: referralCode }}
+                  className={cn(
+                    "relative z-10 flex min-h-11 items-center justify-center rounded-xl py-2.5 text-center text-xs font-bold transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none",
+                    isLogin
+                      ? "text-white"
+                      : "text-slate-700 hover:text-slate-900 dark:text-slate-200 dark:hover:text-white",
+                  )}
+                >
+                  {c.tabSignIn}
+                </Link>
+                <Link
+                  to="/register"
+                  search={{ redirect: redirectTo, ref: referralCode }}
+                  className={cn(
+                    "relative z-10 flex min-h-11 items-center justify-center gap-1.5 rounded-xl py-2.5 text-center text-xs font-bold transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none",
+                    !isLogin
+                      ? "text-white"
+                      : "text-slate-700 hover:text-slate-900 dark:text-slate-200 dark:hover:text-white",
+                  )}
+                >
+                  <span>{c.tabCreateAccount}</span>
+                  <span
+                    className={cn(
+                      "rounded-full px-1.5 py-0.5 text-[10px] font-bold transition-colors",
+                      !isLogin
+                        ? "bg-white/20 text-amber-100"
+                        : "bg-amber-100 text-amber-900 dark:bg-amber-500/25 dark:text-amber-200",
+                    )}
+                  >
+                    +50 XP
+                  </span>
+                </Link>
+              </div>
+            )}
+
+            {/* Elevated 2029 Frosted Glass Auth Card (high opacity for WCAG AA readability) */}
+            <div
+              className="s2e-fluid-enter relative overflow-hidden rounded-[28px] border border-white/95 bg-white/94 p-5 shadow-[0_28px_72px_-16px_rgba(15,23,42,0.24)] ring-1 ring-slate-900/6 backdrop-blur-2xl transition-[box-shadow,border-color] duration-300 focus-within:ring-2 focus-within:ring-sky-500/30 sm:p-6 dark:border-white/15 dark:bg-slate-900/92 dark:ring-white/10 dark:shadow-[0_32px_80px_-18px_rgba(0,0,0,0.82)]"
+              style={{ "--s2e-stagger": 2 } as CSSProperties}
+            >
+              {/* Flowing Kinetic Water Bar Header Accent */}
+              <span
+                aria-hidden="true"
+                className="s2e-water-bar pointer-events-none absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-sky-400 via-blue-500 to-amber-400"
+              />
+
+              {forgotView ? (
+                /* ── FORGOT PASSWORD VIEW (Real Backend Request) ── */
+                <div className="space-y-5 animate-in fade-in slide-in-from-bottom-1 duration-200">
+                  <div className="space-y-1.5">
+                    <div className="inline-flex size-10 items-center justify-center rounded-xl bg-sky-50 text-sky-600 ring-1 ring-sky-200/80 dark:bg-sky-500/15 dark:text-sky-300 dark:ring-sky-500/30">
+                      <KeyRound className="size-5" />
+                    </div>
+                    <h1 className="pt-1 font-serif text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+                      Reset your password
+                    </h1>
+                    <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                      Enter your registered email address and we&apos;ll prepare a one-hour recovery
+                      link.
+                    </p>
+                  </div>
+
+                  <form className="space-y-4" onSubmit={handleForgotSubmit}>
+                    <AuthField
+                      label="Account email"
+                      name="forgot-email"
+                      type="email"
+                      placeholder="you@university.edu.et"
+                      icon={Mail}
+                      autoComplete="email"
+                      autoFocus
+                      required
+                      value={forgotEmail}
+                      onChange={setForgotEmail}
+                    />
+
+                    {forgotError && (
+                      <div
+                        role="alert"
+                        className="space-y-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700 animate-in fade-in duration-150 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+                      >
+                        <div className="flex items-start gap-2">
+                          <AlertCircle className="mt-0.5 size-4 shrink-0" />
+                          <span>{forgotError}</span>
+                        </div>
+                        {/isn't set up/i.test(forgotError) && (
+                          <Link
+                            to="/contact"
+                            search={{ topic: "support", placement: undefined }}
+                            className="inline-flex items-center gap-1 font-bold text-sky-700 hover:underline dark:text-sky-300"
+                          >
+                            Contact Support →
+                          </Link>
+                        )}
+                      </div>
+                    )}
+
+                    {forgotSentInfo && (
+                      <div
+                        role="status"
+                        className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50/90 px-3.5 py-3 text-xs text-emerald-800 animate-in fade-in duration-200 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-200"
+                      >
+                        <div className="flex items-start gap-2 font-medium">
+                          <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                          <span>{forgotSentInfo.message}</span>
+                        </div>
+                        {forgotSentInfo.devLink && (
+                          <a
+                            href={forgotSentInfo.devLink}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white transition hover:bg-emerald-700"
+                          >
+                            <span>Open Reset Password Page</span>
+                            <ArrowRight className="size-3" />
+                          </a>
+                        )}
+                      </div>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={forgotBusy}
+                      className="s2e-nav-cta relative flex w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 py-3 text-sm font-bold text-white shadow-lg shadow-sky-500/25 transition-all hover:-translate-y-0.5 hover:brightness-110 active:scale-[0.99] disabled:opacity-70 cursor-pointer"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="s2e-nav-sheen pointer-events-none absolute inset-0"
+                      />
+                      <span className="relative z-10 inline-flex items-center gap-2">
+                        {forgotBusy ? (
+                          <>
+                            <Loader2 className="size-4 animate-spin" />
+                            <span>Sending recovery link…</span>
+                          </>
+                        ) : (
+                          <>
+                            <span>Send reset link</span>
+                            <ArrowRight className="size-4" />
+                          </>
+                        )}
+                      </span>
+                    </button>
+                  </form>
+
+                  <button
+                    type="button"
+                    onClick={() => setForgotView(false)}
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 py-2.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-slate-800 dark:text-slate-300 dark:hover:bg-slate-800/70 cursor-pointer"
+                  >
+                    <ArrowLeft className="size-3.5" />
+                    <span>Back to Sign in</span>
+                  </button>
+                </div>
+              ) : isLogin ? (
+                /* ── LOGIN FORM ── */
+                <div className="space-y-3 animate-in fade-in slide-in-from-bottom-1 duration-200">
+                  <div>
+                    <h1 className="font-serif text-2xl sm:text-[26px] font-bold tracking-tight text-slate-900 dark:text-white">
+                      {c.welcomeBack}
+                    </h1>
+                    <p className="mt-1 text-xs leading-relaxed text-slate-700 dark:text-slate-200">
+                      {redirectContext
+                        ? formatLoginText(c.welcomeContext, { target: redirectContext.label })
+                        : redirectTargetLabel
+                          ? formatLoginText(c.welcomeRedirect, { target: redirectTargetLabel })
+                          : c.welcomeSubtitle}
+                    </p>
+                  </div>
+
+                  {redirectContext ? (
+                    <div className="flex items-center gap-2 rounded-xl border border-amber-200/90 bg-amber-50/85 px-3 py-2 text-xs font-medium text-amber-900 dark:border-amber-500/30 dark:bg-amber-950/30 dark:text-amber-200">
+                      <Lock className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                      <span>Authentication required to open {redirectContext.label}.</span>
+                    </div>
+                  ) : (
+                    redirectTargetLabel && (
+                      <div className="space-y-2 rounded-xl border border-sky-200/90 bg-sky-50/85 px-3 py-2 text-xs font-medium text-sky-900 dark:border-sky-500/30 dark:bg-sky-950/40 dark:text-sky-200">
+                        <div className="flex items-center gap-2">
+                          <User className="size-3.5 shrink-0 text-sky-600 dark:text-sky-400" />
+                          <span>Destination after sign in: {redirectTargetLabel}</span>
+                        </div>
+                        {safeRedirectTarget === "/profile" && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="inline-flex items-center gap-1 rounded-full border border-sky-200/80 bg-white/85 px-2 py-0.5 text-[10.5px] font-semibold text-sky-800 dark:border-sky-500/30 dark:bg-slate-900/70 dark:text-sky-200">
+                              <Sparkles className="size-3 text-sky-600 dark:text-sky-400" />
+                              Equipped Frame
+                            </span>
+                            <span className="inline-flex items-center gap-1 rounded-full border border-sky-200/80 bg-white/85 px-2 py-0.5 text-[10.5px] font-semibold text-sky-800 dark:border-sky-500/30 dark:bg-slate-900/70 dark:text-sky-200">
+                              <Zap className="size-3 text-amber-500" />
+                              XP &amp; Streak
+                            </span>
+                            <span className="inline-flex items-center gap-1 rounded-full border border-sky-200/80 bg-white/85 px-2 py-0.5 text-[10.5px] font-semibold text-sky-800 dark:border-sky-500/30 dark:bg-slate-900/70 dark:text-sky-200">
+                              <BadgeCheck className="size-3 text-emerald-600 dark:text-emerald-400" />
+                              Certificates
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    )
+                  )}
+
+                  <div className="mb-3 space-y-3 empty:hidden">
+                    <GoogleButton
+                      label={c.continueGoogle}
+                      redirectTo={redirectTo}
+                      referralCode={referralCode}
+                      dividerLabel={c.orEmail}
+                    />
+                  </div>
+
+                  {/* Form */}
+                  <form className="space-y-3" onSubmit={handleSubmit} noValidate>
+                    <AuthField
+                      inputRef={emailInputRef}
+                      label={c.emailLabel}
+                      name="email"
+                      type="email"
+                      placeholder={c.emailPlaceholder}
+                      icon={Mail}
+                      autoComplete="email"
+                      required
+                      value={email}
+                      onChange={(v) => {
+                        setEmail(v);
+                        if (formError) setFormError(null);
+                      }}
+                      onBlur={() => setEmailTouched(true)}
+                      valid={EMAIL_REGEX.test(email.trim())}
+                      error={emailError}
+                    />
+
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label
+                          htmlFor="login-password"
+                          className="block text-xs font-semibold text-slate-800 dark:text-slate-100"
+                        >
+                          {c.passwordLabel}
+                        </label>
+                        <button
+                          type="button"
+                          onClick={openForgotView}
+                          className="inline-flex min-h-11 cursor-pointer items-center rounded-md px-1 text-xs font-semibold text-sky-700 transition hover:text-sky-800 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:text-sky-300"
+                        >
+                          {c.forgotPassword}
+                        </button>
+                      </div>
+                      <PasswordInput
+                        id="login-password"
+                        label={null}
+                        name="password"
+                        placeholder={c.passwordPlaceholder}
+                        autoComplete="current-password"
+                        showLabel={c.showPassword}
+                        hideLabel={c.hidePassword}
+                        capsLockText={c.capsLockOn}
+                        required
+                        value={password}
+                        onChange={(v) => {
+                          setPassword(v);
+                          if (formError) setFormError(null);
+                        }}
+                        onBlur={() => setPasswordTouched(true)}
+                        error={passwordError}
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2">
+                      <label
+                        htmlFor="login-remember"
+                        className="flex min-h-11 cursor-pointer select-none items-center gap-2.5"
+                      >
+                        <input
+                          id="login-remember"
+                          type="checkbox"
+                          checked={rememberMe}
+                          onChange={(e) => setRememberMe(e.target.checked)}
+                          className="size-4.5 cursor-pointer rounded border-slate-400 text-sky-600 accent-sky-600 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none"
+                        />
+                        <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
+                          {c.rememberMe}
+                        </span>
+                      </label>
+                      {rememberedEmailLoaded && email.length > 0 ? (
+                        <button
+                          type="button"
+                          onClick={handleClearRememberedEmail}
+                          aria-label={c.clearSavedAria}
+                          className="inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-md px-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:text-slate-200 dark:hover:bg-slate-800"
+                        >
+                          <span aria-hidden="true">×</span>
+                          <span>{c.clearSaved}</span>
+                        </button>
+                      ) : null}
+                    </div>
+
+                    {formError && (
+                      <div
+                        role="alert"
+                        className="flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800 animate-in fade-in slide-in-from-top-1 duration-150 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-200"
+                      >
+                        <AlertCircle className="mt-0.5 size-4 shrink-0" />
+                        <span>{formError}</span>
+                      </div>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={submitting || authSuccess}
+                      className={cn(
+                        "s2e-nav-cta relative flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 overflow-hidden rounded-xl py-3 text-sm font-bold text-white transition-all duration-200 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-80",
+                        authSuccess
+                          ? "bg-emerald-700 shadow-lg shadow-emerald-600/25"
+                          : "bg-gradient-to-r from-sky-600 to-blue-700 shadow-lg shadow-sky-600/25 hover:-translate-y-0.5 hover:brightness-110",
+                      )}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="s2e-nav-sheen pointer-events-none absolute inset-0"
+                      />
+                      <span className="relative z-10 inline-flex items-center gap-2">
+                        {authSuccess ? (
+                          <>
+                            <CheckCircle2 className="size-4" />
+                            <span>{c.signedIn}</span>
+                          </>
+                        ) : submitting ? (
+                          <>
+                            <Loader2 className="size-4 animate-spin" />
+                            <span>{c.signingIn}</span>
+                          </>
+                        ) : (
+                          <>
+                            <span>
+                              {redirectContext?.cta ??
+                                (safeRedirectTarget === "/profile" ? c.signInToProfile : c.signIn)}
+                            </span>
+                            <ArrowRight className="size-4" />
+                          </>
+                        )}
+                      </span>
+                    </button>
+
+                    <p className="text-center text-xs leading-relaxed text-slate-700 dark:text-slate-200">
+                      {c.agreePrefix}{" "}
+                      <Link
+                        to="/terms"
+                        className="inline-flex min-h-11 items-center font-semibold text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                      >
+                        {c.termsLink}
+                      </Link>{" "}
+                      {c.andWord}{" "}
+                      <Link
+                        to="/privacy"
+                        className="inline-flex min-h-11 items-center font-semibold text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                      >
+                        {c.privacyLink}
+                      </Link>
+                      .
+                    </p>
+                  </form>
+                </div>
+              ) : (
+                /* ── REGISTRATION FLOW ── */
+                <SimpleRegisterFlow referralCode={referralCode} redirectTo={redirectTo} />
+              )}
+            </div>
+          </section>
+        </div>
+      </main>
+
+      {/* Landing sections below the sign-in hero (sign-in page only; the register page is unchanged) */}
+      {isLogin ? (
+        <LandingPage
+          logo={<BrandCrest compact />}
+          registerSearch={{ redirect: redirectTo, ref: referralCode }}
+          legalNote={
+            <>
+              By continuing, you agree to Study2Earn&apos;s{" "}
+              <Link
+                to="/terms"
+                className="font-semibold underline hover:text-sky-600 dark:hover:text-sky-300"
+              >
+                Terms
+              </Link>{" "}
+              and{" "}
+              <Link
+                to="/privacy"
+                className="font-semibold underline hover:text-sky-600 dark:hover:text-sky-300"
+              >
+                Privacy Policy
+              </Link>
+              .
+            </>
+          }
+        />
+      ) : (
+        /* Clean Legal Footer (on /login the note lives inside LandingFooter) */
+        <footer className="relative z-10 mx-auto w-full max-w-[calc(1160px+5rem)] px-4 pb-5 pt-2 text-center">
+          <p className="inline-block rounded-full border border-white/75 bg-white/75 px-4 py-1.5 text-[11px] font-medium text-slate-600 shadow-2xs backdrop-blur-md dark:border-white/10 dark:bg-slate-900/70 dark:text-slate-300">
+            By continuing, you agree to Study2Earn&apos;s{" "}
+            <Link
+              to="/terms"
+              className="font-semibold underline hover:text-sky-600 dark:hover:text-sky-300"
+            >
+              Terms
+            </Link>{" "}
+            and{" "}
+            <Link
+              to="/privacy"
+              className="font-semibold underline hover:text-sky-600 dark:hover:text-sky-300"
+            >
+              Privacy Policy
+            </Link>
+            .
+          </p>
+        </footer>
+      )}
+
+      {/* Payout rules, timing, rails & anti-cheat transparency modal */}
+      <HowPayoutsModal open={payoutsOpen} onOpenChange={setPayoutsOpen} lang={showLang} />
     </div>
   );
 }
 
-function RegisterWizard({
+// ─── Streamlined 2-Step Student Registration ─────────────────────────────────
+
+function SimpleRegisterFlow({
   referralCode,
   redirectTo,
 }: {
   referralCode?: string;
   redirectTo?: string;
 }) {
-  const [step, setStep] = useState(1);
-  const [studyTrack, setStudyTrack] = useState<StudyTrack | "none" | "">("");
+  const { config: rewardsConfig } = useRewardsControl();
+  const [step, setStep] = useState<1 | 2>(1);
   const [name, setName] = useState("");
-  const [university, setUniversity] = useState("");
   const [email, setEmail] = useState("");
   const [pwd, setPwd] = useState("");
   const [confirmPwd, setConfirmPwd] = useState("");
+  const [studyTrack, setStudyTrack] = useState<StudyTrack | "none">("natural");
+  const [university, setUniversity] = useState("");
+  const [department, setDepartment] = useState("");
   const [referral, setReferral] = useState(referralCode ?? "");
   const [termsChecked, setTermsChecked] = useState(false);
+  const [step1Error, setStep1Error] = useState<string | null>(null);
+  const [step2Error, setStep2Error] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [createdSuccess, setCreatedSuccess] = useState(false);
 
   const { signUp } = useAuth();
   const navigate = useNavigate();
   const router = useRouter();
 
-  const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-  const isEduEt = email.toLowerCase().endsWith(".edu.et");
+  const emailValid = EMAIL_REGEX.test(email.trim());
+  const isEduEt = email.trim().toLowerCase().endsWith(".edu.et");
   const pwdStrength = getStrength(pwd);
   const pwdMatch = confirmPwd.length > 0 && pwd === confirmPwd;
-  const bonusXp = 50 + (referral.trim() ? REFERRAL_FRIEND_BONUS : 0);
+  const referralControl = useReferralControl();
+  const bonusXp =
+    RULES.welcomeXp +
+    (referral.trim() && referralControl.enabled ? referralControl.friendBonusXp : 0);
 
-  const handleSubmit = () => {
+  const handleStep1Submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setStep1Error(null);
+
+    if (!name.trim() || name.trim().length < 3) {
+      const msg = "Please enter your full name (minimum 3 characters).";
+      setStep1Error(msg);
+      toast.error(msg);
+      return;
+    }
+    if (!emailValid) {
+      const msg = "Please enter a valid email address.";
+      setStep1Error(msg);
+      toast.error(msg);
+      return;
+    }
+    if (pwdStrength.level < 2) {
+      const msg = "Password too weak. Use at least 8 characters combining letters and numbers.";
+      setStep1Error(msg);
+      toast.error(msg);
+      return;
+    }
+    if (!pwdMatch) {
+      const msg = "Passwords do not match.";
+      setStep1Error(msg);
+      toast.error(msg);
+      return;
+    }
+    setStep(2);
+  };
+
+  const handleFinalSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (submitting || createdSuccess) return;
+    setStep2Error(null);
+
     if (!termsChecked) {
-      toast.error("Please accept the terms");
+      const msg = "Please agree to the Terms of Service and Privacy Policy to continue.";
+      setStep2Error(msg);
+      toast.error(msg);
       return;
     }
     setSubmitting(true);
-    const createdUser = signUp({
+    const res = await signUp({
       name,
       email,
       university,
+      department,
       studyTrack: studyTrack === "natural" || studyTrack === "social" ? studyTrack : undefined,
       referralCode: referral.trim(),
       password: pwd,
     });
-    toast.success("Account created — welcome to Study2Earn!", {
-      description: `Starting balance: ${createdUser.xp} XP credited.`,
+    if (!res.success) {
+      setSubmitting(false);
+      setStep2Error(res.error);
+      toast.error(res.error);
+      return;
+    }
+    setCreatedSuccess(true);
+    toast.success("Account created — Welcome to Study2Earn!", {
+      description: "Your welcome XP is in your wallet.",
       icon: "🎉",
     });
     const dest =
@@ -911,552 +1090,726 @@ function RegisterWizard({
     setTimeout(() => {
       if (dest === "/dashboard") void navigate({ to: "/dashboard" });
       else router.history.push(dest);
-    }, 200);
+    }, 240);
   };
 
-  const STEPS = [
-    { label: "Track" },
-    { label: "Profile" },
-    { label: "Security" },
-    { label: "Review" },
-  ];
-
   return (
-    <>
-      {/* Step progress */}
-      <div className="mb-8">
-        <div className="flex items-center">
-          {STEPS.map((s, i) => (
-            <div key={s.label} className="flex flex-1 items-center">
-              <div className="flex flex-col items-center gap-1.5 shrink-0">
-                <div
-                  className={cn(
-                    "flex size-9 items-center justify-center rounded-full text-xs font-bold ring-4 transition-all duration-300",
-                    step > i + 1
-                      ? "bg-brand-gold text-white ring-brand-gold/20"
-                      : step === i + 1
-                        ? "bg-brand-navy text-white ring-brand-navy/15"
-                        : "bg-slate-100 text-slate-400 ring-transparent",
-                  )}
-                >
-                  {step > i + 1 ? <CheckCircle2 className="size-4" /> : <span>{i + 1}</span>}
-                </div>
-                <span
-                  className={cn(
-                    "hidden text-[10px] font-bold sm:block",
-                    step === i + 1 ? "text-brand-navy" : "text-slate-300",
-                  )}
-                >
-                  {s.label}
-                </span>
-              </div>
-              {i < STEPS.length - 1 && (
-                <div
-                  className={cn(
-                    "mx-2 h-0.5 flex-1 rounded-full transition-all duration-500",
-                    step > i + 1 ? "bg-brand-gold" : "bg-slate-200",
-                  )}
-                />
+    <div className="space-y-4">
+      {/* 2-Step Progress Stepper */}
+      <div className="space-y-2.5">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <h1 className="font-serif text-2xl sm:text-[26px] font-bold tracking-tight text-slate-900 dark:text-white">
+              {step === 1 ? "Create student account" : "Choose your study track"}
+            </h1>
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              {step === 1
+                ? "Step 1 · Credentials and password security"
+                : "Step 2 · Curriculum track & +50 XP reward"}
+            </p>
+          </div>
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-300/80 bg-amber-50 px-2.5 py-0.5 text-[10.5px] font-bold text-amber-800 dark:border-amber-500/30 dark:bg-amber-950/60 dark:text-amber-300">
+            <Sparkles className="size-3" /> +{bonusXp} XP
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            disabled={step === 1}
+            onClick={() => {
+              if (step === 2) {
+                setStep2Error(null);
+                setStep(1);
+              }
+            }}
+            className={cn(
+              "flex items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition-all duration-200",
+              step === 1
+                ? "border-sky-300 bg-sky-50/80 text-sky-800 dark:border-sky-500/40 dark:bg-sky-950/40 dark:text-sky-200"
+                : "border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:border-emerald-300 dark:border-emerald-800/60 dark:bg-emerald-950/30 dark:text-emerald-300 cursor-pointer",
+            )}
+          >
+            <span
+              className={cn(
+                "grid size-5 shrink-0 place-items-center rounded-full text-[10px] font-bold text-white",
+                step === 2 ? "bg-emerald-600" : "bg-gradient-to-r from-sky-500 to-blue-600",
               )}
-            </div>
-          ))}
+            >
+              {step === 2 ? <Check className="size-3" /> : "1"}
+            </span>
+            <span className="truncate text-[11px] font-bold">Credentials</span>
+          </button>
+
+          <div
+            className={cn(
+              "flex items-center gap-2 rounded-xl border px-2.5 py-2 transition-all duration-200",
+              step === 2
+                ? "border-sky-300 bg-sky-50/80 text-sky-800 dark:border-sky-500/40 dark:bg-sky-950/40 dark:text-sky-200"
+                : "border-slate-200 bg-slate-50/70 text-slate-400 dark:border-slate-800 dark:bg-slate-900/50",
+            )}
+          >
+            <span
+              className={cn(
+                "grid size-5 shrink-0 place-items-center rounded-full text-[10px] font-bold",
+                step === 2
+                  ? "bg-gradient-to-r from-sky-500 to-blue-600 text-white"
+                  : "bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400",
+              )}
+            >
+              2
+            </span>
+            <span className="truncate text-[11px] font-bold">Study Track</span>
+          </div>
+        </div>
+
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+          <div
+            className="s2e-water-bar h-full rounded-full bg-gradient-to-r from-sky-500 via-blue-500 to-amber-400"
+            style={{ width: step === 1 ? "50%" : "100%" }}
+          />
         </div>
       </div>
 
-      {/* ── Step 1: Study Track ── */}
-      {step === 1 && (
-        <div className="animate-in fade-in-0 slide-in-from-right-4 duration-300">
-          <h1 className="font-serif text-3xl font-bold text-brand-navy">Choose your path</h1>
-          <p className="mt-2 text-sm text-slate-500">
-            Prepping for the Exit Exam? Pick a track to personalize it. Just here to read and earn?
-            Choose "Not a student" below.
-          </p>
-
-          <div className="mt-6 space-y-3">
-            {[
-              {
-                id: "natural" as const,
-                label: "Natural Science",
-                icon: FlaskConical,
-                subjects: ["Biology", "Chemistry", "Physics", "Mathematics"],
-                activeBadge: "border-white/20 bg-white/10 text-white/80",
-                idleBadge: "border-blue-200 bg-blue-50 text-blue-700",
-              },
-              {
-                id: "social" as const,
-                label: "Social Science",
-                icon: Globe,
-                subjects: ["History", "Civics", "Geography", "English"],
-                activeBadge: "border-white/20 bg-white/10 text-white/80",
-                idleBadge: "border-amber-200 bg-amber-50 text-amber-700",
-              },
-              {
-                id: "none" as const,
-                label: "Not a student",
-                icon: BookOpen,
-                subjects: ["Free books", "Read & earn XP", "No exams required"],
-                activeBadge: "border-white/20 bg-white/10 text-white/80",
-                idleBadge: "border-emerald-200 bg-emerald-50 text-emerald-700",
-              },
-            ].map((track) => {
-              const sel = studyTrack === track.id;
-              return (
-                <button
-                  key={track.id}
-                  type="button"
-                  onClick={() => setStudyTrack(track.id)}
-                  className={cn(
-                    "group relative w-full overflow-hidden rounded-2xl border-2 p-5 text-left transition-all duration-200",
-                    sel
-                      ? "border-transparent bg-brand-navy text-white shadow-xl shadow-brand-navy/20"
-                      : "border-slate-200 bg-white hover:border-brand-navy/30 hover:shadow-lg",
-                  )}
-                >
-                  {sel && (
-                    <div className="absolute right-4 top-4 flex size-6 items-center justify-center rounded-full bg-brand-gold shadow-md">
-                      <CheckCircle2 className="size-3.5 text-white" />
-                    </div>
-                  )}
-                  <div className="flex items-center gap-4">
-                    <div
-                      className={cn(
-                        "flex size-12 shrink-0 items-center justify-center rounded-xl transition-all",
-                        sel ? "bg-white/15" : "bg-slate-50 group-hover:bg-slate-100",
-                      )}
-                    >
-                      <track.icon
-                        className={cn("size-6", sel ? "text-brand-gold" : "text-slate-500")}
-                      />
-                    </div>
-                    <div>
-                      <p className="text-lg font-bold">{track.label}</p>
-                      <div className="mt-2 flex flex-wrap gap-1.5">
-                        {track.subjects.map((subj) => (
-                          <span
-                            key={subj}
-                            className={cn(
-                              "rounded-full border px-2.5 py-0.5 text-[10px] font-bold",
-                              sel ? track.activeBadge : track.idleBadge,
-                            )}
-                          >
-                            {subj}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-
-          <button
-            type="button"
-            disabled={!studyTrack}
-            onClick={() => setStep(2)}
-            className={cn(
-              "mt-6 flex w-full items-center justify-center gap-2 rounded-xl py-4 text-sm font-bold transition-all duration-200",
-              studyTrack
-                ? "bg-brand-navy text-white shadow-lg shadow-brand-navy/25 hover:bg-brand-navy/90 active:scale-[0.99]"
-                : "cursor-not-allowed bg-slate-100 text-slate-400",
-            )}
-          >
-            Continue <ArrowRight className="size-4" />
-          </button>
-        </div>
-      )}
-
-      {/* ── Step 2: Personal info ── */}
-      {step === 2 && (
-        <div className="animate-in fade-in-0 slide-in-from-right-4 duration-300">
-          <h1 className="font-serif text-3xl font-bold text-brand-navy">About you</h1>
-          <p className="mt-2 text-sm text-slate-500">Your name appears on the leaderboard.</p>
-
-          {/* Live avatar preview */}
-          <div
-            className={cn(
-              "mt-6 flex items-center gap-4 rounded-2xl border p-4 transition-all",
-              name
-                ? "border-brand-navy/20 bg-gradient-to-r from-brand-navy/3 to-transparent"
-                : "border-slate-100 bg-slate-50",
-            )}
-          >
-            <div
-              className={cn(
-                "flex size-14 shrink-0 items-center justify-center rounded-xl font-serif text-2xl font-bold shadow-md transition-all duration-300",
-                name ? "bg-brand-navy text-white scale-100" : "bg-slate-200 text-slate-400",
-              )}
-            >
-              {name.charAt(0).toUpperCase() || "?"}
-            </div>
-            <div className="min-w-0 flex-1">
-              <p
-                className={cn(
-                  "font-bold truncate transition-colors",
-                  name ? "text-brand-navy" : "text-slate-300",
-                )}
-              >
-                {name || "Your name"}
-              </p>
-              <p
-                className={cn(
-                  "text-xs truncate transition-colors",
-                  university ? "text-slate-500" : "text-slate-300",
-                )}
-              >
-                {university || "University (optional)"}
-              </p>
-              {studyTrack === "natural" || studyTrack === "social" ? (
-                <span
-                  className={cn(
-                    "mt-1 inline-block rounded-full px-2.5 py-0.5 text-[10px] font-bold",
-                    studyTrack === "natural"
-                      ? "bg-blue-100 text-blue-700"
-                      : "bg-amber-100 text-amber-700",
-                  )}
-                >
-                  {studyTrack === "natural" ? "Natural Science" : "Social Science"}
-                </span>
-              ) : (
-                <span className="mt-1 inline-block rounded-full bg-slate-200 px-2.5 py-0.5 text-[10px] font-bold text-slate-500">
-                  General reader
-                </span>
-              )}
-            </div>
-          </div>
-
-          <div className="mt-5 space-y-4">
-            <div className="space-y-1.5">
-              <label
-                htmlFor="reg-name"
-                className="block text-xs font-bold uppercase tracking-wider text-slate-500"
-              >
-                Full name
-              </label>
-              <input
-                id="reg-name"
+      {step === 1 ? (
+        <div
+          key="register-step-1"
+          className="space-y-3.5 animate-in fade-in slide-in-from-left-2 duration-200"
+        >
+          <>
+            <GoogleButton
+              label="Continue with Google"
+              redirectTo={redirectTo}
+              referralCode={referralCode}
+              dividerLabel="or continue with email"
+            />
+            <form className="space-y-3" onSubmit={handleStep1Submit} noValidate>
+              <AuthField
+                label="Full Name"
+                name="full-name"
                 type="text"
                 placeholder="Abebe Balcha"
-                value={name}
+                icon={User}
+                autoComplete="name"
                 autoFocus
-                onChange={(e) => setName(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-800 placeholder:text-slate-300 focus:border-brand-navy focus:outline-none focus:ring-2 focus:ring-brand-navy/20 transition"
+                required
+                value={name}
+                valid={name.trim().length >= 3}
+                onChange={(v) => {
+                  setName(v);
+                  if (step1Error) setStep1Error(null);
+                }}
               />
+
+              <div className="space-y-1">
+                <AuthField
+                  label="Email Address"
+                  name="register-email"
+                  type="email"
+                  placeholder="you@university.edu.et or personal email"
+                  icon={Mail}
+                  autoComplete="email"
+                  required
+                  value={email}
+                  valid={emailValid}
+                  onChange={(v) => {
+                    setEmail(v);
+                    if (step1Error) setStep1Error(null);
+                  }}
+                />
+                {emailValid && isEduEt && (
+                  <p className="flex items-center gap-1 text-[11px] font-semibold text-emerald-600 animate-in fade-in duration-150 dark:text-emerald-400">
+                    <BadgeCheck className="size-3.5" /> Ethiopian university email recognized
+                    (.edu.et)
+                  </p>
+                )}
+              </div>
+
+              <PasswordInput
+                label="Password"
+                name="register-password"
+                placeholder="Create a strong password (8+ recommended)"
+                autoComplete="new-password"
+                showStrength
+                required
+                value={pwd}
+                onChange={(v) => {
+                  setPwd(v);
+                  if (step1Error) setStep1Error(null);
+                }}
+              />
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="reg-confirm-password"
+                  className="block text-xs font-semibold text-slate-700 dark:text-slate-200"
+                >
+                  Confirm Password
+                </label>
+                <ConfirmPasswordInput
+                  id="reg-confirm-password"
+                  password={pwd}
+                  value={confirmPwd}
+                  onChange={(v) => {
+                    setConfirmPwd(v);
+                    if (step1Error) setStep1Error(null);
+                  }}
+                />
+              </div>
+
+              {step1Error && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700 animate-in fade-in slide-in-from-top-1 duration-150 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+                >
+                  <AlertCircle className="mt-0.5 size-4 shrink-0" />
+                  <span>{step1Error}</span>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                className="s2e-nav-cta relative mt-1 flex w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 py-3 text-sm font-bold text-white shadow-lg shadow-sky-500/25 transition-all hover:-translate-y-0.5 hover:brightness-110 active:scale-[0.99] cursor-pointer"
+              >
+                <span
+                  aria-hidden="true"
+                  className="s2e-nav-sheen pointer-events-none absolute inset-0"
+                />
+                <span className="relative z-10 inline-flex items-center gap-2">
+                  <span>Next: Choose Study Track</span>
+                  <ArrowRight className="size-4" />
+                </span>
+              </button>
+            </form>
+          </>
+
+          <p className="text-center text-xs text-slate-500 dark:text-slate-400">
+            Already have an account?{" "}
+            <Link
+              to="/login"
+              search={{ redirect: redirectTo, ref: referralCode }}
+              className="font-bold text-sky-600 hover:underline dark:text-sky-400"
+            >
+              Sign in
+            </Link>
+          </p>
+        </div>
+      ) : (
+        <form
+          key="register-step-2"
+          className="space-y-3.5 animate-in fade-in slide-in-from-right-2 duration-200"
+          onSubmit={handleFinalSubmit}
+          noValidate
+        >
+          <div className="space-y-2">
+            <span
+              id="reg-track-label"
+              className="block text-xs font-semibold text-slate-700 dark:text-slate-200"
+            >
+              Select Your Curriculum Track
+            </span>
+            <div role="group" aria-labelledby="reg-track-label" className="grid grid-cols-1 gap-2">
+              {[
+                {
+                  id: "natural" as const,
+                  title: "Natural Science Track",
+                  desc: "Engineering, Medicine, Comp Sci, Agriculture",
+                  icon: FlaskConical,
+                  color: "text-sky-600 dark:text-sky-400",
+                  bg: "bg-sky-50 dark:bg-sky-950/60",
+                },
+                {
+                  id: "social" as const,
+                  title: "Social Science Track",
+                  desc: "Law, Business, Economics, Humanities",
+                  icon: Globe,
+                  color: "text-purple-600 dark:text-purple-400",
+                  bg: "bg-purple-50 dark:bg-purple-950/60",
+                },
+                {
+                  id: "none" as const,
+                  title: "General Scholar & Reader",
+                  desc: "Free reading, self-paced, no exam requirements",
+                  icon: BookOpen,
+                  color: "text-emerald-600 dark:text-emerald-400",
+                  bg: "bg-emerald-50 dark:bg-emerald-950/60",
+                },
+              ].map((t) => {
+                const sel = studyTrack === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setStudyTrack(t.id)}
+                    className={cn(
+                      "s2e-3d-pill flex items-center gap-3 rounded-xl border p-2.5 sm:p-3 text-left cursor-pointer",
+                      sel
+                        ? "border-sky-500 bg-sky-50/75 ring-2 ring-sky-500/20 dark:border-sky-500/70 dark:bg-sky-950/35"
+                        : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/70 dark:border-slate-800 dark:bg-slate-900/70 dark:hover:border-slate-700",
+                    )}
+                  >
+                    <div className={cn("grid size-9 shrink-0 place-items-center rounded-lg", t.bg)}>
+                      <t.icon className={cn("size-4.5", t.color)} />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold text-slate-900 dark:text-white">{t.title}</p>
+                      <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+                        {t.desc}
+                      </p>
+                    </div>
+                    {sel ? (
+                      <CheckCircle2 className="size-4 shrink-0 text-sky-600 animate-in zoom-in-75 duration-150 dark:text-sky-400" />
+                    ) : (
+                      <span
+                        aria-hidden="true"
+                        className="size-4 shrink-0 rounded-full border border-slate-300 dark:border-slate-700"
+                      />
+                    )}
+                  </button>
+                );
+              })}
             </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
               <label
                 htmlFor="reg-university"
-                className="block text-xs font-bold uppercase tracking-wider text-slate-500"
+                className="block text-xs font-semibold text-slate-700 dark:text-slate-200"
               >
-                University{" "}
-                <span className="font-normal normal-case tracking-normal text-slate-400">
-                  (optional — not a student? leave blank)
-                </span>
+                University <span className="font-normal text-slate-400">(optional)</span>
               </label>
-              <input
+              <UniversityPicker
                 id="reg-university"
-                type="text"
-                list="reg-universities"
-                placeholder="Addis Ababa University"
                 value={university}
-                onChange={(e) => setUniversity(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-800 placeholder:text-slate-300 focus:border-brand-navy focus:outline-none focus:ring-2 focus:ring-brand-navy/20 transition"
+                onChange={setUniversity}
+                placeholder="Choose Ethiopian university"
               />
-              <datalist id="reg-universities">
-                {ETHIOPIAN_UNIVERSITIES.map((u) => (
-                  <option key={u} value={u} />
-                ))}
-              </datalist>
-              <p className="text-[11px] text-slate-500">
-                Anyone can join — students get a university on their profile, everyone else can skip
-                this.
-              </p>
             </div>
-          </div>
 
-          <div className="mt-6 flex gap-3">
-            <button
-              type="button"
-              onClick={() => setStep(1)}
-              className="rounded-xl border border-slate-200 px-5 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50 transition"
-            >
-              ← Back
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (name.trim().length < 3) {
-                  toast.error("Name too short", {
-                    description: "Please enter your full name (minimum 3 characters).",
-                  });
-                  return;
-                }
-                setStep(3);
-              }}
-              className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-brand-navy py-3 text-sm font-bold text-white shadow-lg shadow-brand-navy/25 hover:bg-brand-navy/90 transition"
-            >
-              Continue <ArrowRight className="size-4" />
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* ── Step 3: Security ── */}
-      {step === 3 && (
-        <div className="animate-in fade-in-0 slide-in-from-right-4 duration-300">
-          <h1 className="font-serif text-3xl font-bold text-brand-navy">Secure your account</h1>
-          <p className="mt-2 text-sm text-slate-500">Any email works to sign up.</p>
-
-          <div className="mt-6 space-y-4">
-            {/* Email with live .edu.et indicator */}
             <div className="space-y-1.5">
               <label
-                htmlFor="reg-email"
-                className="block text-xs font-bold uppercase tracking-wider text-slate-500"
+                htmlFor="reg-department"
+                className="block text-xs font-semibold text-slate-700 dark:text-slate-200"
               >
-                Email address
+                Department <span className="font-normal text-slate-400">(optional)</span>
               </label>
               <div className="relative">
-                <input
-                  id="reg-email"
-                  type="email"
-                  placeholder="you@university.edu.et"
-                  value={email}
-                  autoFocus
-                  onChange={(e) => setEmail(e.target.value)}
-                  className={cn(
-                    "w-full rounded-xl border bg-white px-4 py-3 pr-11 text-sm text-slate-800 placeholder:text-slate-300 focus:outline-none focus:ring-2 transition",
-                    emailValid
-                      ? isEduEt
-                        ? "border-emerald-400 focus:border-emerald-400 focus:ring-emerald-100"
-                        : "border-amber-300 focus:border-amber-400 focus:ring-amber-100"
-                      : "border-slate-200 focus:border-brand-navy focus:ring-brand-navy/20",
-                  )}
-                />
-                {emailValid && (
-                  <div className="absolute inset-y-0 right-3.5 flex items-center">
-                    <CheckCircle2
-                      className={cn("size-4", isEduEt ? "text-emerald-500" : "text-amber-500")}
-                    />
-                  </div>
-                )}
-              </div>
-              {emailValid && (
-                <p
-                  className={cn(
-                    "text-[11px] font-medium",
-                    isEduEt ? "text-emerald-600" : "text-amber-600",
-                  )}
-                >
-                  {isEduEt ? "✓ University email detected" : "Any email works to sign up"}
-                </p>
-              )}
-            </div>
-
-            <PasswordInput
-              label="Password"
-              name="password"
-              autoComplete="new-password"
-              showStrength
-              value={pwd}
-              onChange={setPwd}
-            />
-            <ConfirmPasswordInput password={pwd} value={confirmPwd} onChange={setConfirmPwd} />
-          </div>
-
-          <div className="mt-6 flex gap-3">
-            <button
-              type="button"
-              onClick={() => setStep(2)}
-              className="rounded-xl border border-slate-200 px-5 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50 transition"
-            >
-              ← Back
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (!emailValid) {
-                  toast.error("Invalid email address");
-                  return;
-                }
-                if (pwdStrength.level < 2) {
-                  toast.error("Weak password", {
-                    description: "Use at least 6 characters with both letters and numbers.",
-                  });
-                  return;
-                }
-                if (!pwdMatch) {
-                  toast.error("Passwords do not match");
-                  return;
-                }
-                setStep(4);
-              }}
-              className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-brand-navy py-3 text-sm font-bold text-white shadow-lg shadow-brand-navy/25 hover:bg-brand-navy/90 transition"
-            >
-              Continue <ArrowRight className="size-4" />
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* ── Step 4: Review & submit ── */}
-      {step === 4 && (
-        <div className="animate-in fade-in-0 slide-in-from-right-4 duration-300">
-          <h1 className="font-serif text-3xl font-bold text-brand-navy">Almost there!</h1>
-          <p className="mt-2 text-sm text-slate-500">
-            Review your details and claim your bonus XP.
-          </p>
-
-          {/* Profile summary card */}
-          <div className="mt-5 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
-            <div className="flex items-center justify-between mb-3">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                Your profile
-              </p>
-              <button
-                type="button"
-                onClick={() => setStep(2)}
-                className="text-[11px] font-semibold text-brand-gold hover:underline"
-              >
-                Edit
-              </button>
-            </div>
-            <div className="flex items-center gap-3">
-              <div className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-brand-navy font-serif text-xl font-bold text-white shadow">
-                {name.charAt(0).toUpperCase()}
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="font-bold text-brand-navy truncate">{name}</p>
-                <p className="text-xs text-slate-500 truncate">{email}</p>
-                <p className="text-xs text-slate-400 truncate">{university || "Not a student"}</p>
-              </div>
-            </div>
-            <div className="mt-3 flex flex-wrap gap-1.5">
-              {studyTrack === "natural" || studyTrack === "social" ? (
-                <span
-                  className={cn(
-                    "rounded-full px-2.5 py-0.5 text-[10px] font-bold",
-                    studyTrack === "natural"
-                      ? "bg-blue-100 text-blue-700"
-                      : "bg-amber-100 text-amber-700",
-                  )}
-                >
-                  {studyTrack === "natural" ? "Natural Science" : "Social Science"}
-                </span>
-              ) : (
-                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold text-slate-500">
-                  General reader
-                </span>
-              )}
-              {isEduEt && (
-                <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700">
-                  University email
-                </span>
-              )}
-            </div>
-          </div>
-
-          {/* XP bonus tally */}
-          <div className="mt-3 rounded-2xl border border-brand-gold/25 bg-gradient-to-br from-brand-gold/5 to-amber-50/40 p-4">
-            <p className="mb-3 text-[10px] font-bold uppercase tracking-wider text-brand-gold">
-              Your starting XP
-            </p>
-            <div className="space-y-2 text-sm">
-              <div className="flex items-center justify-between">
-                <span className="text-slate-600">Welcome bonus</span>
-                <span className="font-bold text-brand-gold">+50 XP</span>
-              </div>
-              {referral.trim() && (
-                <div className="flex items-center justify-between animate-in fade-in-0 duration-200">
-                  <span className="text-slate-600">Referral bonus</span>
-                  <span className="font-bold text-emerald-600">+{REFERRAL_FRIEND_BONUS} XP</span>
+                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
+                  <BookOpen className="size-4" />
                 </div>
-              )}
-              <div className="flex items-center justify-between border-t border-brand-gold/20 pt-2 font-bold">
-                <span className="text-brand-navy">Total on signup</span>
-                <span className="font-serif text-xl text-brand-gold">{bonusXp} XP</span>
+                <input
+                  id="reg-department"
+                  type="text"
+                  placeholder="e.g. Software Eng."
+                  value={department}
+                  onChange={(e) => setDepartment(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 transition focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20 dark:border-slate-800 dark:bg-slate-950/60 dark:text-white"
+                />
               </div>
             </div>
           </div>
 
-          {/* Referral code */}
-          <div className="mt-3 space-y-1.5">
+          <div className="space-y-1.5">
             <label
               htmlFor="reg-referral"
-              className="block text-xs font-bold uppercase tracking-wider text-slate-500"
+              className="block text-xs font-semibold text-slate-700 dark:text-slate-200"
             >
-              Referral code{" "}
-              <span className="font-normal normal-case tracking-normal text-slate-400">
-                (optional — earn extra XP)
-              </span>
+              Referral Code <span className="font-normal text-slate-400">(optional)</span>
             </label>
-            <input
-              id="reg-referral"
-              type="text"
-              placeholder="e.g. ABEBE-7X2K"
-              value={referral}
-              onChange={(e) => setReferral(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-800 placeholder:text-slate-300 focus:border-brand-navy focus:outline-none focus:ring-2 focus:ring-brand-navy/20 transition"
-            />
+            <div className="relative">
+              <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400">
+                <Gift className="size-4" />
+              </div>
+              <input
+                id="reg-referral"
+                type="text"
+                placeholder="e.g. ABEBE-7X2K"
+                value={referral}
+                onChange={(e) => setReferral(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-4 font-mono text-xs uppercase text-slate-900 placeholder:text-slate-400 transition focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20 dark:border-slate-800 dark:bg-slate-950/60 dark:text-white"
+              />
+            </div>
           </div>
 
-          {/* Terms */}
-          <label className="mt-4 flex cursor-pointer items-start gap-2.5">
+          {/* Starting Welcome Reward Ticket */}
+          <div className="flex items-center justify-between rounded-xl border border-amber-300/80 bg-amber-50/75 p-3 text-xs dark:border-amber-500/30 dark:bg-amber-950/25">
+            <div className="flex items-center gap-2">
+              <Sparkles className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              <div>
+                <p className="font-semibold text-slate-700 dark:text-slate-200">
+                  Starting Welcome Bonus
+                </p>
+                <p className="text-[10.5px] text-amber-900/70 dark:text-slate-400">
+                  Redeemable toward Birr &amp; rewards ({rewardsConfig.xpPerEtb} XP = 1 ETB)
+                </p>
+              </div>
+            </div>
+            <span className="font-serif text-sm font-bold text-amber-700 dark:text-amber-300 tabular-nums">
+              +{bonusXp} XP
+            </span>
+          </div>
+
+          {/* Terms checkbox */}
+          <label
+            htmlFor="reg-terms"
+            className="flex cursor-pointer select-none items-start gap-2.5 text-xs text-slate-500 dark:text-slate-400"
+          >
             <input
+              id="reg-terms"
               type="checkbox"
               checked={termsChecked}
-              onChange={(e) => setTermsChecked(e.target.checked)}
-              className="mt-0.5 size-4 cursor-pointer accent-brand-navy"
+              onChange={(e) => {
+                setTermsChecked(e.target.checked);
+                if (step2Error) setStep2Error(null);
+              }}
+              className="mt-0.5 size-4 rounded border-slate-300 text-sky-600 accent-sky-600 focus:ring-sky-500/20 cursor-pointer"
             />
-            <span className="text-[11px] leading-relaxed text-slate-500">
+            <span>
               I agree to the{" "}
-              <Link to="/terms" className="font-semibold text-brand-navy hover:underline">
+              <Link
+                to="/terms"
+                className="font-semibold text-sky-600 hover:underline dark:text-sky-400"
+              >
                 Terms of Service
               </Link>{" "}
               and{" "}
-              <Link to="/privacy" className="font-semibold text-brand-navy hover:underline">
+              <Link
+                to="/privacy"
+                className="font-semibold text-sky-600 hover:underline dark:text-sky-400"
+              >
                 Privacy Policy
               </Link>
-              . I confirm the details above are accurate.
+              .
             </span>
           </label>
 
-          <div className="mt-5 flex gap-3">
+          {step2Error && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700 animate-in fade-in duration-150 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+            >
+              <AlertCircle className="mt-0.5 size-4 shrink-0" />
+              <span>{step2Error}</span>
+            </div>
+          )}
+
+          <div className="flex gap-2.5 pt-1">
             <button
               type="button"
-              onClick={() => setStep(3)}
-              className="rounded-xl border border-slate-200 px-5 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50 transition"
+              disabled={submitting || createdSuccess}
+              onClick={() => {
+                setStep2Error(null);
+                setStep(1);
+              }}
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-60 dark:border-slate-800 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
             >
-              ← Back
+              <ArrowLeft className="size-3.5" />
+              <span>Back</span>
             </button>
             <button
-              type="button"
-              disabled={submitting}
-              onClick={handleSubmit}
-              className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-brand-navy py-4 text-sm font-bold text-white shadow-lg shadow-brand-navy/25 hover:bg-brand-navy/90 active:scale-[0.99] disabled:opacity-70 transition-all"
-            >
-              {submitting ? (
-                <>
-                  <Loader2 className="size-4 animate-spin" /> Creating account…
-                </>
-              ) : (
-                <>
-                  Create free account <ArrowRight className="size-4" />
-                </>
+              type="submit"
+              disabled={submitting || createdSuccess}
+              className={cn(
+                "s2e-nav-cta relative flex-1 overflow-hidden rounded-xl py-2.5 text-xs font-bold text-white transition-all duration-200 active:scale-[0.99] disabled:opacity-90 cursor-pointer",
+                createdSuccess
+                  ? "bg-emerald-600 shadow-lg shadow-emerald-500/25"
+                  : "bg-gradient-to-r from-sky-500 to-blue-600 shadow-lg shadow-sky-500/25 hover:-translate-y-0.5 hover:brightness-110",
               )}
+            >
+              <span
+                aria-hidden="true"
+                className="s2e-nav-sheen pointer-events-none absolute inset-0"
+              />
+              <span className="relative z-10 inline-flex items-center justify-center gap-2">
+                {createdSuccess ? (
+                  <>
+                    <CheckCircle2 className="size-3.5" />
+                    <span>Account ready — redirecting…</span>
+                  </>
+                ) : submitting ? (
+                  <>
+                    <Loader2 className="size-3.5 animate-spin" />
+                    <span>Creating Account…</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Create Account (+{bonusXp} XP)</span>
+                    <ArrowRight className="size-3.5" />
+                  </>
+                )}
+              </span>
             </button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
+
+// ─── Input Helpers ────────────────────────────────────────────────────────────
+
+function AuthField({
+  label,
+  name,
+  type,
+  placeholder,
+  value,
+  onChange,
+  onBlur,
+  error,
+  valid,
+  icon: Icon,
+  autoComplete,
+  required,
+  autoFocus,
+  inputRef,
+}: {
+  label: string;
+  name?: string;
+  type: string;
+  placeholder: string;
+  value?: string;
+  onChange?: (value: string) => void;
+  onBlur?: () => void;
+  error?: string;
+  valid?: boolean;
+  icon?: React.ElementType;
+  autoComplete?: string;
+  required?: boolean;
+  autoFocus?: boolean;
+  inputRef?: React.Ref<HTMLInputElement>;
+}) {
+  const id = `field-${name ?? label.toLowerCase().replace(/\s+/g, "-")}`;
+  const errorId = `${id}-error`;
+  return (
+    <div className="space-y-1.5">
+      <label
+        htmlFor={id}
+        className="block text-xs font-semibold text-slate-800 dark:text-slate-100"
+      >
+        {label}
+      </label>
+      <div className="group/input relative">
+        {Icon && (
+          <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-500 transition-all duration-200 group-focus-within/input:scale-110 group-focus-within/input:text-sky-700 dark:text-slate-400 dark:group-focus-within/input:text-sky-400">
+            <Icon className="size-4" />
+          </div>
+        )}
+        <input
+          ref={inputRef}
+          id={id}
+          name={name}
+          type={type}
+          placeholder={placeholder}
+          value={value}
+          onChange={(e) => onChange?.(e.target.value)}
+          onBlur={onBlur}
+          autoComplete={autoComplete}
+          required={required}
+          autoFocus={autoFocus}
+          aria-invalid={error ? "true" : undefined}
+          aria-describedby={error ? errorId : undefined}
+          className={cn(
+            "min-h-11 w-full rounded-xl border bg-white py-2.5 text-sm text-slate-900 placeholder:text-slate-500 transition-all duration-200 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:outline-none dark:bg-slate-950/70 dark:text-white dark:placeholder:text-slate-400",
+            Icon ? "pl-10 pr-9" : "px-4 pr-9",
+            error
+              ? "border-rose-500 focus-visible:ring-rose-500"
+              : valid
+                ? "border-emerald-400 dark:border-emerald-600"
+                : "border-slate-300 dark:border-slate-700",
+          )}
+        />
+        {valid && !error && (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3 text-emerald-600 animate-in zoom-in-75 duration-150 dark:text-emerald-400"
+          >
+            <Check className="size-4" />
+          </span>
+        )}
+      </div>
+      {error && (
+        <p
+          id={errorId}
+          role="alert"
+          className="text-xs font-semibold text-rose-700 dark:text-rose-300"
+        >
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function PasswordInput({
+  label,
+  name,
+  id,
+  placeholder = "Enter your password",
+  showStrength = false,
+  value,
+  onChange,
+  onBlur,
+  autoComplete,
+  required,
+  error,
+  showLabel = "Show password",
+  hideLabel = "Hide password",
+  capsLockText = "Caps Lock is turned on",
+}: {
+  label: string | null;
+  name: string;
+  id?: string;
+  placeholder?: string;
+  showStrength?: boolean;
+  value: string;
+  onChange: (v: string) => void;
+  onBlur?: () => void;
+  autoComplete?: string;
+  required?: boolean;
+  error?: string;
+  showLabel?: string;
+  hideLabel?: string;
+  capsLockText?: string;
+}) {
+  const [visible, setVisible] = useState(false);
+  const [capsLock, setCapsLock] = useState(false);
+  const strength = getStrength(value);
+  const fieldId = id ?? `field-${name}`;
+  const errorId = `${fieldId}-error`;
+
+  const checkCaps = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    setCapsLock(e.getModifierState("CapsLock"));
+  };
+
+  return (
+    <div className="space-y-1.5">
+      {label && (
+        <label
+          htmlFor={fieldId}
+          className="block text-xs font-semibold text-slate-800 dark:text-slate-100"
+        >
+          {label}
+        </label>
+      )}
+      <div className="group/input relative">
+        <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-500 transition-all duration-200 group-focus-within/input:scale-110 group-focus-within/input:text-sky-700 dark:text-slate-400 dark:group-focus-within/input:text-sky-400">
+          <Lock className="size-4" />
+        </div>
+        <input
+          id={fieldId}
+          name={name}
+          type={visible ? "text" : "password"}
+          placeholder={placeholder}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onBlur={() => {
+            setCapsLock(false);
+            onBlur?.();
+          }}
+          onKeyUp={checkCaps}
+          onKeyDown={checkCaps}
+          autoComplete={autoComplete}
+          required={required}
+          aria-invalid={error ? "true" : undefined}
+          aria-describedby={error ? errorId : undefined}
+          className={cn(
+            "min-h-11 w-full rounded-xl border bg-white py-2.5 pl-10 pr-12 text-sm text-slate-900 placeholder:text-slate-500 transition-all duration-200 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:outline-none dark:bg-slate-950/70 dark:text-white dark:placeholder:text-slate-400",
+            error
+              ? "border-rose-500 focus-visible:ring-rose-500"
+              : "border-slate-300 dark:border-slate-700",
+          )}
+        />
+        <button
+          type="button"
+          onClick={() => setVisible((v) => !v)}
+          className="absolute inset-y-0 right-0 flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-r-xl text-slate-600 transition-colors hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:text-slate-300 dark:hover:text-white"
+          aria-label={visible ? hideLabel : showLabel}
+        >
+          {visible ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+        </button>
+      </div>
+
+      {capsLock && (
+        <p className="text-xs font-semibold text-amber-800 dark:text-amber-300">{capsLockText}</p>
+      )}
+      {error && (
+        <p
+          id={errorId}
+          role="alert"
+          className="text-xs font-semibold text-rose-700 dark:text-rose-300"
+        >
+          {error}
+        </p>
+      )}
+
+      {showStrength && value.length > 0 && (
+        <div className="space-y-1.5 pt-0.5">
+          <div className="flex gap-1.5">
+            {([1, 2, 3] as const).map((n) => (
+              <div
+                key={n}
+                className={cn(
+                  "h-1.5 flex-1 rounded-full transition-all duration-300",
+                  strength.level >= n ? strength.color : "bg-slate-200 dark:bg-slate-800",
+                )}
+              />
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
+            <span
+              className={cn(
+                "font-bold",
+                strength.level === 1
+                  ? "text-rose-500"
+                  : strength.level === 2
+                    ? "text-amber-600 dark:text-amber-400"
+                    : "text-emerald-600 dark:text-emerald-400",
+              )}
+            >
+              {strength.label} password
+            </span>
+            <div className="flex items-center gap-2 text-slate-400">
+              <span
+                className={cn(
+                  value.length >= 8 && "font-semibold text-emerald-600 dark:text-emerald-400",
+                )}
+              >
+                8+ chars
+              </span>
+              <span
+                className={cn(
+                  /[A-Za-z]/.test(value) &&
+                    /\d/.test(value) &&
+                    "font-semibold text-emerald-600 dark:text-emerald-400",
+                )}
+              >
+                Letters &amp; digits
+              </span>
+              <span
+                className={cn(
+                  /[^A-Za-z0-9]/.test(value) &&
+                    "font-semibold text-emerald-600 dark:text-emerald-400",
+                )}
+              >
+                Symbol
+              </span>
+            </div>
           </div>
         </div>
       )}
-    </>
+    </div>
   );
 }
 
 function ConfirmPasswordInput({
+  id,
   password,
   value,
   onChange,
 }: {
+  id?: string;
   password: string;
   value: string;
   onChange: (v: string) => void;
@@ -1466,52 +1819,43 @@ function ConfirmPasswordInput({
   const mismatch = value.length > 0 && value !== password;
 
   return (
-    <div className="space-y-1.5">
-      <label
-        htmlFor="confirm-password"
-        className="block text-xs font-bold uppercase tracking-wider text-slate-500"
-      >
-        Confirm password
-      </label>
-      <div className="relative">
-        <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-300">
+    <div className="space-y-1">
+      <div className="group/input relative">
+        <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400 transition-all duration-200 group-focus-within/input:scale-110 group-focus-within/input:text-sky-600 dark:group-focus-within/input:text-sky-400">
           <Lock className="size-4" />
         </div>
         <input
-          id="confirm-password"
+          id={id}
           autoComplete="new-password"
           type={visible ? "text" : "password"}
-          placeholder="••••••••"
+          placeholder="Repeat your password"
           value={value}
           onChange={(e) => onChange(e.target.value)}
           className={cn(
-            "w-full rounded-xl border bg-white py-3 pl-10 pr-11 text-sm text-slate-800 placeholder:text-slate-300 focus:outline-none focus:ring-2 transition",
+            "w-full rounded-xl border bg-white py-2.5 pl-10 pr-11 text-sm text-slate-900 placeholder:text-slate-400 transition-all duration-200 focus:outline-none focus:ring-4 dark:bg-slate-950/60 dark:text-white",
             matches
-              ? "border-emerald-400 focus:border-emerald-400 focus:ring-emerald-100"
+              ? "border-emerald-400 focus:border-emerald-500 focus:ring-emerald-500/15"
               : mismatch
-                ? "border-red-300 focus:border-red-400 focus:ring-red-100"
-                : "border-slate-200 focus:border-brand-navy focus:ring-brand-navy/20",
+                ? "border-rose-400 focus:border-rose-500 focus:ring-rose-500/15"
+                : "border-slate-200 focus:border-sky-500 focus:ring-sky-500/15 dark:border-slate-800 dark:focus:border-sky-500",
           )}
         />
         <button
           type="button"
           onClick={() => setVisible((v) => !v)}
-          className="absolute inset-y-0 right-0 flex items-center px-3.5 text-slate-400 hover:text-brand-navy transition"
-          tabIndex={-1}
+          className="absolute inset-y-0 right-0 flex items-center px-3.5 text-slate-400 transition-colors hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
           aria-label={visible ? "Hide password" : "Show password"}
         >
           {visible ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
         </button>
       </div>
       {matches && (
-        <p className="flex items-center gap-1 text-[11px] text-emerald-600">
-          <CheckCircle2 className="size-3" /> Passwords match
+        <p className="flex items-center gap-1 text-[10.5px] font-semibold text-emerald-600 animate-in fade-in duration-150 dark:text-emerald-400">
+          <Check className="size-3" /> Passwords match
         </p>
       )}
       {mismatch && (
-        <p className="text-[11px] text-red-500">
-          Passwords do not match — please check and try again
-        </p>
+        <p className="text-[10.5px] font-medium text-rose-500">Passwords do not match</p>
       )}
     </div>
   );
@@ -1524,112 +1868,9 @@ function getStrength(password: string): { level: 0 | 1 | 2 | 3; label: string; c
   const hasSpecial = /[^A-Za-z0-9]/.test(password);
   const long = password.length >= 8;
 
-  if (password.length < 6) return { level: 1, label: "Weak", color: "bg-red-400" };
+  if (password.length < 8) return { level: 1, label: "Weak", color: "bg-rose-400" };
   if (hasLetter && hasNumber && hasSpecial && long)
-    return { level: 3, label: "Strong", color: "bg-green-500" };
-  if (hasLetter && hasNumber) return { level: 2, label: "Good", color: "bg-brand-gold" };
-  return { level: 1, label: "Weak", color: "bg-red-400" };
-}
-
-function PasswordInput({
-  label,
-  name,
-  id,
-  showStrength = false,
-  value,
-  onChange,
-  onBlur,
-  autoComplete,
-  required,
-  error,
-}: {
-  label: string | null;
-  name: string;
-  id?: string;
-  showStrength?: boolean;
-  value: string;
-  onChange: (v: string) => void;
-  onBlur?: () => void;
-  autoComplete?: string;
-  required?: boolean;
-  error?: string;
-}) {
-  const [visible, setVisible] = useState(false);
-  const strength = getStrength(value);
-  const fieldId = id ?? `field-${name}`;
-
-  return (
-    <div className="space-y-1.5">
-      {label && (
-        <label
-          htmlFor={fieldId}
-          className="block text-xs font-bold uppercase tracking-wider text-slate-500"
-        >
-          {label}
-        </label>
-      )}
-      <div className="relative">
-        <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-300">
-          <Lock className="size-4" />
-        </div>
-        <input
-          id={fieldId}
-          name={name}
-          type={visible ? "text" : "password"}
-          placeholder="••••••••"
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          onBlur={onBlur}
-          autoComplete={autoComplete}
-          required={required}
-          className={cn(
-            "w-full rounded-xl border bg-white py-3 pl-10 pr-11 text-sm text-slate-800 placeholder:text-slate-300 focus:outline-none focus:ring-2 transition",
-            error
-              ? "border-red-300 focus:border-red-400 focus:ring-red-100"
-              : "border-slate-200 focus:border-brand-navy focus:ring-brand-navy/20",
-          )}
-        />
-        <button
-          type="button"
-          onClick={() => setVisible((v) => !v)}
-          className="absolute inset-y-0 right-0 flex items-center px-3.5 text-slate-400 hover:text-brand-navy transition"
-          tabIndex={-1}
-          aria-label={visible ? "Hide password" : "Show password"}
-        >
-          {visible ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-        </button>
-      </div>
-
-      {error && <p className="text-[11px] font-medium text-red-500">{error}</p>}
-
-      {showStrength && value.length > 0 && (
-        <div className="space-y-1">
-          <div className="flex gap-1">
-            {([1, 2, 3] as const).map((n) => (
-              <div
-                key={n}
-                className={cn(
-                  "h-1 flex-1 rounded-full transition-all duration-300",
-                  strength.level >= n ? strength.color : "bg-slate-100",
-                )}
-              />
-            ))}
-          </div>
-          <p
-            className={cn(
-              "text-[11px] font-medium",
-              strength.level === 1
-                ? "text-red-500"
-                : strength.level === 2
-                  ? "text-amber-600"
-                  : "text-green-600",
-            )}
-          >
-            {strength.label} password
-            {strength.level < 3 && " — add numbers, symbols or length to strengthen"}
-          </p>
-        </div>
-      )}
-    </div>
-  );
+    return { level: 3, label: "Strong", color: "bg-emerald-500" };
+  if (hasLetter && hasNumber) return { level: 2, label: "Good", color: "bg-amber-500" };
+  return { level: 1, label: "Weak", color: "bg-rose-400" };
 }

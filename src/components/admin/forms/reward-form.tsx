@@ -14,10 +14,10 @@ import {
 import { Switch } from "@/components/ui/switch";
 import type { AdminReward } from "@/lib/admin-types";
 
-// Every reward is one of exactly four kinds — see src/routes/rewards.tsx
+// Every reward is one of five kinds — see src/lib/reward-kind.ts
 // `kindOf()`. ETB/USDT redemptions route through the real withdrawal
-// pipeline; Theme and AdFree apply instantly and client-side.
-const REWARD_TAGS = ["ETB", "USDT", "Theme", "AdFree"];
+// pipeline; Theme, Frame, and AdFree apply instantly and client-side.
+const REWARD_TAGS = ["ETB", "USDT", "Theme", "Frame", "AdFree"];
 
 export type RewardFormData = {
   title: string;
@@ -113,10 +113,12 @@ export function RewardForm({
       </div>
       <p className="-mt-2 text-xs text-muted-foreground">
         {form.tag === "Theme"
-          ? "Applies instantly to the student's avatar — no admin action needed."
-          : form.tag === "AdFree"
-            ? 'Applies instantly and hides sponsor ads for the student — no admin action needed. Include a duration like "1-Month" in the title (defaults to 30 days).'
-            : "Sends the student to Withdraw to enter delivery details — you approve and send it from the Withdrawals section."}
+          ? "Applies an instant avatar glow to the student's profile — no admin action needed."
+          : form.tag === "Frame"
+            ? "Unlocks and equips a matching collector frame by name — no admin action needed."
+            : form.tag === "AdFree"
+              ? 'Applies instantly and hides sponsor ads for the student — no admin action needed. Include a duration like "1-Month" in the title (defaults to 30 days).'
+              : "Sends the student to Withdraw to enter delivery details — you approve and send it from the Withdrawals section."}
       </p>
       <div className="flex items-center justify-between rounded-lg border p-3">
         <div>

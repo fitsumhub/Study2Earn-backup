@@ -1,78 +1,46 @@
-import { useCallback, useSyncExternalStore } from "react";
+/**
+ * Reading time as the server counted it. Only verified minutes earn XP, so this, not anything kept
+ * in the browser, is what the screens show.
+ */
+import { useQuery } from "@tanstack/react-query";
 
-import { useAuth } from "@/hooks/use-auth";
-import {
-  formatReadingDuration,
-  readingHoursRemaining,
-  readingProgressPercent,
-  READING_REWARD_ETB,
-  READING_REWARD_HOURS,
-  READING_REWARD_TARGET_SECONDS,
-  READING_REWARD_XP,
-} from "@/lib/reading-time-data";
-import {
-  canClaimReadingReward,
-  claimReadingReward,
-  readReadingTime,
-  subscribeReadingTime,
-  type ReadingTimeRecord,
-} from "@/lib/reading-time-store";
+import { useServerUser } from "@/hooks/use-server-account";
+import { unwrap } from "@/lib/api/client";
+import { readingSummaryFn } from "@/lib/api/money.functions";
+import { RULES } from "@/lib/business-rules";
+import { formatReadingDuration } from "@/lib/reading-time-data";
+import { readingDayKey } from "@/lib/reading-time-store";
 
-let cachedUserId = "";
-let cachedRecord: ReadingTimeRecord = { totalSeconds: 0, rewardClaimed: false };
+export const READING_KEY = ["platform", "reading"] as const;
 
-function refreshReadingCache(userId: string) {
-  cachedUserId = userId;
-  cachedRecord = readReadingTime(userId);
-}
-
-const serverRecord: ReadingTimeRecord = { totalSeconds: 0, rewardClaimed: false };
+const BLOCK_SECONDS = RULES.readingBlockMinutes * 60;
 
 export function useReadingTime() {
-  const { loggedIn, user } = useAuth();
-  const userId = loggedIn && user ? user.id : "";
-
-  const subscribe = useCallback(
-    (callback: () => void) => {
-      refreshReadingCache(userId);
-      return subscribeReadingTime(() => {
-        refreshReadingCache(userId);
-        callback();
-      });
-    },
-    [userId],
-  );
-
-  const getSnapshot = useCallback(() => {
-    if (cachedUserId !== userId) refreshReadingCache(userId);
-    return cachedRecord;
-  }, [userId]);
-
-  const record = useSyncExternalStore(subscribe, getSnapshot, () => serverRecord);
-
-  const totalSeconds = record.totalSeconds;
-  const rewardClaimed = record.rewardClaimed;
-  const canClaim = loggedIn && canClaimReadingReward(userId);
-
-  const claim = useCallback(() => {
-    if (!userId) return { ok: false as const, error: "Sign in required" };
-    return claimReadingReward(userId);
-  }, [userId]);
+  const { user } = useServerUser();
+  const userId = user?.id;
+  const query = useQuery({
+    queryKey: [...READING_KEY, userId ?? "nobody"],
+    queryFn: () => unwrap(readingSummaryFn()),
+    enabled: !!userId,
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
+  });
+  const data = userId ? query.data : undefined;
+  const totalSeconds = data?.totalSeconds ?? 0;
+  const intoBlock = totalSeconds % BLOCK_SECONDS;
 
   return {
     totalSeconds,
-    rewardClaimed,
-    canClaim,
-    streakDays: record.activeDays?.length ?? 0,
-    progressPercent: readingProgressPercent(totalSeconds),
-    hoursRemaining: readingHoursRemaining(totalSeconds),
+    /** Verified reading seconds today (0 until today's first reading session). */
+    todaySeconds: data?.days.find((d) => d.day === readingDayKey())?.seconds ?? 0,
+    streakDays: data?.days.length ?? 0,
+    /** 0–100 toward the next XP award. */
+    progressPercent: Math.round((intoBlock / BLOCK_SECONDS) * 100),
+    minutesToNextXp: Math.ceil((BLOCK_SECONDS - intoBlock) / 60),
+    xpEarned: Math.floor(totalSeconds / BLOCK_SECONDS) * RULES.readingXpPerBlock,
+    xpPerBlock: RULES.readingXpPerBlock,
+    blockMinutes: RULES.readingBlockMinutes,
     formatted: formatReadingDuration(totalSeconds),
-    targetFormatted: `${READING_REWARD_HOURS}h`,
-    targetSeconds: READING_REWARD_TARGET_SECONDS,
-    rewardEtb: READING_REWARD_ETB,
-    rewardXp: READING_REWARD_XP,
-    claimedAt: record.claimedAt,
-    claim,
-    loggedIn,
+    loggedIn: !!userId,
   };
 }

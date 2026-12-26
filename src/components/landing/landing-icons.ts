@@ -1,0 +1,57 @@
+import {
+  BookOpen,
+  BookX,
+  CheckCircle2,
+  ClipboardCheck,
+  Coins,
+  FileText,
+  Flag,
+  Headphones,
+  Landmark,
+  Layers,
+  ListChecks,
+  MessageSquare,
+  Monitor,
+  PenLine,
+  RefreshCw,
+  Smartphone,
+  Sparkles,
+  Timer,
+  Trophy,
+  Upload,
+  UserPlus,
+  Wallet,
+  Zap,
+  type LucideIcon,
+} from "lucide-react";
+
+/** Icon keys used in landingContent.ts, mapped to lucide icons. */
+const icons: Record<string, LucideIcon> = {
+  upload: Upload,
+  notes: FileText,
+  flashcards: Layers,
+  quiz: ListChecks,
+  cheatsheet: Zap,
+  written: PenLine,
+  fillblanks: CheckCircle2,
+  tutor: MessageSquare,
+  podcast: Headphones,
+  sources: BookOpen,
+  exam: Timer,
+  flag: Flag,
+  review: ClipboardCheck,
+  mistakes: BookX,
+  library: BookOpen,
+  earn: Coins,
+  withdraw: Wallet,
+  bank: Landmark,
+  signup: UserPlus,
+  trophy: Trophy,
+  phone: Smartphone,
+  sync: RefreshCw,
+  screens: Monitor,
+};
+
+export function landingIcon(key: string): LucideIcon {
+  return icons[key] ?? Sparkles;
+}

@@ -32,9 +32,14 @@ import { cn } from "@/lib/utils";
 interface StudySetWrittenTabProps {
   studySet: StudySet;
   onStudySetUpdated?: () => void;
+  onNavigateTab?: (tab: string) => void;
 }
 
-export function StudySetWrittenTab({ studySet, onStudySetUpdated }: StudySetWrittenTabProps) {
+export function StudySetWrittenTab({
+  studySet,
+  onStudySetUpdated,
+  onNavigateTab,
+}: StudySetWrittenTabProps) {
   const { config } = useIntegrations();
   const [currentIndex, setCurrentIndex] = useState(0);
   const [userAnswer, setUserAnswer] = useState("");
@@ -84,11 +89,23 @@ export function StudySetWrittenTab({ studySet, onStudySetUpdated }: StudySetWrit
       }
     } catch (err) {
       console.error(err);
-      toast.error("Failed to generate written tests. Please check your Gemini API key.");
+      toast.error(
+        err instanceof Error && err.message ? err.message : "Failed to generate written tests.",
+      );
     } finally {
       setIsAiGenerating(false);
     }
   };
+
+  // Load existing answer if student already submitted
+  useEffect(() => {
+    if (currentQ?.userAnswer) {
+      setUserAnswer(currentQ.userAnswer);
+    } else {
+      setUserAnswer("");
+    }
+    setEvalError(null);
+  }, [currentIndex, currentQ]);
 
   if (total === 0) {
     return (
@@ -99,7 +116,8 @@ export function StudySetWrittenTab({ studySet, onStudySetUpdated }: StudySetWrit
             No Written Exercises Available
           </h3>
           <p className="mt-1 text-xs text-slate-500">
-            Generate university-level free-response prompts with model answers and grading rubrics using Gemini.
+            Generate university-level free-response prompts with model answers and grading rubrics
+            using Gemini.
           </p>
         </div>
         <Button
@@ -123,16 +141,6 @@ export function StudySetWrittenTab({ studySet, onStudySetUpdated }: StudySetWrit
       </div>
     );
   }
-
-  // Load existing answer if student already submitted
-  useEffect(() => {
-    if (currentQ?.userAnswer) {
-      setUserAnswer(currentQ.userAnswer);
-    } else {
-      setUserAnswer("");
-    }
-    setEvalError(null);
-  }, [currentIndex, currentQ]);
 
   const handleEvaluate = async () => {
     if (!userAnswer.trim()) return;
@@ -166,13 +174,59 @@ export function StudySetWrittenTab({ studySet, onStudySetUpdated }: StudySetWrit
         whatWasMissing: res.whatWasMissing,
         whatWasIncorrect: res.whatWasIncorrect,
         aiFeedback: res.aiFeedback,
+        keywordCheckOnly: res.source !== "ai",
         evaluatedAt: new Date().toISOString(),
       });
+      onStudySetUpdated?.();
 
       setIsEvaluating(false);
     } catch (err) {
-      console.error("Evaluation error:", err);
-      setEvalError(err instanceof Error ? err.message : "Failed to grade written response.");
+      console.warn("Server evaluation error, falling back to heuristic rubric analysis:", err);
+      // Client-side heuristic rubric evaluator fallback
+      const cleanUser = userAnswer.trim().toLowerCase();
+      const words = cleanUser.split(/\s+/).filter(Boolean);
+      const points = currentQ.keyRubricPoints || [];
+      let covered = 0;
+      const missing: string[] = [];
+      const correct: string[] = [];
+
+      points.forEach((p) => {
+        const kws = p
+          .toLowerCase()
+          .split(/\s+/)
+          .filter(
+            (w) => w.length > 3 && !["with", "from", "that", "this", "which", "into"].includes(w),
+          );
+        if (kws.some((k) => cleanUser.includes(k))) {
+          covered++;
+          correct.push(`Addressed concept: ${p}`);
+        } else {
+          missing.push(`Expand on: ${p}`);
+        }
+      });
+
+      const coverageRatio = points.length > 0 ? covered / points.length : 0.6;
+      const scorePct = Math.min(
+        100,
+        Math.max(20, Math.round(coverageRatio * 75 + Math.min(25, words.length * 0.5))),
+      );
+
+      recordWrittenTestEvaluation(studySet.id, currentQ.id, userAnswer.trim(), {
+        scorePct,
+        whatWasCorrect:
+          correct.length > 0 ? correct : ["Answer submitted for institutional evaluation."],
+        whatWasMissing: missing,
+        whatWasIncorrect:
+          words.length < 15
+            ? ["Response is very concise; provide step-by-step reasoning for maximum score."]
+            : [],
+        aiFeedback:
+          "Keyword check only (the grading service could not be reached): the score counts the rubric's key words in your answer and cannot judge whether it is correct. Compare it with the model answer.",
+        keywordCheckOnly: true,
+        evaluatedAt: new Date().toISOString(),
+      });
+      onStudySetUpdated?.();
+      toast.info("AI grading is unavailable: showing a keyword check instead.");
       setIsEvaluating(false);
     }
   };
@@ -263,7 +317,9 @@ export function StudySetWrittenTab({ studySet, onStudySetUpdated }: StudySetWrit
           </p>
           <ul className="space-y-1 text-xs text-slate-600 dark:text-slate-400 pl-5 list-disc">
             {currentQ.keyRubricPoints.map((point, idx) => (
-              <li key={idx} className="leading-relaxed">{point}</li>
+              <li key={idx} className="leading-relaxed">
+                {point}
+              </li>
             ))}
           </ul>
         </div>
@@ -326,6 +382,16 @@ export function StudySetWrittenTab({ studySet, onStudySetUpdated }: StudySetWrit
             </div>
           </div>
 
+          {/* Educational Estimate Disclaimer */}
+          <div className="flex items-start gap-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 p-2.5 text-[11px] text-slate-500 dark:text-slate-400 border border-slate-200/60 dark:border-slate-800">
+            <HelpCircle className="size-3.5 text-slate-400 shrink-0 mt-0.5" />
+            <span>
+              <strong>Educational Guidance Notice:</strong> AI-generated evaluation and feedback are
+              provided for active study and self-assessment, representing an educational estimate
+              rather than an official university or Ministry of Education grade.
+            </span>
+          </div>
+
           {evalError && (
             <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-400 flex items-center gap-2">
               <AlertCircle className="size-4 shrink-0" />
@@ -353,14 +419,24 @@ export function StudySetWrittenTab({ studySet, onStudySetUpdated }: StudySetWrit
                 </div>
                 <div>
                   <h4 className="font-serif text-base font-bold text-slate-900 dark:text-white">
-                    {evalResult.scorePct >= 80
-                      ? "Exemplary Academic Answer"
-                      : evalResult.scorePct >= 50
-                        ? "Proficient with Minor Omissions"
-                        : "Needs Conceptual Revision"}
+                    {evalResult.keywordCheckOnly
+                      ? "Keyword check, not an AI grade"
+                      : evalResult.scorePct >= 80
+                        ? "Exemplary Academic Answer"
+                        : evalResult.scorePct >= 50
+                          ? "Proficient with Minor Omissions"
+                          : "Needs Conceptual Revision"}
                   </h4>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Evaluated against collegiate exit exam rubrics · <span className="font-semibold text-amber-600 dark:text-amber-400">AI grading is an automated formative estimate, not an official university grade.</span>
+                    {evalResult.keywordCheckOnly
+                      ? "Counts the rubric's key words"
+                      : "Evaluated against collegiate exit exam rubrics"}{" "}
+                    ·{" "}
+                    <span className="font-semibold text-amber-600 dark:text-amber-400">
+                      {evalResult.keywordCheckOnly
+                        ? "It cannot tell whether your answer is correct."
+                        : "AI grading is an automated formative estimate, not an official university grade."}
+                    </span>
                   </p>
                 </div>
               </div>

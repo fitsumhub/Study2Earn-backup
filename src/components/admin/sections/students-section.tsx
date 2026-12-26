@@ -1,13 +1,14 @@
 import { useState, useEffect } from "react";
-import { Ban, CheckCircle2, Clock, Pencil, Trash2, UserPlus, Users, X } from "lucide-react";
+import { Ban, CheckCircle2, Users, X } from "lucide-react";
 
+import { AdminKpiCard, AdminSectionBanner } from "@/components/admin/admin-ui";
 import { StudentsTable } from "@/components/admin/students-table";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import type { AdminDashboardState } from "@/hooks/use-admin-dashboard";
 import type { UserStatus } from "@/lib/admin-types";
-import { cn } from "@/lib/utils";
+import { errorMessage } from "@/lib/api/client";
 
 export function StudentsSection({ admin, full }: { admin: AdminDashboardState; full?: boolean }) {
   const {
@@ -20,11 +21,9 @@ export function StudentsSection({ admin, full }: { admin: AdminDashboardState; f
     setSuspendUser,
     setAdjustPointsUser,
     updateUserStatus,
-    openQuickAction,
-    openEdit,
-    deleteStudent,
     bulkUpdateUserStatus,
-    bulkDeleteStudents,
+    usersLoading,
+    usersError,
   } = admin;
   const [statusFilter, setStatusFilter] = useState<UserStatus | "all">("all");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -32,7 +31,6 @@ export function StudentsSection({ admin, full }: { admin: AdminDashboardState; f
   const statusCounts = {
     all: users.length,
     active: users.filter((u) => u.status === "active").length,
-    pending: users.filter((u) => u.status === "pending").length,
     suspended: users.filter((u) => u.status === "suspended").length,
   };
 
@@ -53,126 +51,83 @@ export function StudentsSection({ admin, full }: { admin: AdminDashboardState; f
 
   return (
     <div className="space-y-6">
-      <div className="grid gap-3 sm:grid-cols-4">
-        {(
-          [
-            {
-              key: "all",
-              label: "All Students",
-              icon: Users,
-              color: "text-brand-navy",
-              bg: "bg-brand-navy/8",
-              ring: "ring-brand-navy/25",
-              border: "border-l-4 border-l-brand-navy",
-            },
-            {
-              key: "active",
-              label: "Active",
-              icon: CheckCircle2,
-              color: "text-emerald-600",
-              bg: "bg-emerald-50",
-              ring: "ring-emerald-300",
-              border: "border-l-4 border-l-emerald-400",
-            },
-            {
-              key: "pending",
-              label: "Pending",
-              icon: Clock,
-              color: "text-amber-600",
-              bg: "bg-amber-50",
-              ring: "ring-amber-300",
-              border: "border-l-4 border-l-amber-400",
-            },
-            {
-              key: "suspended",
-              label: "Suspended",
-              icon: Ban,
-              color: "text-red-600",
-              bg: "bg-red-50",
-              ring: "ring-red-200",
-              border: "border-l-4 border-l-red-400",
-            },
-          ] as const
-        ).map((item) => {
-          const Icon = item.icon;
-          const active = statusFilter === item.key;
-          return (
-            <button
-              key={item.key}
-              type="button"
-              onClick={() => setStatusFilter(item.key)}
-              className={cn(
-                "rounded-xl border bg-white p-4 text-left transition-all hover:shadow-md hover:-translate-y-0.5",
-                item.border,
-                active && `ring-2 ${item.ring} shadow-sm`,
-              )}
-            >
-              <div className="flex items-center justify-between mb-2">
-                <div
-                  className={cn(
-                    "flex size-8 items-center justify-center rounded-lg",
-                    item.bg,
-                    item.color,
-                  )}
-                >
-                  <Icon className="size-4" />
-                </div>
-                {item.key === "pending" && statusCounts.pending > 0 && (
-                  <span className="flex size-2 rounded-full bg-amber-400 animate-pulse" />
-                )}
-              </div>
-              <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                {item.label}
-              </p>
-              <p
-                className={cn(
-                  "mt-0.5 font-serif text-3xl font-bold",
-                  active ? item.color : "text-brand-navy",
-                )}
-              >
-                {statusCounts[item.key]}
-              </p>
-            </button>
-          );
-        })}
+      <AdminSectionBanner
+        variant="navy"
+        eyebrow="Scholar Directory"
+        eyebrowIcon={Users}
+        title="Students"
+        description="Student accounts on the server: see XP balances, send a notice, or suspend and reactivate access."
+        badges={
+          <>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-400/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-200">
+              <span className="size-1.5 rounded-full bg-emerald-400" />
+              {statusCounts.active} Active Scholars
+            </span>
+          </>
+        }
+      />
+
+      <div className="grid gap-4 sm:grid-cols-3">
+        <AdminKpiCard
+          label="All Students"
+          value={statusCounts.all}
+          sub="Registered scholars"
+          icon={Users}
+          accent="blue"
+          active={statusFilter === "all"}
+          onClick={() => setStatusFilter("all")}
+        />
+        <AdminKpiCard
+          label="Active"
+          value={statusCounts.active}
+          sub="Can sign in"
+          icon={CheckCircle2}
+          accent="emerald"
+          active={statusFilter === "active"}
+          onClick={() => setStatusFilter("active")}
+        />
+        <AdminKpiCard
+          label="Suspended"
+          value={statusCounts.suspended}
+          sub="Restricted access"
+          icon={Ban}
+          accent="rose"
+          active={statusFilter === "suspended"}
+          onClick={() => setStatusFilter("suspended")}
+        />
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="md:hidden w-full max-w-sm">
-          <Input
-            placeholder="Search students…"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-          />
-        </div>
-        <Button className="gap-2" onClick={() => openQuickAction("addStudent")}>
-          <UserPlus className="size-4" />
-          Add student
-        </Button>
+      <div className="md:hidden w-full max-w-sm">
+        <Input
+          placeholder="Search students…"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          className="border-border bg-card rounded-xl"
+        />
       </div>
-      
+
       {selectedIds.length > 0 && (
-        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-brand-gold/30 bg-brand-gold/5 p-3 shadow-sm animate-in fade-in slide-in-from-bottom-2">
-          <p className="text-sm font-semibold text-brand-navy ml-2">
+        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-4xl rounded-2xl border border-sky-500/40 bg-card/95 backdrop-blur-md p-3.5 shadow-2xl flex flex-wrap items-center gap-3 animate-in fade-in slide-in-from-bottom-4 duration-200">
+          <p className="text-sm font-semibold text-slate-900 dark:text-white ml-2 tabular-nums">
             {selectedIds.length} selected
           </p>
           <div className="flex-1" />
           <Button
             size="sm"
             variant="outline"
-            className="border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 hover:text-emerald-800"
+            className="border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 cursor-pointer"
             onClick={() => {
               bulkUpdateUserStatus(selectedIds, "active");
               setSelectedIds([]);
             }}
           >
             <CheckCircle2 className="mr-2 size-4" />
-            Approve
+            Reactivate
           </Button>
           <Button
             size="sm"
             variant="outline"
-            className="border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100 hover:text-amber-800"
+            className="border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 cursor-pointer"
             onClick={() => {
               bulkUpdateUserStatus(selectedIds, "suspended");
               setSelectedIds([]);
@@ -181,26 +136,12 @@ export function StudentsSection({ admin, full }: { admin: AdminDashboardState; f
             <Ban className="mr-2 size-4" />
             Suspend
           </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            className="border-red-200 bg-red-50 text-red-700 hover:bg-red-100 hover:text-red-800"
-            onClick={() => {
-              if (confirm(`Delete ${selectedIds.length} students? This cannot be undone.`)) {
-                bulkDeleteStudents(selectedIds);
-                setSelectedIds([]);
-              }
-            }}
-          >
-            <Trash2 className="mr-2 size-4" />
-            Delete
-          </Button>
-          <div className="h-4 w-px bg-slate-200 mx-1" />
+          <div className="h-4 w-px bg-border mx-1" />
           <Button
             size="icon"
             variant="ghost"
             onClick={() => setSelectedIds([])}
-            className="size-8 text-slate-500 hover:text-slate-900"
+            className="size-8 text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
             aria-label="Clear selection"
           >
             <X className="size-4" />
@@ -208,9 +149,9 @@ export function StudentsSection({ admin, full }: { admin: AdminDashboardState; f
         </div>
       )}
 
-      <Card className="shadow-sm">
+      <Card className="admin-3d-card bg-card rounded-2xl">
         <CardHeader>
-          <CardTitle className="font-serif text-brand-navy">
+          <CardTitle className="font-serif text-slate-900 dark:text-white">
             {full ? "All students" : "Students"}
           </CardTitle>
           <CardDescription>
@@ -220,18 +161,22 @@ export function StudentsSection({ admin, full }: { admin: AdminDashboardState; f
           </CardDescription>
         </CardHeader>
         <CardContent>
+          {usersError ? (
+            <p role="alert" className="mb-3 text-sm text-destructive">
+              Couldn&apos;t load the accounts. {errorMessage(usersError)}
+            </p>
+          ) : null}
           <StudentsTable
             users={displayed}
+            loading={usersLoading}
             selectedIds={selectedIds}
             onSelectToggle={handleSelectToggle}
             onSelectAll={handleSelectAll}
             onView={setProfileUser}
-            onEdit={(user) => openEdit({ type: "student", item: user })}
             onMessage={setMessageUser}
             onSuspend={setSuspendUser}
             onApprove={(id) => updateUserStatus(id, "active")}
             onReactivate={(id) => updateUserStatus(id, "active")}
-            onDelete={deleteStudent}
             onAdjustPoints={setAdjustPointsUser}
           />
         </CardContent>

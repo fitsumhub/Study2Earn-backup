@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowLeft, Database, Eye, FileText, Lock, Mail, Shield, Trash2 } from "lucide-react";
 
 import { SiteHeader, SiteFooter } from "@/components/site-chrome";
+import { SupportLink } from "@/components/support-link";
 
 export const Route = createFileRoute("/privacy")({
   head: () => ({
@@ -29,31 +30,33 @@ const SECTIONS = [
 
 function PrivacyPage() {
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
       <SiteHeader />
       <main className="flex-1">
         {/* Hero */}
-        <div className="relative overflow-hidden bg-brand-navy px-6 py-14 text-white">
-          <div className="pointer-events-none absolute -right-16 -top-16 size-64 rounded-full bg-brand-gold/10 blur-3xl" />
+        <div className="relative overflow-hidden bg-gradient-to-br from-white via-sky-50/95 to-blue-100/80 dark:from-[color:var(--s2e-night-1,#090e1a)] dark:via-[color:var(--s2e-night-2,#0d172e)] dark:to-[color:var(--s2e-night-3,#0c1c38)] px-6 py-14 text-slate-900 dark:text-white border-b border-sky-200/80 dark:border-slate-800">
+          <div className="pointer-events-none absolute -right-16 -top-16 size-64 rounded-full bg-sky-300/25 dark:bg-sky-500/15 blur-3xl" />
           <div className="relative mx-auto max-w-3xl">
             <Link
               to="/"
-              className="mb-6 inline-flex items-center gap-2 text-sm text-white/60 hover:text-white transition-colors"
+              className="mb-6 inline-flex items-center gap-2 text-sm text-slate-600 dark:text-white/60 hover:text-sky-700 dark:hover:text-white transition-colors"
             >
               <ArrowLeft className="size-3.5" /> Back to home
             </Link>
             <div className="mb-4 flex items-center gap-3">
-              <div className="size-10 rounded-xl bg-white/10 grid place-items-center">
-                <Shield className="size-5 text-brand-gold" />
+              <div className="size-10 rounded-xl bg-sky-100 dark:bg-white/10 border border-sky-200 dark:border-transparent grid place-items-center">
+                <Shield className="size-5 text-sky-600 dark:text-sky-400" />
               </div>
               <div>
-                <h1 className="font-serif text-3xl font-bold">Privacy Policy</h1>
-                <p className="text-sm text-white/50">
+                <h1 className="font-serif text-3xl font-bold text-slate-900 dark:text-white">
+                  Privacy Policy
+                </h1>
+                <p className="text-sm text-slate-500 dark:text-white/50">
                   Last updated: June 2026 · Effective immediately
                 </p>
               </div>
             </div>
-            <p className="mt-2 text-white/60 max-w-lg text-sm leading-relaxed">
+            <p className="mt-2 text-slate-600 dark:text-slate-300 max-w-lg text-sm leading-relaxed">
               We are committed to protecting your personal information. This policy explains what we
               collect, how we use it, and your rights.
             </p>
@@ -230,13 +233,7 @@ function PrivacyPage() {
                 </div>
                 <p className="mt-4">
                   To exercise any of these rights, email{" "}
-                  <a
-                    href="mailto:support@study2earn.et"
-                    className="font-semibold text-brand-navy hover:underline"
-                  >
-                    support@study2earn.et
-                  </a>
-                  .
+                  <SupportLink className="font-semibold text-brand-navy hover:underline" />.
                 </p>
               </Section>
 
@@ -247,6 +244,10 @@ function PrivacyPage() {
                     {
                       name: "study2earn-auth",
                       purpose: "Authentication session token. Expires on sign-out.",
+                    },
+                    {
+                      name: "s2e_user_theme",
+                      purpose: "Cookie holding the theme you picked. Persists for one year.",
                     },
                     {
                       name: "study2earn-theme",
@@ -284,12 +285,7 @@ function PrivacyPage() {
                 <p>Privacy questions or data requests:</p>
                 <div className="mt-4 rounded-xl border border-slate-200 bg-white p-4">
                   <p className="font-semibold text-brand-navy">Study2Earn Data Team</p>
-                  <a
-                    href="mailto:support@study2earn.et"
-                    className="text-brand-gold hover:underline font-medium"
-                  >
-                    support@study2earn.et
-                  </a>
+                  <SupportLink className="text-brand-gold hover:underline font-medium" />
                   <p className="mt-1 text-xs text-slate-400">
                     We respond to data requests within 30 days as required.
                   </p>

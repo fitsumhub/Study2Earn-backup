@@ -7,6 +7,7 @@ import { Education3DIcon } from "@/components/frames/Education3DIcon";
 import { RarityBadge } from "@/components/frames/RarityBadge";
 import { FrameProgress } from "@/components/frames/FrameProgress";
 import { RewardFrameUnlock } from "@/components/frames/RewardFrameUnlock";
+import { frameAudio } from "@/lib/frame-audio";
 import { RARITY_META, type ProfileFrame } from "@/lib/frame-data";
 import { cn } from "@/lib/utils";
 
@@ -19,7 +20,7 @@ interface RewardFrameModalProps {
   initials: string;
   avatarUrl?: string;
   onClose: () => void;
-  onUnlock: (frame: ProfileFrame) => void;
+  onUnlock: (frame: ProfileFrame) => boolean | Promise<boolean>;
   onEquip: (frameId: string) => void;
   onUnequip?: () => void;
 }
@@ -46,9 +47,12 @@ export function RewardFrameModal({
   const isXpFrame = frame.type === "xp";
   const canAfford = isXpFrame && !!frame.price && userXp >= frame.price;
 
-  const handleUnlock = () => {
-    setUnlocking(true);
-    onUnlock(frame);
+  const handleUnlock = async () => {
+    const success = await onUnlock(frame);
+    if (success) {
+      frameAudio.playEquipFanfare();
+      setUnlocking(true);
+    }
   };
 
   const handleSkip = () => {
@@ -220,7 +224,13 @@ export function RewardFrameModal({
                       </span>
                     </div>
 
-                    {!owned && <FrameProgress current={userXp} required={frame.price} rarity={frame.rarity} />}
+                    {!owned && (
+                      <FrameProgress
+                        current={userXp}
+                        required={frame.price}
+                        rarity={frame.rarity}
+                      />
+                    )}
                   </div>
                 ) : (
                   <div className="flex items-start gap-3">
@@ -281,7 +291,7 @@ export function RewardFrameModal({
                       className={cn(
                         "flex items-center justify-center gap-2 w-full rounded-xl py-3.5 text-sm font-bold transition active:scale-[0.98]",
                         canAfford
-                          ? "bg-brand-gold text-white hover:brightness-110 shadow-lg shadow-brand-gold/30"
+                          ? "bg-brand-gold text-[color:var(--accent-foreground,#0f172a)] hover:brightness-110 shadow-lg shadow-brand-gold/30"
                           : "cursor-not-allowed bg-slate-100 text-slate-400",
                       )}
                     >

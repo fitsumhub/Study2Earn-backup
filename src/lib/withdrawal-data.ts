@@ -1,3 +1,5 @@
+import { RULES } from "./business-rules";
+
 export type WithdrawalStatus = "pending" | "approved" | "rejected" | "paid";
 
 export type WithdrawalMethod = "bank" | "usdt";
@@ -27,15 +29,44 @@ export type WithdrawalRequest = {
   payoutProof?: string;
 };
 
-export const XP_PER_ETB = 8;
-export const MIN_WITHDRAWAL_ETB = 50;
-export const MAX_WITHDRAWAL_ETB = 5000;
+/** What the date on a processed request means depends on where the request got to. */
+export function processedLabel(status: WithdrawalStatus) {
+  return status === "paid" ? "Paid on" : status === "rejected" ? "Rejected on" : "Approved on";
+}
+
+/** Why an amount cannot be requested, in words for the student; null when it can. */
+export function amountProblem({
+  amount,
+  unit,
+  min,
+  cap,
+  affordable,
+}: {
+  amount: number;
+  unit: "ETB" | "USDT";
+  min: number;
+  cap: number;
+  /** The most the student's XP is worth right now. */
+  affordable: number;
+}): string | null {
+  const show = (value: number) => `${value.toLocaleString("en-US")} ${unit}`;
+  if (affordable < min)
+    return `You can withdraw from ${show(min)}. Your XP covers ${show(affordable)} so far.`;
+  if (amount < min) return `The minimum is ${show(min)}.`;
+  if (amount > cap) return `The most you can send at once is ${show(cap)}.`;
+  if (amount > affordable) return `Your XP covers ${show(affordable)} at most.`;
+  return null;
+}
+
+export const XP_PER_ETB: number = RULES.xpPerEtb;
+export const MIN_WITHDRAWAL_ETB: number = RULES.minWithdrawalEtb;
+export const MAX_WITHDRAWAL_ETB: number = RULES.maxWithdrawalEtb;
 
 /** Approximate ETB value of 1 USDT — used only to convert to XP and for admin reporting. */
-export const ETB_PER_USDT = 135;
+export const ETB_PER_USDT: number = RULES.etbPerUsdt;
 export const XP_PER_USDT = XP_PER_ETB * ETB_PER_USDT;
-export const MIN_WITHDRAWAL_USDT = 3;
-export const MAX_WITHDRAWAL_USDT = 40;
+export const MIN_WITHDRAWAL_USDT: number = RULES.minWithdrawalUsdt;
+export const MAX_WITHDRAWAL_USDT: number = RULES.maxWithdrawalUsdt;
 
 export function xpToEtb(xp: number) {
   return Math.floor(xp / XP_PER_ETB);
@@ -107,7 +138,7 @@ export const defaultWithdrawals: WithdrawalRequest[] = [
   },
   {
     id: "WD-1004",
-    userId: "STU-8841",
+    userId: "STU-8836",
     userName: "Samuel Girma",
     university: "Addis Ababa University",
     method: "usdt",

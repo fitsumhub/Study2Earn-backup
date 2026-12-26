@@ -38,7 +38,40 @@ export type ProfileFrame = {
     label: string;
     description: string;
   };
+  /** Whether the frame is active in the student store (default true) */
+  active?: boolean;
 };
+
+export const THEME_OPTIONS: { id: EducationTheme; label: string; defaultLabel: string }[] = [
+  { id: "seedling", label: "Seedling & Quill", defaultLabel: "Sprouting Seedling & Golden Quill" },
+  { id: "compass", label: "Wisdom Compass", defaultLabel: "Brass & Sapphire Astrolabe" },
+  {
+    id: "diamond-star",
+    label: "Valedictorian Star",
+    defaultLabel: "Star Diamond Medal of Distinction",
+  },
+  { id: "lightning", label: "Thunder Crest", defaultLabel: "Thunderbolt Crest of Instant Recall" },
+  { id: "eternal-torch", label: "Eternal Torch", defaultLabel: "Eternal Torch of Study" },
+  { id: "diploma", label: "Honor Diploma", defaultLabel: "Honor Diploma & Wax Seal" },
+  { id: "tome", label: "Ancient Tome", defaultLabel: "Ancient Rune Tome & Astral Binding" },
+  { id: "crown", label: "Imperial Crown", defaultLabel: "Imperial Crown of Ethiopian Sovereignty" },
+  {
+    id: "platinum-cap",
+    label: "Platinum Mortarboard",
+    defaultLabel: "Platinum Mortarboard & Sunburst",
+  },
+  {
+    id: "phoenix-sun",
+    label: "Celestial Phoenix",
+    defaultLabel: "Majestic Knowledge Phoenix & Solar Flare",
+  },
+  { id: "shield", label: "Academic Shield", defaultLabel: "Hero's Academic Shield" },
+  { id: "sword-quill", label: "Scholar's Blade", defaultLabel: "Scholar's Blade & Emerald Ribbon" },
+  { id: "quantum-brain", label: "Quantum Intellect", defaultLabel: "Quantum Intellect & Atoms" },
+  { id: "trophy-cup", label: "Champion Trophy", defaultLabel: "Champion Trophy of Honor" },
+  { id: "laurel-crown", label: "Golden Laurel", defaultLabel: "Imperial Golden Laurel Wreath" },
+  { id: "mortarboard", label: "Scholar Mortarboard", defaultLabel: "Scholar Mortarboard" },
+];
 
 // ─── Rarity meta ──────────────────────────────────────────────────────────────
 
@@ -131,215 +164,242 @@ export const RARITY_META: Record<Rarity, RarityMeta> = {
   },
 };
 
-// ─── Frame catalog ─────────────────────────────────────────────────────────────
+// ─── Default 10 Curated Frames ────────────────────────────────────────────────
 
-export const PROFILE_FRAMES: ProfileFrame[] = [
-  // ── XP frames ──────────────────────────────────────────────────────────────
+export const DEFAULT_PROFILE_FRAMES: ProfileFrame[] = [
+  // ── 1. Common: Genesis Scholar (Starter Milestone) ─────────────────────────
   {
     id: "new-learner",
-    name: "New Learner",
+    name: "Genesis Scholar",
     rarity: "COMMON",
     description:
-      "Every great scholar starts somewhere. This frame marks the beginning of your journey.",
+      "The spark that ignites a lifetime of wisdom. Marks the proud beginning of your Study2Earn voyage.",
     type: "xp",
     theme: "seedling",
-    themeLabel: "Sprouting Seedling",
+    themeLabel: "Sprouting Seedling & Golden Quill",
     price: 500,
-  },
-  {
-    id: "knowledge-seeker",
-    name: "Knowledge Seeker",
-    rarity: "RARE",
-    description:
-      "You've shown dedication to learning. This frame honours your curiosity and drive.",
-    type: "xp",
-    theme: "compass",
-    themeLabel: "Wisdom Compass",
-    price: 2_000,
-  },
-  {
-    id: "quiz-champion",
-    name: "Quiz Champion",
-    rarity: "EPIC",
-    description: "Reserved for those who dominate mock exams and push their limits every day.",
-    type: "xp",
-    theme: "lightning",
-    themeLabel: "Lightning Speed Medal",
-    price: 10_000,
-  },
-  {
-    id: "scholar",
-    name: "Scholar",
-    rarity: "EPIC",
-    description:
-      "A mark of academic excellence. Worn by those who study with purpose and consistency.",
-    type: "xp",
-    theme: "mortarboard",
-    themeLabel: "Scholar Mortarboard",
-    price: 25_000,
-  },
-  {
-    id: "exam-master",
-    name: "Exam Master",
-    rarity: "LEGENDARY",
-    description:
-      "You've conquered the hardest exams and risen above the competition. Legendary status awaits.",
-    type: "xp",
-    theme: "diploma",
-    themeLabel: "Honor Diploma & Wax Seal",
-    price: 50_000,
-  },
-  {
-    id: "book-master",
-    name: "Book Master",
-    rarity: "LEGENDARY",
-    description: "An endless reader. You devour knowledge like fuel and never stop growing.",
-    type: "xp",
-    theme: "tome",
-    themeLabel: "Ancient Rune Tome",
-    price: 80_000,
-  },
-  {
-    id: "future-leader",
-    name: "Future Leader",
-    rarity: "MYTHIC",
-    description:
-      "Ethiopia's next generation of leaders study hard, dream bigger, and never settle.",
-    type: "xp",
-    theme: "crown",
-    themeLabel: "Imperial Crown of Wisdom",
-    price: 150_000,
-  },
-  {
-    id: "graduation-legend",
-    name: "Graduation Legend",
-    rarity: "MYTHIC",
-    description: "The pinnacle of academic achievement. Earned only by those who go all the way.",
-    type: "xp",
-    theme: "platinum-cap",
-    themeLabel: "Platinum Mortarboard & Sunburst",
-    price: 300_000,
-  },
-  {
-    id: "xp-legend",
-    name: "XP Legend",
-    rarity: "SSR",
-    description:
-      "A symbol of exceptional learning, reserved for those who reach the highest peaks of Study2Earn.",
-    type: "xp",
-    theme: "phoenix-sun",
-    themeLabel: "Majestic Knowledge Phoenix",
-    price: 700_000,
+    active: true,
   },
 
-  // ── Achievement frames ──────────────────────────────────────────────────────
+  // ── 2. Rare: Wisdom Navigator (Foundational Explorer) ───────────────────────
   {
-    id: "learning-hero",
-    name: "Learning Hero",
-    rarity: "COMMON",
-    description:
-      "Awarded to every student who completes their first mock exam. Every hero has a first step.",
-    type: "achievement",
-    theme: "shield",
-    themeLabel: "Hero's Academic Shield",
-    requirement: {
-      label: "Complete your first mock exam",
-      description: "Take and submit any mock exam on the Exams page.",
-    },
-  },
-  {
-    id: "study-warrior",
-    name: "Study Warrior",
+    id: "knowledge-seeker",
+    name: "Wisdom Navigator",
     rarity: "RARE",
     description:
-      "Finish reading 5 books in the Study2Earn library. Warriors never stop sharpening their skills.",
-    type: "achievement",
-    theme: "sword-quill",
-    themeLabel: "Scholar's Blade & Emerald Ribbon",
-    requirement: {
-      label: "Read 5 books in the library",
-      description: "Complete reading progress on 5 different library books.",
-    },
+      "Guided by unquenchable curiosity. Worn by scholars who navigate uncharted depths of academic discovery.",
+    type: "xp",
+    theme: "compass",
+    themeLabel: "Brass & Sapphire Astrolabe",
+    price: 2_500,
+    active: true,
   },
+
+  // ── 3. Rare: Valedictorian Star (Academic Achievement) ─────────────────────
   {
     id: "top-student",
-    name: "Top Student",
+    name: "Valedictorian Star",
     rarity: "RARE",
     description:
-      "Score 80% or above on 5 different mock exams. Consistency is the mark of a top student.",
+      "Awarded for exceptional exam performance. Consistency and intellectual rigor are the hallmarks of distinction.",
     type: "achievement",
     theme: "diamond-star",
-    themeLabel: "Star Diamond Medal",
+    themeLabel: "Star Diamond Medal of Distinction",
     requirement: {
       label: "Score 80%+ on 5 mock exams",
-      description: "Achieve 80% or higher on 5 different exams.",
+      description: "Achieve 80% or higher on 5 different university exit exams.",
     },
+    active: true,
   },
+
+  // ── 4. Epic: Mock Exam Titan (Speed & High Performance) ────────────────────
   {
-    id: "genius",
-    name: "Genius",
+    id: "quiz-champion",
+    name: "Mock Exam Titan",
     rarity: "EPIC",
     description:
-      "Score 90%+ on 10 exams. True genius is built through relentless pursuit of excellence.",
-    type: "achievement",
-    theme: "quantum-brain",
-    themeLabel: "Quantum Intellect & Atoms",
-    requirement: {
-      label: "Score 90%+ on 10 mock exams",
-      description: "Achieve 90% or higher on 10 different exams.",
-    },
+      "Forged under high-stakes timed exam pressure. For quick analytical minds that dominate competitive test series.",
+    type: "xp",
+    theme: "lightning",
+    themeLabel: "Thunderbolt Crest of Instant Recall",
+    price: 15_000,
+    active: true,
   },
+
+  // ── 5. Epic: Prometheus Flame (Habit & Study Discipline) ───────────────────
   {
     id: "streak-master",
-    name: "Streak Master",
+    name: "Prometheus Flame",
     rarity: "EPIC",
     description:
-      "Study every day for 30 consecutive days. Discipline is the foundation of mastery.",
+      "Awarded for 30 consecutive days of unwavering study discipline. The sacred flame of curiosity that never extinguishes.",
     type: "achievement",
     theme: "eternal-torch",
     themeLabel: "Eternal Torch of Study",
     requirement: {
       label: "Maintain a 30-day study streak",
-      description: "Log study activity every day for 30 days straight.",
+      description: "Log active study and exam sessions every day for 30 consecutive days.",
     },
+    active: true,
   },
+
+  // ── 6. Legendary: Imperial Laureate (Exam Mastery) ─────────────────────────
   {
-    id: "exam-hero",
-    name: "Exam Hero",
+    id: "exam-master",
+    name: "Imperial Laureate",
     rarity: "LEGENDARY",
     description:
-      "Complete 10 mock exams and prove you're ready for the real thing. Heroes are made in practice.",
-    type: "achievement",
-    theme: "trophy-cup",
-    themeLabel: "Champion Trophy of Honor",
-    requirement: {
-      label: "Complete 10 mock exams",
-      description: "Take and submit 10 mock exams across any courses.",
-    },
+      "A testament to supreme academic mastery. Worn by senior university scholars who triumph over the hardest exit standards.",
+    type: "xp",
+    theme: "diploma",
+    themeLabel: "Honor Diploma & Wax Seal",
+    price: 50_000,
+    active: true,
   },
+
+  // ── 7. Legendary: Codex Sovereign (Master Reader) ──────────────────────────
   {
-    id: "academic-elite",
-    name: "Academic Elite",
+    id: "book-master",
+    name: "Codex Sovereign",
     rarity: "LEGENDARY",
-    description: "Reach the top 10 on the Study2Earn leaderboard. Only the elite earn this frame.",
-    type: "achievement",
-    theme: "laurel-crown",
-    themeLabel: "Imperial Golden Laurel Wreath",
-    requirement: {
-      label: "Reach the top 10 leaderboard",
-      description: "Appear in the top 10 on the weekly XP leaderboard.",
-    },
+    description:
+      "An insatiable master of literature. Devourer of whole libraries, academic monographs, treatises, and syllabus notes.",
+    type: "xp",
+    theme: "tome",
+    themeLabel: "Ancient Rune Tome & Astral Binding",
+    price: 100_000,
+    active: true,
+  },
+
+  // ── 8. Mythic: Solomon's Diadem (Visionary Leadership) ────────────────────
+  {
+    id: "future-leader",
+    name: "Solomon's Diadem",
+    rarity: "MYTHIC",
+    description:
+      "Inspired by King Solomon's legendary wisdom and Ethiopian leadership. For visionary minds destined to lead nation and industry.",
+    type: "xp",
+    theme: "crown",
+    themeLabel: "Imperial Crown of Ethiopian Sovereignty",
+    price: 200_000,
+    active: true,
+  },
+
+  // ── 9. Mythic: Summit Chancellor (University Graduation Zenith) ────────────
+  {
+    id: "graduation-legend",
+    name: "Summit Chancellor",
+    rarity: "MYTHIC",
+    description:
+      "The absolute zenith of university exit achievement. An immortal emblem of scholarly graduation and lifelong accomplishment.",
+    type: "xp",
+    theme: "platinum-cap",
+    themeLabel: "Platinum Mortarboard & Diamond Sunburst",
+    price: 400_000,
+    active: true,
+  },
+
+  // ── 10. SSR: Celestial Phoenix (The Supreme Apex of Study2Earn) ───────────
+  {
+    id: "xp-legend",
+    name: "Celestial Phoenix",
+    rarity: "SSR",
+    description:
+      "The supreme cosmic apex of Study2Earn. A legendary solar creature reborn through hundreds of hours of relentless intellectual pursuit.",
+    type: "xp",
+    theme: "phoenix-sun",
+    themeLabel: "Majestic Knowledge Phoenix & Solar Flare",
+    price: 750_000,
+    active: true,
   },
 ];
+
+export const PROFILE_FRAMES: ProfileFrame[] = DEFAULT_PROFILE_FRAMES;
+
+// ─── Reactive Admin Catalog Store ─────────────────────────────────────────────
+
+const FRAMES_STORAGE_KEY = "study2earn-frames-catalog";
+
+export function readFramesCatalog(): ProfileFrame[] {
+  if (typeof window === "undefined") return DEFAULT_PROFILE_FRAMES;
+  try {
+    const raw = localStorage.getItem(FRAMES_STORAGE_KEY);
+    if (!raw) return DEFAULT_PROFILE_FRAMES;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    return DEFAULT_PROFILE_FRAMES;
+  } catch {
+    return DEFAULT_PROFILE_FRAMES;
+  }
+}
+
+export function writeFramesCatalog(frames: ProfileFrame[]) {
+  if (typeof window === "undefined") return;
+  localStorage.setItem(FRAMES_STORAGE_KEY, JSON.stringify(frames));
+  window.dispatchEvent(new Event("frames-catalog-change"));
+}
+
+export function subscribeFramesCatalog(cb: () => void) {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener("frames-catalog-change", cb);
+  return () => window.removeEventListener("frames-catalog-change", cb);
+}
+
+export function resetFramesCatalog(): ProfileFrame[] {
+  writeFramesCatalog(DEFAULT_PROFILE_FRAMES);
+  return DEFAULT_PROFILE_FRAMES;
+}
+
+export function updateFramePrice(id: string, price: number): ProfileFrame[] {
+  const current = readFramesCatalog();
+  const updated = current.map((f) => (f.id === id ? { ...f, price } : f));
+  writeFramesCatalog(updated);
+  return updated;
+}
+
+export function toggleFrameActive(id: string): ProfileFrame[] {
+  const current = readFramesCatalog();
+  const updated = current.map((f) =>
+    f.id === id ? { ...f, active: f.active === false ? true : false } : f,
+  );
+  writeFramesCatalog(updated);
+  return updated;
+}
+
+export function saveFrame(frame: ProfileFrame): ProfileFrame[] {
+  const current = readFramesCatalog();
+  const idx = current.findIndex((f) => f.id === frame.id);
+  let updated: ProfileFrame[];
+  const normalized: ProfileFrame = {
+    ...frame,
+    active: frame.active !== false,
+  };
+  if (idx >= 0) {
+    updated = [...current];
+    updated[idx] = normalized;
+  } else {
+    updated = [normalized, ...current];
+  }
+  writeFramesCatalog(updated);
+  return updated;
+}
+
+export function deleteFrame(id: string): ProfileFrame[] {
+  const current = readFramesCatalog();
+  const updated = current.filter((f) => f.id !== id);
+  writeFramesCatalog(updated);
+  return updated;
+}
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 export function getFrameById(id: string): ProfileFrame | undefined {
-  return PROFILE_FRAMES.find((f) => f.id === id);
+  const catalog = readFramesCatalog();
+  return catalog.find((f) => f.id === id) ?? DEFAULT_PROFILE_FRAMES.find((f) => f.id === id);
 }
 
 export function getFramesByRarity(rarity: Rarity): ProfileFrame[] {
-  return PROFILE_FRAMES.filter((f) => f.rarity === rarity);
+  return readFramesCatalog().filter((f) => f.rarity === rarity && f.active !== false);
 }
 
 export const RARITY_ORDER: Rarity[] = ["COMMON", "RARE", "EPIC", "LEGENDARY", "MYTHIC", "SSR"];

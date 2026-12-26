@@ -41,7 +41,11 @@ export function buildStudyPackText(result: AIResult): string {
 
 export function downloadStudyPack(result: AIResult) {
   const text = buildStudyPackText(result);
-  downloadBlob(text, `${slugify(subjectLabel(result.subject))}-study-pack.txt`, "text/plain;charset=utf-8");
+  downloadBlob(
+    text,
+    `${slugify(subjectLabel(result.subject))}-study-pack.txt`,
+    "text/plain;charset=utf-8",
+  );
 }
 
 /** Generates rich flashcards with front/back pairs from definitions, questions, and key concepts. */
@@ -105,8 +109,14 @@ export function generateWrittenQuestionsFromResult(result: AIResult): WrittenQue
 
   // From definitions: give the definition, student writes the term
   result.notes.definitions.forEach((d) => {
-    const hint = d.term.length > 3 ? `Starts with "${d.term.charAt(0)}" (${d.term.length} letters)` : undefined;
-    const keywords = d.term.toLowerCase().split(/\s+/).filter((w) => w.length > 2);
+    const hint =
+      d.term.length > 3
+        ? `Starts with "${d.term.charAt(0)}" (${d.term.length} letters)`
+        : undefined;
+    const keywords = d.term
+      .toLowerCase()
+      .split(/\s+/)
+      .filter((w) => w.length > 2);
     questions.push({
       id: `wq-${idCounter++}`,
       prompt: `Identify the term: "${d.definition}"`,
@@ -240,7 +250,8 @@ export function generatePodcastFromResult(result: AIResult): PodcastEpisode {
 
 /** Exports flashcards as an Anki Deck tab-separated text file. */
 export function exportToAnki(result: AIResult, flashcards?: Flashcard[]) {
-  const cards = flashcards && flashcards.length > 0 ? flashcards : generateFlashcardsFromResult(result);
+  const cards =
+    flashcards && flashcards.length > 0 ? flashcards : generateFlashcardsFromResult(result);
   const lines: string[] = ["#separator:tab", "#html:true", "#tags column:3"];
   cards.forEach((c) => {
     const front = c.front.replace(/\t/g, " ").replace(/\n/g, "<br>");
@@ -248,19 +259,28 @@ export function exportToAnki(result: AIResult, flashcards?: Flashcard[]) {
     const tags = `${subjectLabel(result.subject).replace(/\s+/g, "_")} Study2Earn`;
     lines.push(`${front}\t${back}\t${tags}`);
   });
-  downloadBlob(lines.join("\n"), `${slugify(subjectLabel(result.subject))}-anki-deck.txt`, "text/plain;charset=utf-8");
+  downloadBlob(
+    lines.join("\n"),
+    `${slugify(subjectLabel(result.subject))}-anki-deck.txt`,
+    "text/plain;charset=utf-8",
+  );
 }
 
 /** Exports flashcards as a Quizlet-ready CSV file. */
 export function exportToQuizlet(result: AIResult, flashcards?: Flashcard[]) {
-  const cards = flashcards && flashcards.length > 0 ? flashcards : generateFlashcardsFromResult(result);
+  const cards =
+    flashcards && flashcards.length > 0 ? flashcards : generateFlashcardsFromResult(result);
   const lines: string[] = [];
   cards.forEach((c) => {
     const front = `"${c.front.replace(/"/g, '""').replace(/\n/g, " ")}"`;
     const back = `"${c.back.replace(/"/g, '""').replace(/\n/g, " ")}"`;
     lines.push(`${front},${back}`);
   });
-  downloadBlob(lines.join("\n"), `${slugify(subjectLabel(result.subject))}-quizlet.csv`, "text/csv;charset=utf-8");
+  downloadBlob(
+    lines.join("\n"),
+    `${slugify(subjectLabel(result.subject))}-quizlet.csv`,
+    "text/csv;charset=utf-8",
+  );
 }
 
 function downloadBlob(content: string, filename: string, mimeType: string) {
@@ -276,7 +296,10 @@ function downloadBlob(content: string, filename: string, mimeType: string) {
 }
 
 function slugify(text: string): string {
-  return text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
 }
 
 export function relativeTime(iso: string): string {

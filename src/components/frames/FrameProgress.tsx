@@ -54,8 +54,8 @@ export function FrameProgress({ current, required, rarity, className }: FramePro
       {needed > 0 && (
         <p className="text-[10px] text-slate-400">
           Need{" "}
-          <span className="font-semibold text-slate-600">{needed.toLocaleString()} more XP</span>{" "}
-          to unlock
+          <span className="font-semibold text-slate-600">{needed.toLocaleString()} more XP</span> to
+          unlock
         </p>
       )}
     </div>

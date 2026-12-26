@@ -13,7 +13,8 @@ const config = getServerConfig();
 console.log("Testing modular Gemini endpoints...");
 
 const topic = "First Hop Redundancy Protocols (HSRP and VRRP)";
-const context = "HSRP is Cisco proprietary with virtual MAC 0000.0c07.acXX. VRRP is open IEEE standard RFC 3768.";
+const context =
+  "HSRP is Cisco proprietary with virtual MAC 0000.0c07.acXX. VRRP is open IEEE standard RFC 3768.";
 
 const t0 = Date.now();
 
@@ -26,7 +27,9 @@ const fc = await runMoreFlashcardsGeneration({
   provider: "gemini",
   model: "gemini-flash-lite-latest",
 });
-console.log(`[Flashcards] source: ${fc.source}, count: ${fc.flashcards?.length}, latency: ${Date.now() - t0}ms`);
+console.log(
+  `[Flashcards] source: ${fc.source}, count: ${fc.flashcards?.length}, latency: ${Date.now() - t0}ms`,
+);
 
 // 2. Quiz
 const qz = await runMoreQuizGeneration({
@@ -71,6 +74,8 @@ const ov = await runOverviewGeneration({
   provider: "gemini",
   model: "gemini-flash-lite-latest",
 });
-console.log(`[Overview] source: ${ov.source}, context: ${ov.overview?.academicContext?.slice(0, 50)}...`);
+console.log(
+  `[Overview] source: ${ov.source}, context: ${ov.overview?.academicContext?.slice(0, 50)}...`,
+);
 
 console.log("All modular Gemini calls tested successfully!");

@@ -1,84 +1,57 @@
-import { readAdminData, writeAdminData } from "@/lib/admin-store";
-import {
-  defaultSession,
-  DEMO_ADMIN_USER,
-  DEMO_DEV_USER,
-  DEMO_USER,
-  type AuthSession,
-  type AuthUser,
-} from "@/lib/auth-data";
+import { defaultSession, type AuthSession, type AuthUser } from "@/lib/auth-data";
 
+/**
+ * What the browser remembers about who is signed in: a display copy of the server account. It holds
+ * no password and no XP. The server session (an HttpOnly cookie) is what actually signs people in,
+ * and balances always come from the server's ledger.
+ */
 const STORAGE_KEY = "study2earn-auth";
 const REGISTERED_USERS_KEY = "study2earn-registered-users";
 const REMEMBER_EMAIL_KEY = "study2earn-remember-email";
 
-function toBase64(str: string): string {
-  try {
-    if (typeof btoa !== "undefined") return btoa(str);
-  } catch {
-    // fallback below
-  }
-  if (typeof Buffer !== "undefined") {
-    return Buffer.from(str).toString("base64");
-  }
-  return str;
+/** Strip anything that must never be kept in the browser (old builds stored both). */
+function clean(user: AuthUser): AuthUser {
+  const { passwordHash: _secret, ...rest } = user as AuthUser & { passwordHash?: string };
+  return { ...rest, xp: 0 };
 }
 
-export const DEFAULT_REGISTERED_USERS: AuthUser[] = [
-  {
-    ...DEMO_USER,
-    passwordHash: toBase64("demo123"),
-  },
-  {
-    ...DEMO_ADMIN_USER,
-    passwordHash: toBase64("admin123"),
-  },
-  {
-    ...DEMO_DEV_USER,
-    passwordHash: toBase64("dev123"),
-  },
-  {
-    id: "STU-8841",
-    name: "Selamawit Tadesse",
-    email: "selamawit@aau.edu.et",
-    university: "Addis Ababa University",
-    department: "Civil Engineering",
-    xp: 4820,
-    studyTrack: "natural",
-    passwordHash: toBase64("student123"),
-  },
-  {
-    id: "STU-8840",
-    name: "Yonas Bekele",
-    email: "yonas@ju.edu.et",
-    university: "Jimma University",
-    department: "Medicine",
-    xp: 4150,
-    studyTrack: "natural",
-    passwordHash: toBase64("student123"),
-  },
-];
+/** Accounts this browser has seen. Test accounts are no longer built into the app. */
+export const DEFAULT_REGISTERED_USERS: AuthUser[] = [];
 
 export function readRegisteredUsers(): AuthUser[] {
   if (typeof window === "undefined") return DEFAULT_REGISTERED_USERS;
   try {
-    const raw = localStorage.getItem(REGISTERED_USERS_KEY);
-    if (!raw) {
-      localStorage.setItem(REGISTERED_USERS_KEY, JSON.stringify(DEFAULT_REGISTERED_USERS));
-      return DEFAULT_REGISTERED_USERS;
-    }
-    const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed) && parsed.length > 0) {
-      return parsed;
-    }
-    return DEFAULT_REGISTERED_USERS;
+    const parsed = JSON.parse(localStorage.getItem(REGISTERED_USERS_KEY) || "[]");
+    return Array.isArray(parsed) ? parsed.map(clean) : DEFAULT_REGISTERED_USERS;
   } catch {
     return DEFAULT_REGISTERED_USERS;
   }
 }
 
-export function saveRegisteredUser(user: AuthUser) {
+/** Rewrite older records without their stored password and XP. Safe to run on every load. */
+export function scrubStoredSecrets() {
   if (typeof window === "undefined") return;
+  try {
+    for (const key of [STORAGE_KEY, REGISTERED_USERS_KEY]) {
+      const raw = localStorage.getItem(key);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw);
+      const next = Array.isArray(parsed)
+        ? parsed.map(clean)
+        : parsed?.user
+          ? { ...parsed, user: clean(parsed.user) }
+          : parsed;
+      const text = JSON.stringify(next);
+      if (text !== raw) localStorage.setItem(key, text);
+    }
+  } catch {
+    // Unreadable records are replaced the next time someone signs in.
+  }
+}
+
+export function saveRegisteredUser(input: AuthUser) {
+  if (typeof window === "undefined") return;
+  const user = clean(input);
   try {
     const users = readRegisteredUsers();
     const index = users.findIndex(
@@ -94,104 +67,14 @@ export function saveRegisteredUser(user: AuthUser) {
       updated = [user, ...users];
     }
     localStorage.setItem(REGISTERED_USERS_KEY, JSON.stringify(updated));
-
-    // Also register in admin student store if not present
-    const adminData = readAdminData();
-    if (!adminData.users.some((u) => u.id === user.id)) {
-      writeAdminData({
-        ...adminData,
-        users: [
-          {
-            id: user.id,
-            name: user.name,
-            university: user.university || "Ethiopian Student",
-            program:
-              user.department ||
-              (user.studyTrack === "natural" ? "Natural Science" : "Social Science"),
-            status: "active",
-            joined: "Today",
-            xp: user.xp,
-          },
-          ...adminData.users,
-        ],
-      });
-    }
   } catch {
     // Ignore storage errors
   }
 }
 
 export function findRegisteredUser(email: string): AuthUser | undefined {
-  const clean = email.trim().toLowerCase();
-  const users = readRegisteredUsers();
-  return users.find((u) => u.email.toLowerCase() === clean);
-}
-
-export function authenticateUser(
-  email: string,
-  password: string,
-): {
-  success: boolean;
-  user?: AuthUser;
-  error?: string;
-  isNewAccount?: boolean;
-} {
-  const cleanEmail = email.trim().toLowerCase();
-  if (!cleanEmail) {
-    return { success: false, error: "Please enter your email address." };
-  }
-  if (!password || password.length < 6) {
-    return { success: false, error: "Password must be at least 6 characters." };
-  }
-
-  const users = readRegisteredUsers();
-  // Support demo alias
-  const existing = users.find(
-    (u) =>
-      u.email.toLowerCase() === cleanEmail ||
-      (cleanEmail === "demo@study2earn.et" && u.id === DEMO_USER.id),
-  );
-
-  if (existing) {
-    if (existing.passwordHash) {
-      const inputHash = toBase64(password);
-      const isDemo =
-        existing.id === DEMO_USER.id ||
-        existing.email.toLowerCase() === DEMO_USER.email.toLowerCase() ||
-        cleanEmail === "demo@study2earn.et";
-
-      // If user has specific password, verify it. For default demo user allow any 6+ char password as convenience.
-      if (inputHash !== existing.passwordHash && !isDemo) {
-        return {
-          success: false,
-          error: "Incorrect password. Please verify your credentials or try 'Enter demo'.",
-        };
-      }
-    }
-    return { success: true, user: existing };
-  }
-
-  // If user doesn't exist yet, automatically provision an account with this email
-  const nameFromEmail = cleanEmail
-    .split("@")[0]
-    .replace(/[._-]/g, " ")
-    .replace(/\b\w/g, (c) => c.toUpperCase());
-  const isEduEt = cleanEmail.endsWith(".edu.et");
-  const guessedUni = isEduEt ? "Addis Ababa University" : "";
-  const passwordHash = toBase64(password);
-
-  const newUser: AuthUser = {
-    id: `STU-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`.toUpperCase(),
-    name: nameFromEmail || "Ethiopian Scholar",
-    email: cleanEmail,
-    university: guessedUni,
-    xp: 50,
-    studyTrack: "natural",
-    passwordHash,
-  };
-
-  saveRegisteredUser(newUser);
-  return { success: true, user: newUser, isNewAccount: true };
+  const wanted = email.trim().toLowerCase();
+  return readRegisteredUsers().find((u) => u.email?.toLowerCase() === wanted);
 }
 
 export function getRememberedEmail(): string {
@@ -222,14 +105,17 @@ export function readAuth(): AuthSession {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return defaultSession;
     const parsed = JSON.parse(raw) as AuthSession;
-    return parsed.loggedIn && parsed.user ? parsed : defaultSession;
+    return parsed.loggedIn && parsed.user
+      ? { loggedIn: true, user: clean(parsed.user) }
+      : defaultSession;
   } catch {
     return defaultSession;
   }
 }
 
 export function writeAuth(session: AuthSession) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
+  const safe = session.user ? { ...session, user: clean(session.user) } : session;
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(safe));
   window.dispatchEvent(new Event("auth-change"));
 }
 
@@ -237,7 +123,8 @@ export function isAuthenticated() {
   return readAuth().loggedIn;
 }
 
-export function signIn(user: AuthUser = DEMO_USER) {
+/** Record who is signed in. Only call this for a user the server has just confirmed. */
+export function signIn(user: AuthUser) {
   writeAuth({ loggedIn: true, user });
 }
 
@@ -253,34 +140,20 @@ export function updateUser(patch: Partial<AuthUser>) {
   writeAuth({ loggedIn: true, user: updatedUser });
   saveRegisteredUser(updatedUser);
 
-  // Sync to admin student management store if user has a corresponding row
   if (typeof window !== "undefined") {
-    try {
-      const adminData = readAdminData();
-      let changed = false;
-      const updatedUsers = adminData.users.map((u) => {
-        if (u.id === updatedUser.id) {
-          changed = true;
-          return {
-            ...u,
-            name: updatedUser.name,
-            university: updatedUser.university,
-            program: updatedUser.department || u.program,
-          };
-        }
-        return u;
-      });
-      if (changed) {
-        writeAdminData({ ...adminData, users: updatedUsers });
-      }
-    } catch {
-      // Ignore if admin store is not initialized
-    }
     window.dispatchEvent(new CustomEvent("profile-updated", { detail: updatedUser }));
   }
 }
 
 export function subscribeAuth(cb: () => void) {
+  // "storage" covers a sign-in or sign-out made in another tab.
+  const other = (e: StorageEvent) => {
+    if (e.key === null || e.key === STORAGE_KEY) cb();
+  };
   window.addEventListener("auth-change", cb);
-  return () => window.removeEventListener("auth-change", cb);
+  window.addEventListener("storage", other);
+  return () => {
+    window.removeEventListener("auth-change", cb);
+    window.removeEventListener("storage", other);
+  };
 }

@@ -1,3 +1,4 @@
+import { useLiveRates } from "@/hooks/use-live-rates";
 import { useNavigate } from "@tanstack/react-router";
 import {
   ArrowRight,
@@ -25,7 +26,7 @@ import {
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogOverlay, DialogPortal } from "@/components/ui/dialog";
 import { examCourses } from "@/lib/exam-data";
-import { libraryBooks } from "@/lib/mock-data";
+import { isBookAvailable, readPublishedLibraryCatalog } from "@/lib/library-store";
 import { cn } from "@/lib/utils";
 
 export type SearchCategory = "all" | "exams" | "books" | "navigation" | "rewards";
@@ -36,6 +37,8 @@ interface SearchResultItem {
   title: string;
   subtitle: string;
   badge?: string;
+  /** A cash reward's price is worked out from today's rate, not written here. */
+  costs?: { etb: number } | { usdt: number };
   badgeColor?: string;
   icon: React.ElementType;
   url: string;
@@ -69,12 +72,24 @@ const NAVIGATION_ITEMS: SearchResultItem[] = [
     id: "nav-ai-study",
     category: "navigation",
     title: "AI Study Sets & Copilot",
-    subtitle: "Upload files, audio, images, or record lectures to generate 3D flashcards, quizzes & notes",
+    subtitle:
+      "Upload files, audio, images, or record lectures to generate 3D flashcards, quizzes & notes",
     badge: "AI Sets",
     badgeColor: "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300",
     icon: Sparkles,
     url: "/ai-study",
-    keywords: ["ai", "study sets", "flashcards", "quiz", "notes", "summary", "record", "lecture", "audio", "cheat sheet"],
+    keywords: [
+      "ai",
+      "study sets",
+      "flashcards",
+      "quiz",
+      "notes",
+      "summary",
+      "record",
+      "lecture",
+      "audio",
+      "cheat sheet",
+    ],
   },
   {
     id: "nav-exams",
@@ -149,8 +164,8 @@ const REWARD_ITEMS: SearchResultItem[] = [
     id: "rew-telebirr",
     category: "rewards",
     title: "Telebirr Cash Withdrawal (100 ETB)",
-    subtitle: "Instant mobile money transfer to any Ethio Telecom Telebirr account",
-    badge: "800 XP",
+    subtitle: "Withdraw to any Ethio Telecom Telebirr account",
+    costs: { etb: 100 },
     badgeColor: "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300",
     icon: Coins,
     url: "/rewards",
@@ -161,7 +176,7 @@ const REWARD_ITEMS: SearchResultItem[] = [
     category: "rewards",
     title: "Commercial Bank of Ethiopia (CBE Birr)",
     subtitle: "Direct bank transfer to your CBE account across Ethiopia",
-    badge: "1,600 XP",
+    costs: { etb: 200 },
     badgeColor: "bg-purple-100 text-purple-800 dark:bg-purple-950/60 dark:text-purple-300",
     icon: Coins,
     url: "/rewards",
@@ -171,8 +186,8 @@ const REWARD_ITEMS: SearchResultItem[] = [
     id: "rew-usdt",
     category: "rewards",
     title: "Binance USDT Crypto Cashout",
-    subtitle: "Direct zero-fee cryptocurrency transfer to your verified Binance UID",
-    badge: "1,080 XP",
+    subtitle: "USDT sent to your Binance UID",
+    costs: { usdt: 1 },
     badgeColor: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300",
     icon: Coins,
     url: "/rewards",
@@ -206,7 +221,14 @@ interface GlobalSearchDialogProps {
   onOpenChange: (open: boolean) => void;
 }
 
+function badgeOf(item: SearchResultItem, rates: ReturnType<typeof useLiveRates>) {
+  if (!item.costs) return rates.text(item.badge ?? "");
+  const xp = "etb" in item.costs ? rates.toXp(item.costs.etb) : rates.usdtXp * item.costs.usdt;
+  return `${xp.toLocaleString("en-US")} XP`;
+}
+
 export function GlobalSearchDialog({ open, onOpenChange }: GlobalSearchDialogProps) {
+  const rates = useLiveRates();
   const navigate = useNavigate();
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
@@ -228,7 +250,10 @@ export function GlobalSearchDialog({ open, onOpenChange }: GlobalSearchDialogPro
     const trimmed = text.trim();
     if (!trimmed || trimmed.length < 2) return;
     try {
-      const updated = [trimmed, ...recentSearches.filter((s) => s.toLowerCase() !== trimmed.toLowerCase())].slice(0, 6);
+      const updated = [
+        trimmed,
+        ...recentSearches.filter((s) => s.toLowerCase() !== trimmed.toLowerCase()),
+      ].slice(0, 6);
       setRecentSearches(updated);
       localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(updated));
     } catch {
@@ -260,13 +285,15 @@ export function GlobalSearchDialog({ open, onOpenChange }: GlobalSearchDialogPro
   const allSearchItems = useMemo<SearchResultItem[]>(() => {
     const items: SearchResultItem[] = [];
 
-    // 1. Textbooks
-    libraryBooks.forEach((b) => {
+    // 1. Textbooks — the catalog students actually see (no drafts, no deleted books)
+    readPublishedLibraryCatalog().forEach((b) => {
       items.push({
         id: `book-${b.id}`,
         category: "books",
         title: b.name,
-        subtitle: `${b.category} · ${b.chapters} Chapters · ${b.pages} Pages`,
+        subtitle: isBookAvailable(b)
+          ? `${b.category} · ${b.pages} Pages`
+          : `${b.category} · Coming soon`,
         badge: b.short,
         badgeColor: "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300",
         icon: BookOpen,
@@ -276,7 +303,6 @@ export function GlobalSearchDialog({ open, onOpenChange }: GlobalSearchDialogPro
           b.short.toLowerCase(),
           b.category.toLowerCase(),
           b.description.toLowerCase(),
-          ...b.chapterList.map((c) => c.title.toLowerCase()),
         ],
       });
     });
@@ -311,7 +337,12 @@ export function GlobalSearchDialog({ open, onOpenChange }: GlobalSearchDialogPro
           badgeColor: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300",
           icon: CircleDot,
           url: `/exams/${c.id}/${ch.id}`,
-          keywords: [c.name.toLowerCase(), c.short.toLowerCase(), ch.title.toLowerCase(), `chapter ${idx + 1}`],
+          keywords: [
+            c.name.toLowerCase(),
+            c.short.toLowerCase(),
+            ch.title.toLowerCase(),
+            `chapter ${idx + 1}`,
+          ],
         });
       });
     });
@@ -345,9 +376,10 @@ export function GlobalSearchDialog({ open, onOpenChange }: GlobalSearchDialogPro
         const titleMatch = item.title.toLowerCase().includes(q);
         const subtitleMatch = item.subtitle.toLowerCase().includes(q);
         const badgeMatch = item.badge?.toLowerCase().includes(q);
-        const keywordMatch = tokens.every((token) =>
-          item.keywords.some((kw) => kw.includes(token)) ||
-          item.title.toLowerCase().includes(token),
+        const keywordMatch = tokens.every(
+          (token) =>
+            item.keywords.some((kw) => kw.includes(token)) ||
+            item.title.toLowerCase().includes(token),
         );
         return titleMatch || subtitleMatch || badgeMatch || keywordMatch;
       })
@@ -383,7 +415,7 @@ export function GlobalSearchDialog({ open, onOpenChange }: GlobalSearchDialogPro
   const handleSelectResult = (item: SearchResultItem) => {
     saveRecentSearch(query.trim() || item.title);
     onOpenChange(false);
-    navigate({ to: item.url as any });
+    navigate({ to: item.url as "/" });
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -578,19 +610,18 @@ export function GlobalSearchDialog({ open, onOpenChange }: GlobalSearchDialogPro
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
-                            <p className="truncate font-serif text-sm font-bold">
-                              {item.title}
-                            </p>
+                            <p className="truncate font-serif text-sm font-bold">{item.title}</p>
                             {item.badge && (
                               <span
                                 className={cn(
                                   "rounded-md px-1.5 py-0.2 text-[10px] font-bold shrink-0",
                                   isSelected
                                     ? "bg-white/20 text-white dark:bg-slate-900/30 dark:text-slate-950"
-                                    : item.badgeColor || "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
+                                    : item.badgeColor ||
+                                        "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
                                 )}
                               >
-                                {item.badge}
+                                {badgeOf(item, rates)}
                               </span>
                             )}
                           </div>
@@ -631,7 +662,8 @@ export function GlobalSearchDialog({ open, onOpenChange }: GlobalSearchDialogPro
                   No matches found for "{query}"
                 </h3>
                 <p className="mt-1 text-xs text-slate-500">
-                  Try searching for course names like "Physics", "Math", "Logic", or keywords like "Telebirr" or "Mistakes".
+                  Try searching for course names like "Physics", "Math", "Logic", or keywords like
+                  "Telebirr" or "Mistakes".
                 </p>
               </div>
             )}

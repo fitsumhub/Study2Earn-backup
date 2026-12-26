@@ -125,13 +125,19 @@ export function CategoryDialog({
               rows={2}
             />
           </div>
-          <div className="rounded-lg border bg-slate-50 p-3">
-            <p className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-              Preview
+          <div className="rounded-lg border border-border bg-slate-50 dark:bg-muted/30 p-3 space-y-2">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              Preview on /library
             </p>
-            <Badge variant="secondary" className={cn(CATEGORY_COLORS[color].badge)}>
-              {name.trim() || "Category name"}
-            </Badge>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+                <span className={cn("size-2 rounded-full", CATEGORY_COLORS[color].dot)} />
+                <span>{name.trim() || "Category name"}</span>
+              </span>
+              <Badge variant="secondary" className={cn(CATEGORY_COLORS[color].badge)}>
+                {name.trim() || "Category name"}
+              </Badge>
+            </div>
           </div>
         </div>
         <DialogFooter>

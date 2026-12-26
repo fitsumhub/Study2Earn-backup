@@ -28,26 +28,30 @@ export const SUGGESTED_PROMPTS = [
   {
     icon: FileQuestion,
     label: "Create 20 exam questions",
-    prompt: "Create 20 Ethiopian University Exit Exam multiple-choice questions with answer keys and explanations.",
+    prompt:
+      "Create 20 Ethiopian University Exit Exam multiple-choice questions with answer keys and explanations.",
     tool: "questions",
     badge: "Exit Exam",
   },
   {
     icon: BookOpen,
     label: "Summarize this chapter",
-    prompt: "Summarize this chapter into high-yield exam takeaways, key formulas, and must-know definitions.",
+    prompt:
+      "Summarize this chapter into high-yield exam takeaways, key formulas, and must-know definitions.",
     tool: "summarize",
   },
   {
     icon: Lightbulb,
     label: "Teach me step by step",
-    prompt: "Teach me this concept step by step, using a Socratic method and checking my understanding.",
+    prompt:
+      "Teach me this concept step by step, using a Socratic method and checking my understanding.",
     tool: "tutor",
   },
   {
     icon: Layers,
     label: "Create flashcards",
-    prompt: "Create 10 active recall flashcards from these concepts with question on the front and answer on the back.",
+    prompt:
+      "Create 10 active recall flashcards from these concepts with question on the front and answer on the back.",
     tool: "flashcards",
   },
   {
@@ -65,11 +69,7 @@ export const SUGGESTED_PROMPTS = [
   },
 ];
 
-export function PromptSuggestions({
-  onSelectPrompt,
-  course,
-  className,
-}: PromptSuggestionsProps) {
+export function PromptSuggestions({ onSelectPrompt, course, className }: PromptSuggestionsProps) {
   return (
     <div className={cn("space-y-2", className)}>
       <div className="flex items-center justify-between">
@@ -103,4 +103,3 @@ export function PromptSuggestions({
     </div>
   );
 }
-

@@ -23,18 +23,18 @@ export function ComingSoonGate({
   if (!page.enabled) return <>{children}</>;
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-50">
+    <div className="flex min-h-screen flex-col bg-slate-50 text-foreground">
       <SiteHeader />
       <main className="flex flex-1 items-center justify-center px-6 py-20">
         <div className="w-full max-w-md text-center">
           <div className="mx-auto mb-6 flex size-16 items-center justify-center rounded-2xl bg-brand-gold/10 text-brand-gold">
             <Rocket className="size-8" />
           </div>
-          <h1 className="font-serif text-3xl font-bold text-brand-navy">{page.title}</h1>
-          <p className="mt-3 text-slate-500">{page.message}</p>
+          <h1 className="font-serif text-3xl font-bold text-foreground">{page.title}</h1>
+          <p className="mt-3 text-muted-foreground">{page.message}</p>
           <Link
             to="/dashboard"
-            className="mt-8 inline-flex items-center gap-2 rounded-xl bg-brand-navy px-6 py-3 text-sm font-semibold text-white shadow-md transition hover:bg-brand-navy/90"
+            className="mt-8 inline-flex items-center gap-2 rounded-xl bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground shadow-md transition hover:opacity-90"
           >
             ← Back to dashboard
           </Link>

@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
+import { useRewardsControl } from "@/hooks/use-rewards-control";
+import { cashRewardXp } from "@/lib/live-rates";
 import { readAdminData, subscribeAdminData } from "@/lib/admin-store";
 import type { AdminReward } from "@/lib/admin-types";
 import { rewards as fallbackRewards } from "@/lib/mock-data";
@@ -48,5 +50,10 @@ export function useRewardsCatalog() {
     return subscribeAdminData(sync);
   }, []);
 
-  return catalog;
+  // Cash payouts are priced from the current rate, not from the number stored with the reward.
+  const { config } = useRewardsControl();
+  return useMemo(
+    () => catalog.map((r) => ({ ...r, xp: cashRewardXp(r, config) })),
+    [catalog, config],
+  );
 }

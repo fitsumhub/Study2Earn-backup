@@ -41,7 +41,9 @@ export function ExportModal({
 
   const handleCopyFlashcards = () => {
     const cards = flashcards || [];
-    const text = cards.map((c, i) => `${i + 1}. [FRONT] ${c.front}\n   [BACK] ${c.back}`).join("\n\n");
+    const text = cards
+      .map((c, i) => `${i + 1}. [FRONT] ${c.front}\n   [BACK] ${c.back}`)
+      .join("\n\n");
     navigator.clipboard.writeText(text);
     setCopiedType("cards");
     toast.success("Flashcards copied to clipboard!");
@@ -195,4 +197,3 @@ export function ExportModal({
     </div>
   );
 }
-

@@ -96,7 +96,9 @@ export function StudySetOverviewTab({
       }
     } catch (err) {
       console.error("Overview generation error:", err);
-      toast.error("Failed to generate overview. Please check your Gemini API key.");
+      toast.error(
+        err instanceof Error && err.message ? err.message : "Failed to generate overview.",
+      );
     } finally {
       setIsGenerating(false);
     }
@@ -119,7 +121,8 @@ export function StudySetOverviewTab({
       tab: "quiz",
       icon: HelpCircle,
       badgeText: "Exam Simulation",
-      color: "from-purple-600 via-purple-500 to-purple-700 hover:from-purple-500 hover:to-purple-800",
+      color:
+        "from-purple-600 via-purple-500 to-purple-700 hover:from-purple-500 hover:to-purple-800",
     };
   } else if (quizAccuracy > 0 && writtenDone < writtenTotal && writtenTotal > 0) {
     nextAction = {
@@ -128,7 +131,8 @@ export function StudySetOverviewTab({
       tab: "written",
       icon: Pencil,
       badgeText: "Synthesis Practice",
-      color: "from-emerald-600 via-emerald-500 to-emerald-700 hover:from-emerald-500 hover:to-emerald-800",
+      color:
+        "from-emerald-600 via-emerald-500 to-emerald-700 hover:from-emerald-500 hover:to-emerald-800",
     };
   } else if (studySet.weakTopics.length > 0) {
     nextAction = {
@@ -146,7 +150,8 @@ export function StudySetOverviewTab({
       tab: "summary",
       icon: Zap,
       badgeText: "Final Revision",
-      color: "from-orange-600 via-orange-500 to-orange-700 hover:from-orange-500 hover:to-orange-800",
+      color:
+        "from-orange-600 via-orange-500 to-orange-700 hover:from-orange-500 hover:to-orange-800",
     };
   }
 
@@ -160,8 +165,10 @@ export function StudySetOverviewTab({
       icon: Brain,
       tag: "Memorization",
       theme: {
-        border: "border-amber-200/80 hover:border-amber-400 dark:border-amber-900/50 dark:hover:border-amber-600",
-        badgeBg: "bg-amber-50 text-amber-800 dark:bg-amber-950/80 dark:text-amber-300 border border-amber-200/50 dark:border-amber-800/40",
+        border:
+          "border-amber-200/80 hover:border-amber-400 dark:border-amber-900/50 dark:hover:border-amber-600",
+        badgeBg:
+          "bg-amber-50 text-amber-800 dark:bg-amber-950/80 dark:text-amber-300 border border-amber-200/50 dark:border-amber-800/40",
         iconBg: "bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400",
         arrowColor: "text-amber-600 dark:text-amber-400",
       },
@@ -175,8 +182,10 @@ export function StudySetOverviewTab({
       icon: HelpCircle,
       tag: "Diagnostic",
       theme: {
-        border: "border-purple-200/80 hover:border-purple-400 dark:border-purple-900/50 dark:hover:border-purple-600",
-        badgeBg: "bg-purple-50 text-purple-800 dark:bg-purple-950/80 dark:text-purple-300 border border-purple-200/50 dark:border-purple-800/40",
+        border:
+          "border-purple-200/80 hover:border-purple-400 dark:border-purple-900/50 dark:hover:border-purple-600",
+        badgeBg:
+          "bg-purple-50 text-purple-800 dark:bg-purple-950/80 dark:text-purple-300 border border-purple-200/50 dark:border-purple-800/40",
         iconBg: "bg-purple-50 text-purple-600 dark:bg-purple-950/60 dark:text-purple-400",
         arrowColor: "text-purple-600 dark:text-purple-400",
       },
@@ -190,8 +199,10 @@ export function StudySetOverviewTab({
       icon: Pencil,
       tag: "Deep Reasoning",
       theme: {
-        border: "border-emerald-200/80 hover:border-emerald-400 dark:border-emerald-900/50 dark:hover:border-emerald-600",
-        badgeBg: "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300 border border-emerald-200/50 dark:border-emerald-800/40",
+        border:
+          "border-emerald-200/80 hover:border-emerald-400 dark:border-emerald-900/50 dark:hover:border-emerald-600",
+        badgeBg:
+          "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300 border border-emerald-200/50 dark:border-emerald-800/40",
         iconBg: "bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400",
         arrowColor: "text-emerald-600 dark:text-emerald-400",
       },
@@ -205,8 +216,10 @@ export function StudySetOverviewTab({
       icon: CheckCircle2,
       tag: "Precision Recall",
       theme: {
-        border: "border-cyan-200/80 hover:border-cyan-400 dark:border-cyan-900/50 dark:hover:border-cyan-600",
-        badgeBg: "bg-cyan-50 text-cyan-800 dark:bg-cyan-950/80 dark:text-cyan-300 border border-cyan-200/50 dark:border-cyan-800/40",
+        border:
+          "border-cyan-200/80 hover:border-cyan-400 dark:border-cyan-900/50 dark:hover:border-cyan-600",
+        badgeBg:
+          "bg-cyan-50 text-cyan-800 dark:bg-cyan-950/80 dark:text-cyan-300 border border-cyan-200/50 dark:border-cyan-800/40",
         iconBg: "bg-cyan-50 text-cyan-600 dark:bg-cyan-950/60 dark:text-cyan-400",
         arrowColor: "text-cyan-600 dark:text-cyan-400",
       },
@@ -214,14 +227,16 @@ export function StudySetOverviewTab({
     {
       id: "notes",
       title: "Summarize Notes",
-      badge: `${studySet.notes?.keyConcepts?.length || 4} Units`,
+      badge: `${studySet.notes?.keyConcepts?.length ?? 0} Units`,
       status: "Manuscript View",
       desc: "Comprehensive syllabus synthesis, formulas, diagrams, and examiner traps.",
       icon: FileText,
       tag: "Syllabus Notes",
       theme: {
-        border: "border-indigo-200/80 hover:border-indigo-400 dark:border-indigo-900/50 dark:hover:border-indigo-600",
-        badgeBg: "bg-indigo-50 text-indigo-800 dark:bg-indigo-950/80 dark:text-indigo-300 border border-indigo-200/50 dark:border-indigo-800/40",
+        border:
+          "border-indigo-200/80 hover:border-indigo-400 dark:border-indigo-900/50 dark:hover:border-indigo-600",
+        badgeBg:
+          "bg-indigo-50 text-indigo-800 dark:bg-indigo-950/80 dark:text-indigo-300 border border-indigo-200/50 dark:border-indigo-800/40",
         iconBg: "bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-400",
         arrowColor: "text-indigo-600 dark:text-indigo-400",
       },
@@ -229,14 +244,16 @@ export function StudySetOverviewTab({
     {
       id: "summary",
       title: "Cheat Sheet",
-      badge: `${studySet.notes?.formulasAndRules?.length || 3} Formulas`,
+      badge: `${studySet.notes?.formulasAndRules?.length ?? 0} Formulas`,
       status: "High-Yield Handout",
       desc: "Executive technical reference card with formulas, laws, and check criteria.",
       icon: Zap,
       tag: "Rapid Reference",
       theme: {
-        border: "border-orange-200/80 hover:border-orange-400 dark:border-orange-900/50 dark:hover:border-orange-600",
-        badgeBg: "bg-orange-50 text-orange-800 dark:bg-orange-950/80 dark:text-orange-300 border border-orange-200/50 dark:border-orange-800/40",
+        border:
+          "border-orange-200/80 hover:border-orange-400 dark:border-orange-900/50 dark:hover:border-orange-600",
+        badgeBg:
+          "bg-orange-50 text-orange-800 dark:bg-orange-950/80 dark:text-orange-300 border border-orange-200/50 dark:border-orange-800/40",
         iconBg: "bg-orange-50 text-orange-600 dark:bg-orange-950/60 dark:text-orange-400",
         arrowColor: "text-orange-600 dark:text-orange-400",
       },
@@ -250,8 +267,10 @@ export function StudySetOverviewTab({
       icon: Sparkles,
       tag: "Cognitive Acceleration",
       theme: {
-        border: "border-blue-200/80 hover:border-blue-400 dark:border-blue-900/50 dark:hover:border-blue-600",
-        badgeBg: "bg-blue-50 text-blue-800 dark:bg-blue-950/80 dark:text-blue-300 border border-blue-200/50 dark:border-blue-800/40",
+        border:
+          "border-blue-200/80 hover:border-blue-400 dark:border-blue-900/50 dark:hover:border-blue-600",
+        badgeBg:
+          "bg-blue-50 text-blue-800 dark:bg-blue-950/80 dark:text-blue-300 border border-blue-200/50 dark:border-blue-800/40",
         iconBg: "bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400",
         arrowColor: "text-blue-600 dark:text-blue-400",
       },
@@ -289,7 +308,8 @@ export function StudySetOverviewTab({
                     </span>
                   ) : overallMastery >= 50 ? (
                     <span className="text-blue-600 dark:text-blue-400 flex items-center gap-1">
-                      <Flame className="size-4 inline text-amber-500" /> Proficient — Continuing Synthesis
+                      <Flame className="size-4 inline text-amber-500" /> Proficient — Continuing
+                      Synthesis
                     </span>
                   ) : (
                     <span className="text-slate-500 dark:text-slate-400">
@@ -338,19 +358,31 @@ export function StudySetOverviewTab({
               <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[11px] text-slate-500 dark:text-slate-400 font-medium">
                 <span className="flex items-center gap-1.5">
                   <span className="size-2 rounded-full bg-emerald-500" />
-                  <strong className="text-slate-800 dark:text-slate-200">{masteredCards}</strong> Mastered
+                  <strong className="text-slate-800 dark:text-slate-200">
+                    {masteredCards}
+                  </strong>{" "}
+                  Mastered
                 </span>
                 <span className="flex items-center gap-1.5">
                   <span className="size-2 rounded-full bg-blue-500" />
-                  <strong className="text-slate-800 dark:text-slate-200">{familiarCards}</strong> Familiar
+                  <strong className="text-slate-800 dark:text-slate-200">
+                    {familiarCards}
+                  </strong>{" "}
+                  Familiar
                 </span>
                 <span className="flex items-center gap-1.5">
                   <span className="size-2 rounded-full bg-amber-400" />
-                  <strong className="text-slate-800 dark:text-slate-200">{learningCards}</strong> Learning
+                  <strong className="text-slate-800 dark:text-slate-200">
+                    {learningCards}
+                  </strong>{" "}
+                  Learning
                 </span>
                 <span className="flex items-center gap-1.5">
                   <span className="size-2 rounded-full bg-slate-300 dark:bg-slate-600" />
-                  <strong className="text-slate-800 dark:text-slate-200">{unfamiliarCards}</strong> Unreviewed
+                  <strong className="text-slate-800 dark:text-slate-200">
+                    {unfamiliarCards}
+                  </strong>{" "}
+                  Unreviewed
                 </span>
               </div>
             </div>
@@ -579,9 +611,7 @@ export function StudySetOverviewTab({
                         key={i}
                         className="rounded-xl border border-emerald-200/60 bg-emerald-50/40 p-3.5 text-xs text-emerald-950 dark:border-emerald-900/40 dark:bg-emerald-950/20 dark:text-emerald-200"
                       >
-                        <p className="font-semibold leading-relaxed">
-                          • {principle}
-                        </p>
+                        <p className="font-semibold leading-relaxed">• {principle}</p>
                       </div>
                     ))}
                   </div>
@@ -601,9 +631,7 @@ export function StudySetOverviewTab({
                         key={i}
                         className="rounded-xl border border-slate-200/80 bg-white p-3 text-xs dark:border-slate-800 dark:bg-slate-900 space-y-1 shadow-2xs"
                       >
-                        <span className="font-bold text-slate-900 dark:text-white">
-                          {def.term}
-                        </span>
+                        <span className="font-bold text-slate-900 dark:text-white">{def.term}</span>
                         <p className="text-slate-600 dark:text-slate-400 text-[11px] leading-relaxed">
                           {def.definition}
                         </p>
@@ -626,9 +654,7 @@ export function StudySetOverviewTab({
                         key={i}
                         className="rounded-xl border border-cyan-200/70 bg-cyan-50/30 p-3.5 text-xs dark:border-cyan-900/40 dark:bg-cyan-950/20 space-y-1.5"
                       >
-                        <p className="font-bold text-cyan-950 dark:text-cyan-200">
-                          {theory.name}
-                        </p>
+                        <p className="font-bold text-cyan-950 dark:text-cyan-200">{theory.name}</p>
                         <p className="text-slate-700 dark:text-slate-300 text-[11px] leading-relaxed">
                           {theory.description}
                         </p>
@@ -715,7 +741,9 @@ export function StudySetOverviewTab({
                   Synthesize Structured Overview with Google Gemini
                 </h4>
                 <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                  Generate a complete academic syllabus overview for <strong>{studySet.title}</strong>, including Bloom's Taxonomy learning objectives, mental models, governing theorems, and exam priorities.
+                  Generate a complete academic syllabus overview for{" "}
+                  <strong>{studySet.title}</strong>, including Bloom's Taxonomy learning objectives,
+                  mental models, governing theorems, and exam priorities.
                 </p>
               </div>
               <Button
@@ -786,7 +814,12 @@ export function StudySetOverviewTab({
                       <Icon className="size-5.5" />
                     </div>
 
-                    <span className={cn("rounded-lg px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider", mode.theme.badgeBg)}>
+                    <span
+                      className={cn(
+                        "rounded-lg px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider",
+                        mode.theme.badgeBg,
+                      )}
+                    >
                       {mode.tag}
                     </span>
                   </div>
@@ -801,10 +834,13 @@ export function StudySetOverviewTab({
                 </div>
 
                 <div className="mt-4 flex items-center justify-between border-t border-slate-100 dark:border-slate-800/80 pt-3 text-xs font-semibold">
-                  <span className="text-slate-600 dark:text-slate-300 font-bold">
-                    {mode.badge}
-                  </span>
-                  <span className={cn("flex items-center gap-1 group-hover:translate-x-1 transition-transform", mode.theme.arrowColor)}>
+                  <span className="text-slate-600 dark:text-slate-300 font-bold">{mode.badge}</span>
+                  <span
+                    className={cn(
+                      "flex items-center gap-1 group-hover:translate-x-1 transition-transform",
+                      mode.theme.arrowColor,
+                    )}
+                  >
                     <span>{mode.status}</span>
                     <ArrowRight className="size-3.5" />
                   </span>

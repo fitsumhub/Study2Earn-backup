@@ -1,3 +1,4 @@
+import { SaveChangesBar } from "@/components/admin/save-changes-bar";
 import { createFileRoute } from "@tanstack/react-router";
 
 import { RequireAuthClient } from "@/components/require-auth-client";
@@ -41,6 +42,7 @@ function AdminDashboardContent() {
         <AdminPanel admin={admin} />
       </AdminShell>
       <AdminDialogs admin={admin} />
+      <SaveChangesBar />
       <AdminEditSheet admin={admin} />
       <ExamManagerSheet
         exam={admin.managingExam}
@@ -54,4 +56,3 @@ function AdminDashboardContent() {
     </>
   );
 }
-

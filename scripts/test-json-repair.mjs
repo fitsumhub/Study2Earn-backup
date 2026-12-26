@@ -1,5 +1,11 @@
 import fs from "fs";
 
+// A debugging aid, not a standalone test: it replays a raw model reply saved by
+// debug-exact-error.mjs, so there is nothing to check until that file exists.
+if (!fs.existsSync("scripts/gemini-raw-out.json")) {
+  console.log("SKIPPED: scripts/gemini-raw-out.json not present (see debug-exact-error.mjs)");
+  process.exit(0);
+}
 let txt = fs.readFileSync("scripts/gemini-raw-out.json", "utf8");
 txt = txt.replace(/\r\n/g, "\n");
 

@@ -55,6 +55,8 @@ const emptyForm: ExamFormData = {
   description: "",
   passScore: "60",
   xpReward: "100",
+  etbReward: "25",
+  badge: "",
   questionBank: [],
 };
 
@@ -201,29 +203,50 @@ export function ExamManagerSheet({
     <Sheet open={open} onOpenChange={(v) => !v && requestClose()}>
       <SheetContent className="flex w-full flex-col overflow-hidden sm:max-w-2xl lg:max-w-3xl">
         <SheetHeader className="shrink-0">
-          <SheetTitle className="font-serif text-brand-navy">
-            {mode === "create" ? "Create mock exam" : "Manage mock exam"}
-          </SheetTitle>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <SheetTitle className="font-serif text-slate-900 dark:text-white">
+              {mode === "create" ? "Create mock exam" : "Manage mock exam"}
+            </SheetTitle>
+            <Badge
+              variant="secondary"
+              className={cn(
+                "text-[11px] font-semibold",
+                form.published
+                  ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                  : "bg-amber-500/15 text-amber-700 dark:text-amber-300",
+              )}
+            >
+              {form.published ? "Published" : "Draft"}
+            </Badge>
+          </div>
           <SheetDescription>
             Configure chapter exam settings, edit the question bank, and publish to students.
           </SheetDescription>
         </SheetHeader>
 
-        <div className="mt-4 flex shrink-0 gap-1 overflow-x-auto border-b pb-2">
+        <div className="mt-4 flex shrink-0 gap-1.5 overflow-x-auto border-b border-border pb-2.5">
           {tabs.map((t) => (
             <button
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
               className={cn(
-                "flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium transition",
-                tab === t.id ? "bg-brand-navy text-white" : "text-slate-600 hover:bg-slate-100",
+                "flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 py-2 text-sm font-semibold transition cursor-pointer",
+                tab === t.id
+                  ? "bg-sky-600 text-white shadow-xs dark:bg-sky-500"
+                  : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800",
               )}
             >
               <t.icon className="size-3.5" />
               {t.label}
               {t.id === "questions" && (
-                <Badge variant="secondary" className="ml-1 h-5 px-1.5 text-[10px]">
+                <Badge
+                  variant="secondary"
+                  className={cn(
+                    "ml-1 h-5 px-1.5 text-[10px]",
+                    tab === t.id && "bg-white/20 text-white",
+                  )}
+                >
                   {form.questionBank.length}
                 </Badge>
               )}
@@ -288,19 +311,19 @@ export function ExamManagerSheet({
               {/* Bank health summary */}
               {form.questionBank.length > 0 &&
                 (bankHealth.ok ? (
-                  <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700">
+                  <div className="flex items-center gap-2 rounded-xl border border-emerald-300/70 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300">
                     <CheckCircle2 className="size-3.5 shrink-0" />
                     Bank is healthy — {form.questionBank.length} complete questions, enough for{" "}
                     {form.questions} per attempt.
                   </div>
                 ) : (
-                  <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
-                    <p className="flex items-center gap-2 text-xs font-bold text-amber-800">
+                  <div className="rounded-xl border border-amber-300/70 bg-amber-50 px-3.5 py-2.5 dark:border-amber-800 dark:bg-amber-950/30">
+                    <p className="flex items-center gap-2 text-xs font-bold text-amber-800 dark:text-amber-300">
                       <AlertTriangle className="size-3.5 shrink-0" />
                       {bankHealth.issues.length} issue{bankHealth.issues.length !== 1 ? "s" : ""} to
                       fix before publishing
                     </p>
-                    <ul className="mt-1 list-inside list-disc space-y-0.5 text-[11px] text-amber-700">
+                    <ul className="mt-1 list-inside list-disc space-y-0.5 text-[11px] text-amber-700 dark:text-amber-200/90">
                       {bankHealth.issues.map((issue) => (
                         <li key={issue}>{issue}</li>
                       ))}
@@ -318,11 +341,11 @@ export function ExamManagerSheet({
 
           {tab === "preview" && (
             <div className="space-y-4">
-              <div className="rounded-xl border bg-brand-navy/5 p-4">
-                <h3 className="font-serif text-lg font-bold text-brand-navy">
+              <div className="rounded-2xl border border-border bg-muted/40 p-4">
+                <h3 className="font-serif text-lg font-bold text-slate-900 dark:text-white">
                   {form.title || "Untitled exam"}
                 </h3>
-                <p className="mt-1 text-sm text-slate-600">
+                <p className="mt-1 text-sm text-muted-foreground">
                   {form.description || "No description"}
                 </p>
                 <div className="mt-3 flex flex-wrap gap-2 text-xs">
@@ -331,12 +354,14 @@ export function ExamManagerSheet({
                   <Badge variant="secondary">{form.duration} min</Badge>
                   <Badge variant="secondary">{form.questions} Q / attempt</Badge>
                   <Badge variant="secondary">Pass {form.passScore}%</Badge>
-                  <Badge className="bg-brand-gold/15 text-brand-gold">+{form.xpReward} XP</Badge>
+                  <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-300 border-0">
+                    +{form.xpReward} XP
+                  </Badge>
                 </div>
               </div>
               {form.questionBank.slice(0, parseInt(form.questions, 10) || 3).map((q, i) => (
-                <div key={q.id} className="rounded-lg border p-4">
-                  <p className="text-sm font-semibold text-brand-navy">
+                <div key={q.id} className="rounded-xl border border-border bg-card p-4">
+                  <p className="text-sm font-semibold text-slate-900 dark:text-white">
                     {i + 1}. {q.question || "(empty question)"}
                   </p>
                   <ul className="mt-2 space-y-1">
@@ -344,8 +369,10 @@ export function ExamManagerSheet({
                       <li
                         key={oi}
                         className={cn(
-                          "rounded px-2 py-1 text-sm",
-                          oi === q.correctIndex && "bg-emerald-50 font-medium text-emerald-800",
+                          "rounded-lg px-2.5 py-1 text-sm",
+                          oi === q.correctIndex
+                            ? "bg-emerald-500/15 font-medium text-emerald-800 dark:text-emerald-300"
+                            : "text-slate-700 dark:text-slate-300",
                         )}
                       >
                         {String.fromCharCode(65 + oi)}. {opt || "—"}

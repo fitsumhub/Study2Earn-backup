@@ -5,11 +5,42 @@
 //     error logger plugins, and sandbox detection (port/host/strictPort).
 // You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
+import { loadEnv } from "vite";
+
+// Local dev only: expose Google OAuth settings from .env / .env.local to the SSR process
+// (Vite only injects VITE_* into client code, never into process.env on the server).
+if (!process.env.VERCEL && !process.argv.includes("build")) {
+  const localEnv = loadEnv("development", process.cwd(), "");
+  for (const key of ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "SITE_URL"]) {
+    if (!process.env[key] && localEnv[key]) process.env[key] = localEnv[key];
+  }
+}
+
+// Page metadata names the site's own address. On a Vercel build that is the project's production
+// domain, so it follows a custom domain once one is added.
+if (!process.env.VITE_SITE_URL && process.env.VERCEL_PROJECT_PRODUCTION_URL)
+  process.env.VITE_SITE_URL = `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`;
+
+// Cloudflare is the default target; on Vercel the preset is picked automatically and the functions
+// run in Frankfurt (fra1), next to the database. The wrapper passes every Nitro option through,
+// although its type lists only a few.
+const nitro: Record<string, unknown> = {
+  vercel: { functions: { regions: ["fra1"], maxDuration: 60 } },
+};
 
 export default defineConfig({
-  nitro: true,
+  nitro,
   vite: {
-    server: { port: 3002, strictPort: false },
+    resolve: {
+      preserveSymlinks: true,
+    },
+    server: {
+      port: 3002,
+      strictPort: false,
+      // The embedded dev database and uploaded files live in .data/ and change on every
+      // write — never let the file watcher turn those into page reloads.
+      watch: { ignored: ["**/.data/**", "**/.output/**", "**/.wrangler/**"] },
+    },
     build: {
       // Target modern browsers — smaller, faster output
       target: "es2020",

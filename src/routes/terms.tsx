@@ -1,7 +1,9 @@
+import { useLiveRates } from "@/hooks/use-live-rates";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowLeft, BookOpen, Coins, FileText, Mail, Shield, Users } from "lucide-react";
 
 import { SiteHeader, SiteFooter } from "@/components/site-chrome";
+import { SupportLink } from "@/components/support-link";
 
 export const Route = createFileRoute("/terms")({
   head: () => ({
@@ -29,32 +31,35 @@ const SECTIONS = [
 ];
 
 function TermsPage() {
+  const rates = useLiveRates();
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
       <SiteHeader />
       <main className="flex-1">
         {/* Hero */}
-        <div className="relative overflow-hidden bg-brand-navy px-6 py-14 text-white">
-          <div className="pointer-events-none absolute -right-16 -top-16 size-64 rounded-full bg-brand-gold/10 blur-3xl" />
+        <div className="relative overflow-hidden bg-gradient-to-br from-white via-sky-50/95 to-blue-100/80 dark:from-[color:var(--s2e-night-1,#090e1a)] dark:via-[color:var(--s2e-night-2,#0d172e)] dark:to-[color:var(--s2e-night-3,#0c1c38)] px-6 py-14 text-slate-900 dark:text-white border-b border-sky-200/80 dark:border-slate-800">
+          <div className="pointer-events-none absolute -right-16 -top-16 size-64 rounded-full bg-sky-300/25 dark:bg-sky-500/15 blur-3xl" />
           <div className="relative mx-auto max-w-3xl">
             <Link
               to="/"
-              className="mb-6 inline-flex items-center gap-2 text-sm text-white/60 hover:text-white transition-colors"
+              className="mb-6 inline-flex items-center gap-2 text-sm text-slate-600 dark:text-white/60 hover:text-sky-700 dark:hover:text-white transition-colors"
             >
               <ArrowLeft className="size-3.5" /> Back to home
             </Link>
             <div className="mb-4 flex items-center gap-3">
-              <div className="size-10 rounded-xl bg-white/10 grid place-items-center">
-                <FileText className="size-5 text-brand-gold" />
+              <div className="size-10 rounded-xl bg-sky-100 dark:bg-white/10 border border-sky-200 dark:border-transparent grid place-items-center">
+                <FileText className="size-5 text-sky-600 dark:text-sky-400" />
               </div>
               <div>
-                <h1 className="font-serif text-3xl font-bold">Terms of Service</h1>
-                <p className="text-sm text-white/50">
+                <h1 className="font-serif text-3xl font-bold text-slate-900 dark:text-white">
+                  Terms of Service
+                </h1>
+                <p className="text-sm text-slate-500 dark:text-white/50">
                   Last updated: June 2026 · Effective immediately
                 </p>
               </div>
             </div>
-            <p className="mt-2 text-white/60 max-w-lg text-sm leading-relaxed">
+            <p className="mt-2 text-slate-600 dark:text-slate-300 max-w-lg text-sm leading-relaxed">
               By accessing or using Study2Earn you agree to be bound by these terms. Please read
               them carefully.
             </p>
@@ -101,13 +106,8 @@ function TermsPage() {
                 <p>
                   You are responsible for maintaining the confidentiality of your login credentials.
                   Do not share your account with others. Notify us immediately at{" "}
-                  <a
-                    href="mailto:support@study2earn.et"
-                    className="font-semibold text-brand-navy hover:underline"
-                  >
-                    support@study2earn.et
-                  </a>{" "}
-                  if you suspect unauthorised access.
+                  <SupportLink className="font-semibold text-brand-navy hover:underline" /> if you
+                  suspect unauthorised access.
                 </p>
                 <p className="mt-3">
                   We reserve the right to suspend or terminate accounts that violate these terms,
@@ -120,8 +120,12 @@ function TermsPage() {
                 <p>
                   XP earned through verified reading time and mock exam performance can be redeemed
                   for catalog items or withdrawn as ETB at a rate of{" "}
-                  <strong className="text-brand-navy">8 XP = 1 ETB</strong>. The minimum withdrawal
-                  threshold is <strong className="text-brand-navy">50 ETB (400 XP)</strong>.
+                  <strong className="text-brand-navy">{rates.rate} XP = 1 ETB</strong>. The minimum
+                  withdrawal threshold is{" "}
+                  <strong className="text-brand-navy">
+                    {rates.minEtb} ETB ({rates.minXp.toLocaleString()} XP)
+                  </strong>
+                  .
                 </p>
                 <ul className="mt-3 space-y-2 list-none">
                   {[
@@ -141,9 +145,9 @@ function TermsPage() {
 
               <Section id="content" icon={BookOpen} title="4. Content">
                 <p>
-                  All textbooks and course materials on Study2Earn are sourced from the official
-                  Ministry of Education (MoE) freshman curriculum. Study2Earn is a supplementary
-                  preparation tool and is not an official MoE product unless explicitly stated.
+                  Course materials on Study2Earn follow the Ministry of Education (MoE) freshman
+                  curriculum. Study2Earn is a supplementary preparation tool. It is not an official
+                  MoE product and is not endorsed or accredited by the Ministry or any university.
                 </p>
                 <p className="mt-3">
                   AI-generated MCQs and study summaries are produced algorithmically for educational
@@ -207,15 +211,7 @@ function TermsPage() {
                 <p>Questions about these terms? Reach us at:</p>
                 <div className="mt-4 rounded-xl border border-slate-200 bg-white p-4">
                   <p className="font-semibold text-brand-navy">Study2Earn Support</p>
-                  <a
-                    href="mailto:support@study2earn.et"
-                    className="text-brand-gold hover:underline font-medium"
-                  >
-                    support@study2earn.et
-                  </a>
-                  <p className="mt-1 text-xs text-slate-400">
-                    We respond within 24 business hours.
-                  </p>
+                  <SupportLink className="text-brand-gold hover:underline font-medium" />
                 </div>
               </Section>
 

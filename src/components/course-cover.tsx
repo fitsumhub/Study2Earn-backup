@@ -1,8 +1,5 @@
 import type { ReactNode } from "react";
-import {
-  getExamThumbnail,
-  type ExamThumbnailPattern,
-} from "@/lib/exam-thumbnails";
+import { getExamThumbnail, type ExamThumbnailPattern } from "@/lib/exam-thumbnails";
 import { resolveMediaUrl } from "@/lib/media-store";
 import { cn } from "@/lib/utils";
 
@@ -120,9 +117,19 @@ function CoursePatternSvg({ pattern }: { pattern: ExamThumbnailPattern }) {
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
         >
-          <path d="M0 40 H120 L160 80 H280 L310 50 H400" stroke="white" strokeWidth="1.5" strokeDasharray="4 4" />
+          <path
+            d="M0 40 H120 L160 80 H280 L310 50 H400"
+            stroke="white"
+            strokeWidth="1.5"
+            strokeDasharray="4 4"
+          />
           <path d="M40 200 V130 L90 80 V0" stroke="white" strokeWidth="1.5" />
-          <path d="M220 200 V120 L260 80 H360 V200" stroke="white" strokeWidth="1.5" strokeDasharray="6 3" />
+          <path
+            d="M220 200 V120 L260 80 H360 V200"
+            stroke="white"
+            strokeWidth="1.5"
+            strokeDasharray="6 3"
+          />
           <circle cx="160" cy="80" r="4" fill="white" />
           <circle cx="280" cy="80" r="4" fill="white" />
           <circle cx="90" cy="80" r="3.5" fill="white" />
@@ -138,9 +145,33 @@ function CoursePatternSvg({ pattern }: { pattern: ExamThumbnailPattern }) {
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
         >
-          <ellipse cx="260" cy="100" rx="90" ry="32" stroke="white" strokeWidth="1.5" transform="rotate(-25 260 100)" />
-          <ellipse cx="260" cy="100" rx="90" ry="32" stroke="white" strokeWidth="1.5" transform="rotate(35 260 100)" />
-          <ellipse cx="260" cy="100" rx="90" ry="32" stroke="white" strokeWidth="1.5" transform="rotate(95 260 100)" />
+          <ellipse
+            cx="260"
+            cy="100"
+            rx="90"
+            ry="32"
+            stroke="white"
+            strokeWidth="1.5"
+            transform="rotate(-25 260 100)"
+          />
+          <ellipse
+            cx="260"
+            cy="100"
+            rx="90"
+            ry="32"
+            stroke="white"
+            strokeWidth="1.5"
+            transform="rotate(35 260 100)"
+          />
+          <ellipse
+            cx="260"
+            cy="100"
+            rx="90"
+            ry="32"
+            stroke="white"
+            strokeWidth="1.5"
+            transform="rotate(95 260 100)"
+          />
           <circle cx="260" cy="100" r="7" fill="white" />
           <circle cx="330" cy="70" r="3.5" fill="white" />
           <circle cx="210" cy="125" r="3.5" fill="white" />
@@ -156,7 +187,12 @@ function CoursePatternSvg({ pattern }: { pattern: ExamThumbnailPattern }) {
           xmlns="http://www.w3.org/2000/svg"
         >
           <path d="M120 20 Q160 100 200 180 T280 20 T360 180" stroke="white" strokeWidth="2" />
-          <path d="M120 180 Q160 100 200 20 T280 180 T360 20" stroke="white" strokeWidth="2" strokeDasharray="3 3" />
+          <path
+            d="M120 180 Q160 100 200 20 T280 180 T360 20"
+            stroke="white"
+            strokeWidth="2"
+            strokeDasharray="3 3"
+          />
           <line x1="140" y1="60" x2="140" y2="140" stroke="white" strokeWidth="1.5" />
           <line x1="180" y1="40" x2="180" y2="160" stroke="white" strokeWidth="1.5" />
           <line x1="220" y1="40" x2="220" y2="160" stroke="white" strokeWidth="1.5" />
@@ -174,13 +210,33 @@ function CoursePatternSvg({ pattern }: { pattern: ExamThumbnailPattern }) {
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
         >
-          <line x1="160" y1="0" x2="160" y2="200" stroke="white" strokeWidth="1" strokeDasharray="4 4" />
-          <line x1="0" y1="110" x2="400" y2="110" stroke="white" strokeWidth="1" strokeDasharray="4 4" />
+          <line
+            x1="160"
+            y1="0"
+            x2="160"
+            y2="200"
+            stroke="white"
+            strokeWidth="1"
+            strokeDasharray="4 4"
+          />
+          <line
+            x1="0"
+            y1="110"
+            x2="400"
+            y2="110"
+            stroke="white"
+            strokeWidth="1"
+            strokeDasharray="4 4"
+          />
           <circle cx="240" cy="110" r="60" stroke="white" strokeWidth="1.5" />
           <path d="M140 170 Q240 20 340 170" stroke="white" strokeWidth="2" />
           <polygon points="240,50 300,150 180,150" stroke="white" strokeWidth="1.5" fill="none" />
-          <text x="320" y="80" fill="white" fontSize="22" fontFamily="serif" opacity="0.8">∫</text>
-          <text x="180" y="70" fill="white" fontSize="18" fontFamily="serif" opacity="0.8">π</text>
+          <text x="320" y="80" fill="white" fontSize="22" fontFamily="serif" opacity="0.8">
+            ∫
+          </text>
+          <text x="180" y="70" fill="white" fontSize="18" fontFamily="serif" opacity="0.8">
+            π
+          </text>
         </svg>
       );
 
@@ -201,7 +257,9 @@ function CoursePatternSvg({ pattern }: { pattern: ExamThumbnailPattern }) {
           <rect x="170" y="100" width="30" height="20" rx="3" stroke="white" strokeWidth="1" />
           <rect x="220" y="100" width="30" height="20" rx="3" stroke="white" strokeWidth="1" />
           <rect x="270" y="100" width="30" height="20" rx="3" stroke="white" strokeWidth="1" />
-          <text x="210" y="150" fill="white" fontSize="20" fontFamily="serif">∑</text>
+          <text x="210" y="150" fill="white" fontSize="20" fontFamily="serif">
+            ∑
+          </text>
         </svg>
       );
 
@@ -259,7 +317,9 @@ function CoursePatternSvg({ pattern }: { pattern: ExamThumbnailPattern }) {
           <line x1="250" y1="90" x2="310" y2="90" stroke="white" strokeWidth="1" />
           <line x1="250" y1="110" x2="310" y2="110" stroke="white" strokeWidth="1" />
           <line x1="250" y1="130" x2="300" y2="130" stroke="white" strokeWidth="1" />
-          <text x="330" y="80" fill="white" fontSize="40" fontFamily="serif" opacity="0.6">“</text>
+          <text x="330" y="80" fill="white" fontSize="40" fontFamily="serif" opacity="0.6">
+            “
+          </text>
         </svg>
       );
 
@@ -340,7 +400,12 @@ function CoursePatternSvg({ pattern }: { pattern: ExamThumbnailPattern }) {
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
         >
-          <path d="M120 190 Q220 160 300 60" stroke="white" strokeWidth="2.5" strokeDasharray="5 3" />
+          <path
+            d="M120 190 Q220 160 300 60"
+            stroke="white"
+            strokeWidth="2.5"
+            strokeDasharray="5 3"
+          />
           <polygon points="300,60 270,75 285,95" stroke="white" strokeWidth="2" fill="none" />
           <circle cx="330" cy="30" r="2.5" fill="white" />
           <circle cx="210" cy="40" r="1.5" fill="white" />

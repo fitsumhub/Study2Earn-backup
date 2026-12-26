@@ -2,12 +2,15 @@ import { useCallback, useEffect, useState } from "react";
 
 import {
   DEFAULT_INTEGRATIONS,
+  DEFAULT_PROVIDER_SETTINGS,
   isValidAdsensePublisherId,
   readIntegrations,
   subscribeIntegrations,
   writeIntegrations,
+  type AiStudyProvider,
   type CustomApiKey,
   type IntegrationsConfig,
+  type ProviderConnectionSettings,
 } from "@/lib/integrations-store";
 
 function nextKeyId() {
@@ -79,7 +82,8 @@ export function useIntegrations() {
         baseUrl: "",
       };
       const updatedProvider = { ...existing, ...settings };
-      const updatedProviders = {
+      const updatedProviders: Record<AiStudyProvider, ProviderConnectionSettings> = {
+        ...DEFAULT_PROVIDER_SETTINGS,
         ...(current.aiStudy.providers || {}),
         [provider]: updatedProvider,
       };
@@ -104,7 +108,7 @@ export function useIntegrations() {
                   : {}),
               }
             : {}),
-          providers: updatedProviders as any,
+          providers: updatedProviders,
         },
       });
     },

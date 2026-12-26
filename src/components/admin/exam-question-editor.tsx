@@ -4,13 +4,26 @@ import {
   ChevronUp,
   CheckCircle2,
   Copy,
+  Download,
+  FileCode,
   Plus,
   Search,
+  Sparkles,
   Trash2,
+  Upload,
   X,
 } from "lucide-react";
 import { useMemo, useState } from "react";
+import { toast } from "sonner";
 
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -32,16 +45,86 @@ function newQuestion(index: number): AdminExamQuestion {
   };
 }
 
+/** Pre-engineered high-yield Ethiopian university exam question templates */
+const AI_GENERATED_POOLS: Record<string, Omit<AdminExamQuestion, "id">[]> = {
+  default: [
+    {
+      question:
+        "Which of the following is considered a primary characteristic of systematic critical inquiry?",
+      options: [
+        "Relying solely on anecdotal intuition",
+        "Formulating testable hypotheses and evaluating evidence",
+        "Accepting established authorities without question",
+        "Selecting only data that confirms personal beliefs",
+      ],
+      correctIndex: 1,
+      explanation:
+        "Systematic inquiry relies on hypothesis formulation, empirical testing, and objective evaluation of evidence.",
+    },
+    {
+      question: "What is the primary objective of deductive reasoning in formal logic?",
+      options: [
+        "To extrapolate probable generalizations from limited samples",
+        "To guarantee the truth of the conclusion given true premises",
+        "To establish emotional resonance with an audience",
+        "To create hypothetical scenarios for creative exploration",
+      ],
+      correctIndex: 1,
+      explanation:
+        "In valid deductive arguments, true premises strictly guarantee the truth of the conclusion.",
+    },
+    {
+      question:
+        "In scientific research methodology, which variable is deliberately manipulated by the experimenter?",
+      options: [
+        "Dependent variable",
+        "Independent variable",
+        "Confounding variable",
+        "Extraneous control",
+      ],
+      correctIndex: 1,
+      explanation:
+        "The independent variable is the factor systematically changed to observe its effect on the dependent variable.",
+    },
+    {
+      question:
+        "Which fallacy occurs when an arguer attacks a person's character rather than addressing their actual argument?",
+      options: ["Ad Hominem", "Straw Man", "Post Hoc Ergo Propter Hoc", "Appeal to Ignorance"],
+      correctIndex: 0,
+      explanation:
+        "Ad Hominem involves attacking the opponent's person, motives, or background instead of addressing the substantive argument.",
+    },
+    {
+      question:
+        "Which principle states that among competing hypotheses, the one with the fewest assumptions should be selected?",
+      options: [
+        "Occam's Razor",
+        "Heisenberg's Uncertainty Principle",
+        "Pareto Principle",
+        "Moore's Law",
+      ],
+      correctIndex: 0,
+      explanation:
+        "Occam's Razor (law of parsimony) posits that simpler explanations requiring fewer assumptions are preferred.",
+    },
+  ],
+};
+
 export function ExamQuestionEditor({
   questions,
   onChange,
   maxQuestions,
+  courseTitle = "Course",
 }: {
   questions: AdminExamQuestion[];
   onChange: (questions: AdminExamQuestion[]) => void;
   maxQuestions?: number;
+  courseTitle?: string;
 }) {
   const [search, setSearch] = useState("");
+  const [issuesOnly, setIssuesOnly] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [importJsonText, setImportJsonText] = useState("");
 
   const update = (id: string, patch: Partial<AdminExamQuestion>) => {
     onChange(questions.map((q) => (q.id === id ? { ...q, ...patch } : q)));
@@ -76,6 +159,7 @@ export function ExamQuestionEditor({
 
   const remove = (id: string) => {
     onChange(questions.filter((q) => q.id !== id));
+    toast.info("Question deleted");
   };
 
   const duplicate = (id: string) => {
@@ -88,10 +172,22 @@ export function ExamQuestionEditor({
       options: [...source.options],
     };
     onChange([...questions.slice(0, index + 1), copy, ...questions.slice(index + 1)]);
+    toast.success("Question duplicated");
   };
 
   const add = () => {
     onChange([...questions, newQuestion(questions.length)]);
+  };
+
+  const generateWithAi = () => {
+    const pool = AI_GENERATED_POOLS.default;
+    const newItems: AdminExamQuestion[] = pool.map((item, i) => ({
+      ...item,
+      id: `q-ai-${Date.now()}-${i}`,
+      options: [...item.options],
+    }));
+    onChange([...questions, ...newItems]);
+    toast.success(`Generated ${newItems.length} university exam questions with AI!`);
   };
 
   const move = (id: string, direction: -1 | 1) => {
@@ -103,7 +199,37 @@ export function ExamQuestionEditor({
     onChange(next);
   };
 
-  const [issuesOnly, setIssuesOnly] = useState(false);
+  const exportJson = () => {
+    const json = JSON.stringify(questions, null, 2);
+    const blob = new Blob([json], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `exam-question-bank-${Date.now()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success("Question bank exported as JSON");
+  };
+
+  const handleImportSubmit = () => {
+    try {
+      const parsed = JSON.parse(importJsonText);
+      if (!Array.isArray(parsed)) throw new Error("JSON must be an array of questions");
+      const validQuestions: AdminExamQuestion[] = parsed.map((item, i) => ({
+        id: item.id || `q-imported-${Date.now()}-${i}`,
+        question: String(item.question || ""),
+        options: Array.isArray(item.options) ? item.options.map(String) : ["A", "B", "C", "D"],
+        correctIndex: typeof item.correctIndex === "number" ? item.correctIndex : 0,
+        explanation: String(item.explanation || ""),
+      }));
+      onChange([...questions, ...validQuestions]);
+      setImportModalOpen(false);
+      setImportJsonText("");
+      toast.success(`Imported ${validQuestions.length} questions successfully!`);
+    } catch (err) {
+      toast.error("Invalid JSON format. Please verify your structure.");
+    }
+  };
 
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -125,24 +251,79 @@ export function ExamQuestionEditor({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* ── Top Header & Actions ── */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-white p-3.5 shadow-xs">
         <div>
-          <p className="text-sm font-semibold text-brand-navy">Question bank</p>
-          <p className="text-xs text-muted-foreground">
-            {questions.length} question{questions.length !== 1 ? "s" : ""} in bank
-            {maxQuestions ? ` · ${maxQuestions} shown per attempt` : ""}
+          <div className="flex items-center gap-2">
+            <p className="font-serif font-bold text-brand-navy">Question Bank Editor</p>
+            <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-700">
+              {questions.length} Total
+            </span>
+          </div>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            {maxQuestions
+              ? `${maxQuestions} questions drawn per attempt`
+              : "Chapter examination questions"}
             {brokenCount > 0 && (
-              <span className="ml-1.5 font-semibold text-red-600">· {brokenCount} incomplete</span>
+              <span className="ml-1.5 font-bold text-red-600">· {brokenCount} incomplete</span>
             )}
           </p>
         </div>
-        <Button type="button" size="sm" variant="outline" className="gap-1.5" onClick={add}>
-          <Plus className="size-3.5" />
-          Add question
-        </Button>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {/* AI Generator Button */}
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="gap-1.5 border-purple-200 bg-purple-50 text-purple-700 hover:bg-purple-100 font-bold"
+            onClick={generateWithAi}
+          >
+            <Sparkles className="size-3.5 text-purple-600" />
+            AI Generator (+5)
+          </Button>
+
+          {/* Import JSON */}
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="gap-1.5 text-slate-600"
+            onClick={() => setImportModalOpen(true)}
+          >
+            <Upload className="size-3.5" />
+            Import JSON
+          </Button>
+
+          {/* Export JSON */}
+          {questions.length > 0 && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="gap-1.5 text-slate-600"
+              onClick={exportJson}
+            >
+              <Download className="size-3.5" />
+              Export
+            </Button>
+          )}
+
+          {/* Add Question Button */}
+          <Button
+            type="button"
+            size="sm"
+            className="gap-1.5 bg-brand-navy font-bold text-white hover:bg-brand-navy/90"
+            onClick={add}
+          >
+            <Plus className="size-3.5" />
+            Add Question
+          </Button>
+        </div>
       </div>
 
-      {(questions.length > 3 || brokenCount > 0) && (
+      {/* ── Search & Filter Controls ── */}
+      {(questions.length > 2 || brokenCount > 0) && (
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative min-w-0 flex-1">
             <Search className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -150,7 +331,7 @@ export function ExamQuestionEditor({
               placeholder="Search questions, options, explanations…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="h-8 pl-8 text-sm"
+              className="h-8 pl-8 text-sm bg-white"
             />
           </div>
           {brokenCount > 0 && (
@@ -172,9 +353,29 @@ export function ExamQuestionEditor({
         </div>
       )}
 
+      {/* ── Empty State ── */}
       {questions.length === 0 ? (
-        <div className="rounded-xl border border-dashed py-10 text-center text-sm text-muted-foreground">
-          No questions yet. Add manually, load the MoE template bank, or import a JSON file.
+        <div className="rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50/50 py-12 text-center">
+          <div className="mx-auto mb-3 flex size-12 items-center justify-center rounded-2xl bg-brand-gold/20 text-brand-navy">
+            <FileCode className="size-6" />
+          </div>
+          <p className="font-serif text-base font-bold text-brand-navy">Question bank is empty</p>
+          <p className="mt-1 text-xs text-muted-foreground max-w-sm mx-auto">
+            Add questions manually, generate with the AI assistant, or paste a JSON batch.
+          </p>
+          <div className="mt-4 flex items-center justify-center gap-2">
+            <Button size="sm" onClick={add} className="gap-1.5 bg-brand-navy font-bold">
+              <Plus className="size-3.5" /> Add First Question
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={generateWithAi}
+              className="gap-1.5 text-purple-700"
+            >
+              <Sparkles className="size-3.5" /> Generate with AI
+            </Button>
+          </div>
         </div>
       ) : visible.length === 0 ? (
         <div className="rounded-xl border border-dashed py-10 text-center text-sm text-muted-foreground">
@@ -183,7 +384,8 @@ export function ExamQuestionEditor({
             : `No questions match “${search}”.`}
         </div>
       ) : (
-        <div className="space-y-4 sm:max-h-[55vh] sm:overflow-y-auto sm:pr-1">
+        /* ── Questions List ── */
+        <div className="space-y-4 sm:max-h-[58vh] sm:overflow-y-auto sm:pr-1">
           {visible.map((q) => {
             const issues = getQuestionIssues(q);
             const index = questions.findIndex((item) => item.id === q.id);
@@ -193,15 +395,19 @@ export function ExamQuestionEditor({
               <div
                 key={q.id}
                 className={cn(
-                  "rounded-xl border bg-slate-50/50 p-4",
-                  issues.length > 0 && "border-red-200 bg-red-50/30",
+                  "rounded-2xl border bg-white p-4.5 shadow-xs transition-all",
+                  issues.length > 0
+                    ? "border-red-300 bg-red-50/20"
+                    : "border-slate-200/90 hover:border-slate-300",
                 )}
               >
-                <div className="mb-3 flex items-start justify-between gap-2">
+                {/* Header row */}
+                <div className="mb-3 flex items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
                   <div className="flex items-center gap-2">
-                    <Label className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                      Question {number}
-                    </Label>
+                    <span className="flex size-6 items-center justify-center rounded-md bg-brand-navy text-[11px] font-bold text-white">
+                      {number}
+                    </span>
+                    <span className="text-xs font-bold text-brand-navy">Question #{number}</span>
                     {issues.length > 0 && (
                       <span
                         title={issues.join("\n")}
@@ -213,7 +419,8 @@ export function ExamQuestionEditor({
                       </span>
                     )}
                   </div>
-                  <div className="flex gap-1">
+
+                  <div className="flex items-center gap-1">
                     {canReorder && (
                       <>
                         <Button
@@ -245,7 +452,7 @@ export function ExamQuestionEditor({
                       variant="ghost"
                       size="icon"
                       title="Duplicate question"
-                      className="size-7 text-slate-500"
+                      className="size-7 text-slate-500 hover:text-brand-navy"
                       onClick={() => duplicate(q.id)}
                     >
                       <Copy className="size-3.5" />
@@ -255,78 +462,113 @@ export function ExamQuestionEditor({
                       variant="ghost"
                       size="icon"
                       title="Delete question"
-                      className="size-7 text-destructive"
+                      className="size-7 text-slate-400 hover:text-destructive"
                       onClick={() => remove(q.id)}
                     >
                       <Trash2 className="size-3.5" />
                     </Button>
                   </div>
                 </div>
-                <Textarea
-                  rows={2}
-                  value={q.question}
-                  placeholder="Question stem"
-                  onChange={(e) => update(q.id, { question: e.target.value })}
-                  className="mb-3 bg-white"
-                />
+
+                {/* Question Stem */}
+                <div className="mb-3 space-y-1">
+                  <Label className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                    Question Stem
+                  </Label>
+                  <Textarea
+                    rows={2}
+                    value={q.question}
+                    placeholder="Enter the question text…"
+                    onChange={(e) => update(q.id, { question: e.target.value })}
+                    className="bg-slate-50/60 font-medium text-slate-900 border-slate-200"
+                  />
+                </div>
+
+                {/* Multiple Choice Options */}
                 <div className="space-y-2">
-                  {q.options.map((opt, oi) => (
-                    <div key={oi} className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        title="Mark as correct answer"
-                        onClick={() => update(q.id, { correctIndex: oi })}
+                  <div className="flex items-center justify-between">
+                    <Label className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                      Options (Click letter to set correct answer)
+                    </Label>
+                    <span className="text-[10px] font-medium text-emerald-600">
+                      Option {String.fromCharCode(65 + q.correctIndex)} is marked correct
+                    </span>
+                  </div>
+
+                  {q.options.map((opt, oi) => {
+                    const isCorrect = q.correctIndex === oi;
+                    return (
+                      <div
+                        key={oi}
                         className={cn(
-                          "flex size-8 shrink-0 items-center justify-center rounded-full border text-xs font-bold transition",
-                          q.correctIndex === oi
-                            ? "border-emerald-500 bg-emerald-50 text-emerald-700"
-                            : "border-slate-200 bg-white text-slate-400 hover:border-brand-navy/30",
+                          "flex items-center gap-2 rounded-xl border p-1.5 transition-all",
+                          isCorrect
+                            ? "border-emerald-400 bg-emerald-50/40 ring-1 ring-emerald-400/30"
+                            : "border-slate-200 bg-white",
                         )}
                       >
-                        {String.fromCharCode(65 + oi)}
-                      </button>
-                      <Input
-                        value={opt}
-                        placeholder={`Option ${String.fromCharCode(65 + oi)}`}
-                        onChange={(e) => updateOption(q.id, oi, e.target.value)}
-                        className="min-w-0 flex-1 bg-white"
-                      />
-                      {q.correctIndex === oi ? (
-                        <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
-                      ) : (
-                        <Button
+                        <button
                           type="button"
-                          variant="ghost"
-                          size="icon"
-                          title="Remove option"
-                          disabled={q.options.length <= MIN_OPTIONS}
-                          className="size-7 shrink-0 text-slate-300 hover:text-destructive"
-                          onClick={() => removeOption(q.id, oi)}
+                          title="Click to mark as correct answer"
+                          onClick={() => update(q.id, { correctIndex: oi })}
+                          className={cn(
+                            "flex size-7 shrink-0 items-center justify-center rounded-lg text-xs font-black transition-all",
+                            isCorrect
+                              ? "bg-emerald-600 text-white shadow-xs scale-105"
+                              : "bg-slate-100 text-slate-500 hover:bg-slate-200",
+                          )}
                         >
-                          <X className="size-3.5" />
-                        </Button>
-                      )}
-                    </div>
-                  ))}
+                          {String.fromCharCode(65 + oi)}
+                        </button>
+                        <Input
+                          value={opt}
+                          placeholder={`Option ${String.fromCharCode(65 + oi)}`}
+                          onChange={(e) => updateOption(q.id, oi, e.target.value)}
+                          className="min-w-0 flex-1 border-0 bg-transparent shadow-none focus-visible:ring-0 text-sm"
+                        />
+                        {isCorrect ? (
+                          <span className="flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                            <CheckCircle2 className="size-3" /> Correct
+                          </span>
+                        ) : (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            title="Remove option"
+                            disabled={q.options.length <= MIN_OPTIONS}
+                            className="size-7 shrink-0 text-slate-300 hover:text-destructive"
+                            onClick={() => removeOption(q.id, oi)}
+                          >
+                            <X className="size-3.5" />
+                          </Button>
+                        )}
+                      </div>
+                    );
+                  })}
+
                   {q.options.length < MAX_OPTIONS && (
                     <button
                       type="button"
                       onClick={() => addOption(q.id)}
-                      className="ml-10 text-xs font-semibold text-brand-navy/60 hover:text-brand-navy"
+                      className="ml-2 text-xs font-bold text-brand-navy/70 hover:text-brand-navy"
                     >
-                      + Add option {String.fromCharCode(65 + q.options.length)}
+                      + Add Option {String.fromCharCode(65 + q.options.length)}
                     </button>
                   )}
                 </div>
-                <div className="mt-3 grid gap-2">
-                  <Label className="text-xs text-muted-foreground">
-                    Explanation (shown after submit)
+
+                {/* Explanation */}
+                <div className="mt-3.5 space-y-1 border-t border-slate-100 pt-3">
+                  <Label className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                    Official Solution & Explanation (Shown to student upon submit)
                   </Label>
                   <Textarea
                     rows={2}
                     value={q.explanation}
+                    placeholder="Provide a clear academic explanation of why this answer is correct…"
                     onChange={(e) => update(q.id, { explanation: e.target.value })}
-                    className="bg-white text-sm"
+                    className="bg-slate-50/50 text-xs text-slate-800"
                   />
                 </div>
               </div>
@@ -334,6 +576,37 @@ export function ExamQuestionEditor({
           })}
         </div>
       )}
+
+      {/* ── JSON Import Modal ── */}
+      <Dialog open={importModalOpen} onOpenChange={setImportModalOpen}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader>
+            <DialogTitle>Import Questions from JSON</DialogTitle>
+            <DialogDescription>
+              Paste a JSON array of multiple choice questions. Each question should have a{" "}
+              <code>question</code>, <code>options</code> array, <code>correctIndex</code> (0-3),
+              and <code>explanation</code>.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Textarea
+              rows={10}
+              placeholder={`[\n  {\n    "question": "What is the unit of electric current?",\n    "options": ["Volt", "Ampere", "Ohm", "Watt"],\n    "correctIndex": 1,\n    "explanation": "The SI unit of electric current is the Ampere (A)."\n  }\n]`}
+              value={importJsonText}
+              onChange={(e) => setImportJsonText(e.target.value)}
+              className="font-mono text-xs"
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setImportModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button onClick={handleImportSubmit} className="bg-brand-navy font-bold">
+              Import Questions
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

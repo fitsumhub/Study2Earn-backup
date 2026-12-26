@@ -163,7 +163,7 @@ export function QuestionCard({
               className={cn(
                 "w-full rounded-xl py-3 text-sm font-bold transition-all",
                 selected !== null
-                  ? "bg-brand-gold text-white hover:brightness-110 hover:shadow-lg hover:shadow-brand-gold/25 active:scale-[0.99]"
+                  ? "bg-brand-gold text-[color:var(--accent-foreground,#0f172a)] hover:brightness-110 hover:shadow-lg hover:shadow-brand-gold/25 active:scale-[0.99]"
                   : "cursor-not-allowed bg-slate-100 text-slate-400",
               )}
             >

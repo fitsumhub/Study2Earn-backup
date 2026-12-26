@@ -28,7 +28,9 @@ const res = await runSummarizeNotesGeneration({
   provider: "gemini",
 });
 
-console.log(`[Summarize] Result: ok=${res.ok}, source=${res.source}, duration=${Date.now() - t0}ms`);
+console.log(
+  `[Summarize] Result: ok=${res.ok}, source=${res.source}, duration=${Date.now() - t0}ms`,
+);
 if (!res.ok) {
   console.error("Failed to generate summarize notes:", res);
   process.exit(1);
@@ -50,7 +52,10 @@ console.log(`\n--- Formulas and Rules (${notes.formulasAndRules?.length || 0}) -
 const firstFormula = notes.formulasAndRules?.[0];
 if (firstFormula) {
   console.log(`Formula: "${firstFormula.title}" (${firstFormula.formula})`);
-  console.log("Worked Calculation Example:", JSON.stringify(firstFormula.workedCalculationExample, null, 2));
+  console.log(
+    "Worked Calculation Example:",
+    JSON.stringify(firstFormula.workedCalculationExample, null, 2),
+  );
 }
 
 console.log(`\n--- Clarifying Examples (${notes.clarifyingExamples?.length || 0}) ---`);

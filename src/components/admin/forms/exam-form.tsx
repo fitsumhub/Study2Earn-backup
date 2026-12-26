@@ -34,6 +34,8 @@ export type ExamFormData = {
   description: string;
   passScore: string;
   xpReward: string;
+  etbReward: string;
+  badge: string;
   questionBank: AdminExamQuestion[];
 };
 
@@ -50,6 +52,8 @@ const emptyExam: ExamFormData = {
   description: "",
   passScore: "60",
   xpReward: "100",
+  etbReward: "25",
+  badge: "",
   questionBank: [],
 };
 
@@ -214,7 +218,7 @@ export function ExamForm({
       </div>
 
       {!compact && (
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
           <FormField
             label="Pass score (%)"
             id="exam-pass"
@@ -225,12 +229,28 @@ export function ExamForm({
             max={100}
           />
           <FormField
-            label="XP reward"
+            label="XP Reward"
             id="exam-xp"
             type="number"
             value={form.xpReward}
             onChange={(v) => set("xpReward", v)}
             min={1}
+          />
+          <FormField
+            label="Cash Bounty (ETB)"
+            id="exam-etb"
+            type="number"
+            value={form.etbReward}
+            onChange={(v) => set("etbReward", v)}
+            min={0}
+            placeholder="e.g. 25"
+          />
+          <FormField
+            label="Badge / Tag (Optional)"
+            id="exam-badge"
+            value={form.badge}
+            onChange={(v) => set("badge", v)}
+            placeholder="e.g. Featured, High Bounty"
           />
         </div>
       )}
@@ -275,6 +295,8 @@ export function examToForm(exam: AdminExam): ExamFormData {
     description: exam.description,
     passScore: String(exam.passScore),
     xpReward: String(exam.xpReward),
+    etbReward: String(exam.etbReward ?? 25),
+    badge: exam.badge ?? "",
     questionBank: exam.questionBank ?? [],
   };
 }
@@ -303,6 +325,8 @@ export function formToExam(
     description: data.description,
     passScore: parseBounded(data.passScore, 60, 1, 100),
     xpReward: parseBounded(data.xpReward, 100, 1, 5000),
+    etbReward: parseBounded(data.etbReward, 25, 0, 5000),
+    badge: data.badge.trim() || undefined,
     questionBank: data.questionBank,
     attempts: 0,
   };

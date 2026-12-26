@@ -15,19 +15,57 @@ import {
   Terminal,
   Zap,
 } from "lucide-react";
-import React, { useState } from "react";
+import React, { useId, useState } from "react";
+import {
+  CITATION_CLASS,
+  readCitation,
+  readMathBlock,
+  renderKatex,
+  repairInlineMath,
+} from "@/lib/math-text";
+import { splitQuestionAnswer, withAnswerLine } from "@/lib/quiz-item";
 import { cn } from "@/lib/utils";
+
+export { renderKatex };
 
 interface MarkdownRendererProps {
   content: string;
   className?: string;
   highlightKeyPoints?: boolean;
+  compact?: boolean;
+  /** Hide the answer of "Question: … Answer: …" items behind a toggle. */
+  hideAnswers?: boolean;
+}
+
+/** An exam question whose answer stays hidden until asked for. */
+function QuizItem({ question, answer }: { question: React.ReactNode; answer: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div>
+      <div>{question}</div>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => setOpen((o) => !o)}
+        className="my-1 inline-flex min-h-7 items-center rounded-lg border border-border px-2.5 text-xs font-semibold text-sky-700 transition-colors hover:bg-muted max-md:min-h-11 pointer-coarse:min-h-11 dark:border-white/[0.08] dark:text-sky-300 print:hidden cursor-pointer"
+      >
+        {open ? "Hide answer" : "Show answer"}
+      </button>
+      <div id={id} hidden={!open} className="border-l-2 border-sky-500/40 pl-3 print:!block">
+        {answer}
+      </div>
+    </div>
+  );
 }
 
 export function MarkdownRenderer({
   content,
   className,
   highlightKeyPoints = false,
+  compact = false,
+  hideAnswers = false,
 }: MarkdownRendererProps) {
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
 
@@ -45,159 +83,111 @@ export function MarkdownRenderer({
     const trimmed = rawBoldText.trim();
     const lower = trimmed.toLowerCase();
 
-    // 1. Core Takeaways, Invariants & High-Value Distinctions (Emerald / Mint)
+    // Only style explicit callout label prefixes as compact pills (never arbitrary prose phrases)
+    const isExplicitLabel = trimmed.endsWith(":");
+
     if (
-      lower.includes("takeaway") ||
-      lower.includes("golden rule") ||
-      lower.includes("core principle") ||
-      lower.includes("solution") ||
-      lower.includes("best practice")
+      isExplicitLabel &&
+      (lower.startsWith("core takeaway") ||
+        lower.startsWith("golden rule") ||
+        lower.startsWith("key takeaway"))
     ) {
       return (
         <span
           key={`bold-${keyId}`}
-          className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-2 py-0.5 text-xs font-bold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-500/30 my-0.5 shadow-2xs"
+          className="inline-flex items-center gap-1 rounded-md border border-emerald-500/25 bg-emerald-500/10 px-1.5 py-0.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 my-0.5"
         >
-          <Sparkles className="size-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
-          <span>{trimmed}</span>
+          <Sparkles className="size-3 shrink-0" aria-hidden />
+          <span>{renderFormattedText(trimmed)}</span>
         </span>
       );
     }
 
-    // 2. Exam Tips, High-Yield Scoring, Objectives (Indigo / Violet)
     if (
-      lower.includes("exam tip") ||
-      lower.includes("high-yield") ||
-      lower.includes("exit exam") ||
-      lower.includes("marking criteria") ||
-      lower.includes("objective") ||
-      lower.includes("bloom level")
+      isExplicitLabel &&
+      (lower.startsWith("exam tip") ||
+        lower.startsWith("marking criteria") ||
+        lower.startsWith("high-yield"))
     ) {
       return (
         <span
           key={`bold-${keyId}`}
-          className="inline-flex items-center gap-1 rounded-md bg-indigo-500/15 px-2 py-0.5 text-xs font-bold text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-500/30 my-0.5 shadow-2xs"
+          className="inline-flex items-center gap-1 rounded-md border border-sky-500/25 bg-sky-500/10 px-1.5 py-0.5 text-xs font-semibold text-sky-700 dark:text-sky-300 my-0.5"
         >
-          <GraduationCap className="size-3 text-indigo-600 dark:text-indigo-400 shrink-0" />
-          <span>{trimmed}</span>
+          <GraduationCap className="size-3 shrink-0" aria-hidden />
+          <span>{renderFormattedText(trimmed)}</span>
         </span>
       );
     }
 
-    // 3. Traps, Pitfalls, Common Errors & Warnings (Rose / Crimson)
     if (
-      lower.includes("trap") ||
-      lower.includes("warning") ||
-      lower.includes("pitfall") ||
-      lower.includes("mistake") ||
-      lower.includes("misconception") ||
-      lower.includes("common confusion") ||
-      lower.includes("avoid")
+      isExplicitLabel &&
+      (lower.startsWith("examiner trap") ||
+        lower.startsWith("exam trap") ||
+        lower.startsWith("warning") ||
+        lower.startsWith("pitfall"))
     ) {
       return (
         <span
           key={`bold-${keyId}`}
-          className="inline-flex items-center gap-1 rounded-md bg-rose-500/15 px-2 py-0.5 text-xs font-bold text-rose-800 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-500/30 my-0.5 shadow-2xs"
+          className="inline-flex items-center gap-1 rounded-md border border-rose-500/25 bg-rose-500/10 px-1.5 py-0.5 text-xs font-semibold text-rose-700 dark:text-rose-400 my-0.5"
         >
-          <AlertTriangle className="size-3 text-rose-600 dark:text-rose-400 shrink-0" />
-          <span>{trimmed}</span>
+          <AlertTriangle className="size-3 shrink-0" aria-hidden />
+          <span>{renderFormattedText(trimmed)}</span>
         </span>
       );
     }
 
-    // 4. Formulas, Theorems, Shortcuts & Laws (Amber / Gold)
-    if (
-      lower.includes("formula") ||
-      lower.includes("theorem") ||
-      lower.includes("shortcut") ||
-      lower.includes("equation") ||
-      lower.includes("governing law") ||
-      lower.includes("mnemonic")
-    ) {
-      return (
-        <span
-          key={`bold-${keyId}`}
-          className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 px-2 py-0.5 text-xs font-bold text-amber-900 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-500/30 my-0.5 shadow-2xs"
-        >
-          <Zap className="size-3 text-amber-600 dark:text-amber-400 shrink-0" />
-          <span>{trimmed}</span>
-        </span>
-      );
-    }
-
-    // 5. Definitions, Mechanisms & Key Concepts (Sky / Cyan Blue)
-    if (
-      lower.includes("definition:") ||
-      lower.includes("governing mechanism:") ||
-      lower.includes("key distinction:") ||
-      lower.includes("working principle:") ||
-      lower.includes("assumptions:") ||
-      lower.includes("trade-offs")
-    ) {
-      return (
-        <span
-          key={`bold-${keyId}`}
-          className="inline-flex items-center gap-1 rounded-md bg-sky-500/15 px-2 py-0.5 text-xs font-bold text-sky-800 dark:bg-sky-950/60 dark:text-sky-300 border border-sky-500/30 my-0.5 shadow-2xs"
-        >
-          <Pin className="size-3 text-sky-600 dark:text-sky-400 shrink-0" />
-          <span>{trimmed}</span>
-        </span>
-      );
-    }
-
-    // 6. Sequential Problem Solving Steps (Teal)
-    if (/^step\s+\d+/i.test(lower) || /^protocol\s*#/i.test(lower)) {
-      return (
-        <span
-          key={`bold-${keyId}`}
-          className="inline-flex items-center gap-1 rounded-md bg-teal-500/15 px-2 py-0.5 text-xs font-bold text-teal-800 dark:bg-teal-950/60 dark:text-teal-300 border border-teal-500/30 my-0.5 shadow-2xs"
-        >
-          <Compass className="size-3 text-teal-600 dark:text-teal-400 shrink-0" />
-          <span>{trimmed}</span>
-        </span>
-      );
-    }
-
-    // Default Bold with Highlight Mode or High-Contrast Emphasis
+    // Default Bold with Highlight Mode or clean editorial strong emphasis
     if (highlightKeyPoints) {
       return (
         <mark
           key={`bold-${keyId}`}
-          className="rounded px-1.5 py-0.5 font-bold tracking-tight bg-amber-200/90 dark:bg-amber-500/25 text-amber-950 dark:text-amber-200 border-b-2 border-amber-400 dark:border-amber-500/60 shadow-2xs inline-block"
+          className="rounded px-1 py-0.5 font-semibold bg-amber-500/20 text-foreground border-b border-amber-500/50"
         >
-          {trimmed}
+          {renderFormattedText(trimmed)}
         </mark>
       );
     }
 
     return (
-      <strong
-        key={`bold-${keyId}`}
-        className="font-extrabold text-slate-950 dark:text-white tracking-tight drop-shadow-2xs"
-      >
-        {trimmed}
+      <strong key={`bold-${keyId}`} className="font-semibold text-foreground">
+        {renderFormattedText(trimmed)}
       </strong>
     );
   };
 
   // Parse lines into tokens
-  const renderFormattedText = (text: string) => {
+  const citationChip = (citation: { label: string; title: string }, key: number) => (
+    <span key={`cite-${key}`} className={CITATION_CLASS} title={citation.title}>
+      {citation.label}
+    </span>
+  );
+
+  const renderFormattedText = (text: string): React.ReactNode[] => {
     // Process inline bold, italic, code, math
     const parts: React.ReactNode[] = [];
-    let remaining = text;
+    let remaining = repairInlineMath(text);
     let key = 0;
 
     while (remaining.length > 0) {
+      // $$...$$ inside a line of prose reads as inline math; a `$$` with no partner is dropped.
+      const doubled = remaining.match(/^\$\$([^$\n]+)\$\$/);
+      if (!doubled && remaining.startsWith("$$")) {
+        remaining = remaining.slice(2);
+        continue;
+      }
+
       // Inline math $...$
-      const mathMatch = remaining.match(/^\$([^$]+)\$/);
+      const mathMatch = doubled ?? remaining.match(/^\$([^$\n]+)\$/);
       if (mathMatch) {
+        const mathExpr = mathMatch[1].trim();
         parts.push(
           <span
             key={`math-${key++}`}
-            className="inline-flex items-center rounded-md bg-amber-500/15 px-1.5 py-0.5 font-mono text-xs font-bold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-400/30"
-          >
-            {mathMatch[1]}
-          </span>,
+            className="inline-katex inline-block align-baseline rounded bg-muted/50 px-1 py-0.25 font-medium text-foreground"
+            dangerouslySetInnerHTML={{ __html: renderKatex(mathExpr, false) }}
+          />,
         );
         remaining = remaining.slice(mathMatch[0].length);
         continue;
@@ -209,7 +199,7 @@ export function MarkdownRenderer({
         parts.push(
           <code
             key={`code-${key++}`}
-            className="rounded-md bg-indigo-50 px-1.5 py-0.5 font-mono text-xs font-semibold text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-900/60"
+            className="rounded-md border border-border/70 bg-muted px-1.5 py-0.5 font-mono text-[0.86em] font-medium text-sky-700 dark:text-sky-300"
           >
             {codeMatch[1]}
           </code>,
@@ -221,7 +211,12 @@ export function MarkdownRenderer({
       // Bold **...**
       const boldMatch = remaining.match(/^\*\*([^*]+)\*\*/);
       if (boldMatch) {
-        parts.push(renderBoldBadgeOrText(boldMatch[1], key++));
+        const bold = boldMatch[1];
+        // Citations inside bold text are chips beside it, not part of the label.
+        const cited = bold.match(/\s*(\[[^\]]*\])$/);
+        const trailing = cited && readCitation(cited[1]);
+        parts.push(renderBoldBadgeOrText(trailing ? bold.slice(0, cited.index) : bold, key++));
+        if (trailing) parts.push(citationChip(trailing, key++));
         remaining = remaining.slice(boldMatch[0].length);
         continue;
       }
@@ -234,15 +229,40 @@ export function MarkdownRenderer({
             key={`italic-${key++}`}
             className="italic text-slate-700 dark:text-slate-300 font-serif"
           >
-            {italicMatch[1]}
+            {renderFormattedText(italicMatch[1])}
           </em>,
         );
         remaining = remaining.slice(italicMatch[0].length);
         continue;
       }
 
+      // Markdown Link [text](url)
+      const linkMatch = remaining.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/);
+      if (linkMatch) {
+        parts.push(
+          <a
+            key={`link-${key++}`}
+            href={linkMatch[2]}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 font-semibold text-indigo-600 underline underline-offset-2 hover:text-indigo-800 dark:text-indigo-400 dark:hover:text-indigo-300 transition-colors"
+          >
+            <span>{linkMatch[1]}</span>
+          </a>,
+        );
+        remaining = remaining.slice(linkMatch[0].length);
+        continue;
+      }
+
+      const citation = readCitation(remaining);
+      if (citation) {
+        parts.push(citationChip(citation, key++));
+        remaining = remaining.slice(citation.length);
+        continue;
+      }
+
       // Plain character
-      const nextSpecial = remaining.search(/[\$`\*]/);
+      const nextSpecial = remaining.search(/[$`*[]/);
       if (nextSpecial === -1) {
         parts.push(remaining);
         break;
@@ -257,6 +277,22 @@ export function MarkdownRenderer({
 
     return parts;
   };
+
+  /** A list item or paragraph, with its answer tucked away when it is a quiz item. */
+  const renderItem = (text: string): React.ReactNode => {
+    const quiz = hideAnswers ? splitQuestionAnswer(text) : null;
+    return quiz ? (
+      <QuizItem
+        question={renderFormattedText(quiz.question)}
+        answer={renderFormattedText(quiz.answer)}
+      />
+    ) : (
+      renderFormattedText(text)
+    );
+  };
+  /** Joins a question to an answer written on the following line. */
+  const itemAt = (item: string, next: number) =>
+    hideAnswers ? withAnswerLine(item, lines, next) : { text: item, next };
 
   // Helper to render decorative thematic H2 banners
   const renderThematicH2 = (titleText: string, keyId: number) => {
@@ -277,7 +313,11 @@ export function MarkdownRenderer({
       borderAccent = "border-l-purple-600 dark:border-l-purple-400";
       bgTint = "bg-purple-50/50 dark:bg-purple-950/20";
       badgeText = "Targeted Outcomes";
-    } else if (lower.includes("comparative") || lower.includes("matrix") || lower.includes("table")) {
+    } else if (
+      lower.includes("comparative") ||
+      lower.includes("matrix") ||
+      lower.includes("table")
+    ) {
       icon = <Scale className="size-5 text-sky-600 dark:text-sky-400" />;
       borderAccent = "border-l-sky-600 dark:border-l-sky-400";
       bgTint = "bg-sky-50/50 dark:bg-sky-950/20";
@@ -292,12 +332,20 @@ export function MarkdownRenderer({
       borderAccent = "border-l-rose-600 dark:border-l-rose-400";
       bgTint = "bg-rose-50/50 dark:bg-rose-950/20";
       badgeText = "Examiner Traps";
-    } else if (lower.includes("protocol") || lower.includes("problem-solving") || lower.includes("step-by-step")) {
+    } else if (
+      lower.includes("protocol") ||
+      lower.includes("problem-solving") ||
+      lower.includes("step-by-step")
+    ) {
       icon = <Compass className="size-5 text-teal-600 dark:text-teal-400" />;
       borderAccent = "border-l-teal-600 dark:border-l-teal-400";
       bgTint = "bg-teal-50/50 dark:bg-teal-950/20";
       badgeText = "Problem Solving Protocol";
-    } else if (lower.includes("terminology") || lower.includes("definition") || lower.includes("glossary")) {
+    } else if (
+      lower.includes("terminology") ||
+      lower.includes("definition") ||
+      lower.includes("glossary")
+    ) {
       icon = <Pin className="size-5 text-cyan-600 dark:text-cyan-400" />;
       borderAccent = "border-l-cyan-600 dark:border-l-cyan-400";
       bgTint = "bg-cyan-50/50 dark:bg-cyan-950/20";
@@ -313,7 +361,7 @@ export function MarkdownRenderer({
       <div
         key={`h2-banner-${keyId}`}
         className={cn(
-          "mt-8 mb-4 rounded-2xl border-l-4 p-4 sm:p-5 transition-colors border border-slate-200/60 dark:border-slate-800/80 shadow-xs",
+          "mt-10 mb-4 rounded-xl border-l-4 p-4 sm:p-5 transition-colors border border-slate-200/70 dark:border-slate-800 shadow-2xs scroll-mt-36",
           borderAccent,
           bgTint,
         )}
@@ -324,7 +372,7 @@ export function MarkdownRenderer({
             {badgeText}
           </span>
         </div>
-        <h2 className="font-serif text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+        <h2 className="scroll-mt-20 font-serif text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
           {renderFormattedText(titleText)}
         </h2>
       </div>
@@ -366,7 +414,7 @@ export function MarkdownRenderer({
             <button
               type="button"
               onClick={() => handleCopyCode(fullCode, currentIdx)}
-              className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs text-slate-400 hover:bg-slate-800 hover:text-white transition cursor-pointer"
+              className="flex max-md:min-h-11 pointer-coarse:min-h-11 items-center gap-1 rounded-lg px-2.5 py-1 text-xs text-slate-400 hover:bg-slate-800 hover:text-white transition cursor-pointer"
             >
               {copiedIndex === currentIdx ? (
                 <>
@@ -389,36 +437,56 @@ export function MarkdownRenderer({
       continue;
     }
 
-    // Math block $$
-    if (line.trim().startsWith("$$") && line.trim().endsWith("$$") && line.trim().length > 4) {
-      const mathContent = line.trim().slice(2, -2).trim();
-      blocks.push(
-        <div
-          key={`math-block-${blockKey++}`}
-          className="my-4 overflow-x-auto rounded-2xl border-2 border-amber-300/60 bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-amber-500/10 p-5 text-center shadow-xs dark:border-amber-500/30 dark:bg-amber-950/20"
-        >
-          <div className="flex items-center justify-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400 mb-2">
-            <Zap className="size-3.5" />
-            <span>Mathematical Axiom / Derivation</span>
-          </div>
-          <div className="font-mono text-base sm:text-lg font-bold tracking-wide text-amber-950 dark:text-amber-200">
-            {mathContent}
-          </div>
-        </div>,
-      );
-      i++;
+    // Math block $$ (single-line or multi-line)
+    const mathBlock = readMathBlock(lines, i);
+    if (mathBlock) {
+      const mathContent = mathBlock.tex.trim();
+      i = mathBlock.next;
+
+      if (mathContent) {
+        blocks.push(
+          <div
+            key={`math-block-${blockKey++}`}
+            className="my-4 overflow-x-auto rounded-2xl border-2 border-amber-300/70 bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-amber-500/10 p-5 text-center shadow-xs dark:border-amber-500/40 dark:bg-amber-950/20"
+          >
+            <div className="flex items-center justify-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400 mb-2.5">
+              <Zap className="size-3.5 text-amber-500" />
+              <span>Formula</span>
+            </div>
+            <div
+              className="flex justify-center overflow-x-auto py-1 text-slate-900 dark:text-amber-100"
+              dangerouslySetInnerHTML={{
+                __html: renderKatex(mathContent, true),
+              }}
+            />
+          </div>,
+        );
+      }
+      // A citation or sentence written after the closing $$ stays ordinary text.
+      if (mathBlock.after.trim()) {
+        blocks.push(
+          <p
+            key={`math-after-${blockKey++}`}
+            className={cn(
+              "my-2 leading-relaxed text-slate-700 dark:text-slate-200",
+              compact ? "text-xs sm:text-[13px]" : "text-sm",
+            )}
+          >
+            {renderFormattedText(mathBlock.after.trim())}
+          </p>,
+        );
+      }
       continue;
     }
 
     // Headings
     if (line.startsWith("# ")) {
       blocks.push(
-        <div key={`h1-${blockKey++}`} className="mt-8 mb-6 border-b-2 border-slate-200 dark:border-slate-800 pb-4">
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-3 py-1 text-xs font-bold text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-900/60 mb-2">
-            <GraduationCap className="size-3.5" />
-            <span>Oxford / Harvard Scholarly Monograph</span>
-          </div>
-          <h1 className="font-serif text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+        <div
+          key={`h1-${blockKey++}`}
+          className="mt-2 mb-5 border-b border-border pb-3 scroll-mt-36"
+        >
+          <h1 className="scroll-mt-20 font-serif text-2xl sm:text-3xl font-bold tracking-tight text-foreground leading-tight">
             {renderFormattedText(line.slice(2))}
           </h1>
         </div>,
@@ -435,7 +503,7 @@ export function MarkdownRenderer({
       blocks.push(
         <h3
           key={`h3-${blockKey++}`}
-          className="mt-6 mb-2 font-serif text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2"
+          className="scroll-mt-20 mt-6 mb-2 font-serif text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2"
         >
           <span className="size-2 rounded-full bg-indigo-500 shrink-0" />
           <span>{renderFormattedText(line.slice(4))}</span>
@@ -448,7 +516,7 @@ export function MarkdownRenderer({
       blocks.push(
         <h4
           key={`h4-${blockKey++}`}
-          className="mt-4 mb-1 text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300"
+          className="scroll-mt-20 mt-4 mb-1 text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300"
         >
           {renderFormattedText(line.slice(5))}
         </h4>,
@@ -462,29 +530,47 @@ export function MarkdownRenderer({
       const bText = line.slice(2);
       const lower = bText.toLowerCase();
 
-      const isTip = lower.includes("exam tip") || lower.includes("high-yield") || bText.includes("🎯");
-      const isWarn = lower.includes("trap") || lower.includes("warning") || lower.includes("pitfall") || bText.includes("⚠️");
-      const isTakeaway = lower.includes("takeaway") || lower.includes("core takeaway") || bText.includes("💡");
-      const isFormula = lower.includes("calculation") || lower.includes("shortcut") || bText.includes("⚡");
+      const isTip =
+        lower.includes("exam tip") || lower.includes("high-yield") || bText.includes("🎯");
+      const isWarn =
+        lower.includes("trap") ||
+        lower.includes("warning") ||
+        lower.includes("pitfall") ||
+        bText.includes("⚠️");
+      const isTakeaway =
+        lower.includes("takeaway") || lower.includes("core takeaway") || bText.includes("💡");
+      const isFormula =
+        lower.includes("calculation") || lower.includes("shortcut") || bText.includes("⚡");
 
-      let cardStyle = "border-l-4 border-indigo-500 bg-indigo-50/70 text-indigo-950 dark:bg-indigo-950/30 dark:text-indigo-200 border border-indigo-200/60 dark:border-indigo-900/40";
-      let headerIcon = <Lightbulb className="size-4 text-indigo-600 dark:text-indigo-400 shrink-0" />;
+      let cardStyle =
+        "border-l-4 border-indigo-500 bg-indigo-50/70 text-indigo-950 dark:bg-indigo-950/30 dark:text-indigo-200 border border-indigo-200/60 dark:border-indigo-900/40";
+      let headerIcon = (
+        <Lightbulb className="size-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+      );
       let headerLabel = "Key Note";
 
       if (isTakeaway) {
-        cardStyle = "border-l-4 border-emerald-500 bg-emerald-50/80 text-emerald-950 dark:bg-emerald-950/30 dark:text-emerald-200 border border-emerald-200/80 dark:border-emerald-900/40";
-        headerIcon = <Sparkles className="size-4 text-emerald-600 dark:text-emerald-400 shrink-0" />;
+        cardStyle =
+          "border-l-4 border-emerald-500 bg-emerald-50/80 text-emerald-950 dark:bg-emerald-950/30 dark:text-emerald-200 border border-emerald-200/80 dark:border-emerald-900/40";
+        headerIcon = (
+          <Sparkles className="size-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+        );
         headerLabel = "Core Theoretical Takeaway";
       } else if (isTip) {
-        cardStyle = "border-l-4 border-indigo-600 bg-indigo-50/80 text-indigo-950 dark:bg-indigo-950/40 dark:text-indigo-200 border border-indigo-200/80 dark:border-indigo-900/50";
-        headerIcon = <GraduationCap className="size-4 text-indigo-600 dark:text-indigo-400 shrink-0" />;
+        cardStyle =
+          "border-l-4 border-indigo-600 bg-indigo-50/80 text-indigo-950 dark:bg-indigo-950/40 dark:text-indigo-200 border border-indigo-200/80 dark:border-indigo-900/50";
+        headerIcon = (
+          <GraduationCap className="size-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+        );
         headerLabel = "High-Yield University Exam Tip";
       } else if (isWarn) {
-        cardStyle = "border-l-4 border-rose-500 bg-rose-50/80 text-rose-950 dark:bg-rose-950/30 dark:text-rose-200 border border-rose-200/80 dark:border-rose-900/40";
+        cardStyle =
+          "border-l-4 border-rose-500 bg-rose-50/80 text-rose-950 dark:bg-rose-950/30 dark:text-rose-200 border border-rose-200/80 dark:border-rose-900/40";
         headerIcon = <AlertTriangle className="size-4 text-rose-600 dark:text-rose-400 shrink-0" />;
         headerLabel = "Crucial Examiner Trap to Avoid";
       } else if (isFormula) {
-        cardStyle = "border-l-4 border-amber-500 bg-amber-50/80 text-amber-950 dark:bg-amber-950/30 dark:text-amber-200 border border-amber-200/80 dark:border-amber-900/40";
+        cardStyle =
+          "border-l-4 border-amber-500 bg-amber-50/80 text-amber-950 dark:bg-amber-950/30 dark:text-amber-200 border border-amber-200/80 dark:border-amber-900/40";
         headerIcon = <Zap className="size-4 text-amber-600 dark:text-amber-400 shrink-0" />;
         headerLabel = "Calculation Shortcut & Method";
       }
@@ -511,10 +597,7 @@ export function MarkdownRenderer({
     // Horizontal Rule
     if (line.trim() === "---" || line.trim() === "***") {
       blocks.push(
-        <hr
-          key={`hr-${blockKey++}`}
-          className="my-8 border-slate-200/90 dark:border-slate-800"
-        />,
+        <hr key={`hr-${blockKey++}`} className="my-8 border-slate-200/90 dark:border-slate-800" />,
       );
       i++;
       continue;
@@ -583,76 +666,83 @@ export function MarkdownRenderer({
       }
     }
 
-    // List item (Unordered: * or -) with Main Point Illuminated Dot
+    // List item (Unordered: * or -)
     if (line.trim().startsWith("* ") || line.trim().startsWith("- ")) {
-      const itemContent = line.trim().slice(2);
-      const isBoldStart = itemContent.startsWith("**");
+      const item = itemAt(line.trim().slice(2), i + 1);
+      const isBoldStart = item.text.startsWith("**");
 
       blocks.push(
         <div
           key={`li-${blockKey++}`}
-          className="flex items-start gap-2.5 my-2 text-sm sm:text-base text-slate-800 dark:text-slate-200 leading-relaxed"
+          className={cn(
+            "flex items-start gap-2.5 my-1.5 leading-relaxed text-slate-700 dark:text-slate-200",
+            compact ? "text-xs sm:text-[13px]" : "text-sm",
+          )}
         >
           <span
             className={cn(
-              "mt-2 size-2 shrink-0 rounded-full",
-              isBoldStart
-                ? "bg-indigo-600 ring-2 ring-indigo-300 dark:bg-indigo-400 dark:ring-indigo-900"
-                : "bg-slate-400 dark:bg-slate-600",
+              "mt-2 size-1.5 shrink-0 rounded-full",
+              isBoldStart ? "bg-sky-600 dark:bg-sky-400" : "bg-slate-400 dark:bg-slate-500",
             )}
           />
-          <div className="flex-1">
-            {renderFormattedText(itemContent)}
-          </div>
+          <div className="min-w-0 flex-1">{renderItem(item.text)}</div>
         </div>,
       );
-      i++;
+      i = item.next;
       continue;
     }
 
     // List item (Ordered: 1. 2. etc.) with Circular Number Badge
     const orderedMatch = line.trim().match(/^(\d+)\.\s+(.*)/);
     if (orderedMatch) {
+      const item = itemAt(orderedMatch[2], i + 1);
       blocks.push(
         <div
           key={`oli-${blockKey++}`}
-          className="flex items-start gap-3 my-2 text-sm sm:text-base text-slate-800 dark:text-slate-200 leading-relaxed"
+          className={cn(
+            "flex items-start gap-2.5 my-1.5 leading-relaxed text-slate-700 dark:text-slate-200",
+            compact ? "text-xs sm:text-[13px]" : "text-sm",
+          )}
         >
-          <span className="size-5 rounded-full bg-indigo-100 dark:bg-indigo-950 font-bold text-xs text-indigo-700 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-800 flex items-center justify-center shrink-0 mt-0.5">
+          <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border border-sky-500/25 bg-sky-500/10 text-[11px] font-semibold tabular-nums text-sky-700 dark:text-sky-300">
             {orderedMatch[1]}
           </span>
-          <div className="flex-1">
-            {renderFormattedText(orderedMatch[2])}
-          </div>
+          <div className="min-w-0 flex-1">{renderItem(item.text)}</div>
         </div>,
       );
-      i++;
+      i = item.next;
       continue;
     }
 
     // Empty line
     if (!line.trim()) {
-      blocks.push(<div key={`spacer-${blockKey++}`} className="h-3" />);
+      blocks.push(<div key={`spacer-${blockKey++}`} className="h-2" />);
       i++;
       continue;
     }
 
     // Standard paragraph with enhanced typography
+    const item = itemAt(line, i + 1);
+    // The toggle is made of blocks, which a <p> cannot hold.
+    const Tag = hideAnswers && splitQuestionAnswer(item.text) ? "div" : "p";
     blocks.push(
-      <p
+      <Tag
         key={`p-${blockKey++}`}
-        className="my-2.5 text-sm sm:text-base leading-relaxed text-slate-800 dark:text-slate-200 font-sans"
+        className={cn(
+          "my-2 leading-relaxed font-sans text-slate-700 dark:text-slate-200",
+          compact ? "text-xs sm:text-[13px]" : "text-sm",
+        )}
       >
-        {renderFormattedText(line)}
-      </p>,
+        {renderItem(item.text)}
+      </Tag>,
     );
-    i++;
+    i = item.next;
   }
 
   return (
     <div
       className={cn(
-        "space-y-1.5 text-slate-800 dark:text-slate-200 leading-relaxed font-sans selection:bg-amber-300 selection:text-amber-950",
+        "space-y-1 text-slate-700 dark:text-slate-200 leading-relaxed font-sans selection:bg-amber-300/60 selection:text-slate-950",
         className,
       )}
     >

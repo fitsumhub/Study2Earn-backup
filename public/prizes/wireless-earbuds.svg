@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
+  <defs>
+    <!-- Background Radial Glow -->
+    <radialGradient id="earbuds-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#fbbf24" stop-opacity="0.35"/>
+      <stop offset="60%" stop-color="#f59e0b" stop-opacity="0.1"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Case Gradients -->
+    <linearGradient id="case-body" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="50%" stop-color="#e2e8f0"/>
+      <stop offset="100%" stop-color="#94a3b8"/>
+    </linearGradient>
+
+    <linearGradient id="case-interior" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#1e293b"/>
+    </linearGradient>
+
+    <linearGradient id="case-lid" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="60%" stop-color="#cbd5e1"/>
+      <stop offset="100%" stop-color="#64748b"/>
+    </linearGradient>
+
+    <linearGradient id="earbud-stem" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="40%" stop-color="#f1f5f9"/>
+      <stop offset="80%" stop-color="#cbd5e1"/>
+      <stop offset="100%" stop-color="#94a3b8"/>
+    </linearGradient>
+
+    <linearGradient id="chrome-accent" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fef08a"/>
+      <stop offset="50%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#b45309"/>
+    </linearGradient>
+
+    <!-- Soft Drop Shadow -->
+    <filter id="case-shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="16" stdDeviation="18" flood-color="#020617" flood-opacity="0.55"/>
+    </filter>
+
+    <filter id="earbud-shadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#090d16" flood-opacity="0.6"/>
+    </filter>
+  </defs>
+
+  <!-- Ambient Light Aura -->
+  <circle cx="256" cy="270" r="230" fill="url(#earbuds-glow)"/>
+
+  <!-- Open Case Main Body -->
+  <g filter="url(#case-shadow)">
+    <!-- Case Base -->
+    <path d="M140 250 C140 370, 372 370, 372 250 L372 230 C372 210, 140 210, 140 230 Z" fill="url(#case-body)"/>
+
+    <!-- Case Interior Cavity -->
+    <ellipse cx="256" cy="225" rx="105" ry="32" fill="url(#case-interior)"/>
+
+    <!-- Charging Docks Inner Inset -->
+    <ellipse cx="215" cy="225" rx="28" ry="18" fill="#020617"/>
+    <ellipse cx="297" cy="225" rx="28" ry="18" fill="#020617"/>
+
+    <!-- Copper Charging Pins -->
+    <circle cx="210" cy="226" r="3" fill="#f59e0b"/>
+    <circle cx="220" cy="226" r="3" fill="#f59e0b"/>
+    <circle cx="292" cy="226" r="3" fill="#f59e0b"/>
+    <circle cx="302" cy="226" r="3" fill="#f59e0b"/>
+
+    <!-- Front LED Indicator Light -->
+    <circle cx="256" cy="285" r="4.5" fill="#38bdf8"/>
+    <circle cx="256" cy="285" r="9" fill="#38bdf8" opacity="0.35"/>
+
+    <!-- Open Lid Top Flip (angled open behind) -->
+    <path d="M145 210 C145 100, 367 100, 367 210 C367 215, 145 215, 145 210 Z" fill="url(#case-lid)" opacity="0.95"/>
+    <ellipse cx="256" cy="210" rx="111" ry="16" fill="#475569" opacity="0.6"/>
+  </g>
+
+  <!-- Left Earbud (Floating with dynamic tilt) -->
+  <g filter="url(#earbud-shadow)" transform="rotate(-15 190 200)">
+    <!-- Stem -->
+    <rect x="175" y="170" width="22" height="75" rx="11" fill="url(#earbud-stem)"/>
+    <!-- Chrome Stem Tip -->
+    <rect x="175" y="232" width="22" height="13" rx="6" fill="url(#chrome-accent)"/>
+    <circle cx="186" cy="238" r="2.5" fill="#1e293b"/>
+
+    <!-- Acoustic Head -->
+    <circle cx="186" cy="155" r="26" fill="url(#earbud-stem)"/>
+    <!-- Silicone In-Ear Cushion -->
+    <ellipse cx="166" cy="155" rx="16" ry="20" fill="#f8fafc"/>
+    <ellipse cx="163" cy="155" rx="7" ry="12" fill="#64748b" opacity="0.7"/>
+
+    <!-- Touch Sensor Indent -->
+    <rect x="183" y="180" width="6" height="24" rx="3" fill="#e2e8f0"/>
+  </g>
+
+  <!-- Right Earbud (Floating with dynamic tilt) -->
+  <g filter="url(#earbud-shadow)" transform="rotate(18 322 195)">
+    <!-- Stem -->
+    <rect x="312" y="165" width="22" height="75" rx="11" fill="url(#earbud-stem)"/>
+    <!-- Chrome Stem Tip -->
+    <rect x="312" y="227" width="22" height="13" rx="6" fill="url(#chrome-accent)"/>
+    <circle cx="323" cy="233" r="2.5" fill="#1e293b"/>
+
+    <!-- Acoustic Head -->
+    <circle cx="323" cy="150" r="26" fill="url(#earbud-stem)"/>
+    <!-- Silicone In-Ear Cushion -->
+    <ellipse cx="343" cy="150" rx="16" ry="20" fill="#f8fafc"/>
+    <ellipse cx="346" cy="150" rx="7" ry="12" fill="#64748b" opacity="0.7"/>
+
+    <!-- Touch Sensor Indent -->
+    <rect x="320" y="175" width="6" height="24" rx="3" fill="#e2e8f0"/>
+  </g>
+
+  <!-- Specular Sparkles -->
+  <path d="M145 130 Q155 130 155 120 Q155 130 165 130 Q155 130 155 140 Q155 130 145 130 Z" fill="#ffffff" opacity="0.9"/>
+  <path d="M360 120 Q370 120 370 110 Q370 120 380 120 Q370 120 370 130 Q370 120 360 120 Z" fill="#fde047" opacity="0.95"/>
+</svg>

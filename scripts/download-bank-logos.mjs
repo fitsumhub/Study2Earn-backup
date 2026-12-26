@@ -153,13 +153,22 @@ for (const bank of bankSources) {
     const outFile = path.join(TARGET_DIR, `${bank.id}.${ext}`);
     try {
       console.log(`Fetching ${bank.id} from ${url}...`);
-      execSync(`curl.exe -s -L -f -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" "${url}" -o "${outFile}"`, {
-        timeout: 15000,
-      });
+      execSync(
+        `curl.exe -s -L -f -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" "${url}" -o "${outFile}"`,
+        {
+          timeout: 15000,
+        },
+      );
       if (fs.existsSync(outFile) && fs.statSync(outFile).size > 500) {
-        console.log(`✓ ${bank.id} saved (${fs.statSync(outFile).size} bytes) -> ${path.basename(outFile)}`);
+        console.log(
+          `✓ ${bank.id} saved (${fs.statSync(outFile).size} bytes) -> ${path.basename(outFile)}`,
+        );
         downloaded = true;
-        results.push({ id: bank.id, file: path.basename(outFile), size: fs.statSync(outFile).size });
+        results.push({
+          id: bank.id,
+          file: path.basename(outFile),
+          size: fs.statSync(outFile).size,
+        });
         break;
       }
     } catch (err) {

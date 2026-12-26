@@ -29,11 +29,14 @@ import {
   X,
   XCircle,
 } from "lucide-react";
+import { useLiveRates } from "@/hooks/use-live-rates";
+import { useRewardsControl } from "@/hooks/use-rewards-control";
 import React, { useId, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { BankLogo } from "@/components/bank-logo";
 import { UsdtLogo } from "@/components/usdt-logo";
+import { AdminEmptyState, AdminKpiCard, AdminSectionBanner } from "@/components/admin/admin-ui";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -58,21 +61,25 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import type { AdminDashboardState } from "@/hooks/use-admin-dashboard";
 import { ethiopianBanks, getBankById } from "@/lib/ethiopian-banks";
-import type { WithdrawalRequest, WithdrawalStatus } from "@/lib/withdrawal-data";
 import {
-  downloadBankBatchFile,
-  downloadWithdrawalsCsv,
-  generateDemoTxReference,
-} from "@/lib/withdrawal-export";
+  processedLabel,
+  type WithdrawalRequest,
+  type WithdrawalStatus,
+} from "@/lib/withdrawal-data";
+import { downloadBankBatchFile, downloadWithdrawalsCsv } from "@/lib/withdrawal-export";
 import { cn } from "@/lib/utils";
 
 type Filter = WithdrawalStatus | "all";
 type SortOption = "newest" | "oldest" | "amount-desc" | "amount-asc";
 
 const STATUS_FILTERS: { key: Filter; label: string; activeClass: string }[] = [
-  { key: "all", label: "All Requests", activeClass: "bg-slate-900 text-white border-slate-900" },
-  { key: "pending", label: "Pending", activeClass: "bg-amber-500 text-white border-amber-500" },
-  { key: "approved", label: "Approved", activeClass: "bg-blue-600 text-white border-blue-600" },
+  {
+    key: "all",
+    label: "All Requests",
+    activeClass: "bg-gradient-to-r from-sky-600 to-blue-600 text-white border-transparent",
+  },
+  { key: "pending", label: "Pending", activeClass: "bg-amber-500 text-slate-950 border-amber-500" },
+  { key: "approved", label: "Approved", activeClass: "bg-sky-600 text-white border-sky-600" },
   { key: "paid", label: "Paid", activeClass: "bg-emerald-600 text-white border-emerald-600" },
   { key: "rejected", label: "Rejected", activeClass: "bg-rose-500 text-white border-rose-500" },
 ];
@@ -90,28 +97,32 @@ const STATUS_CONFIG: Record<
   pending: {
     label: "Pending Review",
     icon: Clock,
-    badge: "bg-amber-50 text-amber-700 border border-amber-200/80 dark:bg-amber-950/30 dark:text-amber-400",
+    badge:
+      "bg-amber-50 text-amber-700 border border-amber-200/80 dark:bg-amber-950/30 dark:text-amber-400",
     row: "border-l-amber-500 bg-amber-50/20 dark:bg-amber-950/10",
     stripe: "bg-amber-500",
   },
   approved: {
     label: "Approved (Ready)",
     icon: CheckCircle2,
-    badge: "bg-blue-50 text-blue-700 border border-blue-200/80 dark:bg-blue-950/30 dark:text-blue-400",
+    badge:
+      "bg-blue-50 text-blue-700 border border-blue-200/80 dark:bg-blue-950/30 dark:text-blue-400",
     row: "border-l-blue-500 bg-blue-50/15 dark:bg-blue-950/10",
     stripe: "bg-blue-500",
   },
   paid: {
     label: "Disbursed / Paid",
     icon: Building2,
-    badge: "bg-emerald-50 text-emerald-700 border border-emerald-200/80 dark:bg-emerald-950/30 dark:text-emerald-400",
+    badge:
+      "bg-emerald-50 text-emerald-700 border border-emerald-200/80 dark:bg-emerald-950/30 dark:text-emerald-400",
     row: "border-l-emerald-500 bg-emerald-50/10 dark:bg-emerald-950/5",
     stripe: "bg-emerald-500",
   },
   rejected: {
     label: "Rejected",
     icon: XCircle,
-    badge: "bg-rose-50 text-rose-600 border border-rose-200/80 dark:bg-rose-950/30 dark:text-rose-400",
+    badge:
+      "bg-rose-50 text-rose-600 border border-rose-200/80 dark:bg-rose-950/30 dark:text-rose-400",
     row: "border-l-rose-400 opacity-80",
     stripe: "bg-rose-400",
   },
@@ -126,6 +137,8 @@ const PRESET_REJECTION_REASONS = [
 ];
 
 export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
+  const rates = useLiveRates();
+  const { config: rewardsControl, patch: patchRewardsControl } = useRewardsControl();
   const {
     withdrawals,
     pendingWithdrawals,
@@ -197,14 +210,12 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
 
   // Aggregate amounts
   const totalPendingEtb = useMemo(
-    () =>
-      withdrawals.filter((w) => w.status === "pending").reduce((s, w) => s + w.amountEtb, 0),
+    () => withdrawals.filter((w) => w.status === "pending").reduce((s, w) => s + w.amountEtb, 0),
     [withdrawals],
   );
 
   const totalApprovedEtb = useMemo(
-    () =>
-      withdrawals.filter((w) => w.status === "approved").reduce((s, w) => s + w.amountEtb, 0),
+    () => withdrawals.filter((w) => w.status === "approved").reduce((s, w) => s + w.amountEtb, 0),
     [withdrawals],
   );
 
@@ -275,14 +286,13 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
     return list.sort((a, b) => {
       if (sortBy === "amount-desc") return b.amountEtb - a.amountEtb;
       if (sortBy === "amount-asc") return a.amountEtb - b.amountEtb;
-      if (sortBy === "oldest") return a.id.localeCompare(b.id);
-      return b.id.localeCompare(a.id); // newest by default
+      if (sortBy === "oldest") return a.id.localeCompare(b.id, undefined, { numeric: true });
+      return b.id.localeCompare(a.id, undefined, { numeric: true }); // newest by default
     });
   }, [withdrawals, filter, methodFilter, bankFilter, search, sortBy]);
 
   // Selection helpers
-  const allVisibleSelected =
-    visible.length > 0 && visible.every((w) => selectedIds.has(w.id));
+  const allVisibleSelected = visible.length > 0 && visible.every((w) => selectedIds.has(w.id));
 
   const toggleSelectAll = () => {
     if (allVisibleSelected) {
@@ -336,7 +346,8 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
   const handleOpenSinglePayout = (req: WithdrawalRequest) => {
     setPayoutTarget(req);
     setIsBulkPayoutOpen(false);
-    setPayoutTxRef(generateDemoTxReference(req.method));
+    // The real reference from your bank or Binance: the student sees what is typed here.
+    setPayoutTxRef("");
     setPayoutNotes(req.adminNote ?? "");
   };
 
@@ -344,7 +355,9 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
     if (selectedIds.size === 0) return;
     setPayoutTarget(null);
     setIsBulkPayoutOpen(true);
-    setPayoutTxRef(`BATCH-${new Date().toISOString().slice(0, 10)}-${Math.floor(100 + Math.random() * 900)}`);
+    setPayoutTxRef(
+      `BATCH-${new Date().toISOString().slice(0, 10)}-${Math.floor(100 + Math.random() * 900)}`,
+    );
     setPayoutNotes("");
   };
 
@@ -386,31 +399,19 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
   return (
     <div className="space-y-6 animate-in fade-in-0 duration-300">
       {/* ── Enterprise Financial Header & Quick Actions ── */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 p-6 text-white shadow-xl border border-white/10">
-        <div className="absolute right-0 top-0 -mr-16 -mt-16 size-64 rounded-full bg-indigo-500/10 blur-3xl pointer-events-none" />
-
-        <div className="relative flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2 mb-1.5">
-              <span className="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-amber-400 bg-amber-400/10 px-2.5 py-0.5 rounded-full border border-amber-400/20">
-                <Coins className="size-3" />
-                Ethiopian Student Cash-Out Engine
-              </span>
-              <span className="text-white/40 text-xs">·</span>
-              <span className="text-xs text-white/70 font-mono">
-                1 ETB = 8 XP · 1 USDT = 135 ETB
-              </span>
-            </div>
-            <h2 className="font-serif text-2xl sm:text-3xl font-bold tracking-tight text-white">
-              Withdrawal & Treasury Management
-            </h2>
-            <p className="mt-1 text-xs sm:text-sm text-white/60 max-w-2xl">
-              Audit, approve, and disburse Ethiopian bank transfers and Binance USDT payouts to
-              university students with transaction reference tracking.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+      <AdminSectionBanner
+        variant="navy"
+        eyebrow="Ethiopian Student Cash-Out Engine"
+        eyebrowIcon={Coins}
+        title="Withdrawal & Treasury Management"
+        description="Audit, approve, and disburse Ethiopian bank transfers and Binance USDT payouts to university students with transaction reference tracking."
+        badges={
+          <span className="text-xs text-slate-300 font-mono">
+            1 ETB = {rates.rate} XP · 1 USDT = {rates.etbPerUsdt} ETB
+          </span>
+        }
+        actions={
+          <>
             <Button
               type="button"
               variant="outline"
@@ -418,7 +419,7 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
               onClick={() => downloadWithdrawalsCsv(visible, "study2earn_withdrawals")}
               className="bg-white/10 hover:bg-white/20 text-white border-white/20 text-xs font-semibold h-9 rounded-xl backdrop-blur transition cursor-pointer"
             >
-              <Download className="size-3.5 mr-1.5 text-emerald-400" />
+              <Download className="size-3.5 mr-1.5 text-emerald-300" />
               Export CSV Report ({visible.length})
             </Button>
 
@@ -430,7 +431,7 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
               className="bg-white/10 hover:bg-white/20 text-white border-white/20 text-xs font-semibold h-9 rounded-xl backdrop-blur transition cursor-pointer"
               title="Download standard CBE bulk batch file"
             >
-              <FileSpreadsheet className="size-3.5 mr-1.5 text-blue-400" />
+              <FileSpreadsheet className="size-3.5 mr-1.5 text-sky-300" />
               CBE Batch Payroll
             </Button>
 
@@ -438,29 +439,30 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
               type="button"
               size="sm"
               onClick={() => setMethodsOpen(!methodsOpen)}
-              className="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold h-9 rounded-xl shadow-md transition cursor-pointer"
+              className="bg-gradient-to-r from-sky-500 to-blue-600 hover:brightness-110 text-white text-xs font-semibold h-9 rounded-xl shadow-sm transition cursor-pointer"
             >
               <Settings2 className="size-4 mr-1.5" />
               Gateway Settings
             </Button>
-          </div>
-        </div>
-      </div>
+          </>
+        }
+      />
 
       {/* ── Collapsible Payment Gateway & Bank Kill Switches ── */}
       {methodsOpen && (
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden animate-in fade-in slide-in-from-top-2 duration-200">
-          <div className="border-b border-slate-100 dark:border-slate-800 p-4 bg-slate-50/70 dark:bg-slate-950/50 flex items-center justify-between">
+        <div className="admin-3d-card rounded-2xl bg-card overflow-hidden animate-in fade-in slide-in-from-top-2 duration-200">
+          <div className="border-b border-border p-4 bg-muted/40 flex items-center justify-between">
             <div className="flex items-center gap-2.5">
-              <span className="flex size-8 items-center justify-center rounded-lg bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600">
+              <span className="flex size-8 items-center justify-center rounded-lg bg-sky-500/10 text-sky-600 dark:text-sky-400">
                 <Settings2 className="size-4" />
               </span>
               <div>
                 <p className="text-xs font-bold text-slate-900 dark:text-white">
-                  Payment Channels & Bank Acceptance Controls
+                  Payment Channels &amp; Bank Acceptance Controls
                 </p>
-                <p className="text-[11px] text-slate-500">
-                  Enable or suspend individual banks, student mobile wallets, and USDT crypto payouts.
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Enable or suspend individual banks, student mobile wallets, and USDT crypto
+                  payouts.
                 </p>
               </div>
             </div>
@@ -469,7 +471,7 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
               variant="ghost"
               size="sm"
               onClick={() => setMethodsOpen(false)}
-              className="h-7 text-xs text-slate-400 hover:text-slate-700"
+              className="h-7 text-xs text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
             >
               <X className="size-3.5 mr-1" /> Close Settings
             </Button>
@@ -478,7 +480,7 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
           <div className="p-4 space-y-4">
             <div className="grid gap-3 sm:grid-cols-2">
               {/* Master Bank Switch */}
-              <div className="flex items-center justify-between rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 bg-slate-50/50 dark:bg-slate-800/30">
+              <div className="flex items-center justify-between rounded-xl border border-border p-3.5 bg-muted/30">
                 <div>
                   <div className="flex items-center gap-2">
                     <p className="text-xs font-bold text-slate-900 dark:text-white">
@@ -489,19 +491,21 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
                       className={cn(
                         "text-[10px] px-1.5 py-0 font-bold",
                         withdrawalsEnabled
-                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                          : "bg-red-50 text-red-700 border-red-200",
+                          ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
+                          : "bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/30",
                       )}
                     >
                       {withdrawalsEnabled ? "ACTIVE" : "DISABLED"}
                     </Badge>
                   </div>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
-                    {enabledBanks.length} of {ethiopianBanks.length} banks currently active for cash-out.
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    {enabledBanks.length} of {ethiopianBanks.length} banks currently active for
+                    cash-out.
                   </p>
                 </div>
                 <button
                   type="button"
+                  aria-label="Toggle Ethiopian bank transfers"
                   onClick={toggleWithdrawals}
                   className={cn(
                     "relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors",
@@ -518,7 +522,7 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
               </div>
 
               {/* Master USDT Switch */}
-              <div className="flex items-center justify-between rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 bg-slate-50/50 dark:bg-slate-800/30">
+              <div className="flex items-center justify-between rounded-xl border border-border p-3.5 bg-muted/30">
                 <div>
                   <div className="flex items-center gap-2">
                     <p className="text-xs font-bold text-slate-900 dark:text-white">
@@ -529,19 +533,20 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
                       className={cn(
                         "text-[10px] px-1.5 py-0 font-bold",
                         usdtWithdrawalsEnabled
-                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                          : "bg-red-50 text-red-700 border-red-200",
+                          ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
+                          : "bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/30",
                       )}
                     >
                       {usdtWithdrawalsEnabled ? "ACTIVE" : "DISABLED"}
                     </Badge>
                   </div>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                     Allows student payouts directly to Binance UID accounts worldwide.
                   </p>
                 </div>
                 <button
                   type="button"
+                  aria-label="Toggle Binance USDT transfers"
                   onClick={toggleUsdtWithdrawals}
                   className={cn(
                     "relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors",
@@ -607,110 +612,198 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
                 </div>
               </div>
             )}
+
+            {/* Payout Conversion Rates & Withdrawal Limits */}
+            <div className="space-y-3 pt-3 border-t border-slate-100 dark:border-slate-800">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-bold text-slate-900 dark:text-white">
+                    Payout Rates &amp; Withdrawal Limits
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Press Save changes in the bottom bar to publish updated rates &amp; bounds to
+                    the server.
+                  </p>
+                </div>
+                <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                  1 USDT ≈ {Math.round(rewardsControl.xpPerEtb * rewardsControl.etbPerUsdt).toLocaleString()} XP
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                <div className="space-y-1">
+                  <Label htmlFor="pm-xp-per-etb" className="text-[11px] font-semibold">
+                    XP per 1 ETB
+                  </Label>
+                  <Input
+                    id="pm-xp-per-etb"
+                    type="number"
+                    min={1}
+                    max={100000}
+                    value={rewardsControl.xpPerEtb}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      if (Number.isFinite(v) && v >= 1) patchRewardsControl({ xpPerEtb: v });
+                    }}
+                    className="h-8 text-xs font-mono"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="pm-etb-per-usdt" className="text-[11px] font-semibold">
+                    ETB per 1 USDT
+                  </Label>
+                  <Input
+                    id="pm-etb-per-usdt"
+                    type="number"
+                    min={1}
+                    max={100000}
+                    value={rewardsControl.etbPerUsdt}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      if (Number.isFinite(v) && v >= 1) patchRewardsControl({ etbPerUsdt: v });
+                    }}
+                    className="h-8 text-xs font-mono"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="pm-min-etb" className="text-[11px] font-semibold">
+                    Min Bank (ETB)
+                  </Label>
+                  <Input
+                    id="pm-min-etb"
+                    type="number"
+                    min={1}
+                    max={1000000}
+                    value={rewardsControl.minWithdrawalEtb}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      if (Number.isFinite(v) && v >= 1)
+                        patchRewardsControl({ minWithdrawalEtb: v });
+                    }}
+                    className="h-8 text-xs font-mono"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="pm-max-etb" className="text-[11px] font-semibold">
+                    Max Bank (ETB)
+                  </Label>
+                  <Input
+                    id="pm-max-etb"
+                    type="number"
+                    min={rewardsControl.minWithdrawalEtb}
+                    max={10000000}
+                    value={rewardsControl.maxWithdrawalEtb}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      if (Number.isFinite(v) && v >= rewardsControl.minWithdrawalEtb)
+                        patchRewardsControl({ maxWithdrawalEtb: v });
+                    }}
+                    className="h-8 text-xs font-mono"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="pm-min-usdt" className="text-[11px] font-semibold">
+                    Min USDT
+                  </Label>
+                  <Input
+                    id="pm-min-usdt"
+                    type="number"
+                    min={1}
+                    max={10000}
+                    value={rewardsControl.minWithdrawalUsdt}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      if (Number.isFinite(v) && v >= 1)
+                        patchRewardsControl({ minWithdrawalUsdt: v });
+                    }}
+                    className="h-8 text-xs font-mono"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="pm-max-usdt" className="text-[11px] font-semibold">
+                    Max USDT
+                  </Label>
+                  <Input
+                    id="pm-max-usdt"
+                    type="number"
+                    min={rewardsControl.minWithdrawalUsdt}
+                    max={100000}
+                    value={rewardsControl.maxWithdrawalUsdt}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      if (Number.isFinite(v) && v >= rewardsControl.minWithdrawalUsdt)
+                        patchRewardsControl({ maxWithdrawalUsdt: v });
+                    }}
+                    className="h-8 text-xs font-mono"
+                  />
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       )}
 
       {/* ── 4 Fintech Liquidity & Treasury KPI Cards ── */}
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        {[
-          {
-            label: "Pending Review",
-            count: counts.pending,
-            amount: `${totalPendingEtb.toLocaleString()} ETB`,
-            sub: `${counts.pending} student requests waiting`,
-            icon: Clock,
-            bg: "bg-amber-50 dark:bg-amber-950/30",
-            color: "text-amber-600 dark:text-amber-400",
-            border: "border-l-4 border-l-amber-500",
-            pulse: counts.pending > 0,
-          },
-          {
-            label: "Approved (Ready for Payout)",
-            count: counts.approved,
-            amount: `${totalApprovedEtb.toLocaleString()} ETB`,
-            sub: "Liquidity reserve required",
-            icon: CheckCircle2,
-            bg: "bg-blue-50 dark:bg-blue-950/30",
-            color: "text-blue-600 dark:text-blue-400",
-            border: "border-l-4 border-l-blue-500",
-            pulse: false,
-          },
-          {
-            label: "Disbursed to Date",
-            count: counts.paid,
-            amount: `${totalPaidEtb.toLocaleString()} ETB`,
-            sub: `${counts.paid} completed payouts`,
-            icon: Building2,
-            bg: "bg-emerald-50 dark:bg-emerald-950/30",
-            color: "text-emerald-600 dark:text-emerald-400",
-            border: "border-l-4 border-l-emerald-500",
-            pulse: false,
-          },
-          {
-            label: "Total Platform Volume",
-            count: counts.all,
-            amount: `${totalAllEtb.toLocaleString()} ETB`,
-            sub: `${withdrawals.length} all-time requests`,
-            icon: Banknote,
-            bg: "bg-indigo-50 dark:bg-indigo-950/30",
-            color: "text-indigo-600 dark:text-indigo-400",
-            border: "border-l-4 border-l-indigo-500",
-            pulse: false,
-          },
-        ].map((kpi) => {
-          const Icon = kpi.icon;
-          return (
-            <div
-              key={kpi.label}
-              className={cn(
-                "rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm",
-                kpi.border,
-              )}
-            >
-              <div className="flex items-center justify-between">
-                <div className={cn("flex size-9 items-center justify-center rounded-xl", kpi.bg, kpi.color)}>
-                  <Icon className="size-4.5" />
-                </div>
-                {kpi.pulse && (
-                  <span className="flex items-center gap-1 text-[10px] font-bold text-amber-600 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded-full border border-amber-200">
-                    <span className="size-1.5 rounded-full bg-amber-500 animate-ping" />
-                    Action Required
-                  </span>
-                )}
-              </div>
-              <p className="mt-3 font-serif text-2xl font-bold text-slate-900 dark:text-white leading-tight">
-                {kpi.amount}
-              </p>
-              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-0.5">
-                {kpi.label}
-              </p>
-              <p className="text-[11px] text-slate-400 mt-0.5">{kpi.sub}</p>
-            </div>
-          );
-        })}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <AdminKpiCard
+          label="Pending Review"
+          value={`${totalPendingEtb.toLocaleString()} ETB`}
+          sub={`${counts.pending} student request${counts.pending !== 1 ? "s" : ""} waiting`}
+          icon={Clock}
+          accent="amber"
+          pulseDot={counts.pending > 0}
+          active={filter === "pending"}
+          onClick={() => setFilter("pending")}
+        />
+        <AdminKpiCard
+          label="Approved (Ready)"
+          value={`${totalApprovedEtb.toLocaleString()} ETB`}
+          sub={`${counts.approved} liquidity reserve ready`}
+          icon={CheckCircle2}
+          accent="blue"
+          active={filter === "approved"}
+          onClick={() => setFilter("approved")}
+        />
+        <AdminKpiCard
+          label="Disbursed to Date"
+          value={`${totalPaidEtb.toLocaleString()} ETB`}
+          sub={`${counts.paid} completed payouts`}
+          icon={Building2}
+          accent="emerald"
+          active={filter === "paid"}
+          onClick={() => setFilter("paid")}
+        />
+        <AdminKpiCard
+          label="Total Platform Volume"
+          value={`${totalAllEtb.toLocaleString()} ETB`}
+          sub={`${withdrawals.length} all-time requests`}
+          icon={Banknote}
+          accent="violet"
+          active={filter === "all"}
+          onClick={() => setFilter("all")}
+        />
       </div>
 
       {/* ── Liquidity & Payment Provider Allocation Gauge ── */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm space-y-3">
+      <div className="admin-3d-card rounded-2xl bg-card p-5 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <TrendingUp className="size-4 text-brand-gold" />
             <p className="font-semibold text-slate-900 dark:text-white text-sm">
-              Disbursement Channel & Provider Distribution
+              Disbursement Channel &amp; Provider Distribution
             </p>
           </div>
-          <div className="flex items-center gap-3 text-xs text-slate-500">
+          <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
             <span>
               Disbursed:{" "}
-              <strong className="text-emerald-600 font-mono font-bold">
+              <strong className="text-emerald-600 dark:text-emerald-400 font-mono font-bold">
                 {totalAllEtb > 0 ? Math.round((totalPaidEtb / totalAllEtb) * 100) : 0}%
               </strong>
             </span>
             <span>·</span>
             <span>
               Pending Liquidity:{" "}
-              <strong className="text-amber-600 font-mono font-bold">
+              <strong className="text-amber-600 dark:text-amber-400 font-mono font-bold">
                 {(totalPendingEtb + totalApprovedEtb).toLocaleString()} ETB
               </strong>
             </span>
@@ -718,7 +811,7 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
         </div>
 
         {/* Visual Multi-Segment Provider Bar */}
-        <div className="h-3 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden flex">
+        <div className="h-3 w-full rounded-full bg-muted overflow-hidden flex">
           <div
             title={`CBE: ${providerStats.cbe.amount} ETB (${providerStats.cbe.pct}%)`}
             style={{ width: `${providerStats.cbe.pct}%` }}
@@ -732,7 +825,7 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
           <div
             title={`Dashen: ${providerStats.dashen.amount} ETB (${providerStats.dashen.pct}%)`}
             style={{ width: `${providerStats.dashen.pct}%` }}
-            className="bg-navy-900 bg-slate-800 h-full transition-all"
+            className="bg-indigo-700 h-full transition-all"
           />
           <div
             title={`Binance USDT: ${providerStats.usdt.amount} ETB (${providerStats.usdt.pct}%)`}
@@ -746,7 +839,7 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-4 text-[11px] text-slate-500 font-medium">
+        <div className="flex flex-wrap items-center gap-4 text-[11px] text-slate-500 dark:text-slate-400 font-medium">
           <span className="flex items-center gap-1.5">
             <span className="size-2 rounded-full bg-purple-600" /> Commercial Bank of Ethiopia (
             {providerStats.cbe.pct}%)
@@ -756,7 +849,7 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
             {providerStats.awash.pct}%)
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="size-2 rounded-full bg-slate-800" /> Dashen Bank (
+            <span className="size-2 rounded-full bg-indigo-700" /> Dashen Bank (
             {providerStats.dashen.pct}%)
           </span>
           <span className="flex items-center gap-1.5">
@@ -770,15 +863,18 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
         </div>
       </div>
 
-      {/* ── Multi-Select Batch Operations Toolbar (Sticky when active) ── */}
+      {/* ── Multi-Select Batch Operations Floating Footer Toolbar (Sticky floating when active) ── */}
       {selectedIds.size > 0 && (
-        <div className="sticky top-4 z-30 rounded-2xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/95 dark:bg-indigo-950/90 backdrop-blur p-3.5 shadow-lg flex flex-wrap items-center justify-between gap-3 animate-in fade-in slide-in-from-top-2 duration-200">
+        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-4xl rounded-2xl border border-sky-500/40 bg-card/95 backdrop-blur-md p-3.5 shadow-2xl flex flex-wrap items-center justify-between gap-3 animate-in fade-in slide-in-from-bottom-4 duration-200">
           <div className="flex items-center gap-3">
-            <Badge className="bg-indigo-600 hover:bg-indigo-600 text-white font-bold text-xs px-2.5 py-1">
+            <Badge className="bg-sky-600 hover:bg-sky-600 text-white font-bold text-xs px-2.5 py-1 shadow-xs tabular-nums">
               {selectedIds.size} Selected
             </Badge>
-            <p className="text-xs text-indigo-950 dark:text-indigo-200 font-semibold">
-              Batch value: <strong className="font-mono text-sm">{selectedTotalEtb.toLocaleString()} ETB</strong>
+            <p className="text-xs text-slate-900 dark:text-slate-100 font-semibold">
+              Batch value:{" "}
+              <strong className="font-mono text-sm text-sky-600 dark:text-sky-400">
+                {selectedTotalEtb.toLocaleString()} ETB
+              </strong>
             </p>
           </div>
 
@@ -800,7 +896,7 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
               type="button"
               size="sm"
               onClick={handleOpenBulkPayout}
-              className="h-8 text-xs font-bold rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white cursor-pointer shadow-xs"
+              className="h-8 text-xs font-bold rounded-lg bg-gradient-to-r from-sky-600 to-blue-600 hover:brightness-110 text-white cursor-pointer shadow-xs"
             >
               <Building2 className="size-3.5 mr-1" />
               Mark Paid ({selectedIds.size})
@@ -811,7 +907,7 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
               size="sm"
               variant="outline"
               onClick={handleOpenBulkReject}
-              className="h-8 text-xs font-bold rounded-lg border-rose-300 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+              className="h-8 text-xs font-bold rounded-lg border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
             >
               <XCircle className="size-3.5 mr-1" />
               Reject ({selectedIds.size})
@@ -822,7 +918,7 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
               variant="outline"
               size="sm"
               onClick={() => downloadWithdrawalsCsv(selectedList, "batch_selected")}
-              className="h-8 text-xs rounded-lg border-indigo-200 bg-white/80 dark:bg-slate-800 cursor-pointer"
+              className="h-8 text-xs rounded-lg border-border bg-card cursor-pointer"
             >
               <Download className="size-3 mr-1" />
               Export
@@ -833,7 +929,7 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
               variant="ghost"
               size="sm"
               onClick={() => setSelectedIds(new Set())}
-              className="h-8 text-xs text-slate-500 hover:text-slate-800 cursor-pointer"
+              className="h-8 text-xs text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white cursor-pointer"
             >
               Deselect
             </Button>
@@ -850,22 +946,22 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
               type="button"
               onClick={() => setFilter(f.key)}
               className={cn(
-                "flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer",
+                "flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer focus-visible:rounded-full",
                 filter === f.key
                   ? f.activeClass
-                  : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-slate-300",
+                  : "bg-card border-border text-slate-600 dark:text-slate-300 hover:border-sky-500/40",
               )}
             >
               {f.key === "pending" && counts.pending > 0 && filter !== "pending" && (
-                <span className="size-1.5 rounded-full bg-amber-400 animate-pulse" />
+                <span className="size-1.5 rounded-full bg-amber-400" />
               )}
               {f.label}
               <span
                 className={cn(
-                  "rounded-full px-1.5 py-0.5 text-[10px] font-bold",
+                  "rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums",
                   filter === f.key
                     ? "bg-white/20 text-white"
-                    : "bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400",
+                    : "bg-muted text-slate-600 dark:text-slate-300",
                 )}
               >
                 {counts[f.key]}
@@ -880,7 +976,7 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
             value={methodFilter}
             onValueChange={(v) => setMethodFilter(v as "all" | "bank" | "usdt")}
           >
-            <SelectTrigger className="h-9 w-32 text-xs">
+            <SelectTrigger className="h-9 w-36 bg-card border-border text-xs">
               <SelectValue placeholder="Method" />
             </SelectTrigger>
             <SelectContent>
@@ -898,12 +994,12 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
 
           {/* Bank Filter */}
           <Select value={bankFilter} onValueChange={setBankFilter}>
-            <SelectTrigger className="h-9 w-36 text-xs">
+            <SelectTrigger className="h-9 w-44 bg-card border-border text-xs">
               <SelectValue placeholder="Bank" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all" className="text-xs">
-                All Ethiopian Banks
+                All Banks
               </SelectItem>
               {ethiopianBanks.map((b) => (
                 <SelectItem key={b.id} value={b.id} className="text-xs">
@@ -915,7 +1011,7 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
 
           {/* Sort By */}
           <Select value={sortBy} onValueChange={(v) => setSortBy(v as SortOption)}>
-            <SelectTrigger className="h-9 w-36 text-xs">
+            <SelectTrigger className="h-9 w-36 bg-card border-border text-xs">
               <SelectValue placeholder="Sort" />
             </SelectTrigger>
             <SelectContent>
@@ -935,11 +1031,11 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
           </Select>
 
           {/* Search Box */}
-          <div className="relative min-w-[200px] flex-1 max-w-xs">
+          <div className="relative min-w-[230px] flex-1 max-w-sm">
             <Search className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-slate-400" />
             <Input
-              placeholder="Search student, bank, account, ID…"
-              className="pl-8 h-9 text-xs bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800"
+              placeholder="Search student, bank, or ID…"
+              className="pl-8 h-9 text-xs bg-card border-border"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -948,7 +1044,7 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
       </div>
 
       {/* ── Table Top Bar with Select All & Bulk Copy ── */}
-      <div className="flex items-center justify-between px-2 text-xs text-slate-500">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-2 text-xs text-slate-500">
         <div className="flex items-center gap-2.5">
           <Checkbox
             checked={allVisibleSelected}
@@ -969,7 +1065,7 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
             variant="ghost"
             size="sm"
             onClick={handleCopyAccountNumbers}
-            className="h-7 text-xs text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 cursor-pointer font-medium"
+            className="h-7 text-xs text-sky-600 dark:text-sky-400 hover:text-sky-700 cursor-pointer font-medium"
           >
             <Copy className="size-3 mr-1" />
             Copy Recipient Accounts
@@ -995,19 +1091,15 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
 
       {/* ── Requests List ── */}
       {visible.length === 0 ? (
-        <div className="rounded-2xl border-2 border-dashed border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 py-16 text-center">
-          <div className="mx-auto mb-3 flex size-14 items-center justify-center rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-400">
-            <Banknote className="size-7" />
-          </div>
-          <p className="font-serif text-lg font-bold text-slate-900 dark:text-white">
-            No withdrawal requests match criteria
-          </p>
-          <p className="mt-1 text-xs text-slate-400 max-w-sm mx-auto">
-            {search
+        <AdminEmptyState
+          icon={Banknote}
+          title="No withdrawal requests match criteria"
+          description={
+            search
               ? `No requests match "${search}". Try clearing search or filters.`
-              : `There are currently no ${filter === "all" ? "" : filter} requests in the pipeline.`}
-          </p>
-        </div>
+              : `There are currently no ${filter === "all" ? "" : `${filter} `}requests in the pipeline.`
+          }
+        />
       ) : (
         <div className="space-y-3">
           {visible.map((req) => (
@@ -1058,7 +1150,9 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
                 <Building2 className="size-4" />
               </span>
               <DialogTitle className="text-base font-bold">
-                {isBulkPayoutOpen ? "Batch Disbursement Confirmation" : "Confirm Settlement & Mark Paid"}
+                {isBulkPayoutOpen
+                  ? "Batch Disbursement Confirmation"
+                  : "Confirm Settlement & Mark Paid"}
               </DialogTitle>
             </div>
             <DialogDescription className="text-xs">
@@ -1097,20 +1191,7 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
 
           <div className="space-y-3 pt-1">
             <div className="space-y-1">
-              <div className="flex items-center justify-between">
-                <Label className="text-xs font-semibold">Bank FT / Transaction Reference</Label>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setPayoutTxRef(
-                      generateDemoTxReference(payoutTarget?.method === "usdt" ? "usdt" : "bank"),
-                    )
-                  }
-                  className="text-[11px] text-indigo-600 hover:underline cursor-pointer"
-                >
-                  ⚡ Auto-generate FT Ref
-                </button>
-              </div>
+              <Label className="text-xs font-semibold">Bank FT / Transaction Reference</Label>
               <Input
                 value={payoutTxRef}
                 onChange={(e) => setPayoutTxRef(e.target.value)}
@@ -1375,7 +1456,9 @@ function WithdrawalCard({
           </Badge>
           <p className="text-[10px] text-slate-400 leading-tight">{request.requestedAt}</p>
           {request.processedAt && (
-            <p className="text-[10px] text-slate-400 mt-0.5">Disbursed: {request.processedAt}</p>
+            <p className="text-[10px] text-slate-400 mt-0.5">
+              {processedLabel(request.status)} {request.processedAt}
+            </p>
           )}
         </div>
 
@@ -1469,7 +1552,7 @@ function WithdrawalCard({
 
             <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-2.5">
               <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                Processed Timestamp
+                {processedLabel(request.status)}
               </p>
               <p className="mt-0.5 text-xs font-semibold text-slate-800 dark:text-slate-200">
                 {request.processedAt || "—"}

@@ -1,12 +1,10 @@
 import {
-  AlertTriangle,
-  Bot,
   Brain,
   Check,
-  CheckCircle2,
   GraduationCap,
   Languages,
   Lightbulb,
+  Loader2,
   MessageSquare,
   Plus,
   RotateCcw,
@@ -15,9 +13,8 @@ import {
   Sparkles,
   Trash2,
   UserCheck,
-  Zap,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -33,7 +30,10 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import { useIntegrations } from "@/hooks/use-integrations";
+import { useAdminAiStudy } from "@/lib/admin-ai-study-store";
+import { AI_PROMPT_TEMPLATES, RECOMMENDED_TUTOR_PROMPT } from "@/lib/ai-prompt-templates";
 import { DEFAULT_SUGGESTED_PROMPTS } from "@/lib/integrations-store";
 import { cn } from "@/lib/utils";
 
@@ -65,27 +65,36 @@ const PERSONAS = [
 ] as const;
 
 export function AiTutorSettings() {
-  const { config, setAiStudy } = useIntegrations();
+  const { setAiStudy } = useIntegrations();
+  const { policy, savePolicy } = useAdminAiStudy();
 
   const [persona, setPersona] = useState<"socratic" | "strict_exam" | "friendly_tutor">(
-    config.aiStudy.tutorPersona || "socratic",
+    policy.tutorPersona,
   );
-  const [tone, setTone] = useState<"academic" | "simplified" | "exam_prep">(
-    config.aiStudy.tutorTone || "academic",
-  );
-  const [enableAmharic, setEnableAmharic] = useState(
-    config.aiStudy.enableAmharicSupport !== false,
-  );
-  const [maxQuestionLimit, setMaxQuestionLimit] = useState(
-    config.aiStudy.maxQuestionLimit || 20,
-  );
+  const [tone, setTone] = useState<"academic" | "simplified" | "exam_prep">(policy.tutorTone);
+  const [enableAmharic, setEnableAmharic] = useState(policy.enableAmharicSupport);
+  const [maxQuestionLimit, setMaxQuestionLimit] = useState(policy.maxQuestionLimit);
   const [fallbackMode, setFallbackMode] = useState<"question_bank" | "strict_error">(
-    config.aiStudy.fallbackMode || "question_bank",
+    policy.fallbackMode,
   );
-  const [prompts, setPrompts] = useState<string[]>(
-    config.aiStudy.suggestedPrompts || DEFAULT_SUGGESTED_PROMPTS,
-  );
+  const [systemPrompt, setSystemPrompt] = useState(policy.systemPrompt);
+  const [dailyCallLimit, setDailyCallLimit] = useState(policy.dailyCallLimit);
+  const [dailyUploadLimit, setDailyUploadLimit] = useState(policy.dailyUploadLimit);
+  const [prompts, setPrompts] = useState<string[]>(policy.suggestedPrompts);
   const [newPromptText, setNewPromptText] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setPersona(policy.tutorPersona);
+    setTone(policy.tutorTone);
+    setEnableAmharic(policy.enableAmharicSupport);
+    setMaxQuestionLimit(policy.maxQuestionLimit);
+    setFallbackMode(policy.fallbackMode);
+    setSystemPrompt(policy.systemPrompt);
+    setDailyCallLimit(policy.dailyCallLimit);
+    setDailyUploadLimit(policy.dailyUploadLimit);
+    setPrompts(policy.suggestedPrompts);
+  }, [policy]);
 
   const handleAddPrompt = () => {
     if (!newPromptText.trim()) return;
@@ -96,7 +105,7 @@ export function AiTutorSettings() {
     const updated = [...prompts, newPromptText.trim()];
     setPrompts(updated);
     setNewPromptText("");
-    toast.success("Prompt suggestion chip added!");
+    toast.success("Prompt suggestion chip added — click Save Tutor Config to publish.");
   };
 
   const handleRemovePrompt = (index: number) => {
@@ -106,19 +115,40 @@ export function AiTutorSettings() {
 
   const handleResetPrompts = () => {
     setPrompts(DEFAULT_SUGGESTED_PROMPTS);
-    toast.info("Prompt suggestion chips reset to default.");
+    toast.info("Prompt suggestion chips reset to default — click Save Tutor Config to publish.");
   };
 
-  const handleSave = () => {
-    setAiStudy({
-      tutorPersona: persona,
-      tutorTone: tone,
-      enableAmharicSupport: enableAmharic,
-      maxQuestionLimit,
-      fallbackMode,
-      suggestedPrompts: prompts,
-    });
-    toast.success("AI Tutor & Student Copilot settings saved successfully!");
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      const res = await savePolicy({
+        tutorPersona: persona,
+        tutorTone: tone,
+        enableAmharicSupport: enableAmharic,
+        maxQuestionLimit,
+        fallbackMode,
+        systemPrompt: systemPrompt.trim(),
+        suggestedPrompts: prompts,
+        dailyCallLimit,
+        dailyUploadLimit,
+      });
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      setAiStudy({
+        tutorPersona: persona,
+        tutorTone: tone,
+        enableAmharicSupport: enableAmharic,
+        maxQuestionLimit,
+        fallbackMode,
+        systemPrompt: systemPrompt.trim(),
+        suggestedPrompts: prompts,
+      });
+      toast.success("AI Tutor & Quota Policy saved to Postgres cleanly!");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -142,11 +172,16 @@ export function AiTutorSettings() {
             <Button
               type="button"
               size="sm"
-              onClick={handleSave}
+              disabled={saving}
+              onClick={() => void handleSave()}
               className="gap-1.5 bg-brand-navy text-white hover:bg-brand-navy/90 text-xs font-semibold shrink-0"
             >
-              <Save className="size-3.5" />
-              Save Tutor Config
+              {saving ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <Save className="size-3.5" />
+              )}
+              {saving ? "Saving…" : "Save Tutor Config"}
             </Button>
           </div>
         </CardHeader>
@@ -183,12 +218,8 @@ export function AiTutorSettings() {
                     <h4 className="mt-3 font-serif text-sm font-bold text-brand-navy">
                       {item.title}
                     </h4>
-                    <p className="text-[11px] font-medium text-slate-500 mt-0.5">
-                      {item.tagline}
-                    </p>
-                    <p className="mt-2 text-xs text-slate-500 leading-relaxed">
-                      {item.desc}
-                    </p>
+                    <p className="text-[11px] font-medium text-slate-500 mt-0.5">{item.tagline}</p>
+                    <p className="mt-2 text-xs text-slate-500 leading-relaxed">{item.desc}</p>
                   </div>
 
                   <div className="mt-3 pt-3 border-t border-slate-100">
@@ -232,7 +263,10 @@ export function AiTutorSettings() {
 
             <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
               <div className="space-y-0.5 pr-2">
-                <Label htmlFor="amharic-toggle" className="text-xs font-semibold text-brand-navy cursor-pointer flex items-center gap-1.5">
+                <Label
+                  htmlFor="amharic-toggle"
+                  className="text-xs font-semibold text-brand-navy cursor-pointer flex items-center gap-1.5"
+                >
                   <Languages className="size-4 text-brand-gold" />
                   Bilingual Amharic Support (አማርኛ ድጋፍ)
                 </Label>
@@ -326,7 +360,8 @@ export function AiTutorSettings() {
             Generation Guardrails & Fallback Policy
           </CardTitle>
           <CardDescription className="text-xs">
-            Safeguards against excessive token consumption and automated fallback when AI quotas run out.
+            Safeguards against excessive token consumption and automated fallback when AI quotas run
+            out.
           </CardDescription>
         </CardHeader>
 
@@ -337,7 +372,8 @@ export function AiTutorSettings() {
                 Max Questions Cap per Generation: {maxQuestionLimit}
               </Label>
               <p className="text-[11px] text-slate-500">
-                Upper limit allowed for a student in a single study set generation request to control token consumption.
+                Upper limit allowed for a student in a single study set generation request to
+                control token consumption.
               </p>
               <div className="flex items-center gap-1.5 pt-1">
                 {[10, 15, 20, 25, 30].map((num) => (
@@ -363,7 +399,8 @@ export function AiTutorSettings() {
                 Quota Exhaustion / Key Absence Fallback Policy
               </Label>
               <p className="text-[11px] text-slate-500">
-                Determines behavior if the active AI API provider returns quota errors or is unreachable.
+                What the tutor does while AI is paused. If a provider fails, students are told the
+                tutor is unavailable.
               </p>
               <Select
                 value={fallbackMode}
@@ -378,14 +415,131 @@ export function AiTutorSettings() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="question_bank" className="text-xs">
-                    ✓ Seamless Fallback to Ethiopian High-Yield Question Bank (Recommended)
+                    ✓ Say it is unavailable and point to the Library and Mock Exams
                   </SelectItem>
                   <SelectItem value="strict_error" className="text-xs">
-                    ✕ Strict Error Notification (Block until API recovers)
+                    ✕ Refuse with a "paused by administrator" error
                   </SelectItem>
                 </SelectContent>
               </Select>
             </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2 pt-2 border-t border-slate-100">
+            <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-4 space-y-2">
+              <Label htmlFor="daily-call-limit" className="text-xs font-semibold text-brand-navy">
+                Daily AI Calls Limit per Student
+              </Label>
+              <Input
+                id="daily-call-limit"
+                type="number"
+                min={20}
+                max={5000}
+                value={dailyCallLimit}
+                onChange={(e) => setDailyCallLimit(Math.max(20, Number(e.target.value) || 300))}
+                className="text-xs font-mono bg-white"
+              />
+            </div>
+
+            <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-4 space-y-2">
+              <Label htmlFor="daily-upload-limit" className="text-xs font-semibold text-brand-navy">
+                Daily Document Uploads Limit per Student
+              </Label>
+              <Input
+                id="daily-upload-limit"
+                type="number"
+                min={5}
+                max={500}
+                value={dailyUploadLimit}
+                onChange={(e) => setDailyUploadLimit(Math.max(5, Number(e.target.value) || 60))}
+                className="text-xs font-mono bg-white"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-3 pt-3 border-t border-slate-100">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <Label
+                  htmlFor="tutor-system-prompt"
+                  className="text-xs font-semibold text-brand-navy flex items-center gap-1.5"
+                >
+                  <Sparkles className="size-3.5 text-brand-gold" />
+                  Base AI Tutor System Instruction (Server-Enforced)
+                </Label>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Choose a professional preset below or customize manually, then click{" "}
+                  <strong>Save Tutor Config</strong>.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 gap-1 text-[11px] cursor-pointer"
+                onClick={() => {
+                  setSystemPrompt(RECOMMENDED_TUTOR_PROMPT);
+                  toast.success(
+                    "Loaded recommended Exit Exam Mentor prompt — click Save to publish",
+                  );
+                }}
+              >
+                <RotateCcw className="size-3" />
+                Restore Default
+              </Button>
+            </div>
+
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {AI_PROMPT_TEMPLATES.map((tpl) => {
+                const active = systemPrompt.trim() === tpl.prompt.trim();
+                return (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    onClick={() => {
+                      setSystemPrompt(tpl.prompt);
+                      setTone(tpl.toneHint);
+                      setPersona(tpl.personaHint);
+                      toast.success(
+                        `Applied "${tpl.title}" (+ matching tone & persona) — click Save Tutor Config`,
+                      );
+                    }}
+                    className={cn(
+                      "rounded-xl border p-3 text-left transition cursor-pointer",
+                      active
+                        ? "border-brand-navy bg-brand-navy/5 ring-1 ring-brand-navy/15"
+                        : "border-slate-200 bg-white hover:border-sky-400 hover:bg-sky-50/40",
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="text-xs font-bold text-brand-navy truncate">
+                        {tpl.title}
+                      </span>
+                      <Badge
+                        variant="outline"
+                        className={cn(
+                          "shrink-0 text-[9px] px-1.5 py-0",
+                          active
+                            ? "border-emerald-300 bg-emerald-50 text-emerald-700"
+                            : "text-slate-500",
+                        )}
+                      >
+                        {active ? "Active" : tpl.badge}
+                      </Badge>
+                    </div>
+                    <p className="mt-1 line-clamp-2 text-[10.5px] text-slate-500">{tpl.bestFor}</p>
+                  </button>
+                );
+              })}
+            </div>
+
+            <Textarea
+              id="tutor-system-prompt"
+              rows={5}
+              value={systemPrompt}
+              onChange={(e) => setSystemPrompt(e.target.value)}
+              className="text-xs bg-white leading-relaxed font-sans"
+            />
           </div>
         </CardContent>
       </Card>

@@ -14,9 +14,12 @@ const file = fs.readFileSync("src/lib/ai-study-generation.server.ts", "utf8");
 const promptStart = file.indexOf("const prompt = `");
 const promptEnd = file.indexOf("`;\n\n      let parsed: GeneratedStudySetData", promptStart);
 let rawPrompt = file.slice(promptStart + 16, promptEnd);
-rawPrompt = rawPrompt.replace("${titleHint || \"Infer from text\"}", "Network Design Requirements");
-rawPrompt = rawPrompt.replace("${subjectHint || \"General\"}", "Computer Science");
-rawPrompt = rawPrompt.replace("${text.slice(0, 18000)}", "Core layer: fast switching backbone. Distribution layer: ACLs and routing policy. Access layer: port security and desktop connections.");
+rawPrompt = rawPrompt.replace('${titleHint || "Infer from text"}', "Network Design Requirements");
+rawPrompt = rawPrompt.replace('${subjectHint || "General"}', "Computer Science");
+rawPrompt = rawPrompt.replace(
+  "${text.slice(0, 18000)}",
+  "Core layer: fast switching backbone. Distribution layer: ACLs and routing policy. Access layer: port security and desktop connections.",
+);
 
 const res = await client.chat.completions.create({
   model: "gemini-flash-lite-latest",

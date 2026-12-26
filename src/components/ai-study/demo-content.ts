@@ -1,6 +1,6 @@
 import { BookOpen, Brain, FileSearch, ListOrdered } from "lucide-react";
 
-export const QUESTION_COUNT_OPTIONS = [5, 10, 15, 20] as const;
+export const QUESTION_COUNT_OPTIONS = [5, 10, 20, 25] as const;
 
 export const PROCESSING_STEPS = [
   { label: "Reading file and extracting content…", icon: FileSearch },

@@ -1,18 +1,27 @@
-import { Check, Copy, Gift, Link2, Share2, Trophy, UserPlus, Users } from "lucide-react";
+import { useState } from "react";
+import {
+  Check,
+  Copy,
+  Crown,
+  Gift,
+  Link2,
+  Lock,
+  Share2,
+  Trophy,
+  UserPlus,
+  Users,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
-import { useReferral } from "@/hooks/use-referral";
+import { useReferral, useReferralBoard } from "@/hooks/use-referral";
 import { useReferralTiers } from "@/hooks/use-referral-tiers";
-import {
-  REFERRAL_COMPLETE_XP,
-  REFERRAL_FRIEND_BONUS,
-  REFERRAL_SIGNUP_XP,
-  type ReferralRecord,
-} from "@/lib/referral-data";
+import { useReferralControl } from "@/hooks/use-referral-control";
+import { type ReferralRecord } from "@/lib/referral-data";
+import type { ReferralPeriod } from "@/lib/referral-control-store";
 import { cn } from "@/lib/utils";
 
 const statusStyles: Record<ReferralRecord["status"], string> = {
@@ -23,8 +32,8 @@ const statusStyles: Record<ReferralRecord["status"], string> = {
 
 const statusLabels: Record<ReferralRecord["status"], string> = {
   pending: "Invited",
-  signed_up: "Signed up",
-  completed: "Active learner",
+  signed_up: "Not counted",
+  completed: "Counted",
 };
 
 export function ReferralPanel() {
@@ -32,15 +41,20 @@ export function ReferralPanel() {
     referrals,
     code,
     referralLink,
+    canRefer,
     completed,
     signedUp,
-    pending,
     totalReferralXp,
     nextTier,
     progressToNext,
     copyToClipboard,
   } = useReferral();
   const { tiers: referralTiers } = useReferralTiers();
+  const control = useReferralControl();
+  const REFERRAL_FRIEND_BONUS = control.friendBonusXp;
+  const [period, setPeriod] = useState<ReferralPeriod>("all");
+  const board = useReferralBoard(period);
+  const myRow = board.find((r) => r.mine);
 
   const copyCode = async () => {
     await copyToClipboard(code);
@@ -77,8 +91,7 @@ export function ReferralPanel() {
           </p>
           <h2 className="text-xl font-bold text-slate-900">Referral program</h2>
           <p className="mt-1 max-w-xl text-sm text-slate-500">
-            Invite classmates to Study2Earn. Earn XP when they sign up and complete their first
-            chapter.
+            Invite classmates to Study2Earn. Earn XP the moment they sign up with your code.
           </p>
         </div>
         <Badge className="w-fit bg-brand-gold/15 text-brand-gold">
@@ -86,8 +99,31 @@ export function ReferralPanel() {
         </Badge>
       </div>
 
+      {!canRefer && (
+        <div className="mb-6 flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-900">
+          <Lock className="mt-0.5 size-5 shrink-0" />
+          <div>
+            <p className="font-semibold">
+              {control.enabled
+                ? "Referrals aren't enabled for your account"
+                : "Referrals are paused"}
+            </p>
+            <p className="text-sm text-amber-800/80">
+              {control.enabled
+                ? "An admin chooses which students can refer. You can still follow the leaderboard below."
+                : "The referral program is switched off right now. Existing history and the leaderboard stay visible."}
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Hero referral card */}
-      <div className="mb-6 overflow-hidden rounded-xl bg-gradient-to-br from-brand-navy via-brand-navy to-[#1a2f5c] p-6 text-white md:p-8">
+      <div
+        className={cn(
+          "mb-6 overflow-hidden rounded-xl bg-gradient-to-br from-brand-navy via-brand-navy to-[#1a2f5c] p-6 text-white md:p-8",
+          !canRefer && "pointer-events-none opacity-50 grayscale",
+        )}
+      >
         <div className="grid gap-8 lg:grid-cols-2">
           <div>
             <div className="mb-4 flex size-12 items-center justify-center rounded-xl bg-brand-gold/20">
@@ -96,10 +132,8 @@ export function ReferralPanel() {
             <h3 className="font-serif text-2xl font-bold">Your referral code</h3>
             <p className="mt-2 text-sm text-white/70">
               Friends get <strong className="text-brand-gold">{REFERRAL_FRIEND_BONUS} XP</strong> on
-              signup. You earn <strong className="text-brand-gold">{REFERRAL_SIGNUP_XP} XP</strong>{" "}
-              when they register and{" "}
-              <strong className="text-brand-gold">{REFERRAL_COMPLETE_XP} XP</strong> when they
-              complete their first chapter.
+              signup. You earn <strong className="text-brand-gold">{control.referrerXp} XP</strong>{" "}
+              instantly for every friend who registers with your code.
             </p>
 
             <div className="mt-6 flex flex-col gap-3 sm:flex-row">
@@ -122,7 +156,7 @@ export function ReferralPanel() {
               </div>
               <Button
                 type="button"
-                className="gap-2 bg-brand-gold text-brand-navy hover:bg-brand-gold/90"
+                className="gap-2 bg-brand-gold text-[color:var(--accent-foreground,#0f172a)] font-semibold hover:bg-brand-gold/90"
                 onClick={shareNative}
               >
                 <Share2 className="size-4" />
@@ -201,7 +235,7 @@ export function ReferralPanel() {
           {
             step: "03",
             title: "You both earn",
-            desc: `You earn up to ${REFERRAL_SIGNUP_XP + REFERRAL_COMPLETE_XP} XP per friend who becomes an active learner.`,
+            desc: `You earn ${control.referrerXp} XP instantly for every friend who joins with your code.`,
             icon: Gift,
           },
         ].map((item) => (
@@ -216,15 +250,101 @@ export function ReferralPanel() {
         ))}
       </div>
 
+      {control.leaderboardVisible && (
+        <div className="mb-6 rounded-xl border border-slate-200 bg-white p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Crown className="size-4 text-brand-gold" />
+              <h3 className="text-sm font-semibold text-slate-900">Top referrers</h3>
+            </div>
+            <div className="flex gap-1 rounded-lg bg-slate-100 p-1 text-xs font-semibold">
+              {(
+                [
+                  ["week", "This week"],
+                  ["month", "This month"],
+                  ["all", "All time"],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setPeriod(key)}
+                  className={cn(
+                    "rounded-md px-2.5 py-1 transition",
+                    period === key ? "bg-white text-slate-900 shadow-sm" : "text-slate-500",
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          {control.rankRewards.length > 0 && (
+            <p className="mt-2 text-xs text-slate-500">
+              Rank rewards:{" "}
+              {control.rankRewards
+                .slice()
+                .sort((a, b) => a.rank - b.rank)
+                .map((r) => `#${r.rank} ${r.label} +${r.xp.toLocaleString()} XP`)
+                .join(" · ")}
+            </p>
+          )}
+          <div className="mt-4 space-y-2">
+            {board.length === 0 ? (
+              <p className="py-6 text-center text-sm text-slate-400">
+                No referrals in this period yet — be the first!
+              </p>
+            ) : (
+              board.slice(0, 10).map((row) => (
+                <div
+                  key={row.userId}
+                  className={cn(
+                    "flex items-center gap-3 rounded-lg border p-3",
+                    row.mine ? "border-brand-gold/50 bg-brand-gold/10" : "border-slate-100",
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-bold",
+                      row.rank === 1
+                        ? "bg-amber-100 text-amber-700"
+                        : row.rank === 2
+                          ? "bg-slate-200 text-slate-700"
+                          : row.rank === 3
+                            ? "bg-orange-100 text-orange-700"
+                            : "bg-slate-100 text-slate-500",
+                    )}
+                  >
+                    {row.rank}
+                  </span>
+                  <p className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-900">
+                    {row.name}
+                    {row.mine && (
+                      <span className="ml-2 text-[10px] font-bold uppercase text-brand-gold">
+                        You
+                      </span>
+                    )}
+                  </p>
+                  <span className="text-xs text-slate-500">
+                    {row.count} referral{row.count !== 1 ? "s" : ""}
+                  </span>
+                </div>
+              ))
+            )}
+            {!myRow && board.length > 0 && (
+              <p className="pt-1 text-center text-xs text-slate-400">
+                You have no referrals in this period yet.
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
       <div className="grid gap-6 lg:grid-cols-2">
         {/* Referral history */}
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           <h3 className="text-sm font-semibold text-slate-900">Your referrals</h3>
-          <p className="mt-1 text-sm text-slate-500">
-            {pending > 0
-              ? `${pending} invite${pending !== 1 ? "s" : ""} still pending signup`
-              : "Track friends you've invited"}
-          </p>
+          <p className="mt-1 text-sm text-slate-500">Track friends you&apos;ve invited</p>
           <div className="mt-5 space-y-3">
             {referrals.length === 0 ? (
               <p className="py-8 text-center text-sm text-slate-400">

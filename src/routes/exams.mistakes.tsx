@@ -79,21 +79,23 @@ function MistakesPage() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-50">
+    <div className="flex min-h-screen flex-col bg-slate-50 dark:bg-[color:var(--s2e-night-1,#090e1a)] text-slate-900 dark:text-slate-100 transition-colors">
       <SiteHeader />
       <main className="flex-1">
-        <div className="mx-auto max-w-4xl px-6 py-12">
+        <div className="mx-auto max-w-4xl px-4 sm:px-6 py-8 sm:py-10">
           <header className="mb-8 section-enter">
-            <p className="text-sm font-medium uppercase tracking-wider text-brand-gold">
-              Exam Center
+            <p className="text-xs font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+              Exam Arena · Mistakes Bank
             </p>
-            <h1 className="mt-1 font-serif text-4xl font-bold text-brand-navy">Mistakes Bank</h1>
-            <p className="mt-3 max-w-2xl text-slate-600">
-              Every question you missed in a mock exam lands here. Practice them until they're fixed
-              — retaking only what you got wrong is the fastest way to raise your score.
+            <h1 className="mt-1 font-serif text-3xl sm:text-4xl font-bold text-slate-900 dark:text-white">
+              Mistakes Bank
+            </h1>
+            <p className="mt-2.5 max-w-2xl text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+              Every question you missed in a mock exam lands here. Practice them until they&apos;re
+              fixed — retaking only what you got wrong is the fastest way to raise your score.
             </p>
-            <p className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-[11px] font-semibold text-slate-500">
-              <Zap className="size-3 text-brand-gold" />
+            <p className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+              <Zap className="size-3 text-amber-500" />
               Practice mode · untimed · no XP — answers are shown immediately
             </p>
           </header>
@@ -106,16 +108,21 @@ function MistakesPage() {
               onRestart={startPractice}
             />
           ) : mistakes.length === 0 ? (
-            <div className="rounded-2xl border border-slate-100 bg-white p-12 text-center shadow-sm">
-              <div className="mx-auto mb-4 grid size-16 place-items-center rounded-full bg-emerald-50">
+            <div className="rounded-3xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-12 text-center shadow-xs">
+              <div className="mx-auto mb-4 grid size-16 place-items-center rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800">
                 <Sparkles className="size-7 text-emerald-500" />
               </div>
-              <p className="font-serif text-xl font-bold text-brand-navy">No mistakes yet</p>
-              <p className="mx-auto mt-2 max-w-sm text-sm text-slate-500">
+              <p className="font-serif text-xl font-bold text-slate-900 dark:text-white">
+                No mistakes yet
+              </p>
+              <p className="mx-auto mt-2 max-w-sm text-sm text-slate-500 dark:text-slate-400">
                 Take a mock exam and any question you miss will be collected here automatically for
                 targeted practice.
               </p>
-              <Button asChild className="mt-6 bg-brand-navy hover:bg-brand-navy/90">
+              <Button
+                asChild
+                className="mt-6 bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 text-white shadow-sm"
+              >
                 <Link to="/exams">
                   Browse mock exams <ArrowRight className="size-4" />
                 </Link>
@@ -130,29 +137,32 @@ function MistakesPage() {
                     label: "To fix",
                     value: unresolvedCount,
                     icon: Brain,
-                    color: "bg-red-50 border-red-100 text-red-700",
+                    color:
+                      "bg-red-50 dark:bg-red-950/40 border-red-200/80 dark:border-red-900/60 text-red-700 dark:text-red-300",
                   },
                   {
                     label: "Fixed",
                     value: resolvedCount,
                     icon: CheckCircle2,
-                    color: "bg-emerald-50 border-emerald-100 text-emerald-700",
+                    color:
+                      "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200/80 dark:border-emerald-900/60 text-emerald-700 dark:text-emerald-300",
                   },
                   {
                     label: "Total misses",
                     value: totalMisses,
                     icon: ClipboardList,
-                    color: "bg-slate-50 border-slate-200 text-slate-600",
+                    color:
+                      "bg-white dark:bg-slate-900 border-slate-200/90 dark:border-slate-800 text-slate-700 dark:text-slate-200",
                   },
                 ].map((s) => (
                   <div key={s.label} className={cn("rounded-2xl border p-4", s.color)}>
                     <div className="flex items-center justify-between">
-                      <p className="text-[10px] font-bold uppercase tracking-wider opacity-70">
+                      <p className="text-[10px] font-bold uppercase tracking-wider opacity-75">
                         {s.label}
                       </p>
-                      <s.icon className="size-4 opacity-60" />
+                      <s.icon className="size-4 opacity-70" />
                     </div>
-                    <p className="mt-1 font-serif text-2xl font-bold">{s.value}</p>
+                    <p className="mt-1 font-serif text-2xl font-bold tabular-nums">{s.value}</p>
                   </div>
                 ))}
               </div>
@@ -161,7 +171,7 @@ function MistakesPage() {
                 <Button
                   onClick={startPractice}
                   disabled={unresolvedCount === 0}
-                  className="gap-2 bg-brand-gold text-white shadow-md shadow-brand-gold/25 hover:bg-brand-gold/90"
+                  className="gap-2 bg-amber-400 text-slate-950 font-black shadow-md shadow-amber-400/20 hover:bg-amber-300 cursor-pointer"
                 >
                   <Brain className="size-4" />
                   {unresolvedCount === 0
@@ -186,7 +196,7 @@ function MistakesPage() {
                   return (
                     <section key={courseName}>
                       <div className="mb-3 flex items-center justify-between gap-3">
-                        <h2 className="font-serif text-lg font-bold text-brand-navy">
+                        <h2 className="font-serif text-lg font-bold text-slate-900 dark:text-white">
                           {courseName}
                         </h2>
                         <span className="text-xs font-semibold text-slate-400">

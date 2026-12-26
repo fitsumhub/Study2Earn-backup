@@ -150,8 +150,10 @@ export function buildExamFromChapter(
     description: `Chapter mock exam for ${chapter.title} (${course.name}).`,
     passScore: PASSING_SCORE,
     xpReward: 100,
+    etbReward: course.durationMinutes >= 30 ? 50 : 25,
+    badge: index === 0 ? "Featured" : undefined,
     questionBank: bank,
-    attempts: Math.floor(Math.random() * 80) + 5,
+    attempts: 0,
   };
 }
 
@@ -199,6 +201,8 @@ export function mergeExamWithCourseDefaults(
     description: exam.description ?? defaults?.description ?? "",
     passScore: exam.passScore ?? defaults?.passScore ?? PASSING_SCORE,
     xpReward: exam.xpReward ?? defaults?.xpReward ?? 100,
+    etbReward: exam.etbReward ?? defaults?.etbReward ?? 25,
+    badge: exam.badge ?? defaults?.badge,
     questionBank: exam.questionBank ?? defaults?.questionBank ?? [],
     attempts: exam.attempts ?? defaults?.attempts ?? 0,
   };

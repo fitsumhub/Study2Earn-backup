@@ -1,0 +1,397 @@
+/**
+ * Chapter mock exams. The server draws the paper, keeps the answers to itself until the student
+ * submits, times the sitting with its own clock, grades it and pays the XP.
+ *
+ * The question banks are imported only here, so they are never part of the browser bundle.
+ */
+import { randomInt } from "node:crypto";
+
+import { RULES, examPassXp } from "../../lib/business-rules";
+import { getChapter, getCourseById, type ExamCourse, type MCQuestion } from "../../lib/exam-data";
+import { getCachedChapterQuestions, loadCourseExamBank } from "../../lib/exam-banks/loader";
+import {
+  drawPaper,
+  examMinutesFor,
+  paperLengths,
+  scorePaper,
+  type PaperQuestion,
+} from "../../lib/exam-paper";
+import { ApiError } from "../../lib/platform/constants";
+import {
+  combineQuestionPool,
+  hasGeneratedCourse,
+  isIndependentlyChecked,
+  loadGeneratedChapter,
+} from "../../lib/question-gen";
+import type { Ctx } from "../auth/ctx.server";
+import { q, q1, run, tx } from "../db/client.server";
+import { enforceRate } from "../security/ratelimit.server";
+import { credit } from "./ledger.server";
+import { integrityRules } from "./money-settings.server";
+
+export type XpReason =
+  | "not_passed"
+  | "too_fast"
+  | "tab_switches"
+  | "already_paid"
+  | "signed_out"
+  | "abandoned";
+
+type AttemptRow = {
+  id: string;
+  user_id: string | null;
+  course_id: string;
+  chapter_id: string;
+  paper: PaperQuestion[];
+  answers: Record<string, number>;
+  started_at: Date | string;
+  deadline_at: Date | string;
+  submitted_at: Date | string | null;
+  score: number | null;
+  passed: boolean | null;
+  xp_awarded: number | null;
+  xp_reason: XpReason | null;
+};
+
+export type PublicQuestion = Pick<
+  PaperQuestion,
+  "id" | "question" | "options" | "origin" | "checked"
+>;
+
+/** An attempt in progress, as the browser may see it: no answers, no explanations. */
+export type PublicAttempt = {
+  attemptId: string;
+  courseId: string;
+  chapterId: string;
+  questions: PublicQuestion[];
+  answers: Record<string, number>;
+  secondsLeft: number;
+  durationSeconds: number;
+};
+
+export type GradedAttempt = {
+  attemptId: string;
+  score: number;
+  passed: boolean;
+  correct: number;
+  total: number;
+  xpAwarded: number;
+  xpReason: XpReason | null;
+  questions: PaperQuestion[];
+  answers: Record<string, number>;
+};
+
+function courseAndChapter(courseId: string, chapterId: string) {
+  const course = getCourseById(String(courseId));
+  const chapter = getChapter(String(courseId), String(chapterId));
+  if (!course || !chapter) throw new ApiError(404, "not_found", "That exam does not exist.");
+  return { course: course as ExamCourse, chapter };
+}
+
+const pools = new Map<string, MCQuestion[]>();
+
+async function poolFor(courseId: string, chapterId: string): Promise<MCQuestion[]> {
+  const key = `${courseId}:${chapterId}`;
+  const cached = pools.get(key);
+  if (cached) return cached;
+  await loadCourseExamBank(courseId);
+  const handWritten = getCachedChapterQuestions(courseId, chapterId) ?? [];
+  const generated = hasGeneratedCourse(courseId)
+    ? await loadGeneratedChapter(courseId, chapterId)
+    : null;
+  const pool = generated?.length ? combineQuestionPool(handWritten, generated) : handWritten;
+  if (pool.length) pools.set(key, pool);
+  return pool;
+}
+
+/** Numbers for the intro screen. No question text. */
+export async function examInfo(ctx: Ctx, courseId: string, chapterId: string) {
+  const { course } = courseAndChapter(courseId, chapterId);
+  const pool = await poolFor(courseId, chapterId);
+  const handWritten = Math.min(
+    getCachedChapterQuestions(courseId, chapterId)?.length ?? 0,
+    pool.length,
+  );
+  const rules = await integrityRules();
+  // What this chapter has already paid the signed-in student (it pays once). null = signed out.
+  let xpPaid: number | null = null;
+  if (ctx.user) {
+    const paid = await q1<{ amount: number }>(
+      `select amount from xp_ledger
+        where user_id = $1 and reason = 'exam_pass' and reference_id = $2`,
+      [ctx.user.id, `${courseId}:${chapterId}`],
+    );
+    xpPaid = paid ? Number(paid.amount) : 0;
+  }
+  return {
+    poolSize: pool.length,
+    handWritten,
+    generated: pool.length - handWritten,
+    checked: pool.reduce((n, question) => n + (isIndependentlyChecked(question) ? 1 : 0), 0),
+    lengths: paperLengths(course, pool.length),
+    minSeconds: rules.minExamSeconds,
+    maxXp: examPassXp(100),
+    xpPaid,
+  };
+}
+
+const secondsBetween = (from: Date | string, to: Date | string) =>
+  (new Date(to).getTime() - new Date(from).getTime()) / 1000;
+
+function publicAttempt(row: AttemptRow, now: Date | string): PublicAttempt {
+  return {
+    attemptId: row.id,
+    courseId: row.course_id,
+    chapterId: row.chapter_id,
+    questions: row.paper.map(({ id, question, options, origin, checked }) => ({
+      id,
+      question,
+      options,
+      origin,
+      ...(checked ? { checked } : {}),
+    })),
+    answers: row.answers ?? {},
+    secondsLeft: Math.max(0, Math.ceil(secondsBetween(now, row.deadline_at))),
+    durationSeconds: Math.round(secondsBetween(row.started_at, row.deadline_at)),
+  };
+}
+
+function graded(row: AttemptRow): GradedAttempt {
+  const result = scorePaper(row.paper, row.answers ?? {});
+  return {
+    attemptId: row.id,
+    score: row.score ?? result.percent,
+    passed: !!row.passed,
+    correct: result.correct,
+    total: result.total,
+    xpAwarded: row.xp_awarded ?? 0,
+    xpReason: row.xp_reason,
+    questions: row.paper,
+    answers: row.answers ?? {},
+  };
+}
+
+/** Keep only answers that name a question on this paper and one of its options. */
+function cleanAnswers(paper: PaperQuestion[], input: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!input || typeof input !== "object") return out;
+  for (const question of paper) {
+    const value = (input as Record<string, unknown>)[question.id];
+    if (
+      Number.isInteger(value) &&
+      (value as number) >= 0 &&
+      (value as number) < question.options.length
+    )
+      out[question.id] = value as number;
+  }
+  return out;
+}
+
+const SELECT = `select *, now() as now from mock_exam_attempts`;
+
+/** A signed-in user's attempt is theirs alone; signed-out practice is whoever holds its id. */
+function assertOwner(row: AttemptRow | null | undefined, ctx: Ctx): asserts row is AttemptRow {
+  if (row && row.user_id !== null && !ctx.user)
+    throw new ApiError(401, "unauthenticated", "Your session ended. Sign in again to continue.");
+  if (!row || (row.user_id !== null && row.user_id !== ctx.user?.id))
+    throw new ApiError(404, "not_found", "That attempt was not found.");
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function findAttempt(ctx: Ctx, attemptId: string) {
+  const row = UUID.test(String(attemptId))
+    ? await q1<AttemptRow & { now: Date }>(`${SELECT} where id = $1`, [attemptId])
+    : null;
+  assertOwner(row, ctx);
+  return row as AttemptRow & { now: Date };
+}
+
+export async function startAttempt(
+  ctx: Ctx,
+  input: {
+    courseId: string;
+    chapterId: string;
+    questionCount?: number;
+    restart?: boolean;
+    /** A theme preview: graded like anyone's practice, never paid. */
+    practice?: boolean;
+  },
+): Promise<PublicAttempt> {
+  const { course } = courseAndChapter(input.courseId, input.chapterId);
+  const user = input.practice ? null : ctx.user;
+  enforceRate(`exam-start:${user?.id ?? ctx.ipHash}`, user ? 40 : 20, 600_000, "new exam papers");
+
+  if (user) {
+    const open = await q1<AttemptRow & { now: Date }>(
+      `${SELECT} where user_id = $1 and course_id = $2 and chapter_id = $3 and submitted_at is null`,
+      [user.id, input.courseId, input.chapterId],
+    );
+    if (open) {
+      const expired = secondsBetween(open.deadline_at, open.now) > RULES.examGraceSeconds;
+      if (!expired && !input.restart) return publicAttempt(open, open.now);
+      // Out of time: grade what was saved. Restarted: close it without a result.
+      if (expired) await submitAttempt(ctx, { attemptId: open.id });
+      else
+        await run(
+          `update mock_exam_attempts set submitted_at = now(), xp_awarded = 0, xp_reason = 'abandoned'
+            where id = $1 and submitted_at is null`,
+          [open.id],
+        );
+    }
+  }
+
+  const pool = await poolFor(input.courseId, input.chapterId);
+  if (!pool.length) throw new ApiError(409, "no_questions", "This chapter has no questions yet.");
+  const lengths = paperLengths(course, pool.length);
+  const count = lengths.includes(Number(input.questionCount))
+    ? Number(input.questionCount)
+    : Math.min(course.questionsPerExam, pool.length);
+  const paper = drawPaper(pool, count, randomInt(1, 2 ** 31), isIndependentlyChecked);
+  const seconds = examMinutesFor(course, paper.length) * 60;
+
+  const inserted = await q1<AttemptRow & { now: Date }>(
+    `insert into mock_exam_attempts (user_id, course_id, chapter_id, paper, deadline_at)
+     values ($1, $2, $3, $4::jsonb, now() + ($5 || ' seconds')::interval)
+     on conflict do nothing
+     returning *, now() as now`,
+    [user?.id ?? null, input.courseId, input.chapterId, JSON.stringify(paper), String(seconds)],
+  );
+  if (inserted) return publicAttempt(inserted, inserted.now);
+  // A second tab started this chapter at the same moment: hand back that attempt.
+  const open = await openAttempt(ctx, input);
+  if (!open) throw new ApiError(409, "try_again", "Please start the exam again.");
+  return open;
+}
+
+/** The attempt to resume, if there is one. */
+export async function openAttempt(
+  ctx: Ctx,
+  input: { courseId: string; chapterId: string; attemptId?: string | null },
+): Promise<PublicAttempt | null> {
+  const usable = (row: (AttemptRow & { now: Date }) | null) =>
+    !!row &&
+    !row.submitted_at &&
+    row.course_id === input.courseId &&
+    row.chapter_id === input.chapterId &&
+    (row.user_id === null || row.user_id === ctx.user?.id);
+
+  // The id this browser remembers (the only handle on a signed-out attempt) ...
+  let row: (AttemptRow & { now: Date }) | null = null;
+  if (input.attemptId && UUID.test(input.attemptId))
+    row = await q1<AttemptRow & { now: Date }>(`${SELECT} where id = $1`, [input.attemptId]);
+  // ... and for a signed-in student, whatever is open on the server, started on any device.
+  if (!usable(row) && ctx.user)
+    row = await q1<AttemptRow & { now: Date }>(
+      `${SELECT} where user_id = $1 and course_id = $2 and chapter_id = $3 and submitted_at is null`,
+      [ctx.user.id, input.courseId, input.chapterId],
+    );
+  return usable(row) ? publicAttempt(row!, row!.now) : null;
+}
+
+/** Give up an unfinished attempt: it is closed without a result and can never pay. */
+export async function discardAttempt(
+  ctx: Ctx,
+  input: { attemptId: string },
+): Promise<{ discarded: boolean }> {
+  const row = await findAttempt(ctx, input.attemptId);
+  if (row.submitted_at) return { discarded: false };
+  await run(
+    `update mock_exam_attempts set submitted_at = now(), xp_awarded = 0, xp_reason = 'abandoned'
+      where id = $1 and submitted_at is null`,
+    [row.id],
+  );
+  return { discarded: true };
+}
+
+/** Autosave. Refused once the time is up, so late answers can never count. */
+export async function saveAnswers(
+  ctx: Ctx,
+  input: { attemptId: string; answers: Record<string, number> },
+): Promise<{ saved: boolean }> {
+  enforceRate(`exam-save:${ctx.user?.id ?? ctx.ipHash}`, 600, 600_000, "saves");
+  const row = await findAttempt(ctx, input.attemptId);
+  if (row.submitted_at || secondsBetween(row.deadline_at, row.now) > RULES.examGraceSeconds)
+    return { saved: false };
+  await run(
+    `update mock_exam_attempts set answers = $2::jsonb where id = $1 and submitted_at is null`,
+    [row.id, JSON.stringify(cleanAnswers(row.paper, input.answers))],
+  );
+  return { saved: true };
+}
+
+/** Grade and pay. Calling it again returns the first result without paying again. */
+export async function submitAttempt(
+  ctx: Ctx,
+  input: { attemptId: string; answers?: Record<string, number>; tabSwitches?: number },
+): Promise<GradedAttempt> {
+  const rules = await integrityRules();
+  await findAttempt(ctx, input.attemptId);
+
+  return tx(async (db) => {
+    const { rows } = await db.query<AttemptRow & { now: Date }>(
+      `${SELECT} where id = $1 for update`,
+      [input.attemptId],
+    );
+    const row = rows[0];
+    assertOwner(row, ctx);
+    if (row.submitted_at) return graded(row);
+
+    const late = secondsBetween(row.deadline_at, rows[0].now) > RULES.examGraceSeconds;
+    const answers =
+      late || !input.answers ? (row.answers ?? {}) : cleanAnswers(row.paper, input.answers);
+    const { percent } = scorePaper(row.paper, answers);
+    const passed = percent >= RULES.examPassPercent;
+    const rushed = secondsBetween(row.started_at, rows[0].now) < rules.minExamSeconds;
+    // Reported by the browser, so it can only ever take XP away.
+    const tooManyTabs = Number(input.tabSwitches) >= rules.maxTabSwitches;
+
+    let xp = 0;
+    let reason: XpReason | null = null;
+    if (!row.user_id) reason = "signed_out";
+    else if (!passed) reason = "not_passed";
+    else if (rushed) reason = "too_fast";
+    else if (tooManyTabs) reason = "tab_switches";
+    else {
+      const amount = examPassXp(percent);
+      const paid = await credit(
+        db,
+        row.user_id,
+        amount,
+        "exam_pass",
+        `${row.course_id}:${row.chapter_id}`,
+        `${percent}% in ${row.course_id} ${row.chapter_id}`,
+      );
+      if (paid) xp = amount;
+      else reason = "already_paid";
+    }
+    const updated = await db.query<AttemptRow>(
+      `update mock_exam_attempts
+          set submitted_at = now(), answers = $2::jsonb, score = $3, passed = $4,
+              xp_awarded = $5, xp_reason = $6
+        where id = $1 returning *`,
+      [row.id, JSON.stringify(answers), percent, passed, xp, reason],
+    );
+    return graded(updated.rows[0]);
+  });
+}
+
+/** Graded attempts that count as study: not abandoned and not withheld for integrity. */
+export async function countedAttempts(userId: string) {
+  return q<{
+    id: string;
+    course_id: string;
+    chapter_id: string;
+    score: number;
+    passed: boolean;
+    xp_awarded: number;
+    submitted_at: Date | string;
+  }>(
+    `select id, course_id, chapter_id, score, passed, coalesce(xp_awarded, 0) as xp_awarded, submitted_at
+       from mock_exam_attempts
+      where user_id = $1 and submitted_at is not null and score is not null
+        and coalesce(xp_reason, '') not in ('too_fast', 'tab_switches')
+      order by submitted_at desc limit 500`,
+    [userId],
+  );
+}

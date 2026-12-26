@@ -29,9 +29,14 @@ import { cn } from "@/lib/utils";
 interface StudySetSummaryTabProps {
   studySet: StudySet;
   onStudySetUpdated?: () => void;
+  onNavigateTab?: (tab: string) => void;
 }
 
-export function StudySetSummaryTab({ studySet, onStudySetUpdated }: StudySetSummaryTabProps) {
+export function StudySetSummaryTab({
+  studySet,
+  onStudySetUpdated,
+  onNavigateTab,
+}: StudySetSummaryTabProps) {
   const { config: integrations } = useIntegrations();
   const [copied, setCopied] = useState(false);
   const [copiedFormulaIndex, setCopiedFormulaIndex] = useState<number | null>(null);
@@ -82,7 +87,9 @@ export function StudySetSummaryTab({ studySet, onStudySetUpdated }: StudySetSumm
       }
     } catch (err) {
       console.error(err);
-      toast.error("Failed to generate Cheat Sheet. Please check your Gemini API key.");
+      toast.error(
+        err instanceof Error && err.message ? err.message : "Failed to generate Cheat Sheet.",
+      );
     } finally {
       setIsAiGenerating(false);
     }
@@ -98,10 +105,22 @@ export function StudySetSummaryTab({ studySet, onStudySetUpdated }: StudySetSumm
 
   const checklistItems = [
     { id: "c1", label: "I have reviewed the executive abstract and core theoretical units." },
-    { id: "c2", label: "I can state all key definitions and academic terminology without assistance." },
-    { id: "c3", label: "I have verified all governing formulas, validity conditions, and variable units." },
-    { id: "c4", label: "I understand the applied engineering principles and boundary constraints." },
-    { id: "c5", label: "I have resolved identified misconceptions and completed practice exit questions." },
+    {
+      id: "c2",
+      label: "I can state all key definitions and academic terminology without assistance.",
+    },
+    {
+      id: "c3",
+      label: "I have verified all governing formulas, validity conditions, and variable units.",
+    },
+    {
+      id: "c4",
+      label: "I understand the applied engineering principles and boundary constraints.",
+    },
+    {
+      id: "c5",
+      label: "I have resolved identified misconceptions and completed practice exit questions.",
+    },
   ];
 
   const completedCount = checklistItems.filter((item) => checklist[item.id]).length;
@@ -153,7 +172,7 @@ ${notes.studyTips.map((t) => `• ${t}`).join("\n")}
   };
 
   return (
-    <div className="mx-auto max-w-4xl space-y-8 animate-in fade-in duration-200">
+    <div className="w-full space-y-6 sm:space-y-8 animate-in fade-in duration-200">
       {/* ── Top Bar with Distinct Identity ── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-3xl border border-orange-200/80 bg-gradient-to-r from-orange-50/50 via-white to-amber-50/30 p-5 shadow-xs dark:border-orange-950/60 dark:from-slate-900 dark:via-slate-900 dark:to-orange-950/20">
         <div className="space-y-1">
@@ -379,86 +398,84 @@ ${notes.studyTips.map((t) => `• ${t}`).join("\n")}
           </div>
 
           <div className="space-y-3.5">
-            {notes.clarifyingExamples && notes.clarifyingExamples.length > 0 ? (
-              notes.clarifyingExamples.map((ex, idx) => (
-                <div
-                  key={idx}
-                  className="rounded-2xl border border-amber-200/80 bg-amber-50/20 p-5 dark:border-amber-950/60 dark:bg-amber-950/10 shadow-2xs space-y-3"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-amber-950 dark:text-amber-200">
-                      Scenario #{idx + 1}: {ex.title}
-                    </span>
-                    <span className="rounded-full bg-amber-100 dark:bg-amber-900/60 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300">
-                      {ex.conceptIllustrated}
-                    </span>
-                  </div>
-                  <div className="rounded-xl border border-amber-200/60 bg-white dark:bg-slate-900 p-3.5 text-xs text-slate-700 dark:text-slate-300 space-y-2">
-                    <p className="font-semibold text-slate-900 dark:text-white">
-                      Problem / Scenario:
-                    </p>
-                    <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-                      {ex.scenario}
-                    </p>
-                    <p className="font-semibold text-slate-900 dark:text-white pt-1">
-                      Step-by-Step Analysis & Solution:
-                    </p>
-                    <p className="text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line">
-                      {ex.analysis}
-                    </p>
-                  </div>
-                  {ex.examinerTrap && (
-                    <div className="flex items-start gap-2 rounded-xl bg-rose-50 dark:bg-rose-950/30 p-2.5 text-[11px] text-rose-800 dark:text-rose-300 border border-rose-200/60 dark:border-rose-900/40">
-                      <AlertTriangle className="size-3.5 shrink-0 mt-0.5" />
-                      <span><strong>Examiner Trap:</strong> {ex.examinerTrap}</span>
-                    </div>
-                  )}
-                </div>
-              ))
-            ) : (
-              notes.keyConcepts
-                .filter((k) => k.workedExample || k.example)
-                .slice(0, 3)
-                .map((k, idx) => (
+            {notes.clarifyingExamples && notes.clarifyingExamples.length > 0
+              ? notes.clarifyingExamples.map((ex, idx) => (
                   <div
                     key={idx}
-                    className="rounded-2xl border border-amber-200/80 bg-amber-50/20 p-5 dark:border-amber-950/60 dark:bg-amber-950/10 shadow-2xs space-y-2.5"
+                    className="rounded-2xl border border-amber-200/80 bg-amber-50/20 p-5 dark:border-amber-950/60 dark:bg-amber-950/10 shadow-2xs space-y-3"
                   >
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-bold text-amber-950 dark:text-amber-200">
-                        Worked Example #{idx + 1}: {k.concept}
+                        Scenario #{idx + 1}: {ex.title}
+                      </span>
+                      <span className="rounded-full bg-amber-100 dark:bg-amber-900/60 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300">
+                        {ex.conceptIllustrated}
                       </span>
                     </div>
-                    {typeof k.workedExample === "object" && k.workedExample ? (
-                      <div className="rounded-xl border border-amber-200/60 bg-white dark:bg-slate-900 p-3.5 text-xs text-slate-700 dark:text-slate-300 space-y-2">
-                        <p className="font-semibold text-slate-900 dark:text-white">
-                          Problem:
-                        </p>
-                        <p className="text-slate-600 dark:text-slate-300">
-                          {k.workedExample.problemStatement}
-                        </p>
-                        <p className="font-semibold text-slate-900 dark:text-white pt-1">
-                          Step-by-Step Solution:
-                        </p>
-                        <p className="text-slate-600 dark:text-slate-300 whitespace-pre-line">
-                          {k.workedExample.stepByStepSolution}
-                        </p>
-                        {k.workedExample.keyTakeaway && (
-                          <p className="text-[11px] text-amber-700 dark:text-amber-300 font-semibold pt-1">
-                            Key Insight: {k.workedExample.keyTakeaway}
-                          </p>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="rounded-xl border border-amber-200/60 bg-white dark:bg-slate-900 p-3.5 text-xs text-slate-700 dark:text-slate-300">
-                        <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-                          {typeof k.workedExample === "string" ? k.workedExample : k.example}
-                        </p>
+                    <div className="rounded-xl border border-amber-200/60 bg-white dark:bg-slate-900 p-3.5 text-xs text-slate-700 dark:text-slate-300 space-y-2">
+                      <p className="font-semibold text-slate-900 dark:text-white">
+                        Problem / Scenario:
+                      </p>
+                      <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                        {ex.scenario}
+                      </p>
+                      <p className="font-semibold text-slate-900 dark:text-white pt-1">
+                        Step-by-Step Analysis & Solution:
+                      </p>
+                      <p className="text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line">
+                        {ex.analysis}
+                      </p>
+                    </div>
+                    {ex.examinerTrap && (
+                      <div className="flex items-start gap-2 rounded-xl bg-rose-50 dark:bg-rose-950/30 p-2.5 text-[11px] text-rose-800 dark:text-rose-300 border border-rose-200/60 dark:border-rose-900/40">
+                        <AlertTriangle className="size-3.5 shrink-0 mt-0.5" />
+                        <span>
+                          <strong>Examiner Trap:</strong> {ex.examinerTrap}
+                        </span>
                       </div>
                     )}
                   </div>
                 ))
-            )}
+              : notes.keyConcepts
+                  .filter((k) => k.workedExample || k.example)
+                  .slice(0, 3)
+                  .map((k, idx) => (
+                    <div
+                      key={idx}
+                      className="rounded-2xl border border-amber-200/80 bg-amber-50/20 p-5 dark:border-amber-950/60 dark:bg-amber-950/10 shadow-2xs space-y-2.5"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-amber-950 dark:text-amber-200">
+                          Worked Example #{idx + 1}: {k.concept}
+                        </span>
+                      </div>
+                      {typeof k.workedExample === "object" && k.workedExample ? (
+                        <div className="rounded-xl border border-amber-200/60 bg-white dark:bg-slate-900 p-3.5 text-xs text-slate-700 dark:text-slate-300 space-y-2">
+                          <p className="font-semibold text-slate-900 dark:text-white">Problem:</p>
+                          <p className="text-slate-600 dark:text-slate-300">
+                            {k.workedExample.problemStatement}
+                          </p>
+                          <p className="font-semibold text-slate-900 dark:text-white pt-1">
+                            Step-by-Step Solution:
+                          </p>
+                          <p className="text-slate-600 dark:text-slate-300 whitespace-pre-line">
+                            {k.workedExample.stepByStepSolution}
+                          </p>
+                          {k.workedExample.keyTakeaway && (
+                            <p className="text-[11px] text-amber-700 dark:text-amber-300 font-semibold pt-1">
+                              Key Insight: {k.workedExample.keyTakeaway}
+                            </p>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="rounded-xl border border-amber-200/60 bg-white dark:bg-slate-900 p-3.5 text-xs text-slate-700 dark:text-slate-300">
+                          <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                            {typeof k.workedExample === "string" ? k.workedExample : k.example}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  ))}
           </div>
         </section>
       )}
@@ -482,7 +499,10 @@ ${notes.studyTips.map((t) => `• ${t}`).join("\n")}
 
           <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200/90 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900 shadow-xs">
             {notes.definitions.map((def, idx) => (
-              <div key={idx} className="flex flex-col sm:flex-row sm:items-start gap-2.5 p-4.5 text-xs">
+              <div
+                key={idx}
+                className="flex flex-col sm:flex-row sm:items-start gap-2.5 p-4.5 text-xs"
+              >
                 <span className="font-bold text-slate-900 dark:text-white sm:w-1/3 shrink-0 flex items-center gap-1.5">
                   <span className="size-1.5 rounded-full bg-emerald-500 shrink-0" />
                   {def.term}
@@ -575,13 +595,46 @@ ${notes.studyTips.map((t) => `• ${t}`).join("\n")}
               >
                 {checklist[item.id] && <Check className="size-3.5 stroke-3" />}
               </div>
-              <span className={cn(checklist[item.id] && "line-through text-slate-400 dark:text-slate-500 font-normal")}>
+              <span
+                className={cn(
+                  checklist[item.id] &&
+                    "line-through text-slate-400 dark:text-slate-500 font-normal",
+                )}
+              >
                 {item.label}
               </span>
             </button>
           ))}
         </div>
       </section>
+
+      {/* ── Quick Navigation Bridge ── */}
+      {onNavigateTab && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-900/40 text-xs">
+          <span className="font-semibold text-slate-600 dark:text-slate-400">
+            Ready to test your recall on these formulas and axioms?
+          </span>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => onNavigateTab("flashcards")}
+              className="text-xs rounded-xl"
+            >
+              Drill Flashcards
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => onNavigateTab("quiz")}
+              className="bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold rounded-xl shadow-xs"
+            >
+              Take Practice Quiz
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

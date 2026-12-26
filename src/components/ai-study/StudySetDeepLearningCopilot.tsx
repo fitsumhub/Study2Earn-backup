@@ -9,6 +9,8 @@ import {
   Layers,
   Lightbulb,
   MessageSquare,
+  Mic,
+  MicOff,
   RotateCcw,
   Scale,
   Send,
@@ -16,7 +18,7 @@ import {
   User,
   Zap,
 } from "lucide-react";
-import React, { useState, useTransition } from "react";
+import React, { useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,12 +31,24 @@ import { MarkdownRenderer } from "./MarkdownRenderer";
 
 interface StudySetDeepLearningCopilotProps {
   studySet: StudySet;
-  initialTool?: "explain" | "step_by_step" | "example" | "compare" | "test_understanding" | "tutor_qa";
+  initialTool?:
+    | "explain"
+    | "step_by_step"
+    | "example"
+    | "compare"
+    | "test_understanding"
+    | "tutor_qa";
   initialConcept?: string;
   onNavigateTab?: (tab: string) => void;
 }
 
-type ToolType = "explain" | "step_by_step" | "example" | "compare" | "test_understanding" | "tutor_qa";
+type ToolType =
+  | "explain"
+  | "step_by_step"
+  | "example"
+  | "compare"
+  | "test_understanding"
+  | "tutor_qa";
 
 interface ChatMessage {
   id: string;
@@ -59,7 +73,9 @@ export function StudySetDeepLearningCopilot({
 }: StudySetDeepLearningCopilotProps) {
   const { config: integrations } = useIntegrations();
   const [activeTool, setActiveTool] = useState<ToolType>(initialTool);
-  const [explainLevel, setExplainLevel] = useState<"simple" | "intermediate" | "advanced">("intermediate");
+  const [explainLevel, setExplainLevel] = useState<"simple" | "intermediate" | "advanced">(
+    "intermediate",
+  );
   const [conceptQuery, setConceptQuery] = useState(
     initialConcept || studySet.notes?.keyConcepts?.[0]?.concept || studySet.title,
   );
@@ -72,6 +88,82 @@ export function StudySetDeepLearningCopilot({
   // Freeform chat state
   const [chatInput, setChatInput] = useState("");
   const [isPending, startTransition] = useTransition();
+  const [isListening, setIsListening] = useState(false);
+  const recognitionRef = useRef<{ stop: () => void } | null>(null);
+
+  const toggleSpeechRecognition = () => {
+    if (typeof window === "undefined") return;
+    interface SpeechRecognitionResultEventLike {
+      results: ArrayLike<ArrayLike<{ transcript: string }>>;
+    }
+    interface SpeechRecognitionInstanceLike {
+      continuous: boolean;
+      interimResults: boolean;
+      lang: string;
+      onstart: (() => void) | null;
+      onresult: ((event: SpeechRecognitionResultEventLike) => void) | null;
+      onerror: ((e: unknown) => void) | null;
+      onend: (() => void) | null;
+      start: () => void;
+      stop: () => void;
+    }
+    type SpeechRecognitionCtor = new () => SpeechRecognitionInstanceLike;
+    const navWindow = window as unknown as {
+      SpeechRecognition?: SpeechRecognitionCtor;
+      webkitSpeechRecognition?: SpeechRecognitionCtor;
+    };
+    const SpeechRecognition = navWindow.SpeechRecognition || navWindow.webkitSpeechRecognition;
+
+    if (!SpeechRecognition) {
+      toast.error("Speech recognition is not supported in this browser.");
+      return;
+    }
+
+    if (isListening) {
+      recognitionRef.current?.stop();
+      setIsListening(false);
+      return;
+    }
+
+    try {
+      const recognition = new SpeechRecognition();
+      recognition.continuous = false;
+      recognition.interimResults = true;
+      recognition.lang = language === "am" ? "am-ET" : "en-US";
+
+      recognition.onstart = () => {
+        setIsListening(true);
+        toast.info("Listening... Speak your study question!");
+      };
+
+      recognition.onresult = (event) => {
+        let transcript = "";
+        for (let i = 0; i < event.results.length; i++) {
+          transcript += event.results[i][0].transcript;
+        }
+        if (activeTool === "tutor_qa") {
+          setChatInput(transcript);
+        } else {
+          setConceptQuery(transcript);
+        }
+      };
+
+      recognition.onerror = (e) => {
+        console.warn("Speech recognition error:", e);
+        setIsListening(false);
+      };
+
+      recognition.onend = () => {
+        setIsListening(false);
+      };
+
+      recognition.start();
+      recognitionRef.current = recognition;
+    } catch (err) {
+      console.warn("Failed to start speech recognition:", err);
+      setIsListening(false);
+    }
+  };
 
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
@@ -81,14 +173,31 @@ export function StudySetDeepLearningCopilot({
     },
   ]);
 
+  const handleResetChat = () => {
+    setMessages([
+      {
+        id: `welcome-${Date.now()}`,
+        sender: "tutor",
+        text: `👋 **Fresh AI Tutor Session started for "${studySet.title}"!**\n\nI am grounded in your uploaded lecture materials, definitions, and formulas. Ask any question or select a suggested high-yield prompt below.`,
+      },
+    ]);
+    setChatInput("");
+    toast.success("New chat session started");
+  };
+
   const contextText =
-    studySet.sources?.map((s) => s.fullText || s.contentSnippet).filter(Boolean).join("\n\n") ||
+    studySet.sources
+      ?.map((s) => s.fullText || s.contentSnippet)
+      .filter(Boolean)
+      .join("\n\n") ||
     studySet.notes?.summary ||
     studySet.title;
 
   const handleExecuteTool = (customTool?: ToolType, customQuery?: string) => {
     const toolToRun = customTool || activeTool;
-    const queryToRun = (customQuery || (toolToRun === "tutor_qa" ? chatInput : conceptQuery)).trim();
+    const queryToRun = (
+      customQuery || (toolToRun === "tutor_qa" ? chatInput : conceptQuery)
+    ).trim();
 
     if (!queryToRun) {
       toast.error("Please enter a concept or question to explore.");
@@ -158,7 +267,11 @@ export function StudySetDeepLearningCopilot({
         }
       } catch (err) {
         console.error("Deep learning execution error:", err);
-        toast.error("Failed to execute AI tutoring request. Please try again.");
+        toast.error(
+          err instanceof Error && err.message
+            ? err.message
+            : "Failed to execute AI tutoring request. Please try again.",
+        );
       }
     });
   };
@@ -176,12 +289,22 @@ export function StudySetDeepLearningCopilot({
     );
   };
 
-  const toolButtons: Array<{ id: ToolType; label: string; icon: React.ElementType; color: string }> = [
+  const toolButtons: Array<{
+    id: ToolType;
+    label: string;
+    icon: React.ElementType;
+    color: string;
+  }> = [
     { id: "explain", label: "Explain Concept", icon: Lightbulb, color: "text-amber-500" },
     { id: "step_by_step", label: "Teach Step-by-Step", icon: Layers, color: "text-indigo-500" },
     { id: "example", label: "Worked Example", icon: Zap, color: "text-emerald-500" },
     { id: "compare", label: "Compare Concepts", icon: Scale, color: "text-purple-500" },
-    { id: "test_understanding", label: "Test My Retention", icon: HelpCircle, color: "text-rose-500" },
+    {
+      id: "test_understanding",
+      label: "Test My Retention",
+      icon: HelpCircle,
+      color: "text-rose-500",
+    },
     { id: "tutor_qa", label: "Ask AI Tutor", icon: MessageSquare, color: "text-blue-500" },
   ];
 
@@ -205,14 +328,25 @@ export function StudySetDeepLearningCopilot({
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Break down complex derivations, verify retention, and master exam problem-solving from first principles.
+                Break down complex derivations, verify retention, and master exam problem-solving
+                from first principles.
               </p>
             </div>
           </div>
 
-          {/* Language selector */}
-          <div className="flex items-center gap-2 self-start md:self-auto">
-            <span className="text-xs font-semibold text-slate-500">Language:</span>
+          {/* Controls: New Chat + Language selector */}
+          <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleResetChat}
+              className="text-xs h-8 rounded-xl font-semibold border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              <RotateCcw className="size-3 mr-1 text-slate-400" />
+              New Chat
+            </Button>
+
             <div className="flex rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
               <button
                 type="button"
@@ -273,24 +407,43 @@ export function StudySetDeepLearningCopilot({
               <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
                 {activeTool === "tutor_qa" ? "Question to Ask Tutor:" : "Target Concept / Term:"}
               </label>
-              <Input
-                value={activeTool === "tutor_qa" ? chatInput : conceptQuery}
-                onChange={(e) =>
-                  activeTool === "tutor_qa" ? setChatInput(e.target.value) : setConceptQuery(e.target.value)
-                }
-                placeholder={
-                  activeTool === "tutor_qa"
-                    ? "e.g. Why does congestion window drop to 1 MSS on timeout vs 3 duplicate ACKs?"
-                    : "e.g. Spaced Repetition, TCP Windowing, AVL Rotation..."
-                }
-                className="bg-white dark:bg-slate-900 text-xs font-medium"
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    handleExecuteTool();
+              <div className="relative flex items-center">
+                <Input
+                  value={activeTool === "tutor_qa" ? chatInput : conceptQuery}
+                  onChange={(e) =>
+                    activeTool === "tutor_qa"
+                      ? setChatInput(e.target.value)
+                      : setConceptQuery(e.target.value)
                   }
-                }}
-              />
+                  placeholder={
+                    activeTool === "tutor_qa"
+                      ? "e.g. Why does congestion window drop to 1 MSS on timeout vs 3 duplicate ACKs?"
+                      : "e.g. Spaced Repetition, TCP Windowing, AVL Rotation..."
+                  }
+                  className="bg-white dark:bg-slate-900 text-xs font-medium pr-8"
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleExecuteTool();
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={toggleSpeechRecognition}
+                  className={cn(
+                    "absolute right-2 p-1 rounded-lg transition cursor-pointer",
+                    isListening
+                      ? "bg-rose-500 text-white animate-pulse"
+                      : "text-slate-400 hover:text-slate-700 dark:hover:text-white",
+                  )}
+                  title={
+                    isListening ? "Listening... click to stop" : "Speak question (voice dictation)"
+                  }
+                >
+                  {isListening ? <MicOff className="size-3.5" /> : <Mic className="size-3.5" />}
+                </button>
+              </div>
             </div>
 
             {/* Level selector for Explain */}
@@ -312,7 +465,11 @@ export function StudySetDeepLearningCopilot({
                           : "text-slate-600 hover:text-slate-900 dark:text-slate-400",
                       )}
                     >
-                      {lvl === "simple" ? "Freshman (ELI5)" : lvl === "intermediate" ? "Undergrad" : "Exit Exam"}
+                      {lvl === "simple"
+                        ? "Freshman (ELI5)"
+                        : lvl === "intermediate"
+                          ? "Undergrad"
+                          : "Exit Exam"}
                     </button>
                   ))}
                 </div>
@@ -383,6 +540,70 @@ export function StudySetDeepLearningCopilot({
               ))}
             </div>
           )}
+
+          {/* Suggested Prompt Chips */}
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1 text-[11px]">
+            <span className="font-bold text-slate-400 uppercase tracking-wider shrink-0 mr-1 flex items-center gap-1">
+              <Sparkles className="size-3 text-amber-500" />
+              Suggested:
+            </span>
+            {[
+              {
+                label: "💡 Explain simply",
+                tool: "explain" as const,
+                query: conceptQuery || studySet.title,
+                level: "simple" as const,
+              },
+              {
+                label: "🇪🇹 MoE Exit Exam focus",
+                tool: "tutor_qa" as const,
+                query: `Explain how ${studySet.title} is framed in Ethiopian University exit exams and what exact traps to watch out for.`,
+              },
+              {
+                label: "🧠 Mnemonics for memorization",
+                tool: "tutor_qa" as const,
+                query: `Create memorable mnemonics, rhymes, or acronyms to memorize the key terms and formulas in ${studySet.title}.`,
+              },
+              {
+                label: "📝 Practical example",
+                tool: "example" as const,
+                query: conceptQuery || studySet.title,
+              },
+              {
+                label: "🎯 Exam traps & tips",
+                tool: "tutor_qa" as const,
+                query: `What are the most commonly tested exam traps and high-yield questions for ${studySet.title}?`,
+              },
+              {
+                label: "🔍 Explain step by step",
+                tool: "step_by_step" as const,
+                query: conceptQuery || studySet.title,
+              },
+              {
+                label: "🧠 Test my understanding",
+                tool: "test_understanding" as const,
+                query: conceptQuery || studySet.title,
+              },
+              {
+                label: "⚖️ Compare key concepts",
+                tool: "compare" as const,
+                query: conceptQuery || studySet.title,
+              },
+            ].map((chip, idx) => (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => {
+                  if (chip.level) setExplainLevel(chip.level);
+                  setActiveTool(chip.tool);
+                  handleExecuteTool(chip.tool, chip.query);
+                }}
+                className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 font-medium text-slate-700 hover:border-blue-400 hover:bg-blue-50/50 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-blue-500 dark:hover:bg-blue-900/30 shrink-0 cursor-pointer transition-all"
+              >
+                {chip.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -412,7 +633,7 @@ export function StudySetDeepLearningCopilot({
                 )}
                 <div>
                   <span className="font-bold text-slate-900 dark:text-white">
-                    {msg.sender === "user" ? "You" : "Studley AI Tutor"}
+                    {msg.sender === "user" ? "You" : "Study2Earn AI Tutor"}
                   </span>
                   {msg.tool && (
                     <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300 uppercase tracking-wider">
@@ -477,9 +698,17 @@ export function StudySetDeepLearningCopilot({
                               "flex items-start gap-2.5 rounded-xl border p-3 text-left text-xs font-medium transition-all cursor-pointer",
                               !isAnswered &&
                                 "border-slate-200 bg-white hover:border-brand-navy/40 dark:border-slate-700 dark:bg-slate-900",
-                              isAnswered && isCorrect && "border-emerald-500 bg-emerald-50 text-emerald-950 dark:bg-emerald-950/60 dark:text-emerald-200 font-bold",
-                              isAnswered && isChosen && !isCorrect && "border-rose-500 bg-rose-50 text-rose-950 dark:bg-rose-950/60 dark:text-rose-200",
-                              isAnswered && !isChosen && !isCorrect && "opacity-50 border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900",
+                              isAnswered &&
+                                isCorrect &&
+                                "border-emerald-500 bg-emerald-50 text-emerald-950 dark:bg-emerald-950/60 dark:text-emerald-200 font-bold",
+                              isAnswered &&
+                                isChosen &&
+                                !isCorrect &&
+                                "border-rose-500 bg-rose-50 text-rose-950 dark:bg-rose-950/60 dark:text-rose-200",
+                              isAnswered &&
+                                !isChosen &&
+                                !isCorrect &&
+                                "opacity-50 border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900",
                             )}
                           >
                             <span
@@ -512,7 +741,9 @@ export function StudySetDeepLearningCopilot({
                 {/* Source Citations */}
                 {msg.citations && msg.citations.length > 0 && (
                   <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center gap-2 text-xs text-slate-400">
-                    <span className="font-semibold uppercase tracking-wider text-[10px]">Grounded In:</span>
+                    <span className="font-semibold uppercase tracking-wider text-[10px]">
+                      Grounded In:
+                    </span>
                     {msg.citations.map((c, i) => (
                       <span
                         key={i}

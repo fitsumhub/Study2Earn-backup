@@ -11,11 +11,6 @@ import {
   type RewardFormData,
 } from "@/components/admin/forms/reward-form";
 import {
-  StudentForm,
-  studentToForm,
-  type StudentFormData,
-} from "@/components/admin/forms/student-form";
-import {
   Sheet,
   SheetContent,
   SheetDescription,
@@ -31,14 +26,12 @@ const editMeta: Record<
   Exclude<EditEntity["type"], "exam">,
   { title: string; description: string }
 > = {
-  student: { title: "Edit student", description: "Update student profile and account status." },
-  content: { title: "Edit book", description: "Update library book metadata, chapters, and media." },
+  content: { title: "Edit book", description: "Update library book metadata and media." },
   reward: { title: "Edit reward", description: "Update reward catalog item." },
 };
 
 export function AdminEditSheet({ admin }: { admin: AdminDashboardState }) {
-  const { editEntity, setEditEntity, updateStudent, updateContent, updateReward, openExamManager } =
-    admin;
+  const { editEntity, setEditEntity, updateContent, updateReward, openExamManager } = admin;
 
   useEffect(() => {
     if (editEntity?.type === "exam") {
@@ -65,18 +58,6 @@ export function AdminEditSheet({ admin }: { admin: AdminDashboardState }) {
           <SheetDescription>{meta.description}</SheetDescription>
         </SheetHeader>
         <div className="mt-6">
-          {editEntity.type === "student" && (
-            <StudentForm
-              key={editEntity.item.id}
-              initial={studentToForm(editEntity.item)}
-              submitLabel="Save changes"
-              onCancel={handleClose}
-              onSubmit={(data: StudentFormData) => {
-                updateStudent(editEntity.item.id, data);
-                handleClose();
-              }}
-            />
-          )}
           {editEntity.type === "content" && (
             <ContentForm
               key={editEntity.item.id}

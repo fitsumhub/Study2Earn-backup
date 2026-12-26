@@ -1,13 +1,29 @@
+import { RULES } from "./business-rules";
+
 export type ExamChapter = {
   id: string;
   title: string;
+  /** Ethiopian Calendar exam year for National Exit Exam yearly sittings. */
+  yearEc?: number;
+  /** Sitting label for National Exit Exam papers. */
+  sitting?: "Regular" | "Re-exam" | "Mock";
 };
+
+export type ExamLevel = "freshman" | "exit";
+
+export type ExitDepartment = "Computing" | "Engineering" | "Business" | "Law" | "Health";
 
 export type ExamCourse = {
   id: string;
   name: string;
   short: string;
   category: "Natural Science" | "Social Science" | "Common";
+  /** Curriculum level; omitted values default to "freshman". */
+  level?: ExamLevel;
+  /** Degree program department group for MoE National Exit Exam courses. */
+  department?: ExitDepartment;
+  /** Optional display code override (e.g. "CS-EXIT"). */
+  courseCode?: string;
   durationMinutes: number;
   questionsPerExam: number;
   chapters: ExamChapter[];
@@ -286,6 +302,125 @@ export const examCourses: ExamCourse[] = [
       { id: "ch-6", title: "Modernization & Change" },
     ],
   },
+  // ── Ethiopian MoE National Exit Exam Degree Programs (Wave 1, organized by year) ──
+  {
+    id: "exit-cs",
+    name: "BSc Computer Science (Exit Exam)",
+    short: "CS Exit",
+    category: "Natural Science",
+    level: "exit",
+    department: "Computing",
+    courseCode: "CS-EXIT",
+    durationMinutes: 45,
+    questionsPerExam: 20,
+    chapters: [
+      { id: "ch-1", title: "2019 E.C. Model I", yearEc: 2019, sitting: "Mock" },
+      { id: "ch-2", title: "2019 E.C. Model II", yearEc: 2019, sitting: "Mock" },
+      { id: "ch-3", title: "2018 E.C. (2026) Practice Set", yearEc: 2018, sitting: "Regular" },
+      { id: "ch-4", title: "2017 E.C. (2025) Practice Set", yearEc: 2017, sitting: "Regular" },
+      { id: "ch-5", title: "2016 E.C. (2024) Practice Set", yearEc: 2016, sitting: "Regular" },
+      { id: "ch-6", title: "2016 E.C. Mid-Year Practice Set", yearEc: 2016, sitting: "Re-exam" },
+      { id: "ch-7", title: "2015 E.C. (2023) Practice Set", yearEc: 2015, sitting: "Regular" },
+      { id: "ch-8", title: "2015 E.C. Re-exam Practice Set", yearEc: 2015, sitting: "Re-exam" },
+    ],
+  },
+  {
+    id: "exit-se",
+    name: "BSc Software Engineering (Exit Exam)",
+    short: "SE Exit",
+    category: "Natural Science",
+    level: "exit",
+    department: "Computing",
+    courseCode: "SE-EXIT",
+    durationMinutes: 45,
+    questionsPerExam: 20,
+    chapters: [
+      { id: "ch-1", title: "2019 E.C. Model Paper", yearEc: 2019, sitting: "Mock" },
+      { id: "ch-2", title: "2018 E.C. (2026) Practice Set", yearEc: 2018, sitting: "Regular" },
+      { id: "ch-3", title: "2017 E.C. (2025) Practice Set", yearEc: 2017, sitting: "Regular" },
+      { id: "ch-4", title: "2016 E.C. (2024) Practice Set", yearEc: 2016, sitting: "Regular" },
+      { id: "ch-5", title: "2016 E.C. Mid-Year Practice Set", yearEc: 2016, sitting: "Re-exam" },
+      { id: "ch-6", title: "2015 E.C. (2023) Practice Set", yearEc: 2015, sitting: "Regular" },
+      { id: "ch-7", title: "2015 E.C. Re-exam Practice Set", yearEc: 2015, sitting: "Re-exam" },
+    ],
+  },
+  {
+    id: "exit-accounting",
+    name: "BA Accounting & Finance (Exit Exam)",
+    short: "Acct. Exit",
+    category: "Social Science",
+    level: "exit",
+    department: "Business",
+    courseCode: "ACCT-EXIT",
+    durationMinutes: 45,
+    questionsPerExam: 20,
+    chapters: [
+      { id: "ch-1", title: "2019 E.C. Model Paper", yearEc: 2019, sitting: "Mock" },
+      { id: "ch-2", title: "2018 E.C. (2026) Practice Set", yearEc: 2018, sitting: "Regular" },
+      { id: "ch-3", title: "2017 E.C. (2025) Practice Set", yearEc: 2017, sitting: "Regular" },
+      { id: "ch-4", title: "2016 E.C. (2024) Practice Set", yearEc: 2016, sitting: "Regular" },
+      { id: "ch-5", title: "2016 E.C. Mid-Year Practice Set", yearEc: 2016, sitting: "Re-exam" },
+      { id: "ch-6", title: "2015 E.C. (2023) Practice Set", yearEc: 2015, sitting: "Regular" },
+    ],
+  },
+  {
+    id: "exit-management",
+    name: "BA Management (Exit Exam)",
+    short: "Mgmt. Exit",
+    category: "Social Science",
+    level: "exit",
+    department: "Business",
+    courseCode: "MGMT-EXIT",
+    durationMinutes: 45,
+    questionsPerExam: 20,
+    chapters: [
+      { id: "ch-1", title: "2019 E.C. Model Paper", yearEc: 2019, sitting: "Mock" },
+      { id: "ch-2", title: "2018 E.C. (2026) Practice Set", yearEc: 2018, sitting: "Regular" },
+      { id: "ch-3", title: "2017 E.C. (2025) Practice Set", yearEc: 2017, sitting: "Regular" },
+      { id: "ch-4", title: "2016 E.C. (2024) Practice Set", yearEc: 2016, sitting: "Regular" },
+      { id: "ch-5", title: "2016 E.C. Mid-Year Practice Set", yearEc: 2016, sitting: "Re-exam" },
+      { id: "ch-6", title: "2015 E.C. (2023) Practice Set", yearEc: 2015, sitting: "Regular" },
+    ],
+  },
+  {
+    id: "exit-law",
+    name: "LLB Law (Exit Exam)",
+    short: "Law Exit",
+    category: "Social Science",
+    level: "exit",
+    department: "Law",
+    courseCode: "LAW-EXIT",
+    durationMinutes: 45,
+    questionsPerExam: 20,
+    chapters: [
+      { id: "ch-1", title: "2019 E.C. Model Paper", yearEc: 2019, sitting: "Mock" },
+      { id: "ch-2", title: "2018 E.C. (2026) Practice Set", yearEc: 2018, sitting: "Regular" },
+      { id: "ch-3", title: "2017 E.C. (2025) Practice Set", yearEc: 2017, sitting: "Regular" },
+      { id: "ch-4", title: "2016 E.C. (2024) Practice Set", yearEc: 2016, sitting: "Regular" },
+      { id: "ch-5", title: "2016 E.C. Mid-Year Practice Set", yearEc: 2016, sitting: "Re-exam" },
+      { id: "ch-6", title: "2015 E.C. (2023) Practice Set", yearEc: 2015, sitting: "Regular" },
+      { id: "ch-7", title: "2015 E.C. Re-exam Practice Set", yearEc: 2015, sitting: "Re-exam" },
+    ],
+  },
+  {
+    id: "exit-nursing",
+    name: "BSc Nursing (Exit Exam)",
+    short: "Nursing Exit",
+    category: "Natural Science",
+    level: "exit",
+    department: "Health",
+    courseCode: "NURS-EXIT",
+    durationMinutes: 45,
+    questionsPerExam: 20,
+    chapters: [
+      { id: "ch-1", title: "2019 E.C. Model Paper", yearEc: 2019, sitting: "Mock" },
+      { id: "ch-2", title: "2018 E.C. (2026) Practice Set", yearEc: 2018, sitting: "Regular" },
+      { id: "ch-3", title: "2017 E.C. (2025) Practice Set", yearEc: 2017, sitting: "Regular" },
+      { id: "ch-4", title: "2016 E.C. (2024) Practice Set", yearEc: 2016, sitting: "Regular" },
+      { id: "ch-5", title: "2016 E.C. Mid-Year Practice Set", yearEc: 2016, sitting: "Re-exam" },
+      { id: "ch-6", title: "2015 E.C. (2023) Practice Set", yearEc: 2015, sitting: "Regular" },
+    ],
+  },
 ];
 
 const questionTemplates = [
@@ -473,17 +608,14 @@ export function getChapter(courseId: string, chapterId: string): ExamChapter | u
 
 export {
   ETHIOPIAN_EXAM_UNIVERSITIES,
-  TOTAL_QUESTIONS_PER_COURSE,
-  TOTAL_QUESTIONS_PER_UNIVERSITY,
   type UniversityExamProfile,
   getUniversityById,
   generateCurriculumQuestion,
   buildExtendedQuestionBank,
+  prototypeCount,
 } from "./curriculum-question-engine";
 
-import {
-  buildExtendedQuestionBank,
-} from "./curriculum-question-engine";
+import { buildExtendedQuestionBank } from "./curriculum-question-engine";
 
 export type QuestionBankOptions = {
   count?: number;
@@ -491,13 +623,21 @@ export type QuestionBankOptions = {
   offset?: number;
 };
 
-/** Build a question bank for a chapter (12 questions standard, or dynamic up to 10,000 questions). */
+/**
+ * Build a question bank for a chapter: the 12 standard templates, or (with options) the course's
+ * prototype questions, which never repeat. The university does not change the questions.
+ */
 export function buildQuestionBank(
   course: ExamCourse,
   chapter: ExamChapter,
   options?: QuestionBankOptions,
 ): MCQuestion[] {
-  if (options && (options.count !== undefined || options.university !== undefined || options.offset !== undefined)) {
+  if (
+    options &&
+    (options.count !== undefined ||
+      options.university !== undefined ||
+      options.offset !== undefined)
+  ) {
     return buildExtendedQuestionBank(
       course,
       chapter,
@@ -522,16 +662,17 @@ export function buildQuestionBank(
   });
 }
 
-/** Return a randomized subset of questions for an exam attempt (supports university curriculum pattern). */
+/**
+ * Return a randomized subset of questions for an exam attempt. Every university gets the same
+ * questions (there are no university-specific banks), so `_universityId` is accepted but unused.
+ */
 export function getExamQuestions(
   course: ExamCourse,
   chapter: ExamChapter,
   attemptSeed?: number,
-  universityId?: string,
+  _universityId?: string,
 ): MCQuestion[] {
-  const bank = universityId
-    ? buildExtendedQuestionBank(course, chapter, Math.max(course.questionsPerExam * 3, 36), universityId)
-    : buildQuestionBank(course, chapter);
+  const bank = buildQuestionBank(course, chapter);
   const seed = attemptSeed ?? hashSeed(`${course.id}:${chapter.id}:${Date.now()}:${Math.random()}`);
   const shuffled = seededShuffle(bank, seed);
   const count = Math.min(course.questionsPerExam, shuffled.length);
@@ -542,4 +683,4 @@ export function getExamQuestions(
   });
 }
 
-export const PASSING_SCORE = 60;
+export const PASSING_SCORE: number = RULES.examPassPercent;

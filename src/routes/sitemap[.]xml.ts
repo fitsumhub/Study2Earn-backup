@@ -1,31 +1,30 @@
 import { createFileRoute } from "@tanstack/react-router";
 import type {} from "@tanstack/react-start";
 
+/**
+ * Sitemap index: points to one sitemap per kind of page (static pages, articles, past exams,
+ * topic landing pages), each built from the database — see server/services/feeds.server.ts.
+ */
 export const Route = createFileRoute("/sitemap.xml")({
   server: {
     handlers: {
       GET: async ({ request }) => {
-        const BASE_URL = new URL(request.url).origin;
-        // Only genuinely public, crawlable pages — auth-gated routes
-        // (dashboard, leaderboard, rewards, profile) redirect anonymous
-        // visitors to /login, so listing them just wastes crawl budget.
-        const paths = [
-          "/",
-          "/library",
-          "/exams",
-          "/login",
-          "/register",
-          "/help",
-          "/terms",
-          "/privacy",
-        ];
-        const urls = paths
-          .map((p) => `  <url><loc>${BASE_URL}${p}</loc><changefreq>weekly</changefreq></url>`)
-          .join("\n");
-        const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>`;
-        return new Response(xml, {
-          headers: { "Content-Type": "application/xml", "Cache-Control": "public, max-age=3600" },
-        });
+        const { siteUrl } = await import("../server/env.server");
+        const { sitemapIndexXml } = await import("../server/services/feeds.server");
+        try {
+          return new Response(await sitemapIndexXml(siteUrl(request)), {
+            headers: {
+              "Content-Type": "application/xml; charset=utf-8",
+              "Cache-Control": "public, max-age=900",
+            },
+          });
+        } catch (e) {
+          console.error("[sitemap]", e);
+          return new Response("Sitemap temporarily unavailable", {
+            status: 503,
+            headers: { "Retry-After": "300" },
+          });
+        }
       },
     },
   },

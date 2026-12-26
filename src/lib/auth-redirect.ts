@@ -16,12 +16,12 @@ export function getRedirectContext(path?: string): RedirectContext | null {
       label: "Leaderboard",
       title: "See where you rank nationally",
       subtitle:
-        "The weekly leaderboard tracks verified reading time and XP across Ethiopian universities. Sign in to view rankings and your position.",
+        "The leaderboard ranks students by XP, nationally and by university. Sign in to view rankings and your position.",
       cta: "Sign in to view Leaderboard",
       perks: [
-        "Live national rankings updated every 5 minutes",
+        "National rankings and rankings by university",
         "Compare XP with readers across Ethiopia",
-        "Track weekly movement and reading streaks",
+        "Weekly, monthly and annual boards",
       ],
     };
   }

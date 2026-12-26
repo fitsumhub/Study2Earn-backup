@@ -13,7 +13,6 @@ const EMPTY_BOOKS: LibraryBook[] = libraryBooks.map((b) => ({
   ...b,
   progress: 0,
   xpEarned: 0,
-  chapterList: b.chapterList.map((c) => ({ ...c, done: false })),
 }));
 
 let cachedUserId = "";
@@ -21,7 +20,8 @@ let cachedBooks: LibraryBook[] = EMPTY_BOOKS;
 
 function refreshLibraryCache(userId: string) {
   cachedUserId = userId;
-  cachedBooks = userId ? readLibraryBooks(userId) : EMPTY_BOOKS;
+  // Signed-out visitors see the same published catalog (deletes, drafts, uploads) with no progress.
+  cachedBooks = readLibraryBooks(userId);
 }
 
 export function useLibraryProgress() {

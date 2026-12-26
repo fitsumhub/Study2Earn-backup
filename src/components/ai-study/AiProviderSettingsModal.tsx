@@ -1,6 +1,8 @@
 import {
+  ArrowUpRight,
   Check,
   CheckCircle2,
+  Clipboard,
   Cpu,
   ExternalLink,
   Eye,
@@ -10,10 +12,12 @@ import {
   Layers,
   Loader2,
   Plug,
+  ShieldCheck,
   Sparkles,
+  Wand2,
   Zap,
 } from "lucide-react";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -31,8 +35,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useIntegrations } from "@/hooks/use-integrations";
-import { testAiConnection } from "@/lib/api/ai-study.functions";
-import type { AiStudyProvider } from "@/lib/integrations-store";
+import { getAiStudyStatus, testAiConnection } from "@/lib/api/ai-study.functions";
+import { detectProviderFromKey, type AiStudyProvider } from "@/lib/integrations-store";
+import { cn } from "@/lib/utils";
 
 interface AiProviderSettingsModalProps {
   isOpen: boolean;
@@ -50,24 +55,28 @@ const PROVIDERS: Array<{
 }> = [
   {
     id: "gemini",
-    name: "Google Gemini (Recommended)",
-    defaultModel: "gemini-flash-lite-latest",
+    name: "Google Gemini (Official / Recommended)",
+    defaultModel: "gemini-3.5-flash-lite",
     models: [
-      "gemini-flash-lite-latest",
       "gemini-3.5-flash-lite",
-      "gemini-3.5-flash",
       "gemini-3.8-flash",
       "gemini-flash-latest",
+      "gemini-flash-lite-latest",
+      "gemini-2.5-flash",
+      "gemini-2.5-flash-lite",
+      "gemini-2.0-flash",
+      "gemini-1.5-flash",
+      "gemini-2.5-pro",
     ],
-    keyPlaceholder: "Server environment variable GEMINI_API_KEY or custom key",
-    keyUrl: "https://aistudio.google.com/app/apikey",
+    keyPlaceholder: "AIzaSy... or AQ.Ab...",
+    keyUrl: "https://aistudio.google.com/apikey",
     freeOption: true,
   },
   {
     id: "groq",
     name: "Groq (Ultra-Fast & Free Tier)",
-    defaultModel: "llama-3.3-70b-versatile",
-    models: ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "mixtral-8x7b-32768"],
+    defaultModel: "openai/gpt-oss-120b",
+    models: ["openai/gpt-oss-120b", "openai/gpt-oss-20b"],
     keyPlaceholder: "gsk_...",
     keyUrl: "https://console.groq.com/keys",
     freeOption: true,
@@ -113,14 +122,12 @@ export function AiProviderSettingsModal({ isOpen, onClose }: AiProviderSettingsM
     integrations.aiStudy.provider || "gemini",
   );
   const [apiKey, setApiKey] = useState(
-    integrations.aiStudy.providers?.[provider]?.apiKey ||
-      integrations.aiStudy.apiKey ||
-      "",
+    integrations.aiStudy.providers?.[provider]?.apiKey || integrations.aiStudy.apiKey || "",
   );
   const [model, setModel] = useState(
     integrations.aiStudy.providers?.[provider]?.model ||
       PROVIDERS.find((p) => p.id === provider)?.defaultModel ||
-      "gemini-flash-lite-latest",
+      "gemini-2.5-flash",
   );
   const [baseUrl, setBaseUrl] = useState(
     integrations.aiStudy.providers?.[provider]?.baseUrl ||
@@ -128,6 +135,7 @@ export function AiProviderSettingsModal({ isOpen, onClose }: AiProviderSettingsM
   );
   const [showKey, setShowKey] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [serverHasKey, setServerHasKey] = useState(false);
   const [testResult, setTestResult] = useState<{
     ok: boolean;
     latencyMs: number;
@@ -136,17 +144,62 @@ export function AiProviderSettingsModal({ isOpen, onClose }: AiProviderSettingsM
 
   const selectedProviderMeta = PROVIDERS.find((p) => p.id === provider) || PROVIDERS[0];
 
+  // Ask only whether the site already has its own key for this provider — the
+  // answer is a yes/no, so no key material ever reaches the browser.
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    getAiStudyStatus()
+      .then((status) => {
+        if (!cancelled) setServerHasKey(Boolean(status[provider]));
+      })
+      .catch(() => {
+        if (!cancelled) setServerHasKey(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, provider]);
+
   const handleProviderChange = (newP: AiStudyProvider) => {
     setProvider(newP);
     const existing = integrations.aiStudy.providers?.[newP];
     const meta = PROVIDERS.find((p) => p.id === newP);
     setApiKey(existing?.apiKey || "");
-    setModel(existing?.model || meta?.defaultModel || "");
+    setModel(existing?.model || meta?.defaultModel || "gemini-2.5-flash");
     setBaseUrl(
       existing?.baseUrl ||
         (newP === "gemini" ? "https://generativelanguage.googleapis.com/v1beta/openai/" : ""),
     );
     setTestResult(null);
+  };
+
+  const handleKeyChange = (val: string) => {
+    setApiKey(val);
+    setTestResult(null);
+
+    const detected = detectProviderFromKey(val);
+    if (detected && detected.provider !== provider && detected.confidence === "high") {
+      handleProviderChange(detected.provider);
+      setApiKey(detected.cleanKey);
+      toast.info(`⚡ Auto-switched to ${detected.name} based on pasted key!`);
+    }
+  };
+
+  const handlePasteClipboard = async () => {
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard?.readText) {
+        const text = await navigator.clipboard.readText();
+        if (text?.trim()) {
+          handleKeyChange(text.trim());
+          toast.success("Pasted API key from clipboard!");
+          return;
+        }
+      }
+      toast.info("Please paste using Ctrl+V");
+    } catch {
+      toast.info("Please paste using Ctrl+V");
+    }
   };
 
   const handleTestConnection = async () => {
@@ -184,20 +237,28 @@ export function AiProviderSettingsModal({ isOpen, onClose }: AiProviderSettingsM
     }
   };
 
+  // A student's own key lives only in this browser and is sent with their AI
+  // requests. The site-wide keys are managed by admins in Admin → Integrations.
   const handleSave = () => {
-    setAiStudy({
-      enabled: true,
-      provider,
-      apiKey: apiKey.trim(),
-    });
+    const cleanKey = apiKey.trim();
+    setAiStudy({ enabled: true, provider, apiKey: cleanKey });
     setAiStudyProviderSettings(provider, {
-      apiKey: apiKey.trim(),
+      apiKey: cleanKey,
       model: model.trim(),
       baseUrl: baseUrl.trim() || undefined,
     });
-    toast.success("AI Provider settings saved!", {
-      description: `Now using ${selectedProviderMeta.name} (${model}) for all study generations.`,
-    });
+
+    if (cleanKey) {
+      toast.success(`${selectedProviderMeta.name} key saved`, {
+        description: "It's stored only in this browser and used for your AI requests.",
+      });
+    } else {
+      toast.success(`Switched to ${selectedProviderMeta.name}`, {
+        description: serverHasKey
+          ? "You'll use the site's built-in key."
+          : "Add a key to turn on live AI generation.",
+      });
+    }
     onClose();
   };
 
@@ -206,29 +267,82 @@ export function AiProviderSettingsModal({ isOpen, onClose }: AiProviderSettingsM
       <DialogContent className="max-w-lg rounded-3xl p-6">
         <DialogHeader>
           <div className="flex items-center gap-2.5">
-            <div className="flex size-9 items-center justify-center rounded-xl bg-brand-navy text-brand-gold">
+            <div className="flex size-9 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-xs">
               <Zap className="size-4" />
             </div>
             <div>
-              <DialogTitle className="font-serif text-lg font-bold text-brand-navy dark:text-white">
-                Connect Real AI Provider
+              <DialogTitle className="font-serif text-lg font-bold text-slate-900 dark:text-white">
+                Configure Google Gemini & Real AI
               </DialogTitle>
               <DialogDescription className="text-xs text-slate-500 dark:text-slate-400">
-                Choose an AI engine to power your questions, notes, and study chat.
+                Activate real-time Google Gemini generation for flashcards, practice quizzes, and
+                executive notes.
               </DialogDescription>
             </div>
           </div>
         </DialogHeader>
 
         <div className="mt-4 space-y-4">
+          {/* Free Tier Recommendation Launchers */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="rounded-2xl border border-sky-200/80 bg-sky-50/70 p-3 dark:border-sky-900/60 dark:bg-sky-950/40 space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-sky-900 dark:text-sky-100">
+                  <Cpu className="size-3.5 text-sky-600" /> Google Gemini
+                </span>
+                <span className="rounded-full bg-sky-200/60 dark:bg-sky-900 px-1.5 py-0.2 text-[9px] font-bold text-sky-800 dark:text-sky-300">
+                  1,500/day Free
+                </span>
+              </div>
+              <p className="text-[11px] text-sky-800/80 dark:text-sky-300">
+                Official Google AI Studio. Best for syllabus understanding & math.
+              </p>
+              <a
+                href="https://aistudio.google.com/app/apikey"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-sky-700 hover:text-sky-900 dark:text-sky-300 underline"
+              >
+                <span>Get Free Gemini Key</span>
+                <ArrowUpRight className="size-3" />
+              </a>
+            </div>
+
+            <div className="rounded-2xl border border-orange-200/80 bg-orange-50/70 p-3 dark:border-orange-900/60 dark:bg-orange-950/40 space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-orange-900 dark:text-orange-100">
+                  <Flame className="size-3.5 text-orange-600" /> Groq LPU
+                </span>
+                <span className="rounded-full bg-orange-200/60 dark:bg-orange-900 px-1.5 py-0.2 text-[9px] font-bold text-orange-800 dark:text-orange-300">
+                  14,400/day Free
+                </span>
+              </div>
+              <p className="text-[11px] text-orange-800/80 dark:text-orange-300">
+                World's fastest inference (500 tok/s). Ultra-low latency study sets.
+              </p>
+              <a
+                href="https://console.groq.com/keys"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-orange-700 hover:text-orange-900 dark:text-orange-300 underline"
+              >
+                <span>Get Free Groq Key</span>
+                <ArrowUpRight className="size-3" />
+              </a>
+            </div>
+          </div>
+
           {/* Provider selector */}
           <div>
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-              Select AI Provider
+              Select AI Engine
             </label>
-            <Select value={provider} onValueChange={(v) => handleProviderChange(v as AiStudyProvider)}>
+            <Select
+              value={provider}
+              onValueChange={(v) => handleProviderChange(v as AiStudyProvider)}
+            >
               <SelectTrigger className="h-10 rounded-xl text-xs font-bold">
-                <Cpu className="mr-2 size-4 text-brand-gold shrink-0" />
+                <Cpu className="mr-2 size-4 text-blue-600 shrink-0" />
                 <SelectValue placeholder="Choose provider" />
               </SelectTrigger>
               <SelectContent>
@@ -238,7 +352,7 @@ export function AiProviderSettingsModal({ isOpen, onClose }: AiProviderSettingsM
                       <span>{p.name}</span>
                       {p.freeOption && (
                         <span className="rounded-full bg-emerald-100 px-1.5 py-0.2 text-[10px] font-bold text-emerald-800">
-                          Free Available
+                          Free
                         </span>
                       )}
                     </span>
@@ -251,14 +365,19 @@ export function AiProviderSettingsModal({ isOpen, onClose }: AiProviderSettingsM
           {/* API Key input */}
           <div>
             <div className="flex items-center justify-between mb-1">
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-                {selectedProviderMeta.name} API Key
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-2">
+                <span>{selectedProviderMeta.name} Key</span>
+                {serverHasKey && (
+                  <span className="rounded-full bg-emerald-100 px-2 py-0.2 text-[10px] font-bold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+                    Built-in key available
+                  </span>
+                )}
               </label>
               <a
                 href={selectedProviderMeta.keyUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-center gap-1 text-[11px] font-semibold text-brand-navy hover:underline dark:text-brand-gold"
+                className="flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:underline dark:text-blue-400"
               >
                 <span>Get API key</span>
                 <ExternalLink className="size-3" />
@@ -270,41 +389,96 @@ export function AiProviderSettingsModal({ isOpen, onClose }: AiProviderSettingsM
               <input
                 type={showKey ? "text" : "password"}
                 value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
+                onChange={(e) => handleKeyChange(e.target.value)}
                 placeholder={selectedProviderMeta.keyPlaceholder}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-10 text-xs font-mono outline-none focus:border-brand-navy focus:bg-white dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-24 text-xs font-mono outline-none focus:border-blue-600 focus:bg-white dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
               />
-              <button
-                type="button"
-                onClick={() => setShowKey((s) => !s)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-              >
-                {showKey ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-              </button>
+              <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={handlePasteClipboard}
+                  className="px-2 py-1 rounded-md text-[10px] font-bold bg-slate-200/80 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center gap-1 transition cursor-pointer"
+                  title="Paste from clipboard"
+                >
+                  <Clipboard className="size-3" />
+                  <span>Paste</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowKey((s) => !s)}
+                  className="p-1 text-slate-400 hover:text-slate-600"
+                  title={showKey ? "Hide key" : "Show key"}
+                >
+                  {showKey ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                </button>
+              </div>
             </div>
-            <p className="mt-1 text-[10px] text-slate-400">
-              Keys are stored securely in your browser and processed exclusively on the server.
+
+            <p className="mt-1 flex items-center gap-1 text-[10px] text-slate-500 dark:text-slate-400">
+              <ShieldCheck className="size-3 shrink-0" />
+              {serverHasKey
+                ? "Optional — leave blank to use the site's key. Yours stays only in this browser."
+                : "Your key stays only in this browser and is never stored on our servers."}
             </p>
+
+            {/* Auto-detected signature indicator */}
+            {apiKey.trim() && (
+              <div className="mt-1 flex items-center gap-1.5 text-[10px] text-slate-500">
+                {(() => {
+                  const det = detectProviderFromKey(apiKey);
+                  if (det) {
+                    return (
+                      <span className="text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1">
+                        <CheckCircle2 className="size-3" /> Auto-detected: {det.name} ({det.hint})
+                      </span>
+                    );
+                  }
+                  return <span>Key format not recognised — use Test Connection to check it.</span>;
+                })()}
+              </div>
+            )}
           </div>
 
           {/* Model selector */}
           <div>
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-              AI Model
-            </label>
-            <div className="flex gap-2">
+            <div className="flex items-center justify-between mb-1">
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                Model Selection
+              </label>
+              <span className="text-[10px] text-slate-400">1-click presets</span>
+            </div>
+            <div className="space-y-1.5">
               <Select value={model} onValueChange={setModel}>
-                <SelectTrigger className="h-9 rounded-xl text-xs font-semibold flex-1">
+                <SelectTrigger className="h-9 rounded-xl text-xs font-semibold w-full">
                   <SelectValue placeholder="Choose model" />
                 </SelectTrigger>
                 <SelectContent>
                   {selectedProviderMeta.models.map((m) => (
                     <SelectItem key={m} value={m} className="text-xs">
-                      {m}
+                      {m} {m === "gemini-2.5-flash" && "★ (Recommended)"}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
+
+              {/* 1-Click Model Chips */}
+              <div className="flex flex-wrap gap-1.5">
+                {selectedProviderMeta.models.slice(0, 3).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setModel(m)}
+                    className={cn(
+                      "px-2 py-0.5 rounded-md text-[10px] font-semibold border transition-all cursor-pointer",
+                      model === m
+                        ? "bg-blue-600 text-white border-blue-600 shadow-2xs"
+                        : "bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700",
+                    )}
+                  >
+                    {m.replace("gemini-", "").replace("-versatile", "")}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
@@ -319,7 +493,7 @@ export function AiProviderSettingsModal({ isOpen, onClose }: AiProviderSettingsM
                 value={baseUrl}
                 onChange={(e) => setBaseUrl(e.target.value)}
                 placeholder="http://localhost:11434/v1"
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 px-3 text-xs outline-none focus:border-brand-navy dark:border-slate-800 dark:bg-slate-900"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 px-3 text-xs outline-none focus:border-blue-600 dark:border-slate-800 dark:bg-slate-900"
               />
             </div>
           )}
@@ -339,7 +513,9 @@ export function AiProviderSettingsModal({ isOpen, onClose }: AiProviderSettingsM
                 <Plug className="size-4 shrink-0 text-rose-600 mt-0.5" />
               )}
               <div className="min-w-0 flex-1">
-                <p className="font-semibold">{testResult.ok ? "Success" : "Connection Failed"}</p>
+                <p className="font-semibold">
+                  {testResult.ok ? "Connected Successfully" : "Connection Failed"}
+                </p>
                 <p className="mt-0.5 text-[11px] leading-relaxed">{testResult.message}</p>
               </div>
             </div>
@@ -362,24 +538,30 @@ export function AiProviderSettingsModal({ isOpen, onClose }: AiProviderSettingsM
                 </>
               ) : (
                 <>
-                  <Plug className="mr-1.5 size-3.5" />
+                  <Plug className="mr-1.5 size-3.5 text-blue-600" />
                   Test Connection
                 </>
               )}
             </Button>
 
             <div className="flex items-center gap-2">
-              <Button type="button" variant="ghost" size="sm" onClick={onClose} className="rounded-xl text-xs">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={onClose}
+                className="rounded-xl text-xs"
+              >
                 Cancel
               </Button>
               <Button
                 type="button"
                 size="sm"
                 onClick={handleSave}
-                className="rounded-xl bg-brand-navy font-bold text-white hover:bg-brand-navy/90 dark:bg-brand-gold dark:text-slate-950 text-xs"
+                className="rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 font-bold text-white hover:from-blue-700 hover:to-indigo-700 text-xs shadow-xs"
               >
                 <Check className="mr-1.5 size-3.5" />
-                Save & Connect
+                Save & Activate
               </Button>
             </div>
           </div>

@@ -1,90 +1,212 @@
 /**
- * Server functions for admin API configuration management.
- * These run on the server and have access to the filesystem for persistence.
+ * Server functions for the admin's AI provider manager. They never return a key. Only a superadmin
+ * may set, remove or re-address one, and every change is written to the audit log.
+ * The logic lives in ai-providers-admin.server.ts.
  */
 
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
-const ProviderSettingsSchema = z.object({
-  apiKey: z.string(),
-  model: z.string(),
-  baseUrl: z.string().optional(),
-  enabled: z.boolean().optional(),
+import type { Ctx } from "../../server/auth/ctx.server";
+
+const id = z.string().max(20);
+const probe = z.object({
+  id,
+  apiKey: z.string().max(400).optional(),
+  baseUrl: z.string().max(400).optional(),
+  model: z.string().max(200).optional(),
 });
 
-const SaveAdminApiConfigSchema = z.object({
-  activeProvider: z.string(),
-  aiEnabled: z.boolean(),
-  providers: z.object({
-    gemini: ProviderSettingsSchema,
-    openai: ProviderSettingsSchema,
-    anthropic: ProviderSettingsSchema,
-    deepseek: ProviderSettingsSchema,
-    groq: ProviderSettingsSchema,
-    custom: ProviderSettingsSchema,
-  }),
+const admin = () => import("../ai-providers-admin.server");
+const store = () => import("../ai-settings-store.server");
+
+/** The providers as the admin pages show them, with the usage every instance has saved. */
+async function providersView(ctx: Ctx) {
+  const { listAiProviders } = await admin();
+  const { readAiUsageSummary } = await import("../ai-usage.server");
+  return {
+    ...listAiProviders(),
+    canEditKeys: ctx.user?.role === "superadmin",
+    usage: await readAiUsageSummary(),
+  };
+}
+
+async function assertAdmin() {
+  const { getRequest } = await import("@tanstack/react-start/server");
+  const { ctxFromRequest, requirePerm } = await import("../../server/auth/ctx.server");
+  const ctx = await ctxFromRequest(getRequest());
+  requirePerm(ctx, "settings.manage");
+  return ctx;
+}
+
+async function assertSuperadmin(ctx: Ctx) {
+  if (ctx.user?.role === "superadmin") return;
+  const { ApiError } = await import("../platform/constants");
+  throw new ApiError(403, "forbidden", "Only a superadmin can change AI keys and addresses.");
+}
+
+async function limit(ctx: Ctx, what: "save" | "test") {
+  const { enforceSharedRate } = await import("../../server/security/ratelimit.server");
+  const max = what === "save" ? 20 : 40;
+  await enforceSharedRate(`ai-keys-${what}:${ctx.user?.id}`, max, 60_000, `AI key ${what}s`);
+}
+
+/** Sends a key or picks where the server connects, so it needs the superadmin. */
+async function needsSuperadmin(data: { id: string; apiKey?: string; baseUrl?: string }) {
+  if (data.apiKey?.trim()) return true;
+  const asked = data.baseUrl?.trim();
+  if (!asked) return false;
+  const { listAiProviders } = await admin();
+  return asked !== listAiProviders().providers.find((p) => p.id === data.id)?.baseUrl;
+}
+
+/** Runs one change on a fresh copy of the settings, stores it and records who made it. */
+async function change(
+  ctx: Ctx,
+  action: string,
+  providerId: string | null,
+  details: Record<string, unknown>,
+  apply: () => void,
+) {
+  const { loadAiSettings, flushAiSettings } = await store();
+  await loadAiSettings({ fresh: true, strict: true });
+  apply();
+  await flushAiSettings(ctx.user?.id ?? null);
+  await loadAiSettings({ fresh: true });
+  const { audit } = await import("../../server/services/audit.server");
+  await audit(
+    ctx,
+    action,
+    providerId ? { type: "ai_provider", id: providerId } : null,
+    `${action}${providerId ? ` ${providerId}` : ""}`,
+    details,
+  );
+}
+
+async function freshSettings() {
+  const { loadAiSettings } = await store();
+  await loadAiSettings({ fresh: true });
+}
+
+export const getAiProvidersFn = createServerFn({ method: "POST" }).handler(async () => {
+  const ctx = await assertAdmin();
+  await freshSettings();
+  const view = await providersView(ctx);
+  try {
+    const { getAiStudyPolicy } = await import("../../server/services/ai-study.server");
+    const policy = await getAiStudyPolicy();
+    return { ...view, aiEnabled: view.aiEnabled && policy.aiEnabled };
+  } catch {
+    return view;
+  }
 });
 
-/** Save admin API configuration to server-side persistent storage */
-export const saveAdminApiConfigFn = createServerFn({ method: "POST" })
-  .validator(SaveAdminApiConfigSchema)
+export const saveAiProviderFn = createServerFn({ method: "POST" })
+  .validator(
+    probe.extend({
+      enabled: z.boolean().optional(),
+      rpm: z.number().int().min(0).max(10_000).optional(),
+      makePrimary: z.boolean().optional(),
+    }),
+  )
   .handler(async ({ data }) => {
-    const { writeAdminApiConfig, readAdminApiConfig } = await import("../admin-api-config.server");
-    const existing = readAdminApiConfig();
-    writeAdminApiConfig({
-      ...existing,
-      activeProvider: data.activeProvider,
-      aiEnabled: data.aiEnabled,
-      providers: data.providers,
-      updatedAt: new Date().toISOString(),
-    });
-    return { ok: true, message: "API configuration saved successfully." };
+    const ctx = await assertAdmin();
+    await freshSettings();
+    if (await needsSuperadmin(data)) await assertSuperadmin(ctx);
+    await limit(ctx, "save");
+    const { saveAiProvider, testAiProvider } = await admin();
+    const { assertAdminApiConfigWritable } = await import("../admin-api-config.server");
+    assertAdminApiConfigWritable();
+    // A new key has to work before it replaces anything.
+    if (data.apiKey?.trim()) {
+      const result = await testAiProvider(data);
+      if (!result.ok)
+        throw new Error(`${result.message} The key was not saved, and nothing else changed.`);
+    }
+    const { redact } = await import("../ai-router.server");
+    await change(
+      ctx,
+      "ai.provider.save",
+      data.id,
+      {
+        keyReplaced: Boolean(data.apiKey?.trim()),
+        model: data.model && redact(data.model, data.apiKey?.trim()),
+        address: data.baseUrl && redact(data.baseUrl.replace(/\/\/[^/@]*@/, "//")),
+        enabled: data.enabled,
+        rpm: data.rpm,
+        makePrimary: data.makePrimary,
+      },
+      () => saveAiProvider(data),
+    );
+    return providersView(ctx);
   });
 
-/** Load admin API configuration from server-side persistent storage */
-export const loadAdminApiConfigFn = createServerFn({ method: "POST" }).handler(async () => {
-  const { readAdminApiConfig } = await import("../admin-api-config.server");
-  const config = readAdminApiConfig();
-  // Mask API keys: only return the first 8 chars + asterisks for security
-  const masked = {
-    ...config,
-    providers: Object.fromEntries(
-      Object.entries(config.providers).map(([id, settings]) => [
-        id,
-        {
-          ...settings,
-          apiKey: settings.apiKey
-            ? settings.apiKey.slice(0, 8) + "•".repeat(Math.max(0, settings.apiKey.length - 8))
-            : "",
-          // We never send the raw key to the client — only masked preview
-          hasKey: settings.apiKey.length > 0,
-        },
-      ])
-    ),
-  };
-  return masked;
-});
+export const removeAiProviderFn = createServerFn({ method: "POST" })
+  .validator(z.object({ id }))
+  .handler(async ({ data }) => {
+    const ctx = await assertAdmin();
+    await assertSuperadmin(ctx);
+    await limit(ctx, "save");
+    const { removeAiProviderKey } = await admin();
+    await change(ctx, "ai.provider.remove_key", data.id, {}, () => removeAiProviderKey(data.id));
+    return providersView(ctx);
+  });
 
-/** Load admin API config with full keys (for internal server use only — never serialize to client) */
-export const getAdminApiStatusFn = createServerFn({ method: "POST" }).handler(async () => {
-  const { readAdminApiConfig } = await import("../admin-api-config.server");
-  const config = readAdminApiConfig();
-  return {
-    activeProvider: config.activeProvider,
-    aiEnabled: config.aiEnabled,
-    updatedAt: config.updatedAt,
-    providerStatus: Object.fromEntries(
-      Object.entries(config.providers).map(([id, s]) => [
-        id,
-        {
-          hasKey: s.apiKey.length > 0,
-          model: s.model,
-          baseUrl: s.baseUrl,
-          enabled: s.enabled,
-          keyPreview: s.apiKey ? s.apiKey.slice(0, 6) + "..." : "",
-        },
-      ])
-    ),
-  };
-});
+export const orderAiProvidersFn = createServerFn({ method: "POST" })
+  .validator(z.object({ order: z.array(id).max(20) }))
+  .handler(async ({ data }) => {
+    const ctx = await assertAdmin();
+    await limit(ctx, "save");
+    const { orderAiProviders } = await admin();
+    await change(ctx, "ai.provider.order", null, { order: data.order }, () =>
+      orderAiProviders(data.order),
+    );
+    return providersView(ctx);
+  });
+
+export const saveAiSettingsFn = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      maxAttempts: z.number().int().min(1).max(5).optional(),
+      aiEnabled: z.boolean().optional(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const ctx = await assertAdmin();
+    await limit(ctx, "save");
+    const { saveAiSettings } = await admin();
+    const { usesDatabaseSettings } = await store();
+    // In the database the on/off switch lives in the AI Study policy below, not with the providers.
+    if (data.maxAttempts !== undefined || !usesDatabaseSettings()) {
+      await change(ctx, "ai.settings.save", null, data, () => saveAiSettings(data));
+    }
+    if (data.aiEnabled !== undefined && ctx.user) {
+      const { saveAiStudyPolicy } = await import("../../server/services/ai-study.server");
+      await saveAiStudyPolicy(ctx, ctx.user, { aiEnabled: data.aiEnabled }).catch(() => {});
+    }
+    await freshSettings();
+    const view = await providersView(ctx);
+    return data.aiEnabled !== undefined ? { ...view, aiEnabled: data.aiEnabled } : view;
+  });
+
+export const testAiProviderFn = createServerFn({ method: "POST" })
+  .validator(probe)
+  .handler(async ({ data }) => {
+    const ctx = await assertAdmin();
+    await freshSettings();
+    if (await needsSuperadmin(data)) await assertSuperadmin(ctx);
+    await limit(ctx, "test");
+    const { testAiProvider } = await admin();
+    return testAiProvider(data);
+  });
+
+export const listAiModelsFn = createServerFn({ method: "POST" })
+  .validator(probe)
+  .handler(async ({ data }) => {
+    const ctx = await assertAdmin();
+    await freshSettings();
+    if (await needsSuperadmin(data)) await assertSuperadmin(ctx);
+    await limit(ctx, "test");
+    const { listAiModels } = await admin();
+    return listAiModels(data);
+  });

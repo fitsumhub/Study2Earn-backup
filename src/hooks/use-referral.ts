@@ -1,109 +1,176 @@
-import { useCallback, useSyncExternalStore } from "react";
+/**
+ * Referrals are recorded by the server when a friend creates an account with an invite code.
+ * These hooks show that record; they never create or credit anything themselves.
+ */
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useMemo } from "react";
 
-import { useAuth } from "@/hooks/use-auth";
 import { useReferralTiers } from "@/hooks/use-referral-tiers";
+import { useRefreshWallet, useServerUser } from "@/hooks/use-server-account";
+import { errorMessage, unwrap } from "@/lib/api/client";
+import { roleCan } from "@/lib/platform/constants";
+import {
+  adminAdjustXpFn,
+  adminListBalancesFn,
+  adminListReferralsFn,
+  adminListXpAdjustmentsFn,
+  adminSetReferralCountedFn,
+  myReferralsFn,
+  referralBoardFn,
+} from "@/lib/api/money.functions";
+import type {
+  ReferralAward,
+  ReferralLedgerEntry,
+  ReferralPeriod,
+} from "@/lib/referral-control-store";
 import { getReferralLink, type ReferralRecord } from "@/lib/referral-data";
-import { readReferralStore, subscribeReferrals, type ReferralStore } from "@/lib/referral-store";
+import { newRequestKey } from "@/lib/request-key";
 
-const EMPTY_STORE: ReferralStore = { code: "", referrals: [], tierBonusesClaimed: [] };
+export const REFERRALS_KEY = ["platform", "referrals"] as const;
 
-let cachedUserId = "";
-let cachedStore: ReferralStore = EMPTY_STORE;
-
-function refreshReferralCache(userId: string) {
-  cachedUserId = userId;
-  cachedStore = userId ? readReferralStore(userId) : EMPTY_STORE;
-}
-
+/** The signed-in student's invite code and who has joined with it. */
 export function useReferral() {
-  const { user } = useAuth();
-  const userId = user?.id ?? "";
+  const { user } = useServerUser();
   const { tiers: referralTiers } = useReferralTiers();
+  const userId = user?.id;
+  const query = useQuery({
+    queryKey: [...REFERRALS_KEY, "mine", userId ?? "nobody"],
+    queryFn: () => unwrap(myReferralsFn()),
+    enabled: !!userId,
+    staleTime: 30_000,
+  });
+  const data = userId ? query.data : undefined;
 
-  const subscribe = useCallback(
-    (callback: () => void) => {
-      refreshReferralCache(userId);
-      return subscribeReferrals(() => {
-        refreshReferralCache(userId);
-        callback();
-      });
-    },
-    [userId],
+  const referrals: ReferralRecord[] = useMemo(
+    () =>
+      (data?.referrals ?? []).map((r) => ({
+        ...r,
+        date: new Date(r.date).toLocaleDateString("en-US", {
+          month: "short",
+          day: "numeric",
+          year: "numeric",
+        }),
+      })),
+    [data],
   );
 
-  const getSnapshot = useCallback(() => {
-    if (cachedUserId !== userId) refreshReferralCache(userId);
-    return cachedStore;
-  }, [userId]);
-
-  const store = useSyncExternalStore(subscribe, getSnapshot, () => EMPTY_STORE);
-
-  const completed = store.referrals.filter((r) => r.status === "completed").length;
-  const signedUp = store.referrals.filter(
-    (r) => r.status === "signed_up" || r.status === "completed",
-  ).length;
-  const pending = store.referrals.filter((r) => r.status === "pending").length;
-  const referralXp = store.referrals.reduce((sum, r) => sum + r.xpEarned, 0);
-
-  // Milestones unlock automatically once the completed-referral count reaches
-  // them — matches the "unlocked" state shown in the milestones list.
-  const tierBonuses = referralTiers
-    .filter((t) => completed >= t.count)
-    .reduce((sum, t) => sum + t.xpBonus, 0);
-
-  const totalReferralXp = referralXp + tierBonuses;
+  const completed = referrals.filter((r) => r.status === "completed").length;
+  const totalReferralXp = referrals.reduce((sum, r) => sum + r.xpEarned, 0) + (data?.tierXp ?? 0);
   const nextTier = referralTiers.find((t) => completed < t.count) ?? null;
-  const currentTier =
-    [...referralTiers].reverse().find((t) => completed >= t.count) ?? referralTiers[0];
-
-  const referralLink = getReferralLink(store.code);
+  const code = data?.code ?? "";
 
   const copyToClipboard = useCallback(async (text: string) => {
     await navigator.clipboard.writeText(text);
   }, []);
 
-  const getStats = useCallback(
-    () => ({
-      total: store.referrals.length,
-      completed,
-      signedUp,
-      pending,
-      referralXp,
-      tierBonuses,
-      totalReferralXp,
-      code: store.code,
-      link: referralLink,
-      nextTier,
-      currentTier,
-      progressToNext: nextTier ? Math.round((completed / nextTier.count) * 100) : 100,
-    }),
-    [
-      store.referrals.length,
-      store.code,
-      referralLink,
-      completed,
-      signedUp,
-      pending,
-      referralXp,
-      tierBonuses,
-      totalReferralXp,
-      nextTier,
-      currentTier,
-    ],
-  );
-
   return {
-    referrals: store.referrals as ReferralRecord[],
-    code: store.code,
-    referralLink,
+    referrals,
+    code,
+    canRefer: data?.canRefer ?? true,
+    referralLink: code ? getReferralLink(code) : "",
     completed,
-    signedUp,
-    pending,
+    signedUp: referrals.length,
     totalReferralXp,
     nextTier,
-    currentTier,
     progressToNext: nextTier ? Math.round((completed / nextTier.count) * 100) : 100,
     copyToClipboard,
-    getStats,
+  };
+}
+
+/** Top referrers, ranked by the server. */
+export function useReferralBoard(period: ReferralPeriod) {
+  const { user } = useServerUser();
+  const query = useQuery({
+    queryKey: [...REFERRALS_KEY, "board", period, user?.id ?? "nobody"],
+    queryFn: () => unwrap(referralBoardFn({ data: { period } })),
+    enabled: !!user,
+    staleTime: 60_000,
+  });
+  return (user ? query.data : undefined) ?? [];
+}
+
+const NO_LEDGER: ReferralLedgerEntry[] = [];
+const NO_AWARDS: ReferralAward[] = [];
+
+/** Everything the admin referral screen shows and changes. Empty for everyone else. */
+export function useAdminReferrals() {
+  const { user } = useServerUser();
+  const isAdmin = roleCan(user?.role, "users.manage");
+  const qc = useQueryClient();
+  const refreshWallet = useRefreshWallet();
+  const list = useQuery({
+    queryKey: [...REFERRALS_KEY, "all"],
+    queryFn: () => unwrap(adminListReferralsFn()),
+    enabled: isAdmin,
+    staleTime: 30_000,
+  });
+  const grants = useQuery({
+    queryKey: [...REFERRALS_KEY, "grants"],
+    queryFn: () => unwrap(adminListXpAdjustmentsFn()),
+    enabled: isAdmin,
+    staleTime: 30_000,
+  });
+  const accounts = useQuery({
+    queryKey: [...REFERRALS_KEY, "accounts"],
+    queryFn: () => unwrap(adminListBalancesFn()),
+    enabled: isAdmin,
+    staleTime: 30_000,
+  });
+
+  const changed = useCallback(
+    () => Promise.all([qc.invalidateQueries({ queryKey: REFERRALS_KEY }), refreshWallet()]),
+    [qc, refreshWallet],
+  );
+
+  const grant = useCallback(
+    async (userId: string, xp: number, reason: string) => {
+      try {
+        await unwrap(
+          adminAdjustXpFn({ data: { userId, delta: xp, reason, key: newRequestKey() } }),
+        );
+        await changed();
+        return { ok: true as const };
+      } catch (e) {
+        return { ok: false as const, error: errorMessage(e) };
+      }
+    },
+    [changed],
+  );
+
+  const setCounted = useCallback(
+    async (id: string, counted: boolean) => {
+      try {
+        await unwrap(adminSetReferralCountedFn({ data: { id, counted } }));
+        await changed();
+        return { ok: true as const };
+      } catch (e) {
+        return { ok: false as const, error: errorMessage(e) };
+      }
+    },
+    [changed],
+  );
+
+  const students = useMemo(
+    () =>
+      ((isAdmin ? accounts.data : undefined) ?? [])
+        .filter((a) => a.role === "student")
+        .map((a) => ({
+          id: a.id,
+          name: a.name,
+          email: a.email,
+          university: a.university ?? "",
+        })),
+    [isAdmin, accounts.data],
+  );
+
+  const failure = list.error ?? grants.error ?? accounts.error;
+
+  return {
+    ledger: (isAdmin ? (list.data as ReferralLedgerEntry[] | undefined) : undefined) ?? NO_LEDGER,
+    awards: (isAdmin ? grants.data : undefined) ?? NO_AWARDS,
+    students,
+    error: isAdmin && failure ? errorMessage(failure) : null,
+    grant,
+    setCounted,
   };
 }

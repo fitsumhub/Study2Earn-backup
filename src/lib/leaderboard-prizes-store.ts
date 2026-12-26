@@ -94,6 +94,19 @@ export type LeaderboardPrize = {
   title: string;
   icon: LeaderboardPrizeIcon;
   tint: LeaderboardPrizeTint;
+  image?: string;
+};
+
+export const DEFAULT_PRIZE_IMAGES: Record<string, string> = {
+  "prize-1": "/prizes/iphone-15.jpg",
+  "prize-2": "/prizes/galaxy-tab.jpg",
+  "prize-3": "/prizes/wireless-earbuds.svg",
+  "prize-4": "/prizes/cash-prize.svg",
+  smartphone: "/prizes/iphone-15.jpg",
+  tablet: "/prizes/galaxy-tab.jpg",
+  headphones: "/prizes/wireless-earbuds.svg",
+  coins: "/prizes/cash-prize.svg",
+  banknote: "/prizes/cash-prize.svg",
 };
 
 export type LeaderboardRewardsConfig = {
@@ -106,14 +119,29 @@ export const DEFAULT_LEADERBOARD_REWARDS: LeaderboardRewardsConfig = {
   tagline: "Compete all year. Win real rewards.",
   description: "Top 10 scholars of the yearly season take home real prizes when the season closes.",
   prizes: [
-    { id: "prize-1", rankLabel: "#1", title: "iPhone 15", icon: "smartphone", tint: "blue" },
-    { id: "prize-2", rankLabel: "#2", title: "Galaxy Tab A9", icon: "tablet", tint: "slate" },
+    {
+      id: "prize-1",
+      rankLabel: "#1",
+      title: "iPhone 15",
+      icon: "smartphone",
+      tint: "blue",
+      image: "/prizes/iphone-15.jpg",
+    },
+    {
+      id: "prize-2",
+      rankLabel: "#2",
+      title: "Galaxy Tab A9",
+      icon: "tablet",
+      tint: "slate",
+      image: "/prizes/galaxy-tab.jpg",
+    },
     {
       id: "prize-3",
       rankLabel: "#3",
       title: "Wireless Earbuds",
       icon: "headphones",
       tint: "amber",
+      image: "/prizes/wireless-earbuds.svg",
     },
     {
       id: "prize-4",
@@ -121,9 +149,17 @@ export const DEFAULT_LEADERBOARD_REWARDS: LeaderboardRewardsConfig = {
       title: "200–500 ETB Bonus",
       icon: "coins",
       tint: "emerald",
+      image: "/prizes/cash-prize.svg",
     },
   ],
 };
+
+/** True while the built-in example prizes are shown, not a list an admin has set. */
+export function isExamplePrizes(config: LeaderboardRewardsConfig): boolean {
+  const names = (c: LeaderboardRewardsConfig) =>
+    JSON.stringify(c.prizes.map((p) => [p.rankLabel, p.title]));
+  return names(config) === names(DEFAULT_LEADERBOARD_REWARDS);
+}
 
 const STORAGE_KEY = "study2earn-leaderboard-prizes";
 export const LEADERBOARD_PRIZES_CHANGE_EVENT = "leaderboard-prizes-change";
@@ -146,6 +182,13 @@ function isPrize(value: unknown): value is LeaderboardPrize {
 function normalize(raw: unknown): LeaderboardRewardsConfig {
   if (!raw || typeof raw !== "object") return DEFAULT_LEADERBOARD_REWARDS;
   const value = raw as Partial<LeaderboardRewardsConfig>;
+  const parsedPrizes = Array.isArray(value.prizes)
+    ? value.prizes.filter(isPrize).map((p) => ({
+        ...p,
+        image: p.image || DEFAULT_PRIZE_IMAGES[p.id] || DEFAULT_PRIZE_IMAGES[p.icon],
+      }))
+    : DEFAULT_LEADERBOARD_REWARDS.prizes;
+
   return {
     tagline:
       typeof value.tagline === "string" && value.tagline.trim()
@@ -155,9 +198,7 @@ function normalize(raw: unknown): LeaderboardRewardsConfig {
       typeof value.description === "string" && value.description.trim()
         ? value.description
         : DEFAULT_LEADERBOARD_REWARDS.description,
-    prizes: Array.isArray(value.prizes)
-      ? value.prizes.filter(isPrize)
-      : DEFAULT_LEADERBOARD_REWARDS.prizes,
+    prizes: parsedPrizes.length > 0 ? parsedPrizes : DEFAULT_LEADERBOARD_REWARDS.prizes,
   };
 }
 

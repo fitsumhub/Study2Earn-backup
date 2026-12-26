@@ -16,8 +16,16 @@ import {
   StopCircle,
   Upload,
   Video,
+  Zap,
 } from "lucide-react";
-import React, { useState, useRef, useEffect, type ChangeEvent, type DragEvent, type RefObject } from "react";
+import React, {
+  useState,
+  useRef,
+  useEffect,
+  type ChangeEvent,
+  type DragEvent,
+  type RefObject,
+} from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import type { LibraryBook } from "@/lib/mock-data";
@@ -33,7 +41,7 @@ interface UploadMaterialProps {
   setDragOver: (v: boolean) => void;
   onDrop: (e: DragEvent) => void;
   onFileInput: (e: ChangeEvent<HTMLInputElement>) => void;
-  onDemo: () => void;
+  onDemo?: () => void;
   onTextSubmit: (text: string) => void;
   fileInputRef: RefObject<HTMLInputElement | null>;
   questionCount: number;
@@ -65,7 +73,9 @@ export function UploadMaterial({
   const [pastedText, setPastedText] = useState("");
   const [youtubeUrl, setYoutubeUrl] = useState("");
   const [bookSearch, setBookSearch] = useState("");
-  const [selectedDifficulty, setSelectedDifficulty] = useState<"standard" | "conceptual" | "exit-exam">("standard");
+  const [selectedDifficulty, setSelectedDifficulty] = useState<
+    "standard" | "conceptual" | "exit-exam"
+  >("standard");
 
   // Voice recording state
   const [isRecording, setIsRecording] = useState(false);
@@ -95,7 +105,9 @@ export function UploadMaterial({
         setRecordingDuration((prev) => prev + 1);
       }, 1000);
     } catch {
-      toast.error("Microphone access denied or unavailable. You can also upload an audio file instead.");
+      toast.error(
+        "Microphone access denied or unavailable. You can also upload an audio file instead.",
+      );
     }
   };
 
@@ -106,7 +118,9 @@ export function UploadMaterial({
       mediaRecorderRef.current.stream.getTracks().forEach((t) => t.stop());
     }
     setIsRecording(false);
-    toast.success(`Lecture audio recorded (${recordingDuration}s). Processing voice lecture notes...`);
+    toast.success(
+      `Lecture audio recorded (${recordingDuration}s). Processing voice lecture notes...`,
+    );
     onTextSubmit(
       `Audio Lecture Recording (${recordingDuration} seconds)\n\nKey discussion points covered:\n- Primary lecture topic definitions and core laws of motion\n- Experimental kinematics formulas and vector decomposition\n- Conservation principles and Ethiopian University exit exam preparation advice.`,
     );
@@ -251,7 +265,11 @@ export function UploadMaterial({
                 {dragOver ? "Drop your file here" : "Drag & drop your study material"}
               </h3>
               <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-                or <span className="font-semibold text-brand-navy dark:text-brand-gold underline decoration-brand-gold underline-offset-4">browse files</span> from your computer
+                or{" "}
+                <span className="font-semibold text-brand-navy dark:text-brand-gold underline decoration-brand-gold underline-offset-4">
+                  browse files
+                </span>{" "}
+                from your computer
               </p>
 
               {/* File types */}
@@ -347,7 +365,8 @@ export function UploadMaterial({
                   Generate from YouTube Video Lecture
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Paste any YouTube tutorial or lecture link to extract concepts & generate study tools
+                  Paste any YouTube tutorial or lecture link to extract concepts & generate study
+                  tools
                 </p>
               </div>
 
@@ -365,7 +384,8 @@ export function UploadMaterial({
                 </div>
 
                 <div className="rounded-xl border border-slate-100 bg-slate-50 p-3 text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-950">
-                  💡 <strong>Tip:</strong> Works with full Ethiopian university YouTube lecture recordings, crash courses, and lab demos.
+                  💡 <strong>Tip:</strong> Works with full Ethiopian university YouTube lecture
+                  recordings, crash courses, and lab demos.
                 </div>
 
                 <div className="flex justify-end">
@@ -393,7 +413,8 @@ export function UploadMaterial({
                   Record Live Lecture Audio
                 </h3>
                 <p className="mt-1 text-xs text-slate-500 max-w-md mx-auto dark:text-slate-400">
-                  Record your professor's lecture or study group review to automatically generate study materials.
+                  Record your professor's lecture or study group review to automatically generate
+                  study materials.
                 </p>
               </div>
 
@@ -474,14 +495,16 @@ export function UploadMaterial({
                       <p className="font-serif font-bold text-xs text-brand-navy dark:text-white truncate">
                         {book.name}
                       </p>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400">{book.category}</p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {book.category}
+                      </p>
                       <div className="mt-2 flex items-center gap-1.5">
                         <button
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
                             onChatWithMaterial?.(
-                              `Curriculum Book: ${book.name} (${book.category})\nDescription: ${book.description}\nChapters:\n${book.chapterList.map((c) => `- ${c.title}`).join("\n")}`,
+                              `Curriculum Book: ${book.name} (${book.category})\nDescription: ${book.description}`,
                               book.name,
                               book.name,
                             );
@@ -514,29 +537,27 @@ export function UploadMaterial({
         </div>
       </div>
 
-      {/* Demo Set Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-brand-gold/30 bg-gradient-to-r from-brand-gold/10 via-amber-500/5 to-transparent p-5 shadow-2xs dark:border-brand-gold/20 dark:bg-slate-900">
+      {/* Google Gemini AI Engine Banner */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-blue-500/20 bg-gradient-to-r from-blue-600/10 via-indigo-500/5 to-transparent p-5 shadow-2xs dark:border-blue-900/40 dark:bg-slate-900">
         <div className="flex items-center gap-3">
-          <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand-gold text-slate-950 font-bold shadow-xs">
-            <Brain className="size-5" />
+          <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white font-bold shadow-xs">
+            <Zap className="size-5" />
           </div>
           <div>
-            <p className="text-sm font-bold text-brand-navy dark:text-white">
-              Want to see the full interactive experience in action?
-            </p>
-            <p className="text-xs text-slate-600 dark:text-slate-300">
-              Instantly load our General Physics study set with 3D flashcards, quiz mode, and AI podcast.
+            <div className="flex items-center gap-2">
+              <p className="text-sm font-bold text-slate-900 dark:text-white">
+                Powered by Google Gemini 2.5 Flash
+              </p>
+              <span className="rounded-full bg-emerald-100 dark:bg-emerald-950/60 px-2 py-0.2 text-[10px] font-bold text-emerald-800 dark:text-emerald-300">
+                Active AI Engine
+              </span>
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+              Upload any lecture PDF, PowerPoint, or text above to synthesize 3D flashcards,
+              practice quizzes, and executive notes.
             </p>
           </div>
         </div>
-        <Button
-          type="button"
-          onClick={onDemo}
-          className="rounded-xl bg-brand-navy px-5 font-bold text-white hover:bg-brand-navy/90 shadow-xs dark:bg-brand-gold dark:text-slate-950 shrink-0"
-        >
-          Try Demo Study Set
-          <ArrowRight className="ml-1.5 size-4" />
-        </Button>
       </div>
 
       {/* Set Size & Difficulty Preferences */}
@@ -566,20 +587,24 @@ export function UploadMaterial({
         </div>
 
         <div>
-          <p className="font-serif font-bold text-brand-navy dark:text-white">Target Exam Difficulty</p>
+          <p className="font-serif font-bold text-brand-navy dark:text-white">
+            Target Exam Difficulty
+          </p>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Calibrate questions for your exam level
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
-            {[
-              { id: "standard", label: "Exit Exam Standard" },
-              { id: "conceptual", label: "Concept Recall" },
-              { id: "exit-exam", label: "Advanced Problem" },
-            ].map((diff) => (
+            {(
+              [
+                { id: "standard", label: "Exit Exam Standard" },
+                { id: "conceptual", label: "Concept Recall" },
+                { id: "exit-exam", label: "Advanced Problem" },
+              ] as const
+            ).map((diff) => (
               <button
                 key={diff.id}
                 type="button"
-                onClick={() => setSelectedDifficulty(diff.id as any)}
+                onClick={() => setSelectedDifficulty(diff.id)}
                 className={cn(
                   "rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all",
                   selectedDifficulty === diff.id
@@ -596,4 +621,3 @@ export function UploadMaterial({
     </div>
   );
 }
-

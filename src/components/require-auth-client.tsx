@@ -1,9 +1,9 @@
-import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useState, type ReactNode } from "react";
+import { useNavigate, useRouter } from "@tanstack/react-router";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { PageLoader } from "@/components/page-loader";
+import { useAdminAccess } from "@/hooks/use-admin-access";
 import { useAuth } from "@/hooks/use-auth";
-import { isAdminUser } from "@/lib/auth-data";
 
 export function RequireAuthClient({
   redirectTo,
@@ -21,8 +21,10 @@ export function RequireAuthClient({
   loginPath?: string;
   children: ReactNode;
 }) {
-  const { loggedIn, user } = useAuth();
+  const { loggedIn } = useAuth();
+  const admin = useAdminAccess();
   const navigate = useNavigate();
+  const router = useRouter();
 
   // Auth is client-only (localStorage), so the server — and the first client
   // render, which must match the server markup — always sees "logged out".
@@ -31,27 +33,37 @@ export function RequireAuthClient({
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => setHydrated(true), []);
 
-  const authorized = loggedIn && (!requireAdmin || isAdminUser(user));
+  const ready = hydrated && (!requireAdmin || admin.ready);
+  const authorized = requireAdmin ? admin.allowed : loggedIn;
+
+  // Send a blocked visitor away once. A page may pass its current address as `redirectTo`, which
+  // already reads "/login?…" while the navigation is under way; redirecting again would nest it.
+  const sent = useRef(false);
 
   useEffect(() => {
-    if (!hydrated) return;
-    if (!loggedIn) {
-      // Use the custom loginPath if provided (e.g. "/admin/login"), otherwise
-      // fall back to the student login with a redirect query param.
-      if (loginPath === "/admin/login") {
-        void navigate({ to: "/admin/login" });
-      } else {
-        void navigate({
-          to: "/login",
-          search: { redirect: redirectTo, ref: undefined },
-        });
-      }
-    } else if (requireAdmin && !isAdminUser(user)) {
-      void navigate({ to: "/" });
+    if (!ready || authorized) {
+      sent.current = false;
+      return;
     }
-  }, [hydrated, loggedIn, requireAdmin, user, navigate, redirectTo, loginPath]);
+    if (sent.current) return;
+    sent.current = true;
+    if (requireAdmin) {
+      // A signed-in student goes home; anyone signed out goes to the admin sign-in.
+      void navigate(
+        admin.signedIn
+          ? { to: "/" }
+          : { to: "/admin/login", search: { redirect: router.state.location.href } },
+      );
+    } else {
+      void navigate(
+        loginPath === "/admin/login"
+          ? { to: "/admin/login", search: { redirect: redirectTo } }
+          : { to: "/login", search: { redirect: redirectTo, ref: undefined } },
+      );
+    }
+  }, [ready, authorized, admin.signedIn, requireAdmin, navigate, router, redirectTo, loginPath]);
 
-  if (!hydrated || !authorized) {
+  if (!ready || !authorized) {
     return <PageLoader label="Checking your session…" />;
   }
 

@@ -1,3 +1,5 @@
+import { useLiveRates } from "@/hooks/use-live-rates";
+import { useReferralControl } from "@/hooks/use-referral-control";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   Award,
@@ -13,9 +15,11 @@ import {
   Users,
   Zap,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useAuth } from "@/hooks/use-auth";
 
 import { SiteHeader, SiteFooter } from "@/components/site-chrome";
+import { SupportLink } from "@/components/support-link";
 import {
   Accordion,
   AccordionContent,
@@ -23,6 +27,8 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import { Input } from "@/components/ui/input";
+import { examPassXp, RULES } from "@/lib/business-rules";
+import { referralTiers } from "@/lib/referral-data";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/help")({
@@ -43,16 +49,19 @@ interface Faq {
   category: FaqCategory;
 }
 
-const faqs: Faq[] = [
+const milestones = referralTiers.filter((t) => t.xpBonus > 0).map((t) => t.count);
+
+/** Amounts come from the shared rules; referral XP follows what the admin has set. */
+const faqList = (referral: { referrerXp: number; friendBonusXp: number }): Faq[] => [
   {
     category: "Earning XP",
     q: "How do I earn XP?",
-    a: "You earn XP in three ways: reading books in the Library (5 XP per 30 seconds of verified reading time), passing mock exams (5 XP per 10% score, plus a 25 XP first-completion bonus), and referring friends who sign up and complete an exam.",
+    a: `You earn XP in three ways: reading in the Library (${RULES.readingXpPerBlock} XP for every ${RULES.readingBlockMinutes} minutes), passing a chapter mock exam (${RULES.examXpPerTenPercent} XP per 10% score, plus a ${RULES.firstPassBonusXp} XP first-pass bonus), and inviting friends who create an account with your code.`,
   },
   {
     category: "Rewards",
     q: "How does XP convert to ETB?",
-    a: "8 XP = 1 ETB. You can redeem XP for catalog items (airtime, vouchers, badges) on the Rewards page, or request a direct bank withdrawal with a minimum of 50 ETB. Withdrawals are processed within 3–5 business days.",
+    a: `${RULES.xpPerEtb} XP = 1 ETB. On the Rewards page you can swap XP for profile themes and other items, or ask for a withdrawal to a bank, Telebirr or Binance USDT with a minimum of ${RULES.minWithdrawalEtb} ETB. Payouts take ${RULES.payoutTime}.`,
   },
   {
     category: "Account",
@@ -62,37 +71,37 @@ const faqs: Faq[] = [
   {
     category: "Library",
     q: "How does the reading timer work?",
-    a: "The timer runs automatically whenever you have a PDF open and the tab is visible. It ticks every 30 seconds of verified reading time and awards 5 XP per tick. If you switch tabs or minimize the browser, the timer pauses — we only count real attention time.",
+    a: `The timer runs while a book is open and the tab is visible. Every ${RULES.readingBlockMinutes} minutes of reading earns ${RULES.readingXpPerBlock} XP, with a daily limit on reading XP (500 XP by default). If you switch tabs or minimise the browser, the timer pauses.`,
   },
   {
     category: "Earning XP",
     q: "How do referrals work?",
-    a: "Go to the Rewards page to copy your unique referral code. Share it with a friend — when they sign up using your code, you both earn bonus XP immediately. Hitting 3, 5, and 10 referrals unlocks additional milestone bonuses.",
+    a: `Copy your referral code on the Rewards page and share it. When a friend creates an account with it, you get ${referral.referrerXp} XP and they get ${referral.friendBonusXp} XP. Reaching ${milestones.join(", ")} referrals adds milestone bonuses.`,
   },
   {
     category: "Rewards",
     q: "When are withdrawal requests processed?",
-    a: "Bank withdrawals require a minimum of 50 ETB (400 XP). Once submitted, an admin reviews and approves the request within 3–5 business days. You'll see the status change from 'Pending' to 'Approved' to 'Paid' on the Rewards page.",
+    a: `Withdrawals need at least ${RULES.minWithdrawalEtb} ETB (${RULES.minWithdrawalEtb * RULES.xpPerEtb} XP). The XP leaves your balance when you submit, and comes back if the request is rejected. Payouts take ${RULES.payoutTime}; the status on the Rewards page moves from 'Pending' to 'Approved' to 'Paid'.`,
   },
   {
     category: "Exams",
     q: "What score do I need to pass a mock exam?",
-    a: "You need at least 60% to mark a chapter as complete. Passing for the first time gives you a bonus XP reward on top of your score-based XP. You can retake exams as many times as you like — each attempt generates a fresh set of questions.",
+    a: `You need at least ${RULES.examPassPercent}% to pass. Your first pass of a chapter earns XP for the score plus a ${RULES.firstPassBonusXp} XP bonus (${examPassXp(100)} XP at most). Retakes pay nothing, and a paper sent in under a minute is marked but pays nothing. Each attempt draws a new paper from the chapter's question pool.`,
   },
   {
     category: "Exams",
     q: "Are the mock exam questions the same as the real Exit Exam?",
-    a: "The questions are built from the official Ministry of Education curriculum and past-paper question banks, so they closely mirror the style, difficulty, and topics of the national Exit Exam. New questions are added regularly.",
+    a: "No. They are practice questions, not official Ministry of Education or university exam papers. Each freshman chapter has questions written individually for it, and most chapters also have practice questions generated by code from the chapter's key facts and worked-calculation patterns, using hypothetical numbers. A separate checker re-does the working of generated calculations, but no teacher has reviewed the generated questions yet.",
   },
   {
     category: "Library",
     q: "Which textbooks are available in the Library?",
-    a: "The Library contains all core freshman subjects: Physics, Biology, Chemistry, Mathematics, History & Civics, English, Economics, Psychology, Geography, and more — all sourced from the official MoE curriculum.",
+    a: "The Library holds the course books and study files that have been added to it, grouped by course, plus extra reading such as business books, poetry and novels. Open the Library to see what is there now: the list grows as files are added.",
   },
   {
     category: "Earning XP",
     q: "Is there a daily XP cap?",
-    a: "There is no hard daily cap, but the reading timer awards XP only for verified attention time (tab must be active). Exam XP is capped per attempt. Referral XP has a lifetime milestone structure.",
+    a: "Reading XP is capped each day (500 XP by default), and each chapter exam pays only once. Time in a hidden tab does not count.",
   },
   {
     category: "Account",
@@ -163,8 +172,15 @@ const quickLinks = [
 ];
 
 function HelpPage() {
+  const rates = useLiveRates();
+  const { loggedIn } = useAuth();
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  const showLoggedIn = mounted && loggedIn;
+  const referral = useReferralControl();
   const [query, setQuery] = useState("");
   const [activeCategory, setActiveCategory] = useState<FaqCategory>("All");
+  const faqs = useMemo(() => faqList(referral), [referral]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -173,33 +189,35 @@ function HelpPage() {
       const matchQ = !q || f.q.toLowerCase().includes(q) || f.a.toLowerCase().includes(q);
       return matchCat && matchQ;
     });
-  }, [query, activeCategory]);
+  }, [query, activeCategory, faqs]);
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
       <SiteHeader />
       <main className="flex-1">
         {/* ── Hero banner ── */}
-        <div className="relative overflow-hidden bg-brand-navy px-6 py-14 text-white">
-          <div className="pointer-events-none absolute -right-16 -top-16 size-64 rounded-full bg-brand-gold/10 blur-3xl" />
-          <div className="pointer-events-none absolute -left-10 bottom-0 size-48 rounded-full bg-white/5 blur-2xl" />
+        <div className="relative overflow-hidden bg-gradient-to-br from-white via-sky-50/95 to-blue-100/80 dark:from-[color:var(--s2e-night-1,#090e1a)] dark:via-[color:var(--s2e-night-2,#0d172e)] dark:to-[color:var(--s2e-night-3,#0c1c38)] px-6 py-14 text-slate-900 dark:text-white border-b border-sky-200/80 dark:border-slate-800">
+          <div className="pointer-events-none absolute -right-16 -top-16 size-64 rounded-full bg-sky-300/25 dark:bg-sky-500/15 blur-3xl" />
+          <div className="pointer-events-none absolute -left-10 bottom-0 size-48 rounded-full bg-blue-300/20 dark:bg-white/5 blur-2xl" />
           <div className="relative mx-auto max-w-3xl">
-            <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-1.5 text-xs font-bold uppercase tracking-widest text-brand-gold">
+            <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-sky-200 dark:border-white/20 bg-white/90 dark:bg-white/10 px-4 py-1.5 text-xs font-bold uppercase tracking-widest text-sky-700 dark:text-sky-300">
               <MessageCircle className="size-3.5" /> Help Center
             </div>
-            <h1 className="font-serif text-4xl font-bold">How can we help you?</h1>
-            <p className="mt-2 text-white/60 max-w-lg">
+            <h1 className="font-serif text-4xl font-bold text-slate-900 dark:text-white">
+              How can we help you?
+            </h1>
+            <p className="mt-2 text-slate-600 dark:text-slate-300 max-w-lg">
               Answers to the most common questions about studying, earning XP, and redeeming rewards
               on Study2Earn.
             </p>
             {/* Search bar */}
             <div className="relative mt-6 max-w-lg">
-              <Search className="absolute left-4 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
+              <Search className="absolute left-4 top-1/2 size-4 -translate-y-1/2 text-sky-500" />
               <Input
                 placeholder="Search questions…"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                className="pl-10 h-12 bg-white text-slate-800 border-0 shadow-lg text-sm"
+                className="pl-10 h-12 bg-white dark:bg-slate-900 text-slate-800 dark:text-white border border-sky-200 dark:border-slate-700 shadow-md text-sm"
               />
             </div>
           </div>
@@ -290,7 +308,7 @@ function HelpPage() {
                       </span>
                     </AccordionTrigger>
                     <AccordionContent className="pb-5 text-sm text-slate-600 leading-relaxed pl-2">
-                      {item.a}
+                      {rates.text(item.a)}
                     </AccordionContent>
                   </AccordionItem>
                 ))}
@@ -311,20 +329,20 @@ function HelpPage() {
                 {
                   icon: BookOpen,
                   label: "Read PDFs",
-                  value: "5 XP / 30 sec",
+                  value: `${RULES.readingXpPerBlock} XP / ${RULES.readingBlockMinutes} min`,
                   desc: "Verified tab-active reading time",
                 },
                 {
                   icon: ClipboardList,
                   label: "Mock exams",
-                  value: "Up to 200 XP",
-                  desc: "5 XP per 10% score + first-pass bonus",
+                  value: `Up to ${examPassXp(100)} XP`,
+                  desc: "Your first pass of each chapter",
                 },
                 {
                   icon: Users,
                   label: "Refer friends",
-                  value: "500 XP each",
-                  desc: "When they complete their first exam",
+                  value: `${referral.referrerXp} XP each`,
+                  desc: "When a friend signs up with your code",
                 },
               ].map((e) => (
                 <div
@@ -343,32 +361,46 @@ function HelpPage() {
           </section>
 
           {/* Contact CTA */}
-          <div className="rounded-2xl bg-brand-navy p-6 text-white flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div className="rounded-2xl bg-gradient-to-br from-white via-sky-50/95 to-blue-100/80 dark:from-[color:var(--s2e-night-1,#090e1a)] dark:via-[color:var(--s2e-night-2,#0d172e)] dark:to-[color:var(--s2e-night-3,#0c1c38)] border border-sky-200/90 dark:border-slate-800 p-6 text-slate-900 dark:text-white flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm">
             <div className="flex items-center gap-4">
-              <div className="size-12 rounded-xl bg-white/10 grid place-items-center shrink-0">
-                <Mail className="size-6 text-brand-gold" />
+              <div className="size-12 rounded-xl bg-sky-100 dark:bg-white/10 border border-sky-200 dark:border-transparent grid place-items-center shrink-0">
+                <Mail className="size-6 text-sky-600 dark:text-sky-400" />
               </div>
               <div>
-                <p className="font-serif text-xl font-bold">Still need help?</p>
-                <p className="mt-0.5 text-sm text-white/70">
-                  Email us at{" "}
-                  <a
-                    href="mailto:support@study2earn.et"
-                    className="font-semibold text-brand-gold hover:underline"
+                <p className="font-serif text-xl font-bold text-slate-900 dark:text-white">
+                  Still need help?
+                </p>
+                <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-300">
+                  Use our{" "}
+                  <Link
+                    to="/contact"
+                    className="font-semibold text-sky-600 dark:text-sky-400 hover:underline"
                   >
-                    support@study2earn.et
-                  </a>{" "}
-                  — we respond within 24 hours.
+                    contact &amp; promotion form
+                  </Link>{" "}
+                  or email{" "}
+                  <SupportLink className="font-semibold text-sky-600 dark:text-sky-400 hover:underline" />
+                  .
                 </p>
               </div>
             </div>
-            <Link
-              to="/register"
-              search={{ ref: undefined, redirect: undefined }}
-              className="shrink-0 rounded-lg bg-brand-gold px-5 py-2.5 text-sm font-bold text-white hover:brightness-110 transition"
-            >
-              Create free account
-            </Link>
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <Link
+                to="/contact"
+                className="rounded-xl border border-sky-300 dark:border-sky-700 bg-white dark:bg-slate-900 px-4 py-2.5 text-sm font-bold text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-slate-800 transition shadow-2xs"
+              >
+                Contact / Promote
+              </Link>
+              {!showLoggedIn && (
+                <Link
+                  to="/register"
+                  search={{ ref: undefined, redirect: undefined }}
+                  className="rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 px-5 py-2.5 text-sm font-bold text-white hover:brightness-110 transition shadow-sm"
+                >
+                  Create free account
+                </Link>
+              )}
+            </div>
           </div>
         </div>
       </main>

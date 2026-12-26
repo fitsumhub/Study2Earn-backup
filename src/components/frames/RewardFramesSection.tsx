@@ -4,19 +4,16 @@ import { toast } from "sonner";
 
 import { RewardFrameCard } from "@/components/frames/RewardFrameCard";
 import { RewardFrameModal } from "@/components/frames/RewardFrameModal";
+import { FrameDressingRoom } from "@/components/frames/FrameDressingRoom";
 import { ProfileFrameAvatar } from "@/components/frames/ProfileFrameAvatar";
 import { RarityBadge } from "@/components/frames/RarityBadge";
 import { useFrames } from "@/hooks/use-frames";
 import { useAuth } from "@/hooks/use-auth";
 import { useRedemptions } from "@/hooks/use-redemptions";
 import { useWallet } from "@/hooks/use-wallet";
+import { useFramesCatalog } from "@/hooks/use-frames-catalog";
 import { resolveMediaUrl } from "@/lib/media-store";
-import {
-  PROFILE_FRAMES,
-  RARITY_ORDER,
-  type ProfileFrame,
-  type Rarity,
-} from "@/lib/frame-data";
+import { RARITY_ORDER, type ProfileFrame, type Rarity } from "@/lib/frame-data";
 import { cn } from "@/lib/utils";
 
 // ─── Filter types ─────────────────────────────────────────────────────────────
@@ -67,6 +64,7 @@ export function RewardFramesSection({ onEarnXp }: RewardFramesSectionProps) {
   const wallet = useWallet();
   const frames = useFrames();
   const { redeem } = useRedemptions();
+  const { activeFrames } = useFramesCatalog();
 
   const [filter, setFilter] = useState<FrameFilter>("all");
   const [selectedFrame, setSelectedFrame] = useState<ProfileFrame | null>(null);
@@ -84,13 +82,27 @@ export function RewardFramesSection({ onEarnXp }: RewardFramesSectionProps) {
   );
 
   const equippedFrame = frames.equipped
-    ? PROFILE_FRAMES.find((f) => f.id === frames.equipped) ?? null
+    ? (activeFrames.find((f) => f.id === frames.equipped) ?? null)
     : null;
+
+  const [dressingRoomFrame, setDressingRoomFrame] = useState<ProfileFrame | null>(
+    () => equippedFrame ?? activeFrames[0] ?? null,
+  );
+
+  const activeDressingFrame = dressingRoomFrame ?? equippedFrame ?? activeFrames[0] ?? null;
+
+  const handleTryOn = (frame: ProfileFrame) => {
+    setDressingRoomFrame(frame);
+    const studioEl = document.getElementById("frame-dressing-room");
+    if (studioEl) {
+      studioEl.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  };
 
   // ── Filtering ───────────────────────────────────────────────────────────────
 
   const filteredFrames = useMemo(() => {
-    const all = PROFILE_FRAMES.slice().sort((a, b) => {
+    const all = activeFrames.slice().sort((a, b) => {
       // Equipped first, then owned, then affordable, then by rarity/price
       if (frames.isEquipped(a.id)) return -1;
       if (frames.isEquipped(b.id)) return 1;
@@ -118,25 +130,25 @@ export function RewardFramesSection({ onEarnXp }: RewardFramesSectionProps) {
         // rarity filter
         return all.filter((f) => f.rarity === filter);
     }
-  }, [filter, frames, wallet.balance]);
+  }, [filter, frames, wallet.balance, activeFrames]);
 
   // ── Badge counts for filters ─────────────────────────────────────────────────
 
   const filterCounts = useMemo(
     () => ({
-      all: PROFILE_FRAMES.length,
-      affordable: PROFILE_FRAMES.filter(
+      all: activeFrames.length,
+      affordable: activeFrames.filter(
         (f) => !frames.isOwned(f.id) && f.type === "xp" && !!f.price && wallet.balance >= f.price,
       ).length,
-      achievement: PROFILE_FRAMES.filter((f) => f.type === "achievement").length,
+      achievement: activeFrames.filter((f) => f.type === "achievement").length,
       unlocked: frames.owned.length,
-      locked: PROFILE_FRAMES.length - frames.owned.length,
+      locked: activeFrames.length - frames.owned.length,
       equipped: frames.equipped ? 1 : 0,
       ...Object.fromEntries(
-        RARITY_ORDER.map((r) => [r, PROFILE_FRAMES.filter((f) => f.rarity === r).length]),
+        RARITY_ORDER.map((r) => [r, activeFrames.filter((f) => f.rarity === r).length]),
       ),
     }),
-    [frames, wallet.balance],
+    [frames, wallet.balance, activeFrames],
   );
 
   // ── Handlers ─────────────────────────────────────────────────────────────────
@@ -146,23 +158,22 @@ export function RewardFramesSection({ onEarnXp }: RewardFramesSectionProps) {
     setModalOpen(true);
   };
 
-  const handleUnlock = (frame: ProfileFrame) => {
-    if (!frame.price) return;
-    const result = redeem(
-      { title: frame.name, xp: frame.price, tag: "frame" },
-      wallet.balance,
-    );
-    if (!result.ok) {
-      toast.error("Not enough XP", { description: result.error });
-      return;
+  const handleUnlock = async (frame: ProfileFrame): Promise<boolean> => {
+    if (!frame.price) return false;
+    const result = await redeem({ kind: "frame", itemId: frame.id });
+    // "Already redeemed" means the server has this purchase from another device: unlock it here.
+    if (!result.ok && result.code !== "already_redeemed") {
+      toast.error(result.error);
+      return false;
     }
     frames.unlock(frame.id);
+    return true;
     // Modal drives the animation; no toast here — the animation IS the feedback
   };
 
   const handleEquip = (frameId: string) => {
     frames.equip(frameId);
-    const frame = PROFILE_FRAMES.find((f) => f.id === frameId);
+    const frame = activeFrames.find((f) => f.id === frameId);
     toast.success(`${frame?.name ?? "Frame"} equipped!`, {
       description: "Your profile frame is now active across Study2Earn.",
     });
@@ -175,29 +186,30 @@ export function RewardFramesSection({ onEarnXp }: RewardFramesSectionProps) {
     <div className="animate-in fade-in-0 duration-300 space-y-6">
       {/* ── Section header ── */}
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex items-start gap-3">
-          <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-brand-gold/20 to-amber-100">
-            <Layers className="size-5 text-brand-gold" />
+        <div className="flex items-start gap-3.5">
+          <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-500/20 via-brand-gold/15 to-amber-200/50 shadow-xs border border-amber-300/40">
+            <Layers className="size-5.5 text-amber-600" />
           </div>
           <div>
-            <h2 className="text-xl font-bold text-slate-900">Profile Frames</h2>
-            <p className="mt-0.5 text-sm text-slate-500">
-              Show your learning journey with an exclusive Study2Earn profile frame.
-            </p>
-            <div className="mt-1.5 flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-slate-400">
-              <Sparkles className="size-3 text-brand-gold" />
-              Collect
-              <span className="text-slate-300">·</span>
-              Equip
-              <span className="text-slate-300">·</span>
-              Showcase
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/60 bg-amber-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-700">
+                <Sparkles className="size-3 text-amber-500" /> Curated 10 Best
+              </span>
+              <span className="text-xs text-slate-400 font-medium">Authentic 3D Studio</span>
             </div>
+            <h2 className="mt-1 font-serif text-2xl font-bold tracking-tight text-slate-900">
+              The Elite 10: 3D Profile Frames
+            </h2>
+            <p className="mt-0.5 text-sm text-slate-500 max-w-xl">
+              Curated academic insignias with multi-layer metallic bevels, rotating energy auras,
+              and floating 3D crests.
+            </p>
           </div>
         </div>
 
         {/* Currently equipped preview & View Collection action */}
         <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-3.5 py-2 shadow-sm">
+          <div className="flex items-center gap-3.5 rounded-2xl border border-slate-200/90 bg-white p-2.5 pr-4 shadow-xs">
             <ProfileFrameAvatar
               initials={initials}
               avatarUrl={resolveMediaUrl(user?.avatarUrl)}
@@ -206,11 +218,11 @@ export function RewardFramesSection({ onEarnXp }: RewardFramesSectionProps) {
               equipped={!!equippedFrame}
             />
             <div>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-brand-gold">
-                {equippedFrame ? "Equipped" : "Active Avatar"}
+              <p className="text-[10px] font-bold uppercase tracking-wider text-amber-600">
+                {equippedFrame ? "Active Frame" : "Default Border"}
               </p>
-              <p className="text-sm font-semibold text-slate-900">
-                {equippedFrame ? equippedFrame.name : "Default Frame"}
+              <p className="text-sm font-bold text-slate-900 truncate max-w-[140px]">
+                {equippedFrame ? equippedFrame.name : "Standard Ring"}
               </p>
               {equippedFrame ? (
                 <div className="mt-0.5 flex items-center gap-2">
@@ -233,17 +245,6 @@ export function RewardFramesSection({ onEarnXp }: RewardFramesSectionProps) {
               )}
             </div>
           </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              const el = document.getElementById("profile-frames-grid");
-              el?.scrollIntoView({ behavior: "smooth" });
-            }}
-            className="rounded-xl border border-brand-navy/20 bg-brand-navy/5 px-3.5 py-2.5 text-xs font-bold text-brand-navy transition hover:bg-brand-navy hover:text-white"
-          >
-            View Collection
-          </button>
         </div>
       </div>
 
@@ -252,23 +253,23 @@ export function RewardFramesSection({ onEarnXp }: RewardFramesSectionProps) {
         {[
           {
             label: "Collected",
-            value: `${frames.owned.length}/${PROFILE_FRAMES.length}`,
+            value: `${frames.owned.length}/${activeFrames.length}`,
             icon: Layers,
           },
           {
             label: "XP Frames",
-            value: String(PROFILE_FRAMES.filter((f) => f.type === "xp").length),
+            value: String(activeFrames.filter((f) => f.type === "xp").length),
             icon: Sparkles,
           },
           {
             label: "Achievement",
-            value: String(PROFILE_FRAMES.filter((f) => f.type === "achievement").length),
+            value: String(activeFrames.filter((f) => f.type === "achievement").length),
             icon: Trophy,
           },
           {
             label: "Affordable",
             value: String(
-              PROFILE_FRAMES.filter(
+              activeFrames.filter(
                 (f) =>
                   !frames.isOwned(f.id) &&
                   f.type === "xp" &&
@@ -299,6 +300,31 @@ export function RewardFramesSection({ onEarnXp }: RewardFramesSectionProps) {
             <p className="text-[10px] text-slate-500">{s.label}</p>
           </div>
         ))}
+      </div>
+
+      {/* ── Virtual 3D Fitting Room & Hologram Chamber ── */}
+      <div id="frame-dressing-room" className="scroll-mt-24">
+        <FrameDressingRoom
+          activeFrame={activeDressingFrame}
+          equippedFrameId={equippedFrame?.id ?? null}
+          initials={initials}
+          avatarUrl={resolveMediaUrl(user?.avatarUrl)}
+          userXp={wallet.balance}
+          userName={user?.name || "Distinguished Scholar"}
+          userUniversity={user?.university}
+          isOwned={activeDressingFrame ? frames.isOwned(activeDressingFrame.id) : false}
+          isEquipped={activeDressingFrame ? frames.isEquipped(activeDressingFrame.id) : false}
+          allFrames={activeFrames}
+          onEquip={handleEquip}
+          onUnequip={() => {
+            frames.equip(null);
+            toast.info("Frame unequipped", {
+              description: "Your standard avatar border is now active.",
+            });
+          }}
+          onUnlock={(frame) => handlePreview(frame)}
+          onSelectFrame={(frame) => setDressingRoomFrame(frame)}
+        />
       </div>
 
       {/* ── Filter chips ── */}
@@ -350,7 +376,10 @@ export function RewardFramesSection({ onEarnXp }: RewardFramesSectionProps) {
           </button>
         </div>
       ) : (
-        <div id="profile-frames-grid" className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 scroll-mt-24">
+        <div
+          id="profile-frames-grid"
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4.5 sm:gap-5 scroll-mt-24"
+        >
           {filteredFrames.map((frame) => (
             <RewardFrameCard
               key={frame.id}
@@ -361,6 +390,7 @@ export function RewardFramesSection({ onEarnXp }: RewardFramesSectionProps) {
               initials={initials}
               avatarUrl={resolveMediaUrl(user?.avatarUrl)}
               onPreview={() => handlePreview(frame)}
+              onTryOn={() => handleTryOn(frame)}
             />
           ))}
         </div>

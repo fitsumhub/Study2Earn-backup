@@ -9,96 +9,74 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as TermsRouteImport } from './routes/terms'
-import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
-import { Route as RewardsRouteImport } from './routes/rewards'
-import { Route as RegisterRouteImport } from './routes/register'
-import { Route as ProfileRouteImport } from './routes/profile'
-import { Route as PrivacyRouteImport } from './routes/privacy'
-import { Route as LoginRouteImport } from './routes/login'
-import { Route as LibraryRouteImport } from './routes/library'
-import { Route as LeaderboardRouteImport } from './routes/leaderboard'
-import { Route as HelpRouteImport } from './routes/help'
-import { Route as ExamsRouteImport } from './routes/exams'
-import { Route as DashboardRouteImport } from './routes/dashboard'
-import { Route as AiStudyRouteImport } from './routes/ai-study'
-import { Route as AdminRouteImport } from './routes/admin'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as RewardsIndexRouteImport } from './routes/rewards.index'
-import { Route as LibraryIndexRouteImport } from './routes/library.index'
-import { Route as ExamsIndexRouteImport } from './routes/exams.index'
+import { Route as AccountRouteImport } from './routes/account'
+import { Route as AdminRouteImport } from './routes/admin'
+import { Route as AdsDottxtRouteImport } from './routes/ads[.]txt'
+import { Route as AiStudyRouteImport } from './routes/ai-study'
+import { Route as CertificatesRouteImport } from './routes/certificates'
+import { Route as ContactRouteImport } from './routes/contact'
+import { Route as DashboardRouteImport } from './routes/dashboard'
+import { Route as ExamsRouteImport } from './routes/exams'
+import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
+import { Route as HelpRouteImport } from './routes/help'
+import { Route as LeaderboardRouteImport } from './routes/leaderboard'
+import { Route as LibraryRouteImport } from './routes/library'
+import { Route as LoginRouteImport } from './routes/login'
+import { Route as PrivacyRouteImport } from './routes/privacy'
+import { Route as ProfileRouteImport } from './routes/profile'
+import { Route as RegisterRouteImport } from './routes/register'
+import { Route as ResetPasswordRouteImport } from './routes/reset-password'
+import { Route as RewardsRouteImport } from './routes/rewards'
+import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
+import { Route as RssDotxmlRouteImport } from './routes/rss[.]xml'
+import { Route as SearchRouteImport } from './routes/search'
+import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
+import { Route as TermsRouteImport } from './routes/terms'
+import { Route as ThemePreviewRouteImport } from './routes/theme-preview'
 import { Route as AdminIndexRouteImport } from './routes/admin.index'
-import { Route as ExamsMistakesRouteImport } from './routes/exams.mistakes'
-import { Route as ExamsCourseIdRouteImport } from './routes/exams.$courseId'
 import { Route as AdminLoginRouteImport } from './routes/admin.login'
+import { Route as ApiAiChatRouteImport } from './routes/api.ai-chat'
+import { Route as AuthCallbackRouteImport } from './routes/auth.callback'
+import { Route as BlogIndexRouteImport } from './routes/blog.index'
+import { Route as BlogSlugRouteImport } from './routes/blog.$slug'
+import { Route as BlogWriteRouteImport } from './routes/blog.write'
+import { Route as ExamsIndexRouteImport } from './routes/exams.index'
+import { Route as ExamsCourseIdRouteImport } from './routes/exams.$courseId'
+import { Route as ExamsMistakesRouteImport } from './routes/exams.mistakes'
+import { Route as LibraryIndexRouteImport } from './routes/library.index'
+import { Route as PastExamsIndexRouteImport } from './routes/past-exams.index'
+import { Route as PastExamsSlugRouteImport } from './routes/past-exams.$slug'
+import { Route as PastExamsMineRouteImport } from './routes/past-exams.mine'
+import { Route as PastExamsSubmitRouteImport } from './routes/past-exams.submit'
+import { Route as RewardsIndexRouteImport } from './routes/rewards.index'
+import { Route as SitemapsFileRouteImport } from './routes/sitemaps.$file'
+import { Route as ApiAuthGoogleRouteImport } from './routes/api.auth.google'
+import { Route as ApiCronAiStudyJobsRouteImport } from './routes/api.cron.ai-study-jobs'
+import { Route as ApiFilesIdRouteImport } from './routes/api.files.$id'
+import { Route as ApiSharedNameRouteImport } from './routes/api.shared.$name'
+import { Route as ApiUploadTokenRouteImport } from './routes/api.upload.$token'
+import { Route as BlogAuthorSlugRouteImport } from './routes/blog.author.$slug'
+import { Route as BlogCategorySlugRouteImport } from './routes/blog.category.$slug'
+import { Route as BlogTagSlugRouteImport } from './routes/blog.tag.$slug'
 import { Route as ExamsCourseIdIndexRouteImport } from './routes/exams.$courseId.index'
-import { Route as RewardsClaimRedemptionIdRouteImport } from './routes/rewards.claim.$redemptionId'
-import { Route as LibraryReadBookIdRouteImport } from './routes/library.read.$bookId'
 import { Route as ExamsCourseIdChapterIdRouteImport } from './routes/exams.$courseId.$chapterId'
+import { Route as LibraryReadBookIdRouteImport } from './routes/library.read.$bookId'
+import { Route as PastExamsCourseSlugRouteImport } from './routes/past-exams.course.$slug'
+import { Route as PastExamsDepartmentSlugRouteImport } from './routes/past-exams.department.$slug'
+import { Route as PastExamsUniversitySlugRouteImport } from './routes/past-exams.university.$slug'
+import { Route as RewardsClaimRedemptionIdRouteImport } from './routes/rewards.claim.$redemptionId'
+import { Route as ApiAuthGoogleCallbackRouteImport } from './routes/api.auth.google_.callback'
+import { Route as ApiExamsSlugDownloadRouteImport } from './routes/api.exams.$slug.download'
 
-const TermsRoute = TermsRouteImport.update({
-  id: '/terms',
-  path: '/terms',
+const IndexRoute = IndexRouteImport.update({
+  id: '/',
+  path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
-  id: '/sitemap.xml',
-  path: '/sitemap.xml',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const RewardsRoute = RewardsRouteImport.update({
-  id: '/rewards',
-  path: '/rewards',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const RegisterRoute = RegisterRouteImport.update({
-  id: '/register',
-  path: '/register',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ProfileRoute = ProfileRouteImport.update({
-  id: '/profile',
-  path: '/profile',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const PrivacyRoute = PrivacyRouteImport.update({
-  id: '/privacy',
-  path: '/privacy',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const LoginRoute = LoginRouteImport.update({
-  id: '/login',
-  path: '/login',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const LibraryRoute = LibraryRouteImport.update({
-  id: '/library',
-  path: '/library',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const LeaderboardRoute = LeaderboardRouteImport.update({
-  id: '/leaderboard',
-  path: '/leaderboard',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const HelpRoute = HelpRouteImport.update({
-  id: '/help',
-  path: '/help',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ExamsRoute = ExamsRouteImport.update({
-  id: '/exams',
-  path: '/exams',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const DashboardRoute = DashboardRouteImport.update({
-  id: '/dashboard',
-  path: '/dashboard',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AiStudyRoute = AiStudyRouteImport.update({
-  id: '/ai-study',
-  path: '/ai-study',
+const AccountRoute = AccountRouteImport.update({
+  id: '/account',
+  path: '/account',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminRoute = AdminRouteImport.update({
@@ -106,34 +84,154 @@ const AdminRoute = AdminRouteImport.update({
   path: '/admin',
   getParentRoute: () => rootRouteImport,
 } as any)
-const IndexRoute = IndexRouteImport.update({
-  id: '/',
-  path: '/',
+const AdsDottxtRoute = AdsDottxtRouteImport.update({
+  id: '/ads.txt',
+  path: '/ads.txt',
   getParentRoute: () => rootRouteImport,
 } as any)
-const RewardsIndexRoute = RewardsIndexRouteImport.update({
-  id: '/',
-  path: '/',
-  getParentRoute: () => RewardsRoute,
+const AiStudyRoute = AiStudyRouteImport.update({
+  id: '/ai-study',
+  path: '/ai-study',
+  getParentRoute: () => rootRouteImport,
 } as any)
-const LibraryIndexRoute = LibraryIndexRouteImport.update({
-  id: '/',
-  path: '/',
-  getParentRoute: () => LibraryRoute,
+const CertificatesRoute = CertificatesRouteImport.update({
+  id: '/certificates',
+  path: '/certificates',
+  getParentRoute: () => rootRouteImport,
 } as any)
-const ExamsIndexRoute = ExamsIndexRouteImport.update({
-  id: '/',
-  path: '/',
-  getParentRoute: () => ExamsRoute,
+const ContactRoute = ContactRouteImport.update({
+  id: '/contact',
+  path: '/contact',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DashboardRoute = DashboardRouteImport.update({
+  id: '/dashboard',
+  path: '/dashboard',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ExamsRoute = ExamsRouteImport.update({
+  id: '/exams',
+  path: '/exams',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
+  id: '/forgot-password',
+  path: '/forgot-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const HelpRoute = HelpRouteImport.update({
+  id: '/help',
+  path: '/help',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LeaderboardRoute = LeaderboardRouteImport.update({
+  id: '/leaderboard',
+  path: '/leaderboard',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LibraryRoute = LibraryRouteImport.update({
+  id: '/library',
+  path: '/library',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LoginRoute = LoginRouteImport.update({
+  id: '/login',
+  path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrivacyRoute = PrivacyRouteImport.update({
+  id: '/privacy',
+  path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProfileRoute = ProfileRouteImport.update({
+  id: '/profile',
+  path: '/profile',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RegisterRoute = RegisterRouteImport.update({
+  id: '/register',
+  path: '/register',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ResetPasswordRoute = ResetPasswordRouteImport.update({
+  id: '/reset-password',
+  path: '/reset-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RewardsRoute = RewardsRouteImport.update({
+  id: '/rewards',
+  path: '/rewards',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RobotsDottxtRoute = RobotsDottxtRouteImport.update({
+  id: '/robots.txt',
+  path: '/robots.txt',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RssDotxmlRoute = RssDotxmlRouteImport.update({
+  id: '/rss.xml',
+  path: '/rss.xml',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SearchRoute = SearchRouteImport.update({
+  id: '/search',
+  path: '/search',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
+  id: '/sitemap.xml',
+  path: '/sitemap.xml',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TermsRoute = TermsRouteImport.update({
+  id: '/terms',
+  path: '/terms',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ThemePreviewRoute = ThemePreviewRouteImport.update({
+  id: '/theme-preview',
+  path: '/theme-preview',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const AdminIndexRoute = AdminIndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => AdminRoute,
 } as any)
-const ExamsMistakesRoute = ExamsMistakesRouteImport.update({
-  id: '/mistakes',
-  path: '/mistakes',
+const AdminLoginRoute = AdminLoginRouteImport.update({
+  id: '/login',
+  path: '/login',
+  getParentRoute: () => AdminRoute,
+} as any)
+const ApiAiChatRoute = ApiAiChatRouteImport.update({
+  id: '/api/ai-chat',
+  path: '/api/ai-chat',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthCallbackRoute = AuthCallbackRouteImport.update({
+  id: '/auth/callback',
+  path: '/auth/callback',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BlogIndexRoute = BlogIndexRouteImport.update({
+  id: '/blog/',
+  path: '/blog/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BlogSlugRoute = BlogSlugRouteImport.update({
+  id: '/blog/$slug',
+  path: '/blog/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BlogWriteRoute = BlogWriteRouteImport.update({
+  id: '/blog/write',
+  path: '/blog/write',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ExamsIndexRoute = ExamsIndexRouteImport.update({
+  id: '/',
+  path: '/',
   getParentRoute: () => ExamsRoute,
 } as any)
 const ExamsCourseIdRoute = ExamsCourseIdRouteImport.update({
@@ -141,15 +239,115 @@ const ExamsCourseIdRoute = ExamsCourseIdRouteImport.update({
   path: '/$courseId',
   getParentRoute: () => ExamsRoute,
 } as any)
-const AdminLoginRoute = AdminLoginRouteImport.update({
-  id: '/login',
-  path: '/login',
-  getParentRoute: () => AdminRoute,
+const ExamsMistakesRoute = ExamsMistakesRouteImport.update({
+  id: '/mistakes',
+  path: '/mistakes',
+  getParentRoute: () => ExamsRoute,
+} as any)
+const LibraryIndexRoute = LibraryIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => LibraryRoute,
+} as any)
+const PastExamsIndexRoute = PastExamsIndexRouteImport.update({
+  id: '/past-exams/',
+  path: '/past-exams/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PastExamsSlugRoute = PastExamsSlugRouteImport.update({
+  id: '/past-exams/$slug',
+  path: '/past-exams/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PastExamsMineRoute = PastExamsMineRouteImport.update({
+  id: '/past-exams/mine',
+  path: '/past-exams/mine',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PastExamsSubmitRoute = PastExamsSubmitRouteImport.update({
+  id: '/past-exams/submit',
+  path: '/past-exams/submit',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RewardsIndexRoute = RewardsIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => RewardsRoute,
+} as any)
+const SitemapsFileRoute = SitemapsFileRouteImport.update({
+  id: '/sitemaps/$file',
+  path: '/sitemaps/$file',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAuthGoogleRoute = ApiAuthGoogleRouteImport.update({
+  id: '/api/auth/google',
+  path: '/api/auth/google',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiCronAiStudyJobsRoute = ApiCronAiStudyJobsRouteImport.update({
+  id: '/api/cron/ai-study-jobs',
+  path: '/api/cron/ai-study-jobs',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiFilesIdRoute = ApiFilesIdRouteImport.update({
+  id: '/api/files/$id',
+  path: '/api/files/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiSharedNameRoute = ApiSharedNameRouteImport.update({
+  id: '/api/shared/$name',
+  path: '/api/shared/$name',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiUploadTokenRoute = ApiUploadTokenRouteImport.update({
+  id: '/api/upload/$token',
+  path: '/api/upload/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BlogAuthorSlugRoute = BlogAuthorSlugRouteImport.update({
+  id: '/blog/author/$slug',
+  path: '/blog/author/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BlogCategorySlugRoute = BlogCategorySlugRouteImport.update({
+  id: '/blog/category/$slug',
+  path: '/blog/category/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BlogTagSlugRoute = BlogTagSlugRouteImport.update({
+  id: '/blog/tag/$slug',
+  path: '/blog/tag/$slug',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const ExamsCourseIdIndexRoute = ExamsCourseIdIndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => ExamsCourseIdRoute,
+} as any)
+const ExamsCourseIdChapterIdRoute = ExamsCourseIdChapterIdRouteImport.update({
+  id: '/$chapterId',
+  path: '/$chapterId',
+  getParentRoute: () => ExamsCourseIdRoute,
+} as any)
+const LibraryReadBookIdRoute = LibraryReadBookIdRouteImport.update({
+  id: '/read/$bookId',
+  path: '/read/$bookId',
+  getParentRoute: () => LibraryRoute,
+} as any)
+const PastExamsCourseSlugRoute = PastExamsCourseSlugRouteImport.update({
+  id: '/past-exams/course/$slug',
+  path: '/past-exams/course/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PastExamsDepartmentSlugRoute = PastExamsDepartmentSlugRouteImport.update({
+  id: '/past-exams/department/$slug',
+  path: '/past-exams/department/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PastExamsUniversitySlugRoute = PastExamsUniversitySlugRouteImport.update({
+  id: '/past-exams/university/$slug',
+  path: '/past-exams/university/$slug',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const RewardsClaimRedemptionIdRoute =
   RewardsClaimRedemptionIdRouteImport.update({
@@ -157,23 +355,28 @@ const RewardsClaimRedemptionIdRoute =
     path: '/claim/$redemptionId',
     getParentRoute: () => RewardsRoute,
   } as any)
-const LibraryReadBookIdRoute = LibraryReadBookIdRouteImport.update({
-  id: '/read/$bookId',
-  path: '/read/$bookId',
-  getParentRoute: () => LibraryRoute,
+const ApiAuthGoogleCallbackRoute = ApiAuthGoogleCallbackRouteImport.update({
+  id: '/api/auth/google_/callback',
+  path: '/api/auth/google/callback',
+  getParentRoute: () => rootRouteImport,
 } as any)
-const ExamsCourseIdChapterIdRoute = ExamsCourseIdChapterIdRouteImport.update({
-  id: '/$chapterId',
-  path: '/$chapterId',
-  getParentRoute: () => ExamsCourseIdRoute,
+const ApiExamsSlugDownloadRoute = ApiExamsSlugDownloadRouteImport.update({
+  id: '/api/exams/$slug/download',
+  path: '/api/exams/$slug/download',
+  getParentRoute: () => rootRouteImport,
 } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/account': typeof AccountRoute
   '/admin': typeof AdminRouteWithChildren
+  '/ads.txt': typeof AdsDottxtRoute
   '/ai-study': typeof AiStudyRoute
+  '/certificates': typeof CertificatesRoute
+  '/contact': typeof ContactRoute
   '/dashboard': typeof DashboardRoute
   '/exams': typeof ExamsRouteWithChildren
+  '/forgot-password': typeof ForgotPasswordRoute
   '/help': typeof HelpRoute
   '/leaderboard': typeof LeaderboardRoute
   '/library': typeof LibraryRouteWithChildren
@@ -181,51 +384,117 @@ export interface FileRoutesByFullPath {
   '/privacy': typeof PrivacyRoute
   '/profile': typeof ProfileRoute
   '/register': typeof RegisterRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/rewards': typeof RewardsRouteWithChildren
+  '/robots.txt': typeof RobotsDottxtRoute
+  '/rss.xml': typeof RssDotxmlRoute
+  '/search': typeof SearchRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/terms': typeof TermsRoute
+  '/theme-preview': typeof ThemePreviewRoute
   '/admin/login': typeof AdminLoginRoute
+  '/api/ai-chat': typeof ApiAiChatRoute
+  '/auth/callback': typeof AuthCallbackRoute
+  '/blog/$slug': typeof BlogSlugRoute
+  '/blog/write': typeof BlogWriteRoute
   '/exams/$courseId': typeof ExamsCourseIdRouteWithChildren
   '/exams/mistakes': typeof ExamsMistakesRoute
+  '/past-exams/$slug': typeof PastExamsSlugRoute
+  '/past-exams/mine': typeof PastExamsMineRoute
+  '/past-exams/submit': typeof PastExamsSubmitRoute
+  '/sitemaps/$file': typeof SitemapsFileRoute
   '/admin/': typeof AdminIndexRoute
+  '/blog/': typeof BlogIndexRoute
   '/exams/': typeof ExamsIndexRoute
   '/library/': typeof LibraryIndexRoute
+  '/past-exams/': typeof PastExamsIndexRoute
   '/rewards/': typeof RewardsIndexRoute
+  '/api/auth/google': typeof ApiAuthGoogleRoute
+  '/api/cron/ai-study-jobs': typeof ApiCronAiStudyJobsRoute
+  '/api/files/$id': typeof ApiFilesIdRoute
+  '/api/shared/$name': typeof ApiSharedNameRoute
+  '/api/upload/$token': typeof ApiUploadTokenRoute
+  '/blog/author/$slug': typeof BlogAuthorSlugRoute
+  '/blog/category/$slug': typeof BlogCategorySlugRoute
+  '/blog/tag/$slug': typeof BlogTagSlugRoute
   '/exams/$courseId/$chapterId': typeof ExamsCourseIdChapterIdRoute
   '/library/read/$bookId': typeof LibraryReadBookIdRoute
+  '/past-exams/course/$slug': typeof PastExamsCourseSlugRoute
+  '/past-exams/department/$slug': typeof PastExamsDepartmentSlugRoute
+  '/past-exams/university/$slug': typeof PastExamsUniversitySlugRoute
   '/rewards/claim/$redemptionId': typeof RewardsClaimRedemptionIdRoute
   '/exams/$courseId/': typeof ExamsCourseIdIndexRoute
+  '/api/auth/google/callback': typeof ApiAuthGoogleCallbackRoute
+  '/api/exams/$slug/download': typeof ApiExamsSlugDownloadRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/account': typeof AccountRoute
+  '/ads.txt': typeof AdsDottxtRoute
   '/ai-study': typeof AiStudyRoute
+  '/certificates': typeof CertificatesRoute
+  '/contact': typeof ContactRoute
   '/dashboard': typeof DashboardRoute
+  '/forgot-password': typeof ForgotPasswordRoute
   '/help': typeof HelpRoute
   '/leaderboard': typeof LeaderboardRoute
   '/login': typeof LoginRoute
   '/privacy': typeof PrivacyRoute
   '/profile': typeof ProfileRoute
   '/register': typeof RegisterRoute
+  '/reset-password': typeof ResetPasswordRoute
+  '/robots.txt': typeof RobotsDottxtRoute
+  '/rss.xml': typeof RssDotxmlRoute
+  '/search': typeof SearchRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/terms': typeof TermsRoute
+  '/theme-preview': typeof ThemePreviewRoute
   '/admin/login': typeof AdminLoginRoute
+  '/api/ai-chat': typeof ApiAiChatRoute
+  '/auth/callback': typeof AuthCallbackRoute
+  '/blog/$slug': typeof BlogSlugRoute
+  '/blog/write': typeof BlogWriteRoute
   '/exams/mistakes': typeof ExamsMistakesRoute
+  '/past-exams/$slug': typeof PastExamsSlugRoute
+  '/past-exams/mine': typeof PastExamsMineRoute
+  '/past-exams/submit': typeof PastExamsSubmitRoute
+  '/sitemaps/$file': typeof SitemapsFileRoute
   '/admin': typeof AdminIndexRoute
+  '/blog': typeof BlogIndexRoute
   '/exams': typeof ExamsIndexRoute
   '/library': typeof LibraryIndexRoute
+  '/past-exams': typeof PastExamsIndexRoute
   '/rewards': typeof RewardsIndexRoute
+  '/api/auth/google': typeof ApiAuthGoogleRoute
+  '/api/cron/ai-study-jobs': typeof ApiCronAiStudyJobsRoute
+  '/api/files/$id': typeof ApiFilesIdRoute
+  '/api/shared/$name': typeof ApiSharedNameRoute
+  '/api/upload/$token': typeof ApiUploadTokenRoute
+  '/blog/author/$slug': typeof BlogAuthorSlugRoute
+  '/blog/category/$slug': typeof BlogCategorySlugRoute
+  '/blog/tag/$slug': typeof BlogTagSlugRoute
   '/exams/$courseId/$chapterId': typeof ExamsCourseIdChapterIdRoute
   '/library/read/$bookId': typeof LibraryReadBookIdRoute
+  '/past-exams/course/$slug': typeof PastExamsCourseSlugRoute
+  '/past-exams/department/$slug': typeof PastExamsDepartmentSlugRoute
+  '/past-exams/university/$slug': typeof PastExamsUniversitySlugRoute
   '/rewards/claim/$redemptionId': typeof RewardsClaimRedemptionIdRoute
   '/exams/$courseId': typeof ExamsCourseIdIndexRoute
+  '/api/auth/google/callback': typeof ApiAuthGoogleCallbackRoute
+  '/api/exams/$slug/download': typeof ApiExamsSlugDownloadRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/account': typeof AccountRoute
   '/admin': typeof AdminRouteWithChildren
+  '/ads.txt': typeof AdsDottxtRoute
   '/ai-study': typeof AiStudyRoute
+  '/certificates': typeof CertificatesRoute
+  '/contact': typeof ContactRoute
   '/dashboard': typeof DashboardRoute
   '/exams': typeof ExamsRouteWithChildren
+  '/forgot-password': typeof ForgotPasswordRoute
   '/help': typeof HelpRoute
   '/leaderboard': typeof LeaderboardRoute
   '/library': typeof LibraryRouteWithChildren
@@ -233,29 +502,62 @@ export interface FileRoutesById {
   '/privacy': typeof PrivacyRoute
   '/profile': typeof ProfileRoute
   '/register': typeof RegisterRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/rewards': typeof RewardsRouteWithChildren
+  '/robots.txt': typeof RobotsDottxtRoute
+  '/rss.xml': typeof RssDotxmlRoute
+  '/search': typeof SearchRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/terms': typeof TermsRoute
+  '/theme-preview': typeof ThemePreviewRoute
   '/admin/login': typeof AdminLoginRoute
+  '/api/ai-chat': typeof ApiAiChatRoute
+  '/auth/callback': typeof AuthCallbackRoute
+  '/blog/$slug': typeof BlogSlugRoute
+  '/blog/write': typeof BlogWriteRoute
   '/exams/$courseId': typeof ExamsCourseIdRouteWithChildren
   '/exams/mistakes': typeof ExamsMistakesRoute
+  '/past-exams/$slug': typeof PastExamsSlugRoute
+  '/past-exams/mine': typeof PastExamsMineRoute
+  '/past-exams/submit': typeof PastExamsSubmitRoute
+  '/sitemaps/$file': typeof SitemapsFileRoute
   '/admin/': typeof AdminIndexRoute
+  '/blog/': typeof BlogIndexRoute
   '/exams/': typeof ExamsIndexRoute
   '/library/': typeof LibraryIndexRoute
+  '/past-exams/': typeof PastExamsIndexRoute
   '/rewards/': typeof RewardsIndexRoute
+  '/api/auth/google': typeof ApiAuthGoogleRoute
+  '/api/cron/ai-study-jobs': typeof ApiCronAiStudyJobsRoute
+  '/api/files/$id': typeof ApiFilesIdRoute
+  '/api/shared/$name': typeof ApiSharedNameRoute
+  '/api/upload/$token': typeof ApiUploadTokenRoute
+  '/blog/author/$slug': typeof BlogAuthorSlugRoute
+  '/blog/category/$slug': typeof BlogCategorySlugRoute
+  '/blog/tag/$slug': typeof BlogTagSlugRoute
   '/exams/$courseId/$chapterId': typeof ExamsCourseIdChapterIdRoute
   '/library/read/$bookId': typeof LibraryReadBookIdRoute
+  '/past-exams/course/$slug': typeof PastExamsCourseSlugRoute
+  '/past-exams/department/$slug': typeof PastExamsDepartmentSlugRoute
+  '/past-exams/university/$slug': typeof PastExamsUniversitySlugRoute
   '/rewards/claim/$redemptionId': typeof RewardsClaimRedemptionIdRoute
   '/exams/$courseId/': typeof ExamsCourseIdIndexRoute
+  '/api/auth/google_/callback': typeof ApiAuthGoogleCallbackRoute
+  '/api/exams/$slug/download': typeof ApiExamsSlugDownloadRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/account'
     | '/admin'
+    | '/ads.txt'
     | '/ai-study'
+    | '/certificates'
+    | '/contact'
     | '/dashboard'
     | '/exams'
+    | '/forgot-password'
     | '/help'
     | '/leaderboard'
     | '/library'
@@ -263,50 +565,116 @@ export interface FileRouteTypes {
     | '/privacy'
     | '/profile'
     | '/register'
+    | '/reset-password'
     | '/rewards'
+    | '/robots.txt'
+    | '/rss.xml'
+    | '/search'
     | '/sitemap.xml'
     | '/terms'
+    | '/theme-preview'
     | '/admin/login'
+    | '/api/ai-chat'
+    | '/auth/callback'
+    | '/blog/$slug'
+    | '/blog/write'
     | '/exams/$courseId'
     | '/exams/mistakes'
+    | '/past-exams/$slug'
+    | '/past-exams/mine'
+    | '/past-exams/submit'
+    | '/sitemaps/$file'
     | '/admin/'
+    | '/blog/'
     | '/exams/'
     | '/library/'
+    | '/past-exams/'
     | '/rewards/'
+    | '/api/auth/google'
+    | '/api/cron/ai-study-jobs'
+    | '/api/files/$id'
+    | '/api/shared/$name'
+    | '/api/upload/$token'
+    | '/blog/author/$slug'
+    | '/blog/category/$slug'
+    | '/blog/tag/$slug'
     | '/exams/$courseId/$chapterId'
     | '/library/read/$bookId'
+    | '/past-exams/course/$slug'
+    | '/past-exams/department/$slug'
+    | '/past-exams/university/$slug'
     | '/rewards/claim/$redemptionId'
     | '/exams/$courseId/'
+    | '/api/auth/google/callback'
+    | '/api/exams/$slug/download'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/account'
+    | '/ads.txt'
     | '/ai-study'
+    | '/certificates'
+    | '/contact'
     | '/dashboard'
+    | '/forgot-password'
     | '/help'
     | '/leaderboard'
     | '/login'
     | '/privacy'
     | '/profile'
     | '/register'
+    | '/reset-password'
+    | '/robots.txt'
+    | '/rss.xml'
+    | '/search'
     | '/sitemap.xml'
     | '/terms'
+    | '/theme-preview'
     | '/admin/login'
+    | '/api/ai-chat'
+    | '/auth/callback'
+    | '/blog/$slug'
+    | '/blog/write'
     | '/exams/mistakes'
+    | '/past-exams/$slug'
+    | '/past-exams/mine'
+    | '/past-exams/submit'
+    | '/sitemaps/$file'
     | '/admin'
+    | '/blog'
     | '/exams'
     | '/library'
+    | '/past-exams'
     | '/rewards'
+    | '/api/auth/google'
+    | '/api/cron/ai-study-jobs'
+    | '/api/files/$id'
+    | '/api/shared/$name'
+    | '/api/upload/$token'
+    | '/blog/author/$slug'
+    | '/blog/category/$slug'
+    | '/blog/tag/$slug'
     | '/exams/$courseId/$chapterId'
     | '/library/read/$bookId'
+    | '/past-exams/course/$slug'
+    | '/past-exams/department/$slug'
+    | '/past-exams/university/$slug'
     | '/rewards/claim/$redemptionId'
     | '/exams/$courseId'
+    | '/api/auth/google/callback'
+    | '/api/exams/$slug/download'
   id:
     | '__root__'
     | '/'
+    | '/account'
     | '/admin'
+    | '/ads.txt'
     | '/ai-study'
+    | '/certificates'
+    | '/contact'
     | '/dashboard'
     | '/exams'
+    | '/forgot-password'
     | '/help'
     | '/leaderboard'
     | '/library'
@@ -314,28 +682,61 @@ export interface FileRouteTypes {
     | '/privacy'
     | '/profile'
     | '/register'
+    | '/reset-password'
     | '/rewards'
+    | '/robots.txt'
+    | '/rss.xml'
+    | '/search'
     | '/sitemap.xml'
     | '/terms'
+    | '/theme-preview'
     | '/admin/login'
+    | '/api/ai-chat'
+    | '/auth/callback'
+    | '/blog/$slug'
+    | '/blog/write'
     | '/exams/$courseId'
     | '/exams/mistakes'
+    | '/past-exams/$slug'
+    | '/past-exams/mine'
+    | '/past-exams/submit'
+    | '/sitemaps/$file'
     | '/admin/'
+    | '/blog/'
     | '/exams/'
     | '/library/'
+    | '/past-exams/'
     | '/rewards/'
+    | '/api/auth/google'
+    | '/api/cron/ai-study-jobs'
+    | '/api/files/$id'
+    | '/api/shared/$name'
+    | '/api/upload/$token'
+    | '/blog/author/$slug'
+    | '/blog/category/$slug'
+    | '/blog/tag/$slug'
     | '/exams/$courseId/$chapterId'
     | '/library/read/$bookId'
+    | '/past-exams/course/$slug'
+    | '/past-exams/department/$slug'
+    | '/past-exams/university/$slug'
     | '/rewards/claim/$redemptionId'
     | '/exams/$courseId/'
+    | '/api/auth/google_/callback'
+    | '/api/exams/$slug/download'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AccountRoute: typeof AccountRoute
   AdminRoute: typeof AdminRouteWithChildren
+  AdsDottxtRoute: typeof AdsDottxtRoute
   AiStudyRoute: typeof AiStudyRoute
+  CertificatesRoute: typeof CertificatesRoute
+  ContactRoute: typeof ContactRoute
   DashboardRoute: typeof DashboardRoute
   ExamsRoute: typeof ExamsRouteWithChildren
+  ForgotPasswordRoute: typeof ForgotPasswordRoute
   HelpRoute: typeof HelpRoute
   LeaderboardRoute: typeof LeaderboardRoute
   LibraryRoute: typeof LibraryRouteWithChildren
@@ -343,102 +744,53 @@ export interface RootRouteChildren {
   PrivacyRoute: typeof PrivacyRoute
   ProfileRoute: typeof ProfileRoute
   RegisterRoute: typeof RegisterRoute
+  ResetPasswordRoute: typeof ResetPasswordRoute
   RewardsRoute: typeof RewardsRouteWithChildren
+  RobotsDottxtRoute: typeof RobotsDottxtRoute
+  RssDotxmlRoute: typeof RssDotxmlRoute
+  SearchRoute: typeof SearchRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   TermsRoute: typeof TermsRoute
+  ThemePreviewRoute: typeof ThemePreviewRoute
+  ApiAiChatRoute: typeof ApiAiChatRoute
+  AuthCallbackRoute: typeof AuthCallbackRoute
+  BlogSlugRoute: typeof BlogSlugRoute
+  BlogWriteRoute: typeof BlogWriteRoute
+  PastExamsSlugRoute: typeof PastExamsSlugRoute
+  PastExamsMineRoute: typeof PastExamsMineRoute
+  PastExamsSubmitRoute: typeof PastExamsSubmitRoute
+  SitemapsFileRoute: typeof SitemapsFileRoute
+  BlogIndexRoute: typeof BlogIndexRoute
+  PastExamsIndexRoute: typeof PastExamsIndexRoute
+  ApiAuthGoogleRoute: typeof ApiAuthGoogleRoute
+  ApiCronAiStudyJobsRoute: typeof ApiCronAiStudyJobsRoute
+  ApiFilesIdRoute: typeof ApiFilesIdRoute
+  ApiSharedNameRoute: typeof ApiSharedNameRoute
+  ApiUploadTokenRoute: typeof ApiUploadTokenRoute
+  BlogAuthorSlugRoute: typeof BlogAuthorSlugRoute
+  BlogCategorySlugRoute: typeof BlogCategorySlugRoute
+  BlogTagSlugRoute: typeof BlogTagSlugRoute
+  PastExamsCourseSlugRoute: typeof PastExamsCourseSlugRoute
+  PastExamsDepartmentSlugRoute: typeof PastExamsDepartmentSlugRoute
+  PastExamsUniversitySlugRoute: typeof PastExamsUniversitySlugRoute
+  ApiAuthGoogleCallbackRoute: typeof ApiAuthGoogleCallbackRoute
+  ApiExamsSlugDownloadRoute: typeof ApiExamsSlugDownloadRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/terms': {
-      id: '/terms'
-      path: '/terms'
-      fullPath: '/terms'
-      preLoaderRoute: typeof TermsRouteImport
+    '/': {
+      id: '/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/sitemap.xml': {
-      id: '/sitemap.xml'
-      path: '/sitemap.xml'
-      fullPath: '/sitemap.xml'
-      preLoaderRoute: typeof SitemapDotxmlRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/rewards': {
-      id: '/rewards'
-      path: '/rewards'
-      fullPath: '/rewards'
-      preLoaderRoute: typeof RewardsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/register': {
-      id: '/register'
-      path: '/register'
-      fullPath: '/register'
-      preLoaderRoute: typeof RegisterRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/profile': {
-      id: '/profile'
-      path: '/profile'
-      fullPath: '/profile'
-      preLoaderRoute: typeof ProfileRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/privacy': {
-      id: '/privacy'
-      path: '/privacy'
-      fullPath: '/privacy'
-      preLoaderRoute: typeof PrivacyRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/login': {
-      id: '/login'
-      path: '/login'
-      fullPath: '/login'
-      preLoaderRoute: typeof LoginRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/library': {
-      id: '/library'
-      path: '/library'
-      fullPath: '/library'
-      preLoaderRoute: typeof LibraryRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/leaderboard': {
-      id: '/leaderboard'
-      path: '/leaderboard'
-      fullPath: '/leaderboard'
-      preLoaderRoute: typeof LeaderboardRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/help': {
-      id: '/help'
-      path: '/help'
-      fullPath: '/help'
-      preLoaderRoute: typeof HelpRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/exams': {
-      id: '/exams'
-      path: '/exams'
-      fullPath: '/exams'
-      preLoaderRoute: typeof ExamsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/dashboard': {
-      id: '/dashboard'
-      path: '/dashboard'
-      fullPath: '/dashboard'
-      preLoaderRoute: typeof DashboardRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/ai-study': {
-      id: '/ai-study'
-      path: '/ai-study'
-      fullPath: '/ai-study'
-      preLoaderRoute: typeof AiStudyRouteImport
+    '/account': {
+      id: '/account'
+      path: '/account'
+      fullPath: '/account'
+      preLoaderRoute: typeof AccountRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin': {
@@ -448,33 +800,159 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/': {
-      id: '/'
-      path: '/'
-      fullPath: '/'
-      preLoaderRoute: typeof IndexRouteImport
+    '/ads.txt': {
+      id: '/ads.txt'
+      path: '/ads.txt'
+      fullPath: '/ads.txt'
+      preLoaderRoute: typeof AdsDottxtRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/rewards/': {
-      id: '/rewards/'
-      path: '/'
-      fullPath: '/rewards/'
-      preLoaderRoute: typeof RewardsIndexRouteImport
-      parentRoute: typeof RewardsRoute
+    '/ai-study': {
+      id: '/ai-study'
+      path: '/ai-study'
+      fullPath: '/ai-study'
+      preLoaderRoute: typeof AiStudyRouteImport
+      parentRoute: typeof rootRouteImport
     }
-    '/library/': {
-      id: '/library/'
-      path: '/'
-      fullPath: '/library/'
-      preLoaderRoute: typeof LibraryIndexRouteImport
-      parentRoute: typeof LibraryRoute
+    '/certificates': {
+      id: '/certificates'
+      path: '/certificates'
+      fullPath: '/certificates'
+      preLoaderRoute: typeof CertificatesRouteImport
+      parentRoute: typeof rootRouteImport
     }
-    '/exams/': {
-      id: '/exams/'
-      path: '/'
-      fullPath: '/exams/'
-      preLoaderRoute: typeof ExamsIndexRouteImport
-      parentRoute: typeof ExamsRoute
+    '/contact': {
+      id: '/contact'
+      path: '/contact'
+      fullPath: '/contact'
+      preLoaderRoute: typeof ContactRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/dashboard': {
+      id: '/dashboard'
+      path: '/dashboard'
+      fullPath: '/dashboard'
+      preLoaderRoute: typeof DashboardRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/exams': {
+      id: '/exams'
+      path: '/exams'
+      fullPath: '/exams'
+      preLoaderRoute: typeof ExamsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/forgot-password': {
+      id: '/forgot-password'
+      path: '/forgot-password'
+      fullPath: '/forgot-password'
+      preLoaderRoute: typeof ForgotPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/help': {
+      id: '/help'
+      path: '/help'
+      fullPath: '/help'
+      preLoaderRoute: typeof HelpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/leaderboard': {
+      id: '/leaderboard'
+      path: '/leaderboard'
+      fullPath: '/leaderboard'
+      preLoaderRoute: typeof LeaderboardRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/library': {
+      id: '/library'
+      path: '/library'
+      fullPath: '/library'
+      preLoaderRoute: typeof LibraryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/privacy': {
+      id: '/privacy'
+      path: '/privacy'
+      fullPath: '/privacy'
+      preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/profile': {
+      id: '/profile'
+      path: '/profile'
+      fullPath: '/profile'
+      preLoaderRoute: typeof ProfileRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/register': {
+      id: '/register'
+      path: '/register'
+      fullPath: '/register'
+      preLoaderRoute: typeof RegisterRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reset-password': {
+      id: '/reset-password'
+      path: '/reset-password'
+      fullPath: '/reset-password'
+      preLoaderRoute: typeof ResetPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/rewards': {
+      id: '/rewards'
+      path: '/rewards'
+      fullPath: '/rewards'
+      preLoaderRoute: typeof RewardsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/robots.txt': {
+      id: '/robots.txt'
+      path: '/robots.txt'
+      fullPath: '/robots.txt'
+      preLoaderRoute: typeof RobotsDottxtRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/rss.xml': {
+      id: '/rss.xml'
+      path: '/rss.xml'
+      fullPath: '/rss.xml'
+      preLoaderRoute: typeof RssDotxmlRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/search': {
+      id: '/search'
+      path: '/search'
+      fullPath: '/search'
+      preLoaderRoute: typeof SearchRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sitemap.xml': {
+      id: '/sitemap.xml'
+      path: '/sitemap.xml'
+      fullPath: '/sitemap.xml'
+      preLoaderRoute: typeof SitemapDotxmlRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/terms': {
+      id: '/terms'
+      path: '/terms'
+      fullPath: '/terms'
+      preLoaderRoute: typeof TermsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/theme-preview': {
+      id: '/theme-preview'
+      path: '/theme-preview'
+      fullPath: '/theme-preview'
+      preLoaderRoute: typeof ThemePreviewRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/admin/': {
       id: '/admin/'
@@ -483,11 +961,53 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminIndexRouteImport
       parentRoute: typeof AdminRoute
     }
-    '/exams/mistakes': {
-      id: '/exams/mistakes'
-      path: '/mistakes'
-      fullPath: '/exams/mistakes'
-      preLoaderRoute: typeof ExamsMistakesRouteImport
+    '/admin/login': {
+      id: '/admin/login'
+      path: '/login'
+      fullPath: '/admin/login'
+      preLoaderRoute: typeof AdminLoginRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/api/ai-chat': {
+      id: '/api/ai-chat'
+      path: '/api/ai-chat'
+      fullPath: '/api/ai-chat'
+      preLoaderRoute: typeof ApiAiChatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/auth/callback': {
+      id: '/auth/callback'
+      path: '/auth/callback'
+      fullPath: '/auth/callback'
+      preLoaderRoute: typeof AuthCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/blog/': {
+      id: '/blog/'
+      path: '/blog'
+      fullPath: '/blog/'
+      preLoaderRoute: typeof BlogIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/blog/$slug': {
+      id: '/blog/$slug'
+      path: '/blog/$slug'
+      fullPath: '/blog/$slug'
+      preLoaderRoute: typeof BlogSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/blog/write': {
+      id: '/blog/write'
+      path: '/blog/write'
+      fullPath: '/blog/write'
+      preLoaderRoute: typeof BlogWriteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/exams/': {
+      id: '/exams/'
+      path: '/'
+      fullPath: '/exams/'
+      preLoaderRoute: typeof ExamsIndexRouteImport
       parentRoute: typeof ExamsRoute
     }
     '/exams/$courseId': {
@@ -497,12 +1017,117 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ExamsCourseIdRouteImport
       parentRoute: typeof ExamsRoute
     }
-    '/admin/login': {
-      id: '/admin/login'
-      path: '/login'
-      fullPath: '/admin/login'
-      preLoaderRoute: typeof AdminLoginRouteImport
-      parentRoute: typeof AdminRoute
+    '/exams/mistakes': {
+      id: '/exams/mistakes'
+      path: '/mistakes'
+      fullPath: '/exams/mistakes'
+      preLoaderRoute: typeof ExamsMistakesRouteImport
+      parentRoute: typeof ExamsRoute
+    }
+    '/library/': {
+      id: '/library/'
+      path: '/'
+      fullPath: '/library/'
+      preLoaderRoute: typeof LibraryIndexRouteImport
+      parentRoute: typeof LibraryRoute
+    }
+    '/past-exams/': {
+      id: '/past-exams/'
+      path: '/past-exams'
+      fullPath: '/past-exams/'
+      preLoaderRoute: typeof PastExamsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/past-exams/$slug': {
+      id: '/past-exams/$slug'
+      path: '/past-exams/$slug'
+      fullPath: '/past-exams/$slug'
+      preLoaderRoute: typeof PastExamsSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/past-exams/mine': {
+      id: '/past-exams/mine'
+      path: '/past-exams/mine'
+      fullPath: '/past-exams/mine'
+      preLoaderRoute: typeof PastExamsMineRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/past-exams/submit': {
+      id: '/past-exams/submit'
+      path: '/past-exams/submit'
+      fullPath: '/past-exams/submit'
+      preLoaderRoute: typeof PastExamsSubmitRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/rewards/': {
+      id: '/rewards/'
+      path: '/'
+      fullPath: '/rewards/'
+      preLoaderRoute: typeof RewardsIndexRouteImport
+      parentRoute: typeof RewardsRoute
+    }
+    '/sitemaps/$file': {
+      id: '/sitemaps/$file'
+      path: '/sitemaps/$file'
+      fullPath: '/sitemaps/$file'
+      preLoaderRoute: typeof SitemapsFileRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/auth/google': {
+      id: '/api/auth/google'
+      path: '/api/auth/google'
+      fullPath: '/api/auth/google'
+      preLoaderRoute: typeof ApiAuthGoogleRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/cron/ai-study-jobs': {
+      id: '/api/cron/ai-study-jobs'
+      path: '/api/cron/ai-study-jobs'
+      fullPath: '/api/cron/ai-study-jobs'
+      preLoaderRoute: typeof ApiCronAiStudyJobsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/files/$id': {
+      id: '/api/files/$id'
+      path: '/api/files/$id'
+      fullPath: '/api/files/$id'
+      preLoaderRoute: typeof ApiFilesIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/shared/$name': {
+      id: '/api/shared/$name'
+      path: '/api/shared/$name'
+      fullPath: '/api/shared/$name'
+      preLoaderRoute: typeof ApiSharedNameRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/upload/$token': {
+      id: '/api/upload/$token'
+      path: '/api/upload/$token'
+      fullPath: '/api/upload/$token'
+      preLoaderRoute: typeof ApiUploadTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/blog/author/$slug': {
+      id: '/blog/author/$slug'
+      path: '/blog/author/$slug'
+      fullPath: '/blog/author/$slug'
+      preLoaderRoute: typeof BlogAuthorSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/blog/category/$slug': {
+      id: '/blog/category/$slug'
+      path: '/blog/category/$slug'
+      fullPath: '/blog/category/$slug'
+      preLoaderRoute: typeof BlogCategorySlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/blog/tag/$slug': {
+      id: '/blog/tag/$slug'
+      path: '/blog/tag/$slug'
+      fullPath: '/blog/tag/$slug'
+      preLoaderRoute: typeof BlogTagSlugRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/exams/$courseId/': {
       id: '/exams/$courseId/'
@@ -511,12 +1136,12 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ExamsCourseIdIndexRouteImport
       parentRoute: typeof ExamsCourseIdRoute
     }
-    '/rewards/claim/$redemptionId': {
-      id: '/rewards/claim/$redemptionId'
-      path: '/claim/$redemptionId'
-      fullPath: '/rewards/claim/$redemptionId'
-      preLoaderRoute: typeof RewardsClaimRedemptionIdRouteImport
-      parentRoute: typeof RewardsRoute
+    '/exams/$courseId/$chapterId': {
+      id: '/exams/$courseId/$chapterId'
+      path: '/$chapterId'
+      fullPath: '/exams/$courseId/$chapterId'
+      preLoaderRoute: typeof ExamsCourseIdChapterIdRouteImport
+      parentRoute: typeof ExamsCourseIdRoute
     }
     '/library/read/$bookId': {
       id: '/library/read/$bookId'
@@ -525,12 +1150,47 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LibraryReadBookIdRouteImport
       parentRoute: typeof LibraryRoute
     }
-    '/exams/$courseId/$chapterId': {
-      id: '/exams/$courseId/$chapterId'
-      path: '/$chapterId'
-      fullPath: '/exams/$courseId/$chapterId'
-      preLoaderRoute: typeof ExamsCourseIdChapterIdRouteImport
-      parentRoute: typeof ExamsCourseIdRoute
+    '/past-exams/course/$slug': {
+      id: '/past-exams/course/$slug'
+      path: '/past-exams/course/$slug'
+      fullPath: '/past-exams/course/$slug'
+      preLoaderRoute: typeof PastExamsCourseSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/past-exams/department/$slug': {
+      id: '/past-exams/department/$slug'
+      path: '/past-exams/department/$slug'
+      fullPath: '/past-exams/department/$slug'
+      preLoaderRoute: typeof PastExamsDepartmentSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/past-exams/university/$slug': {
+      id: '/past-exams/university/$slug'
+      path: '/past-exams/university/$slug'
+      fullPath: '/past-exams/university/$slug'
+      preLoaderRoute: typeof PastExamsUniversitySlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/rewards/claim/$redemptionId': {
+      id: '/rewards/claim/$redemptionId'
+      path: '/claim/$redemptionId'
+      fullPath: '/rewards/claim/$redemptionId'
+      preLoaderRoute: typeof RewardsClaimRedemptionIdRouteImport
+      parentRoute: typeof RewardsRoute
+    }
+    '/api/auth/google_/callback': {
+      id: '/api/auth/google_/callback'
+      path: '/api/auth/google/callback'
+      fullPath: '/api/auth/google/callback'
+      preLoaderRoute: typeof ApiAuthGoogleCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/exams/$slug/download': {
+      id: '/api/exams/$slug/download'
+      path: '/api/exams/$slug/download'
+      fullPath: '/api/exams/$slug/download'
+      preLoaderRoute: typeof ApiExamsSlugDownloadRouteImport
+      parentRoute: typeof rootRouteImport
     }
   }
 }
@@ -603,10 +1263,15 @@ const RewardsRouteWithChildren =
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AccountRoute: AccountRoute,
   AdminRoute: AdminRouteWithChildren,
+  AdsDottxtRoute: AdsDottxtRoute,
   AiStudyRoute: AiStudyRoute,
+  CertificatesRoute: CertificatesRoute,
+  ContactRoute: ContactRoute,
   DashboardRoute: DashboardRoute,
   ExamsRoute: ExamsRouteWithChildren,
+  ForgotPasswordRoute: ForgotPasswordRoute,
   HelpRoute: HelpRoute,
   LeaderboardRoute: LeaderboardRoute,
   LibraryRoute: LibraryRouteWithChildren,
@@ -614,9 +1279,37 @@ const rootRouteChildren: RootRouteChildren = {
   PrivacyRoute: PrivacyRoute,
   ProfileRoute: ProfileRoute,
   RegisterRoute: RegisterRoute,
+  ResetPasswordRoute: ResetPasswordRoute,
   RewardsRoute: RewardsRouteWithChildren,
+  RobotsDottxtRoute: RobotsDottxtRoute,
+  RssDotxmlRoute: RssDotxmlRoute,
+  SearchRoute: SearchRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   TermsRoute: TermsRoute,
+  ThemePreviewRoute: ThemePreviewRoute,
+  ApiAiChatRoute: ApiAiChatRoute,
+  AuthCallbackRoute: AuthCallbackRoute,
+  BlogSlugRoute: BlogSlugRoute,
+  BlogWriteRoute: BlogWriteRoute,
+  PastExamsSlugRoute: PastExamsSlugRoute,
+  PastExamsMineRoute: PastExamsMineRoute,
+  PastExamsSubmitRoute: PastExamsSubmitRoute,
+  SitemapsFileRoute: SitemapsFileRoute,
+  BlogIndexRoute: BlogIndexRoute,
+  PastExamsIndexRoute: PastExamsIndexRoute,
+  ApiAuthGoogleRoute: ApiAuthGoogleRoute,
+  ApiCronAiStudyJobsRoute: ApiCronAiStudyJobsRoute,
+  ApiFilesIdRoute: ApiFilesIdRoute,
+  ApiSharedNameRoute: ApiSharedNameRoute,
+  ApiUploadTokenRoute: ApiUploadTokenRoute,
+  BlogAuthorSlugRoute: BlogAuthorSlugRoute,
+  BlogCategorySlugRoute: BlogCategorySlugRoute,
+  BlogTagSlugRoute: BlogTagSlugRoute,
+  PastExamsCourseSlugRoute: PastExamsCourseSlugRoute,
+  PastExamsDepartmentSlugRoute: PastExamsDepartmentSlugRoute,
+  PastExamsUniversitySlugRoute: PastExamsUniversitySlugRoute,
+  ApiAuthGoogleCallbackRoute: ApiAuthGoogleCallbackRoute,
+  ApiExamsSlugDownloadRoute: ApiExamsSlugDownloadRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
