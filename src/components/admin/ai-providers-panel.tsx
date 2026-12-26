@@ -12,8 +12,12 @@ import {
   Loader2,
   Pencil,
   RefreshCw,
+  RotateCcw,
+  Save,
+  Search,
   ShieldCheck,
   Trash2,
+  X,
   Zap,
 } from "lucide-react";
 import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
@@ -36,10 +40,12 @@ import {
   type AiProviderId,
 } from "@/lib/ai-providers";
 import {
+  clearAiProviderHealthFn,
   getAiProvidersFn,
   listAiModelsFn,
   orderAiProvidersFn,
   removeAiProviderFn,
+  resetAiProviderFn,
   saveAiProviderFn,
   saveAiSettingsFn,
   testAiProviderFn,
@@ -143,6 +149,7 @@ export function AiProvidersPanel({
   const [jobsLoaded, setJobsLoaded] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [filter, setFilter] = useState<"all" | "free" | "configured">("all");
+  const [searchQuery, setSearchQuery] = useState("");
 
   const applyOverview = useCallback((data: AdminAiStudyOverview) => {
     setJobsLoaded(true);
@@ -295,11 +302,16 @@ export function AiProvidersPanel({
   const canEditKeys = writable && Boolean(view.canEditKeys);
   const configured = providers.filter((p) => p.keySource);
   const chain = configured.filter((p) => p.usable && p.health?.state !== "down");
+  const hasAnyDegraded = providers.some((p) => p.health && p.health.state !== "ready");
   const visibleProviders = providers
     .map((row, index) => ({ row, index }))
-    .filter(({ row }) =>
-      filter === "free" ? row.freeTier : filter === "configured" ? Boolean(row.keySource) : true,
-    );
+    .filter(({ row }) => {
+      if (filter === "free" && !row.freeTier) return false;
+      if (filter === "configured" && !row.keySource && !row.hasSavedOverride) return false;
+      const q = searchQuery.trim().toLowerCase();
+      if (!q) return true;
+      return `${label(row.id)} ${row.id} ${row.model} ${row.baseUrl}`.toLowerCase().includes(q);
+    });
 
   const move = (index: number, by: -1 | 1) => {
     const ids = providers.map((p) => p.id);
@@ -391,8 +403,18 @@ export function AiProvidersPanel({
       {writable && !view.canEditKeys && (
         <p className="flex items-start gap-2 rounded-2xl border border-border px-4 py-3 text-xs text-muted-foreground">
           <ShieldCheck className="mt-0.5 size-4 shrink-0" />
-          Only a superadmin can add, replace or remove keys. You can test, order and switch
+          Only an administrator can add, replace or remove keys. You can test, order and switch
           providers on or off.
+        </p>
+      )}
+      {writable && view.usingDerivedSecret && (
+        <p className="flex items-start gap-2 rounded-2xl border border-amber-500/25 bg-amber-500/5 px-4 py-2.5 text-xs text-muted-foreground">
+          <ShieldCheck className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+          <span>
+            Keys save right away using your host-derived encryption secret. Add a dedicated{" "}
+            <code className="font-mono text-foreground">AI_KEYS_SECRET</code> (32+ chars) in hosting
+            env vars if you plan to rotate database credentials later.
+          </span>
         </p>
       )}
 
@@ -410,6 +432,26 @@ export function AiProvidersPanel({
             </CardDescription>
           </div>
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <div className="relative min-w-[160px] flex-1 sm:w-44 sm:flex-none">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Filter engine or model…"
+                aria-label="Filter providers or models"
+                className="h-9 pl-8 pr-7 text-xs sm:h-8 dark:border-white/[0.08] dark:bg-[#111A2E]"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  aria-label="Clear provider search"
+                  onClick={() => setSearchQuery("")}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                >
+                  <X className="size-3.5" />
+                </button>
+              )}
+            </div>
             <div
               role="group"
               aria-label="Filter providers"
@@ -437,10 +479,46 @@ export function AiProvidersPanel({
                 </button>
               ))}
             </div>
+            {hasAnyDegraded && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-9 gap-1.5 text-xs sm:h-8 cursor-pointer"
+                disabled={!!busy}
+                onClick={() => {
+                  setResults({});
+                  void run(
+                    "clear-all-health",
+                    () => clearAiProviderHealthFn({ data: { id: "all" } }),
+                    "Cleared provider cooldowns",
+                  );
+                }}
+              >
+                <RotateCcw className="size-3.5" />
+                Clear Cooldowns
+              </Button>
+            )}
             <Button
               size="sm"
               variant="outline"
-              className="h-9 flex-1 gap-1.5 text-xs sm:h-8 sm:flex-none"
+              className="h-9 gap-1.5 text-xs sm:h-8 cursor-pointer"
+              disabled={!writable || !!busy}
+              title="Restore default Gemini → Groq → OpenRouter priority order"
+              onClick={() =>
+                void run(
+                  "reset-order",
+                  () => orderAiProvidersFn({ data: { order: [...AI_PROVIDER_IDS] } }),
+                  "Restored default provider priority order",
+                )
+              }
+            >
+              <RotateCcw className="size-3.5" />
+              Default Order
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-9 flex-1 gap-1.5 text-xs sm:h-8 sm:flex-none cursor-pointer"
               disabled={!!busy || configured.length === 0}
               onClick={() => void testAll(configured.map((p) => p.id))}
             >
@@ -449,7 +527,7 @@ export function AiProvidersPanel({
               ) : (
                 <Zap className="size-3.5" />
               )}
-              Test all
+              Test all ({configured.length})
             </Button>
           </div>
         </CardHeader>
@@ -550,24 +628,43 @@ function QuickAdd({
 }) {
   const [key, setKey] = useState("");
   const [picked, setPicked] = useState<AiProviderId | "">("");
+  const [customUrl, setCustomUrl] = useState("");
+  const [customModel, setCustomModel] = useState("");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<TestResult | null>(null);
   const detected = providerForKey(key);
   const target = picked || detected;
   const inputId = useId();
+  const isCustom = target === "custom";
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!target || !key.trim()) return;
+    if (isCustom && !customUrl.trim()) {
+      setResult({
+        ok: false,
+        message: "Enter the custom endpoint Base URL (e.g. https://host/v1).",
+      });
+      return;
+    }
     setBusy(true);
     setResult(null);
     try {
       const next = await saveAiProviderFn({
-        data: { id: target, apiKey: key.trim(), enabled: true, makePrimary: !hasUsable },
+        data: {
+          id: target,
+          apiKey: key.trim(),
+          ...(isCustom && customUrl.trim() ? { baseUrl: customUrl.trim() } : {}),
+          ...(isCustom && customModel.trim() ? { model: customModel.trim() } : {}),
+          enabled: true,
+          makePrimary: !hasUsable,
+        },
       });
       onSaved(next);
       setKey("");
       setPicked("");
+      setCustomUrl("");
+      setCustomModel("");
       toast.success(`${label(target)} added`);
     } catch (err) {
       setResult({ ok: false, message: errorText(err) });
@@ -577,11 +674,12 @@ function QuickAdd({
   };
 
   return (
-    <Card className="rounded-2xl">
+    <Card className="rounded-2xl dark:border-white/[0.08] dark:bg-[#18233B]">
       <CardHeader className="pb-3">
-        <CardTitle className="font-serif text-base">Add an API key</CardTitle>
+        <CardTitle className="font-serif text-base">Add or Update an API Key</CardTitle>
         <CardDescription className="text-xs">
-          The key is tested with one small request, then kept on the server. Free keys:{" "}
+          Every key is verified live with a tiny probe before saving, then encrypted on the server.
+          Free keys:{" "}
           {(["gemini", "groq", "openrouter"] as const).map((id, i) => (
             <span key={id}>
               {i > 0 && ", "}
@@ -600,7 +698,7 @@ function QuickAdd({
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <form onSubmit={submit} className="space-y-2" autoComplete="off">
+        <form onSubmit={submit} className="space-y-2.5" autoComplete="off">
           <div className="flex flex-col gap-2 sm:flex-row">
             <Label htmlFor={inputId} className="sr-only">
               API key
@@ -610,7 +708,7 @@ function QuickAdd({
               type="password"
               autoComplete="new-password"
               value={key}
-              placeholder="Paste an API key"
+              placeholder="Paste API key (auto-detects Gemini / Groq / OpenRouter / OpenAI)…"
               className={cn(fieldClass, "flex-1")}
               onChange={(e) => {
                 setKey(e.target.value);
@@ -619,22 +717,42 @@ function QuickAdd({
             />
             <select
               aria-label="Provider for this key"
-              className="h-10 rounded-xl border border-border bg-background px-2 text-xs sm:h-9"
+              className="h-10 rounded-xl border border-border bg-background px-2 text-xs sm:h-9 dark:border-white/[0.08] dark:bg-[#111A2E]"
               value={target ?? ""}
               onChange={(e) => setPicked(e.target.value as AiProviderId | "")}
             >
               <option value="">Which provider?</option>
-              {AI_PROVIDER_IDS.filter((id) => id !== "custom").map((id) => (
+              {AI_PROVIDER_IDS.map((id) => (
                 <option key={id} value={id}>
                   {AI_PROVIDERS_META[id].label}
                 </option>
               ))}
             </select>
-            <Button type="submit" className="h-9 text-xs" disabled={busy || !key.trim() || !target}>
+            <Button
+              type="submit"
+              className="h-9 bg-sky-600 text-xs text-white hover:bg-sky-500 cursor-pointer"
+              disabled={busy || !key.trim() || !target}
+            >
               {busy && <Loader2 className="mr-1.5 size-3.5 animate-spin" />}
-              Test and add
+              Test and save
             </Button>
           </div>
+          {isCustom && (
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Input
+                value={customUrl}
+                onChange={(e) => setCustomUrl(e.target.value)}
+                placeholder="Base URL (e.g. https://api.together.xyz/v1)"
+                className={fieldClass}
+              />
+              <Input
+                value={customModel}
+                onChange={(e) => setCustomModel(e.target.value)}
+                placeholder="Model ID (e.g. meta-llama/Llama-3.3-70B-Instruct-Turbo)"
+                className={fieldClass}
+              />
+            </div>
+          )}
           {result && !result.ok && <ResultLine result={result} />}
         </form>
       </CardContent>
@@ -677,8 +795,8 @@ function ProviderCard({
   const meta = AI_PROVIDERS_META[row.id];
   const name = label(row.id);
   const status = statusOf(row);
-  const [open, setOpen] = useState<"key" | "advanced" | null>(null);
-  const [confirming, setConfirming] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<"remove" | "reset" | null>(null);
   const [loaded, setLoaded] = useState<string[]>([]);
   const [loadingModels, setLoadingModels] = useState(false);
   const [modelNote, setModelNote] = useState<TestResult | null>(null);
@@ -686,6 +804,10 @@ function ProviderCard({
 
   const models = [...new Set([...meta.models, ...loaded, row.model].filter(Boolean))];
   const hasSavedKey = row.keySource === "saved" || row.keyUnreadable;
+  const hasOverride = Boolean(row.hasSavedOverride);
+  const canResetRow =
+    hasOverride &&
+    (canEditKeys || (!hasSavedKey && (!row.baseUrl || row.baseUrl === meta.baseUrl)));
   // The model is gone: either the test just said so, or the live requests did.
   const gone =
     result?.kind === "model" || (row.health?.state === "down" && row.health.kind === "model");
@@ -721,7 +843,7 @@ function ProviderCard({
   return (
     <li
       className={cn(
-        "flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-muted/20 p-3 dark:border-white/[0.08] dark:bg-[#111A2E]",
+        "flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-muted/20 p-3.5 dark:border-white/[0.08] dark:bg-[#111A2E]",
         row.blockedByFreeOnly && "opacity-75",
       )}
       data-provider={row.id}
@@ -748,16 +870,19 @@ function ProviderCard({
             >
               {status.text}
             </span>
+            {hasOverride && (
+              <span className="rounded-full border border-border/80 bg-background/60 px-2 py-0.5 text-[10px] font-medium text-muted-foreground dark:border-white/[0.08]">
+                Saved config
+              </span>
+            )}
           </p>
           <p className="break-words text-[11px] text-muted-foreground">
             {row.keySource === "saved"
-              ? `Key saved here ${row.keyHint}`
+              ? `Key saved in DB ${row.keyHint}`
               : row.keySource === "env"
-                ? `Key from environment ${row.keyHint}`
+                ? `Key from env ${row.keyHint}`
                 : "No key"}
-            {row.rpm > 0 &&
-              row.keySource &&
-              ` · ${row.requestsLastMinute}/${row.rpm} requests this minute`}
+            {row.rpm > 0 && row.keySource && ` · ${row.requestsLastMinute}/${row.rpm} req/min`}
           </p>
           {ROUTING_NOTES[row.id] && (
             <p className="mt-1 text-[11px] text-muted-foreground/90">{ROUTING_NOTES[row.id]}</p>
@@ -779,7 +904,7 @@ function ProviderCard({
 
       {row.keyUnreadable && (
         <p role="alert" className="text-[11px] text-rose-700 dark:text-rose-300">
-          The key saved here cannot be read (AI_KEYS_SECRET changed?). Replace it.
+          Saved key cannot be decrypted (AI_KEYS_SECRET changed?). Replace or reset it.
         </p>
       )}
 
@@ -791,22 +916,22 @@ function ProviderCard({
           {row.keySource && (
             <button
               type="button"
-              className="min-h-10 py-1 sm:min-h-0 text-[11px] font-semibold text-sky-700 underline disabled:opacity-50 dark:text-sky-300"
+              className="min-h-10 py-1 sm:min-h-0 text-[11px] font-semibold text-sky-700 underline disabled:opacity-50 dark:text-sky-300 cursor-pointer"
               disabled={loadingModels || !!busy}
               onClick={() => void loadModels()}
             >
-              {loadingModels ? "Loading…" : "Load more models"}
+              {loadingModels ? "Loading…" : "Fetch live models"}
             </button>
           )}
         </div>
         <select
           id={`${uid}-model`}
-          className="h-10 w-full min-w-0 rounded-lg border border-border bg-background px-2 font-mono text-xs sm:h-9"
+          className="h-10 w-full min-w-0 rounded-lg border border-border bg-background px-2 font-mono text-xs sm:h-9 dark:border-white/[0.08] dark:bg-[#0B1120]"
           value={row.model}
           disabled={!writable || !!busy || models.length === 0}
           onChange={(e) => setModel(e.target.value)}
         >
-          {!row.model && <option value="">No model yet</option>}
+          {!row.model && <option value="">Click Edit to set model…</option>}
           {models.map((m) => (
             <option key={m} value={m}>
               {m}
@@ -817,10 +942,25 @@ function ProviderCard({
       </div>
 
       {row.health && row.health.state !== "ready" && (
-        <p className="break-words text-[11px] text-muted-foreground">
-          {row.health.message} — tried again after {new Date(row.health.until).toLocaleTimeString()}
-          .
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px]">
+          <span className="break-words text-amber-900 dark:text-amber-200">
+            {row.health.message} — retry after {new Date(row.health.until).toLocaleTimeString()}.
+          </span>
+          <button
+            type="button"
+            disabled={!!busy}
+            onClick={() =>
+              void onRun(
+                "clear-health",
+                () => clearAiProviderHealthFn({ data: { id: row.id } }),
+                `Cleared cooldown for ${name}`,
+              )
+            }
+            className="shrink-0 font-semibold text-sky-700 underline dark:text-sky-300 cursor-pointer"
+          >
+            Clear cooldown
+          </button>
+        </div>
       )}
       {result && <ResultLine result={result} />}
       {replacement && writable && (
@@ -834,11 +974,11 @@ function ProviderCard({
         </Button>
       )}
 
-      <div className="mt-auto flex flex-wrap items-center gap-2">
+      <div className="mt-auto flex flex-wrap items-center gap-1.5">
         <Button
           size="icon"
           variant="outline"
-          className="size-10 sm:size-8"
+          className="size-10 sm:size-8 cursor-pointer"
           disabled={!writable || first || !!busy}
           aria-label={`Move ${name} up`}
           onClick={() => onMove(-1)}
@@ -848,7 +988,7 @@ function ProviderCard({
         <Button
           size="icon"
           variant="outline"
-          className="size-10 sm:size-8"
+          className="size-10 sm:size-8 cursor-pointer"
           disabled={!writable || last || !!busy}
           aria-label={`Move ${name} down`}
           onClick={() => onMove(1)}
@@ -858,7 +998,7 @@ function ProviderCard({
         <Button
           size="sm"
           variant="outline"
-          className={actionClass}
+          className={cn(actionClass, "cursor-pointer")}
           disabled={!!busy || !row.keySource}
           onClick={onTest}
         >
@@ -869,38 +1009,37 @@ function ProviderCard({
           )}
           Test
         </Button>
-        {canEditKeys && (
+        {writable && (
           <Button
             size="sm"
-            variant="outline"
-            className={actionClass}
-            aria-expanded={open === "key"}
+            variant={editing ? "secondary" : "outline"}
+            className={cn(actionClass, "cursor-pointer")}
+            aria-expanded={editing}
             disabled={!!busy}
-            onClick={() => setOpen(open === "key" ? null : "key")}
+            onClick={() => setEditing((v) => !v)}
           >
             <Pencil className="size-3.5" />
-            {row.keySource ? "Replace key" : "Add key"}
+            {editing ? "Close" : "Edit"}
           </Button>
         )}
         {canEditKeys &&
           hasSavedKey &&
-          (confirming ? (
+          (confirmAction === "remove" ? (
             <Button
-              // Focused, so that clicking anywhere else cancels the confirmation.
               autoFocus
               size="sm"
               variant="destructive"
-              className={actionClass}
+              className={cn(actionClass, "cursor-pointer")}
               disabled={!!busy}
               onClick={() => {
-                setConfirming(false);
+                setConfirmAction(null);
                 void onRun(
                   "remove",
                   () => removeAiProviderFn({ data: { id: row.id } }),
-                  `${name} key removed`,
+                  `${name} saved key deleted`,
                 );
               }}
-              onBlur={() => setConfirming(false)}
+              onBlur={() => setConfirmAction(null)}
             >
               Confirm remove
             </Button>
@@ -908,35 +1047,64 @@ function ProviderCard({
             <Button
               size="sm"
               variant="ghost"
-              className={cn(actionClass, "text-destructive")}
+              className={cn(actionClass, "text-destructive cursor-pointer")}
               disabled={!!busy}
-              onClick={() => setConfirming(true)}
+              onClick={() => setConfirmAction("remove")}
             >
               <Trash2 className="size-3.5" />
               Remove key
             </Button>
           ))}
-        {writable && (
-          <button
-            type="button"
-            className="min-h-10 py-2 sm:min-h-0 text-[11px] font-semibold text-muted-foreground underline"
-            aria-expanded={open === "advanced"}
-            onClick={() => setOpen(open === "advanced" ? null : "advanced")}
-          >
-            Advanced
-          </button>
-        )}
+        {writable &&
+          canResetRow &&
+          (confirmAction === "reset" ? (
+            <Button
+              autoFocus
+              size="sm"
+              variant="destructive"
+              className={cn(actionClass, "cursor-pointer")}
+              disabled={!!busy}
+              onClick={() => {
+                setConfirmAction(null);
+                setEditing(false);
+                void onRun(
+                  "reset",
+                  () => resetAiProviderFn({ data: { id: row.id } }),
+                  `Deleted saved config for ${name}`,
+                );
+              }}
+              onBlur={() => setConfirmAction(null)}
+            >
+              Confirm delete
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              variant="ghost"
+              title="Delete saved database/file override and restore default settings"
+              className={cn(
+                actionClass,
+                "text-muted-foreground hover:text-destructive cursor-pointer",
+              )}
+              disabled={!!busy}
+              onClick={() => setConfirmAction("reset")}
+            >
+              <RotateCcw className="size-3.5" />
+              Delete config
+            </Button>
+          ))}
       </div>
 
-      {open && writable && (
-        <ProviderForm
-          key={open}
+      {editing && writable && (
+        <ProviderEditForm
           row={row}
-          mode={open}
+          position={position}
+          models={models}
           canEditKeys={canEditKeys}
+          onCancel={() => setEditing(false)}
           onSaved={(next) => {
             onSaved(next);
-            setOpen(null);
+            setEditing(false);
           }}
         />
       )}
@@ -944,112 +1112,250 @@ function ProviderCard({
   );
 }
 
-/** A new key (tested by the server before it is stored), or the address and request limit. */
-function ProviderForm({
+/** Unified Edit / Update form: Model ID, RPM, Priority, Endpoint, and Key replacement + live probe. */
+function ProviderEditForm({
   row,
-  mode,
+  position,
+  models,
   canEditKeys,
+  onCancel,
   onSaved,
 }: {
   row: Row;
-  mode: "key" | "advanced";
+  position: number;
+  models: string[];
   canEditKeys: boolean;
+  onCancel: () => void;
   onSaved: (view: AiProvidersView) => void;
 }) {
   const meta = AI_PROVIDERS_META[row.id];
-  const custom = row.id === "custom";
   const [apiKey, setApiKey] = useState("");
   const [model, setModel] = useState(row.model);
   const [baseUrl, setBaseUrl] = useState(row.baseUrl);
   const [rpm, setRpm] = useState(String(row.rpm));
+  const [makePrimary, setMakePrimary] = useState(position === 1);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<TestResult | null>(null);
+  const [probing, setProbing] = useState(false);
+  const [status, setStatus] = useState<TestResult | null>(null);
   const uid = useId();
-  const showAddress = canEditKeys && (mode === "advanced" || custom);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
-    setError(null);
+    setStatus(null);
     const limit = Number(rpm);
     try {
       const next = await saveAiProviderFn({
         data: {
           id: row.id,
-          // A key may be needed here too: a stored one is never sent to a new address.
-          apiKey: apiKey.trim() || undefined,
-          model: custom && mode === "key" ? model.trim() || undefined : undefined,
-          baseUrl: showAddress && baseUrl !== row.baseUrl ? baseUrl.trim() || undefined : undefined,
-          rpm:
-            mode === "advanced" && Number.isFinite(limit)
-              ? Math.min(10_000, Math.max(0, Math.round(limit)))
+          apiKey: canEditKeys ? apiKey.trim() || undefined : undefined,
+          model: model.trim() || undefined,
+          baseUrl:
+            canEditKeys && baseUrl.trim() !== row.baseUrl
+              ? baseUrl.trim() || meta.baseUrl || undefined
               : undefined,
+          rpm: Number.isFinite(limit)
+            ? Math.min(10_000, Math.max(0, Math.round(limit)))
+            : undefined,
+          ...(makePrimary && position !== 1 ? { makePrimary: true } : {}),
         },
       });
-      toast.success(`${meta.label} saved`);
+      toast.success(`${meta.label} updated`);
       onSaved(next);
     } catch (err) {
-      setError({ ok: false, message: errorText(err) });
+      setStatus({ ok: false, message: errorText(err) });
     } finally {
       setBusy(false);
     }
   };
 
-  const field = (
-    id: string,
-    text: string,
-    props: React.ComponentProps<typeof Input>,
-  ): ReactNode => (
-    <div className="space-y-1">
-      <Label htmlFor={`${uid}-${id}`} className="text-xs">
-        {text}
-      </Label>
-      <Input id={`${uid}-${id}`} className={cn(fieldClass, "h-10 sm:h-9")} {...props} />
-    </div>
-  );
+  const handleProbe = async () => {
+    setProbing(true);
+    setStatus(null);
+    try {
+      const res = await testAiProviderFn({
+        data: {
+          id: row.id,
+          apiKey: canEditKeys ? apiKey.trim() || undefined : undefined,
+          model: model.trim() || undefined,
+          baseUrl:
+            canEditKeys && baseUrl.trim() !== row.baseUrl ? baseUrl.trim() || undefined : undefined,
+        },
+      });
+      setStatus(res);
+    } catch (err) {
+      setStatus({ ok: false, message: errorText(err) });
+    } finally {
+      setProbing(false);
+    }
+  };
 
   return (
     <form
-      className="space-y-3 rounded-xl border border-border bg-background p-3"
+      className="space-y-3 rounded-xl border border-border bg-background p-3.5 dark:border-white/[0.08] dark:bg-[#0B1120]"
       autoComplete="off"
       onSubmit={submit}
     >
+      <div className="flex items-center justify-between gap-2 border-b border-border/70 pb-2 dark:border-white/[0.08]">
+        <span className="text-xs font-bold text-foreground">Edit {meta.label}</span>
+        <button
+          type="button"
+          onClick={onCancel}
+          aria-label="Close editor"
+          className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
+        >
+          <X className="size-3.5" />
+        </button>
+      </div>
+
       {meta.note && <p className="text-[11px] text-muted-foreground">{meta.note}</p>}
-      {canEditKeys &&
-        field("key", mode === "key" ? "New API key" : "API key (only to change the address)", {
-          type: "password",
-          autoComplete: "new-password",
-          value: apiKey,
-          required: mode === "key",
-          placeholder: "Paste the key",
-          onChange: (e) => setApiKey(e.target.value),
-        })}
-      {custom &&
-        mode === "key" &&
-        field("model", "Model", {
-          value: model,
-          placeholder: "model name",
-          onChange: (e) => setModel(e.target.value),
-        })}
-      {showAddress &&
-        field("url", "Address (base URL)", {
-          value: baseUrl,
-          placeholder: meta.baseUrl || "https://your-server/v1",
-          onChange: (e) => setBaseUrl(e.target.value),
-        })}
-      {mode === "advanced" &&
-        field("rpm", "Requests per minute (0 = no limit)", {
-          type: "number",
-          min: 0,
-          max: 10000,
-          value: rpm,
-          onChange: (e) => setRpm(e.target.value),
-        })}
-      {error && <ResultLine result={error} />}
-      <Button type="submit" size="sm" className="h-10 w-full sm:h-8 sm:w-auto" disabled={busy}>
-        {busy && <Loader2 className="mr-1.5 size-3.5 animate-spin" />}
-        {apiKey.trim() ? "Test and save" : "Save"}
-      </Button>
+
+      <div className="space-y-1">
+        <div className="flex items-center justify-between gap-2">
+          <Label htmlFor={`${uid}-edit-model`} className="text-xs">
+            Model ID (type any model or pick below)
+          </Label>
+          {meta.defaultModel && model !== meta.defaultModel && (
+            <button
+              type="button"
+              onClick={() => setModel(meta.defaultModel)}
+              className="text-[11px] font-semibold text-sky-600 hover:underline dark:text-sky-400 cursor-pointer"
+            >
+              Default ({meta.defaultModel})
+            </button>
+          )}
+        </div>
+        <Input
+          id={`${uid}-edit-model`}
+          className={cn(fieldClass, "h-9")}
+          value={model}
+          onChange={(e) => setModel(e.target.value)}
+          placeholder={meta.defaultModel || "e.g. gpt-4o-mini or custom model id"}
+        />
+        {models.length > 0 && (
+          <div className="flex flex-wrap gap-1 pt-0.5">
+            {models.slice(0, 6).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setModel(m)}
+                className={cn(
+                  "rounded-md border px-2 py-0.5 font-mono text-[10px] transition cursor-pointer",
+                  model === m
+                    ? "border-sky-500 bg-sky-500/15 text-sky-700 dark:text-sky-300 font-semibold"
+                    : "border-border text-muted-foreground hover:bg-muted dark:border-white/[0.08]",
+                )}
+              >
+                {m}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="grid gap-2.5 sm:grid-cols-2">
+        <div className="space-y-1">
+          <Label htmlFor={`${uid}-edit-rpm`} className="text-xs">
+            Rate limit (req/min, 0 = none)
+          </Label>
+          <Input
+            id={`${uid}-edit-rpm`}
+            type="number"
+            min={0}
+            max={10000}
+            className={cn(fieldClass, "h-9")}
+            value={rpm}
+            onChange={(e) => setRpm(e.target.value)}
+          />
+        </div>
+        <div className="flex items-end pb-1">
+          <label className="flex items-center gap-2 text-xs font-medium text-foreground cursor-pointer">
+            <Switch checked={makePrimary} onCheckedChange={setMakePrimary} />
+            Make #1 Primary Provider
+          </label>
+        </div>
+      </div>
+
+      {canEditKeys && (
+        <>
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor={`${uid}-edit-url`} className="text-xs">
+                Endpoint (Base URL)
+              </Label>
+              {meta.baseUrl && baseUrl !== meta.baseUrl && (
+                <button
+                  type="button"
+                  onClick={() => setBaseUrl(meta.baseUrl)}
+                  className="text-[11px] font-semibold text-sky-600 hover:underline dark:text-sky-400 cursor-pointer"
+                >
+                  Reset URL
+                </button>
+              )}
+            </div>
+            <Input
+              id={`${uid}-edit-url`}
+              className={cn(fieldClass, "h-9")}
+              value={baseUrl}
+              onChange={(e) => setBaseUrl(e.target.value)}
+              placeholder={meta.baseUrl || "https://your-endpoint/v1"}
+            />
+          </div>
+
+          <div className="space-y-1">
+            <Label htmlFor={`${uid}-edit-key`} className="text-xs">
+              {row.keySource === "saved"
+                ? "Replace API Key (leave blank to keep current)"
+                : "API Key"}
+            </Label>
+            <Input
+              id={`${uid}-edit-key`}
+              type="password"
+              autoComplete="new-password"
+              className={cn(fieldClass, "h-9")}
+              value={apiKey}
+              onChange={(e) => setApiKey(e.target.value)}
+              placeholder={row.keyHint ? `Current: ${row.keyHint}` : "Paste API key"}
+            />
+          </div>
+        </>
+      )}
+
+      {status && <ResultLine result={status} />}
+
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={busy || probing}
+          onClick={() => void handleProbe()}
+          className="h-8 gap-1.5 text-xs cursor-pointer"
+        >
+          {probing ? <Loader2 className="size-3.5 animate-spin" /> : <Zap className="size-3.5" />}
+          Probe Settings
+        </Button>
+        <div className="flex items-center gap-1.5">
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={onCancel}
+            className="h-8 text-xs cursor-pointer"
+          >
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            size="sm"
+            disabled={busy || probing}
+            className="h-8 gap-1.5 bg-sky-600 text-xs text-white hover:bg-sky-500 cursor-pointer"
+          >
+            {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}
+            {apiKey.trim() ? "Test & Save" : "Save Updates"}
+          </Button>
+        </div>
+      </div>
     </form>
   );
 }

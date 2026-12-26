@@ -44,6 +44,8 @@ const EXPECT = {
     getAiProvidersFn: "staff",
     saveAiProviderFn: ["staff", probe],
     removeAiProviderFn: ["staff", probe],
+    resetAiProviderFn: ["staff", probe],
+    clearAiProviderHealthFn: ["staff", { id: "gemini" }],
     orderAiProvidersFn: ["staff", { order: ["x"] }],
     saveAiSettingsFn: "staff",
     testAiProviderFn: ["staff", probe],
