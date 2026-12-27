@@ -462,7 +462,7 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
   };
 
   /** Ask the server for a paper. `restart` closes an unfinished attempt instead of reopening it. */
-  const beginAttempt = async (restart: boolean) => {
+  const beginAttempt = async (restart: boolean, forcePractice = false) => {
     if (busy || !poolReady || poolSize === 0) return;
     setBusy("starting");
     try {
@@ -473,7 +473,7 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
             chapterId: chapter.id,
             questionCount: paperSize,
             restart,
-            practice: isThemePreview(),
+            practice: isThemePreview() || forcePractice,
           },
         }),
       );
@@ -1140,26 +1140,55 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
 
                 {/* Primary & secondary CTAs */}
                 <div className="space-y-2.5">
-                  <Button
-                    size="lg"
-                    onClick={startExam}
-                    disabled={!poolReady || poolSize === 0 || busy !== null}
-                    className="w-full gap-2 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 text-white font-bold shadow-md shadow-sky-500/20 transition-all cursor-pointer"
-                  >
-                    <Play className="size-4 fill-current" />
-                    <span>
-                      {busy === "starting"
-                        ? "Starting…"
-                        : poolEmpty
-                          ? "No questions available"
-                          : !poolReady
-                            ? "Loading questions…"
-                            : unfinished
-                              ? "Start Fresh Exam"
-                              : "Start Mock Exam"}
-                    </span>
-                    <ArrowRight className="size-4" />
-                  </Button>
+                  {poolReady && xpPaid === null && !isThemePreview() ? (
+                    <>
+                      <Button
+                        size="lg"
+                        asChild
+                        className="w-full gap-2 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 text-white font-bold shadow-md shadow-sky-500/20"
+                      >
+                        <Link
+                          to="/login"
+                          search={{
+                            redirect: `/exams/${course.id}/${chapter.id}`,
+                            ref: undefined,
+                          }}
+                        >
+                          Sign in to Start for XP
+                        </Link>
+                      </Button>
+                      <Button
+                        variant="outline"
+                        onClick={() => void beginAttempt(!!unfinished, true)}
+                        disabled={!poolReady || poolSize === 0 || busy !== null}
+                        className="w-full gap-2 rounded-xl"
+                      >
+                        <Play className="size-4" />
+                        <span>Practice without XP</span>
+                      </Button>
+                    </>
+                  ) : (
+                    <Button
+                      size="lg"
+                      onClick={startExam}
+                      disabled={!poolReady || poolSize === 0 || busy !== null}
+                      className="w-full gap-2 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 text-white font-bold shadow-md shadow-sky-500/20 transition-all cursor-pointer"
+                    >
+                      <Play className="size-4 fill-current" />
+                      <span>
+                        {busy === "starting"
+                          ? "Starting…"
+                          : poolEmpty
+                            ? "No questions available"
+                            : !poolReady
+                              ? "Loading questions…"
+                              : unfinished
+                                ? "Start Fresh Exam"
+                                : "Start Mock Exam"}
+                      </span>
+                      <ArrowRight className="size-4" />
+                    </Button>
+                  )}
                   <Button variant="outline" asChild className="w-full rounded-xl">
                     <Link to="/exams/$courseId" params={{ courseId: course.id }}>
                       {backLabel}

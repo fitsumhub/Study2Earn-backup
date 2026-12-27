@@ -407,7 +407,12 @@ await check("server exam catalog matches 142 chapters and published gate blocks 
 });
 
 await check("a visitor can practise, but earns nothing", async () => {
-  const a = await startPhysics(null);
+  await rejects(() => startPhysics(null), "unauthenticated", 401);
+  const a = await exams.startAttempt(ctx(null), {
+    courseId: "general-physics",
+    chapterId: "ch-1",
+    practice: true,
+  });
   await age(a.attemptId, 120);
   const r = await exams.submitAttempt(ctx(null), {
     attemptId: a.attemptId,
@@ -416,6 +421,36 @@ await check("a visitor can practise, but earns nothing", async () => {
   eq(r.score, 100);
   eq(r.xpAwarded, 0);
   eq(r.xpReason, "signed_out");
+});
+
+await check("XP-paying exam lifecycle: start requires session, pass adds XP once, retake adds 0", async () => {
+  await rejects(
+    () => exams.startAttempt(ctx(null), { courseId: "general-physics", chapterId: "ch-1" }),
+    "unauthenticated",
+    401,
+  );
+  const s = await newStudent();
+  const startBal = await balance(s);
+  const first = await startPhysics(s);
+  await age(first.attemptId, 120);
+  const passed1 = await exams.submitAttempt(ctx(s), {
+    attemptId: first.attemptId,
+    answers: await correctAnswers(first.attemptId),
+  });
+  eq(passed1.passed, true);
+  assert(passed1.xpAwarded > 0, "first passing attempt pays XP");
+  eq(await balance(s), startBal + passed1.xpAwarded);
+
+  const second = await startPhysics(s);
+  await age(second.attemptId, 120);
+  const passed2 = await exams.submitAttempt(ctx(s), {
+    attemptId: second.attemptId,
+    answers: await correctAnswers(second.attemptId),
+  });
+  eq(passed2.passed, true);
+  eq(passed2.xpAwarded, 0);
+  eq(passed2.xpReason, "already_paid");
+  eq(await balance(s), startBal + passed1.xpAwarded);
 });
 
 /** Send `count` reading heartbeats, `gap` seconds of server time apart. */

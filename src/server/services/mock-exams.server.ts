@@ -29,7 +29,7 @@ import {
   isIndependentlyChecked,
   loadGeneratedChapter,
 } from "../../lib/question-gen";
-import type { Ctx } from "../auth/ctx.server";
+import { requireUser, type Ctx } from "../auth/ctx.server";
 import { q, q1, run, tx } from "../db/client.server";
 import { enforceRate } from "../security/ratelimit.server";
 import { credit } from "./ledger.server";
@@ -294,7 +294,8 @@ export async function startAttempt(
 ): Promise<PublicAttempt> {
   const { course } = courseAndChapter(input.courseId, input.chapterId);
   await assertExamPublished(input.courseId, input.chapterId);
-  const user = input.practice ? null : ctx.user;
+  // XP-paying exams strictly require a valid server session before starting; practice stays opt-in.
+  const user = input.practice ? null : requireUser(ctx);
   enforceRate(`exam-start:${user?.id ?? ctx.ipHash}`, user ? 40 : 20, 600_000, "new exam papers");
 
   if (user) {
