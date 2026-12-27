@@ -62,4 +62,43 @@ await check("a database replaced under an open page only refuses the first save"
   eq((await P.getPublished())["coming-soon"].value, '{"blog":true}');
 });
 
+const R = await import("@/server/services/usdt-rate.server");
+const KEY = "study2earn-rewards-control";
+const draft = () => JSON.parse(localStorage.getItem(KEY));
+const edit = (patch) => {
+  localStorage.setItem(KEY, JSON.stringify({ ...draft(), ...patch }));
+  client.refresh();
+};
+const serverCopy = async () => JSON.parse((await P.getPublished())["rewards-control"].value);
+const ctx = { user, ipHash: "h" };
+
+await check("a saved USDT rate shows at once and is not an unsaved change", async () => {
+  store.clear();
+  localStorage.setItem(KEY, JSON.stringify({ xpPerEtb: 10, etbPerUsdt: 135 }));
+  client.refresh();
+  await client.saveChanges();
+  await client.pull(true);
+  client.adoptUsdtRate(await R.setUsdtRate(ctx, { rate: 140, expected: 135 }));
+  eq(draft().etbPerUsdt, 140);
+  eq(client.canDiscard(), false);
+});
+
+await check("other unsaved edits survive a rate change and still save first time", async () => {
+  edit({ xpPerEtb: 12 });
+  client.adoptUsdtRate(await R.setUsdtRate(ctx, { rate: 141, expected: 140 }));
+  eq(draft().xpPerEtb, 12);
+  eq(draft().etbPerUsdt, 141);
+  eq(client.canDiscard(), true);
+  await client.saveChanges();
+  eq((await serverCopy()).xpPerEtb, 12);
+  eq((await serverCopy()).etbPerUsdt, 141);
+});
+
+await check("a browser holding an old rate shows the real one after saving", async () => {
+  edit({ etbPerUsdt: 90, xpPerEtb: 11 });
+  await client.saveChanges();
+  eq(draft().etbPerUsdt, 141);
+  eq(client.canDiscard(), false);
+});
+
 finish(t0);

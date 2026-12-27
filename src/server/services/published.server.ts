@@ -3,15 +3,15 @@ import { randomUUID } from "node:crypto";
 
 import { ethiopianBanks } from "../../lib/ethiopian-banks";
 import { LIBRARY_EXTENSIONS, LIBRARY_MAX_BYTES, mimeOfExt } from "../../lib/library-upload";
-import { ApiError, ROLE_LABELS, roleCan } from "../../lib/platform/constants";
+import { ApiError, roleCan } from "../../lib/platform/constants";
 import { SHARED_FILE_PREFIX, SLICE_IDS } from "../../lib/publish-keys";
 import { requirePerm, requireUser, type Ctx } from "../auth/ctx.server";
-import { q, q1, run, tx } from "../db/client.server";
+import { q, q1, run, tx, type Db } from "../db/client.server";
 import { signToken, verifyToken } from "../security/tokens.server";
 import { getStorage } from "../storage/adapter.server";
 import { audit } from "./audit.server";
 import { cached, invalidateCache } from "./cache.server";
-import { getSetting } from "./settings.server";
+import { assertConsoleOpen } from "./console-access.server";
 
 export type Published = Record<string, { value: string; revision: number }>;
 
@@ -66,8 +66,7 @@ function scopePaymentSlice(
   prev: Record<string, unknown>,
   incoming: Record<string, unknown>,
 ): Record<string, unknown> {
-  const allowedKeys =
-    sliceId === "admin.settings" ? PAYMENT_SETTINGS_KEYS : PAYMENT_RATE_KEYS;
+  const allowedKeys = sliceId === "admin.settings" ? PAYMENT_SETTINGS_KEYS : PAYMENT_RATE_KEYS;
   for (const key of Object.keys(prev)) {
     if (!allowedKeys.has(key) && key in incoming) {
       if (JSON.stringify(prev[key]) !== JSON.stringify(incoming[key])) {
@@ -123,6 +122,21 @@ function scopePaymentSlice(
     }
   }
   return merged;
+}
+
+/**
+ * The USDT rate is changed only by its own service (usdt-rate.server.ts), so "Save changes" from
+ * a browser holding an older copy cannot put an old rate back.
+ */
+async function keepUsdtRate(db: Db, value: string): Promise<string> {
+  const cur = await db.query<{ value: { json: string } }>(
+    `select value from published_state where key = 'rewards-control'`,
+  );
+  const next = parsePlainObj(value, "rewards-control");
+  const prev = cur.rows[0] ? parsePlainObj(cur.rows[0].value.json, "rewards-control") : {};
+  if ("etbPerUsdt" in prev) next.etbPerUsdt = prev.etbPerUsdt;
+  else delete next.etbPerUsdt;
+  return JSON.stringify(next);
 }
 
 const PUBLIC_EXAM_KEYS = [
@@ -215,16 +229,7 @@ export async function publish(ctx: Ctx, changes: Change[]): Promise<Record<strin
   if (!fullSettings && !academic && !payments) {
     throw new ApiError(403, "forbidden", "You don't have permission to publish settings.");
   }
-  if (!fullSettings) {
-    const paused: Partial<Record<string, boolean>> = (await getSetting("rbac.policy")).consoleAccess;
-    if (paused?.[user.role] === false) {
-      throw new ApiError(
-        403,
-        "role_console_disabled",
-        `${ROLE_LABELS[user.role].en} console access is currently paused by a Superadmin.`,
-      );
-    }
-  }
+  await assertConsoleOpen(user);
   if (!Array.isArray(changes) || !changes.length) return {};
   for (const c of changes) {
     if (!SLICE_IDS.includes(c.id)) throw new ApiError(400, "bad_section", "Unknown section.");
@@ -251,6 +256,7 @@ export async function publish(ctx: Ctx, changes: Change[]): Promise<Record<strin
         const incoming = parsePlainObj(c.value, c.id);
         valueToSave = JSON.stringify(scopePaymentSlice(c.id, prev, incoming));
       }
+      if (c.id === "rewards-control") valueToSave = await keepUsdtRate(db, valueToSave);
       // Refused when someone else published since this editor last loaded it.
       const saved = await db.query<{ revision: number }>(
         `insert into published_state (key, value, updated_by)

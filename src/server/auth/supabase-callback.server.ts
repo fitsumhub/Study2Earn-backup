@@ -123,15 +123,19 @@ export async function handleSupabaseCallback(request: Request): Promise<Response
     `select id, status, supabase_uid from users where supabase_uid = $1`,
     [claims.sub],
   );
-  const isEmailVerified =
-    emailConfirmed ||
-    claims.email_verified === true ||
-    claims.user_metadata?.email_verified === true;
+  // Never claims.user_metadata: whoever signs up chooses what it says.
+  const isEmailVerified = emailConfirmed || claims.email_verified === true;
   if (!account && isEmailVerified) {
     account = await q1<{ id: string; status: string; supabase_uid: string | null }>(
       `select id, status, supabase_uid from users where lower(email) = $1 and supabase_uid is null`,
       [email],
     );
+  }
+
+  // Everything below links or creates an account by its address, marked as verified.
+  if (!account && !isEmailVerified) {
+    await supabase.auth.signOut();
+    return redirectWithCookies("/login?error=email_not_verified", pendingCookies, secure);
   }
 
   if (!account) {
@@ -166,12 +170,12 @@ export async function handleSupabaseCallback(request: Request): Promise<Response
     await run(
       `update users
           set supabase_uid = coalesce(supabase_uid, $2),
-              email_verified = true,
+              email_verified = email_verified or $4,
               avatar_url = coalesce(avatar_url, $3),
               last_login_at = now(),
               updated_at = now()
         where id = $1`,
-      [account.id, claims.sub, avatar],
+      [account.id, claims.sub, avatar, isEmailVerified],
     );
   }
 

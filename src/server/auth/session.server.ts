@@ -144,6 +144,8 @@ export async function resolveSession(
  */
 export async function resolveSupabaseUser(
   claims: VerifiedSupabaseClaims,
+  /** Server-side proof that Supabase confirmed this address. Without it, nothing is linked. */
+  emailConfirmed: () => Promise<boolean> = async () => false,
 ): Promise<SessionUser | null> {
   const cols = `id, legacy_id, email, name, role, status, university, department, bio, avatar_url, locale, email_verified, premium_until`;
   let row = await q1<UserRow & { supabase_uid?: string | null }>(
@@ -152,15 +154,18 @@ export async function resolveSupabaseUser(
   );
 
   const email = typeof claims.email === "string" ? claims.email.trim().toLowerCase() : "";
-  const verified =
-    claims.email_verified === true || claims.user_metadata?.email_verified === true;
+  // Never claims.user_metadata: whoever signs up chooses what it says.
+  let verified = claims.email_verified === true;
 
-  if (!row && email && verified) {
+  if (!row && email) {
     const byEmail = await q1<UserRow & { supabase_uid?: string | null }>(
       `select ${cols}, supabase_uid from users where lower(email) = $1`,
       [email],
     );
     if (byEmail && !byEmail.supabase_uid && byEmail.status === "active") {
+      verified ||= await emailConfirmed();
+    }
+    if (byEmail && !byEmail.supabase_uid && byEmail.status === "active" && verified) {
       await run(
         `update users set supabase_uid = $2, email_verified = true, updated_at = now() where id = $1 and supabase_uid is null`,
         [byEmail.id, claims.sub],

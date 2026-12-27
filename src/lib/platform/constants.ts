@@ -157,8 +157,19 @@ export const watchPermissions = (onChange: () => void) => {
 };
 export const permissionsVersion = () => version;
 
+/**
+ * Roles whose console a Superadmin has switched off. Set on the server from "rbac.policy"; while
+ * paused, a role can do no more than a student. A Superadmin can never be paused.
+ */
+let pausedRoles = new Set<Role>();
+export function setPausedRoles(roles: Role[]) {
+  pausedRoles = new Set(roles.filter((r) => r !== "superadmin"));
+}
+export const isRolePaused = (role: Role | undefined | null) => !!role && pausedRoles.has(role);
+
 export function roleCan(role: Role | undefined | null, perm: Permission): boolean {
   if (!role) return false;
+  if (pausedRoles.has(role)) role = "student";
   const changed = isFixedPermissionCell(role, perm) ? undefined : overrides[role]?.[perm];
   return changed ?? ROLE_PERMISSIONS[role]?.includes(perm) ?? false;
 }

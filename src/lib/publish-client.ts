@@ -246,6 +246,28 @@ export function discard() {
   refresh();
 }
 
+/**
+ * The USDT rate was saved on its own, outside "Save changes". Show it here straight away, keeping
+ * any other unsaved payout edits.
+ */
+export function adoptUsdtRate(saved: { rate: number; revision: number; previousRevision: number }) {
+  const slice = PUBLISH_SLICES.find((s) => s.id === "rewards-control")!;
+  const local = read(slice);
+  if (local === null) return;
+  const synced = readJson<Synced>(SYNC_KEY, {});
+  const known = synced[slice.id];
+  const next = JSON.stringify({ ...JSON.parse(local), etbPerUsdt: saved.rate });
+  write(slice, next);
+  // Only move on from the revision the change was made to: anyone else's newer save stays unseen.
+  if (known && known.revision === saved.previousRevision) {
+    const unsaved = hash(local) !== known.hash;
+    synced[slice.id] = { hash: unsaved ? known.hash : hash(next), revision: saved.revision };
+    localStorage.setItem(SYNC_KEY, JSON.stringify(synced));
+  }
+  announce();
+  refresh();
+}
+
 // ── Files held only in this browser ─────────────────────────────────────────
 
 const FORMAT_OF_PREFIX: Record<string, LibraryFormat> = {
@@ -345,6 +367,15 @@ export async function saveChanges() {
     }
     try {
       const revisions = await unwrap(publishFn({ data: { changes } }));
+      // The server keeps its own USDT rate, so take back what it actually stored.
+      if (changes.some((c) => c.id === "rewards-control")) {
+        const stored = (await unwrap(getPublishedFn()))["rewards-control"];
+        const mine = changes.find((c) => c.id === "rewards-control")!;
+        if (stored && stored.revision === revisions["rewards-control"]) {
+          mine.value = stored.value;
+          write(PUBLISH_SLICES.find((s) => s.id === "rewards-control")!, stored.value);
+        }
+      }
       for (const c of changes) {
         remote[c.id] = { value: c.value, revision: revisions[c.id] };
         synced[c.id] = { hash: hash(c.value), revision: revisions[c.id] };

@@ -3,7 +3,9 @@ import {
   ApiError,
   canEditPermissionCell,
   isAdminRole,
+  isRolePaused,
   ROLE_PERMISSIONS,
+  setPausedRoles,
   setPermissionOverrides,
   type Permission,
   type PermissionOverrides,
@@ -14,10 +16,16 @@ import type { Ctx } from "../auth/ctx.server";
 import { audit } from "./audit.server";
 import { dropCachedSetting, getSetting, setSetting } from "./settings.server";
 
-/** Make permission checks on this server follow the stored matrix. Cheap: settings are cached. */
+/**
+ * Make permission checks on this server follow the stored matrix and the paused consoles.
+ * Cheap: settings are cached.
+ */
 export async function loadPermissionOverrides(): Promise<PermissionOverrides> {
   const { overrides } = await getSetting("rbac.permissions");
   setPermissionOverrides(overrides);
+  const paused: Partial<Record<string, boolean>> =
+    (await getSetting("rbac.policy")).consoleAccess ?? {};
+  setPausedRoles(Object.keys(paused).filter((r) => paused[r] === false) as Role[]);
   return overrides;
 }
 
@@ -29,7 +37,7 @@ export async function savePermissionMatrix(
   actor: SessionUser,
   input: { changes?: PermissionChange[]; reset?: boolean },
 ): Promise<PermissionOverrides> {
-  if (!isAdminRole(actor.role))
+  if (!isAdminRole(actor.role) || isRolePaused(actor.role))
     throw new ApiError(403, "forbidden", "Only an administrator can edit the Permissions Matrix.");
   dropCachedSetting("rbac.permissions");
   const next: PermissionOverrides = structuredClone(await loadPermissionOverrides());

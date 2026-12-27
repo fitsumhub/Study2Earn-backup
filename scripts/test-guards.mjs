@@ -361,6 +361,8 @@ const EXPECT = {
     myWithdrawalsFn: "user",
     recentPayoutsFn: "public",
     adminListWithdrawalsFn: "staff",
+    getUsdtRateFn: "staff",
+    setUsdtRateFn: ["staff", { rate: 140, expected: 135 }],
     adminSetWithdrawalStatusFn: "staff",
     redeemFn: ["user", { kind: "reward", itemId: "x", key }],
     myRedemptionsFn: "user",

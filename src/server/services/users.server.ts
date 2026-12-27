@@ -291,6 +291,15 @@ export async function login(
       `select ${USER_COLS}, supabase_uid from users where supabase_uid = $1 or lower(email) = $2`,
       [data.user.id, email],
     );
+    // Matching on the address alone needs Supabase to have confirmed who owns it.
+    if (user && user.supabase_uid !== data.user.id && !data.user.email_confirmed_at) {
+      await ctx.supabase.auth.signOut();
+      throw new ApiError(
+        403,
+        "email_not_verified",
+        "Please verify your email address before signing in.",
+      );
+    }
     if (!user) {
       const name = plainText(
         (data.user.user_metadata?.name as string | undefined) ?? email.split("@")[0],
