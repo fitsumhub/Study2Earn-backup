@@ -101,5 +101,6 @@ ads, blog posts, published library files) is in your local database and is **not
 3. Add the new address to the bucket's CORS rule (R2 → study2earn-files → Settings).
 4. Redeploy. The address search engines are told to index is written into pages at build time.
 
-The help, privacy and terms pages show `support@study2earn.et`. `study2earn.et` has no DNS records
-today, so mail to it goes nowhere: change those to a mailbox you read before you share the site.
+The help, privacy, terms, and contact pages read `VITE_SUPPORT_EMAIL` at build time (unset by
+default, which displays `"our support address (not published yet)"`). Set `VITE_SUPPORT_EMAIL` to
+a monitored mailbox in Vercel Environment Variables and redeploy when ready.
