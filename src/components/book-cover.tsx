@@ -93,7 +93,7 @@ export function BookCover({
   const displaySubtitle = style.subtitle ?? (name && name !== short ? name : undefined);
   const institutionName = style.institution ?? "MoE · Ethiopia";
   const curriculumCode = style.curriculumCode;
-  const authorName = style.author ?? "National Curriculum Board";
+  const authorName = style.author ?? "Study2Earn Library";
 
   return (
     <div

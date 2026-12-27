@@ -208,8 +208,8 @@ export function CertificatesAdminSection() {
         />
         <AdminKpiCard
           label="Issuance Authority"
-          value="MoE Alliance"
-          sub="Official digital signatures"
+          value="Study2Earn"
+          sub="Platform achievement awards"
           icon={GraduationCap}
           accent="slate"
         />
@@ -473,7 +473,7 @@ export function CertificatesAdminSection() {
             <AlertDialogTitle>Reset Certificates to Default?</AlertDialogTitle>
             <AlertDialogDescription>
               This will restore all default certificates (Study Time, Question Solver, Freshman
-              Core, MoE National, Iron Mind, Financial Markets) and enable the feature globally.
+              Core, National Distinction, Iron Mind, Financial Markets) and enable the feature globally.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
