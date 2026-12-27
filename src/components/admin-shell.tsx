@@ -848,7 +848,12 @@ function AdminNavItem({
   const childActive = Boolean(item.children?.some((c) => c.section === activeSection));
   const [expanded, setExpanded] = useState(true);
   const showChildren = hasChildren && (expanded || childActive);
-  const badgeHint = item.section === "content" && badge > 0 ? `${badge} pending sync` : undefined;
+  const badgeHint =
+    item.section === "content" && badge > 0
+      ? `${badge} pending sync`
+      : item.section === "exams" && badge > 0
+        ? `${badge} draft exam${badge === 1 ? "" : "s"}`
+        : undefined;
 
   return (
     <SidebarMenuItem>
@@ -917,10 +922,15 @@ function AdminNavItem({
           {item.children!.map((child) => {
             const isChildActive = activeSection === child.section;
             const childBadge = child.badgeKey ? (navBadges[child.badgeKey] ?? 0) : 0;
+            const childHint =
+              child.section === "exitExams" && childBadge > 0
+                ? `${childBadge} draft exit exam${childBadge === 1 ? "" : "s"}`
+                : undefined;
             return (
               <button
                 key={child.section}
                 type="button"
+                title={childHint}
                 onClick={() => {
                   onSelect(child.section);
                   if (isMobile) setOpenMobile(false);
@@ -941,6 +951,8 @@ function AdminNavItem({
                 <span className="flex-1 truncate">{child.label}</span>
                 {childBadge > 0 && (
                   <span
+                    title={childHint}
+                    aria-label={childHint}
                     className={cn(
                       "inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-md px-1 font-mono text-[10px] font-medium tabular-nums",
                       isChildActive

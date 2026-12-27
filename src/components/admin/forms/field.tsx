@@ -27,6 +27,7 @@ export function FormField({
       <Label htmlFor={id}>{label}</Label>
       <Input
         id={id}
+        name={id}
         type={type}
         value={value}
         placeholder={placeholder}

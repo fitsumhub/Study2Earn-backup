@@ -1,3 +1,4 @@
+import { ChevronDown, ChevronRight, Info } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 
 import { FormField } from "@/components/admin/forms/field";
@@ -19,6 +20,7 @@ import {
   getCourseOptions,
   templateQuestionsForChapter,
 } from "@/lib/admin-exam-data";
+import { RULES, examPassXp } from "@/lib/business-rules";
 import { getCourseById } from "@/lib/exam-data";
 
 export type ExamFormData = {
@@ -51,7 +53,7 @@ const emptyExam: ExamFormData = {
   chapterTitle: "",
   description: "",
   passScore: "60",
-  xpReward: "100",
+  xpReward: String(examPassXp(100)),
   etbReward: "25",
   badge: "",
   questionBank: [],
@@ -60,31 +62,48 @@ const emptyExam: ExamFormData = {
 export function ExamForm({
   initial,
   onSubmit,
+  onChange,
   onCancel,
   submitLabel = "Save",
   compact,
+  formId,
+  hideActions = false,
 }: {
   initial?: Partial<ExamFormData>;
   onSubmit: (data: ExamFormData) => void;
+  /** Optional live change callback so an enclosing drawer can own the Save footer. */
+  onChange?: (data: ExamFormData) => void;
   onCancel?: () => void;
   submitLabel?: string;
   compact?: boolean;
+  formId?: string;
+  hideActions?: boolean;
 }) {
   const [form, setForm] = useState<ExamFormData>({ ...emptyExam, ...initial });
+  const [showAdvancedRewards, setShowAdvancedRewards] = useState(false);
   const courses = getCourseOptions();
   const chapters = getChapterOptions(form.courseId);
 
   useEffect(() => {
     setForm({ ...emptyExam, ...initial });
-  }, [initial]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initial?.courseId, initial?.chapterId, initial?.title]);
+
+  const apply = (updater: (prev: ExamFormData) => ExamFormData) => {
+    setForm((prev) => {
+      const next = updater(prev);
+      onChange?.(next);
+      return next;
+    });
+  };
 
   const set = <K extends keyof ExamFormData>(key: K, value: ExamFormData[K]) =>
-    setForm((prev) => ({ ...prev, [key]: value }));
+    apply((prev) => ({ ...prev, [key]: value }));
 
   const onCourseChange = (courseId: string) => {
     const course = getCourseById(courseId);
     const firstChapter = course?.chapters[0];
-    setForm((prev) => ({
+    apply((prev) => ({
       ...prev,
       courseId,
       chapterId: firstChapter?.id ?? "",
@@ -99,7 +118,7 @@ export function ExamForm({
   const onChapterChange = (chapterId: string) => {
     const chapter = chapters.find((c) => c.id === chapterId);
     const course = getCourseById(form.courseId);
-    setForm((prev) => ({
+    apply((prev) => ({
       ...prev,
       chapterId,
       chapterTitle: chapter?.title ?? "",
@@ -109,174 +128,251 @@ export function ExamForm({
 
   return (
     <form
+      id={formId}
       onSubmit={(e: FormEvent) => {
         e.preventDefault();
         onSubmit(form);
       }}
-      className="grid gap-4"
+      className="space-y-4"
     >
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="grid gap-2">
-          <Label>Course</Label>
-          <Select value={form.courseId || undefined} onValueChange={onCourseChange}>
-            <SelectTrigger>
-              <SelectValue placeholder="Select course" />
-            </SelectTrigger>
-            <SelectContent>
-              {courses.map((c) => (
-                <SelectItem key={c.id} value={c.id}>
-                  {c.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="grid gap-2">
-          <Label>Chapter</Label>
-          <Select
-            value={form.chapterId || undefined}
-            onValueChange={onChapterChange}
-            disabled={!form.courseId}
-          >
-            <SelectTrigger>
-              <SelectValue placeholder="Select chapter" />
-            </SelectTrigger>
-            <SelectContent>
-              {chapters.map((ch) => (
-                <SelectItem key={ch.id} value={ch.id}>
-                  {ch.title}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      </div>
+      {/* 1. Basics */}
+      <section className="space-y-3.5 rounded-xl border border-border bg-card p-4">
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+          Exam Details
+        </h3>
 
-      <FormField
-        label="Exam title"
-        id="exam-title"
-        value={form.title}
-        onChange={(v) => set("title", v)}
-        required
-      />
+        <div className="grid gap-3.5 sm:grid-cols-2">
+          <div className="grid gap-1.5">
+            <Label htmlFor="exam-course">Course</Label>
+            <Select value={form.courseId || undefined} onValueChange={onCourseChange}>
+              <SelectTrigger id="exam-course" className="bg-background">
+                <SelectValue placeholder="Select course" />
+              </SelectTrigger>
+              <SelectContent>
+                {courses.map((c) => (
+                  <SelectItem key={c.id} value={c.id}>
+                    {c.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
 
-      {!compact && (
-        <div className="grid gap-2">
-          <Label htmlFor="exam-description">Description</Label>
-          <Textarea
-            id="exam-description"
-            rows={3}
-            value={form.description}
-            onChange={(e) => set("description", e.target.value)}
-            placeholder="Shown to students before they start the mock exam"
-          />
+          <div className="grid gap-1.5">
+            <Label htmlFor="exam-chapter">Chapter / Year Paper</Label>
+            <Select
+              value={form.chapterId || undefined}
+              onValueChange={onChapterChange}
+              disabled={!form.courseId}
+            >
+              <SelectTrigger id="exam-chapter" className="bg-background">
+                <SelectValue placeholder="Select chapter" />
+              </SelectTrigger>
+              <SelectContent>
+                {chapters.map((ch) => (
+                  <SelectItem key={ch.id} value={ch.id}>
+                    {ch.title}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         </div>
-      )}
 
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
         <FormField
-          label="Subject track"
-          id="exam-subject"
-          value={form.subject}
-          onChange={(v) => set("subject", v)}
+          label="Exam title"
+          id="exam-title"
+          value={form.title}
+          onChange={(v) => set("title", v)}
+          placeholder="e.g. Physics — Kinematics"
           required
         />
-        <div className="grid gap-2">
-          <Label>Difficulty</Label>
-          <Select value={form.difficulty} onValueChange={(v) => set("difficulty", v)}>
-            <SelectTrigger>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {EXAM_DIFFICULTIES.map((d) => (
-                <SelectItem key={d} value={d}>
-                  {d}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <FormField
-          label="Questions / attempt"
-          id="exam-questions"
-          type="number"
-          value={form.questions}
-          onChange={(v) => set("questions", v)}
-          required
-          min={1}
-          max={100}
-        />
-        <FormField
-          label="Duration (min)"
-          id="exam-duration"
-          type="number"
-          value={form.duration}
-          onChange={(v) => set("duration", v)}
-          required
-          min={1}
-        />
-      </div>
 
-      {!compact && (
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+        {!compact && (
+          <div className="grid gap-1.5">
+            <Label htmlFor="exam-description">Student description</Label>
+            <Textarea
+              id="exam-description"
+              name="exam-description"
+              rows={2}
+              value={form.description}
+              onChange={(e) => set("description", e.target.value)}
+              placeholder="Short summary shown before students start this exam"
+              className="bg-background"
+            />
+          </div>
+        )}
+      </section>
+
+      {/* 2. Rules */}
+      <section className="space-y-3.5 rounded-xl border border-border bg-card p-4">
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+          Exam Rules
+        </h3>
+
+        <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
+          <div className="grid gap-1.5">
+            <Label htmlFor="exam-difficulty">Difficulty</Label>
+            <Select value={form.difficulty} onValueChange={(v) => set("difficulty", v)}>
+              <SelectTrigger id="exam-difficulty" className="bg-background">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {EXAM_DIFFICULTIES.map((d) => (
+                  <SelectItem key={d} value={d}>
+                    {d}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
           <FormField
-            label="Pass score (%)"
-            id="exam-pass"
+            label="Qs / attempt"
+            id="exam-questions"
             type="number"
-            value={form.passScore}
-            onChange={(v) => set("passScore", v)}
+            value={form.questions}
+            onChange={(v) => set("questions", v)}
+            required
             min={1}
             max={100}
           />
+
           <FormField
-            label="XP Reward"
-            id="exam-xp"
+            label="Duration (min)"
+            id="exam-duration"
             type="number"
-            value={form.xpReward}
-            onChange={(v) => set("xpReward", v)}
+            value={form.duration}
+            onChange={(v) => set("duration", v)}
+            required
             min={1}
+            max={300}
           />
-          <FormField
-            label="Cash Bounty (ETB)"
-            id="exam-etb"
-            type="number"
-            value={form.etbReward}
-            onChange={(v) => set("etbReward", v)}
-            min={0}
-            placeholder="e.g. 25"
+
+          {!compact ? (
+            <FormField
+              label="Pass score (%)"
+              id="exam-pass"
+              type="number"
+              value={form.passScore}
+              onChange={(v) => set("passScore", v)}
+              min={1}
+              max={100}
+            />
+          ) : (
+            <FormField
+              label="Subject track"
+              id="exam-subject"
+              value={form.subject}
+              onChange={(v) => set("subject", v)}
+              required
+            />
+          )}
+        </div>
+
+        {!compact && (
+          <div className="grid gap-3.5 sm:grid-cols-2">
+            <FormField
+              label="Subject track"
+              id="exam-subject"
+              value={form.subject}
+              onChange={(v) => set("subject", v)}
+              required
+            />
+            <FormField
+              label="Badge / Tag (optional)"
+              id="exam-badge"
+              value={form.badge}
+              onChange={(v) => set("badge", v)}
+              placeholder="e.g. Featured, Updated"
+            />
+          </div>
+        )}
+      </section>
+
+      {/* 3. Visibility & Server Payout Note */}
+      <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+        <div className="flex items-center justify-between gap-4">
+          <div className="space-y-0.5">
+            <Label htmlFor="exam-published" className="text-sm font-semibold">
+              Published status
+            </Label>
+            <p className="text-xs text-muted-foreground">
+              {form.published
+                ? "Marked live in the CMS catalog."
+                : "Saved as draft until you publish it."}
+            </p>
+          </div>
+          <Switch
+            id="exam-published"
+            checked={form.published}
+            onCheckedChange={(v) => set("published", v)}
           />
-          <FormField
-            label="Badge / Tag (Optional)"
-            id="exam-badge"
-            value={form.badge}
-            onChange={(v) => set("badge", v)}
-            placeholder="e.g. Featured, High Bounty"
-          />
+        </div>
+
+        {!compact && (
+          <>
+            <div className="flex items-start gap-2 rounded-lg border border-sky-200/70 bg-sky-50/70 px-3 py-2 text-[11.5px] text-sky-900 dark:border-sky-900/60 dark:bg-sky-950/35 dark:text-sky-200">
+              <Info className="mt-0.5 size-3.5 shrink-0 text-sky-600 dark:text-sky-400" />
+              <span>
+                Student payouts are enforced by the server: passing at{" "}
+                <strong>{RULES.examPassPercent}%+</strong> pays once per chapter up to{" "}
+                <strong>{examPassXp(100)} XP</strong> ({RULES.xpPerEtb} XP = 1 ETB).
+              </span>
+            </div>
+
+            <div className="pt-0.5">
+              <button
+                type="button"
+                onClick={() => setShowAdvancedRewards((v) => !v)}
+                aria-expanded={showAdvancedRewards}
+                className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer"
+              >
+                {showAdvancedRewards ? (
+                  <ChevronDown className="size-3.5" />
+                ) : (
+                  <ChevronRight className="size-3.5" />
+                )}
+                Display reward overrides (optional metadata)
+              </button>
+              {showAdvancedRewards && (
+                <div className="mt-3 grid grid-cols-2 gap-3.5 rounded-lg bg-muted/35 p-3">
+                  <FormField
+                    label="Display XP"
+                    id="exam-xp"
+                    type="number"
+                    value={form.xpReward}
+                    onChange={(v) => set("xpReward", v)}
+                    min={1}
+                    max={5000}
+                  />
+                  <FormField
+                    label="Display Bounty (ETB)"
+                    id="exam-etb"
+                    type="number"
+                    value={form.etbReward}
+                    onChange={(v) => set("etbReward", v)}
+                    min={0}
+                    max={5000}
+                    placeholder="e.g. 25"
+                  />
+                </div>
+              )}
+            </div>
+          </>
+        )}
+      </section>
+
+      {!hideActions && (
+        <div className="flex justify-end gap-2 pt-1">
+          {onCancel && (
+            <Button type="button" variant="outline" onClick={onCancel}>
+              Cancel
+            </Button>
+          )}
+          <Button type="submit">{submitLabel}</Button>
         </div>
       )}
-
-      <div className="flex items-center justify-between rounded-lg border p-3">
-        <div>
-          <Label htmlFor="exam-published">Published</Label>
-          <p className="text-xs text-muted-foreground">
-            Visible to students on /exams when enabled
-          </p>
-        </div>
-        <Switch
-          id="exam-published"
-          checked={form.published}
-          onCheckedChange={(v) => set("published", v)}
-        />
-      </div>
-
-      <div className="flex justify-end gap-2 pt-2">
-        {onCancel && (
-          <Button type="button" variant="outline" onClick={onCancel}>
-            Cancel
-          </Button>
-        )}
-        <Button type="submit">{submitLabel}</Button>
-      </div>
     </form>
   );
 }
@@ -324,7 +420,7 @@ export function formToExam(
     chapterTitle: data.chapterTitle,
     description: data.description,
     passScore: parseBounded(data.passScore, 60, 1, 100),
-    xpReward: parseBounded(data.xpReward, 100, 1, 5000),
+    xpReward: parseBounded(data.xpReward, examPassXp(100), 1, 5000),
     etbReward: parseBounded(data.etbReward, 25, 0, 5000),
     badge: data.badge.trim() || undefined,
     questionBank: data.questionBank,

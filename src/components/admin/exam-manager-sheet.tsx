@@ -1,13 +1,12 @@
 import {
   AlertTriangle,
   CheckCircle2,
-  Download,
   Eye,
   FileQuestion,
+  Send,
   Settings2,
-  Upload,
 } from "lucide-react";
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import {
@@ -36,8 +35,11 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { Switch } from "@/components/ui/switch";
 import { getBankHealth } from "@/lib/admin-exam-data";
-import type { AdminExam, AdminExamQuestion } from "@/lib/admin-types";
+import { examPassXp } from "@/lib/business-rules";
+import { getCourseById } from "@/lib/exam-data";
+import type { AdminExam } from "@/lib/admin-types";
 import { cn } from "@/lib/utils";
 
 type Tab = "details" | "questions" | "preview";
@@ -54,11 +56,13 @@ const emptyForm: ExamFormData = {
   chapterTitle: "",
   description: "",
   passScore: "60",
-  xpReward: "100",
+  xpReward: String(examPassXp(100)),
   etbReward: "25",
   badge: "",
   questionBank: [],
 };
+
+const FORM_ID = "exam-manager-details-form";
 
 export function ExamManagerSheet({
   exam,
@@ -76,14 +80,13 @@ export function ExamManagerSheet({
   mode: "create" | "edit";
   /** Prefill for create mode (e.g. courseId when adding a chapter from a course group). */
   preset?: Partial<ExamFormData> | null;
-  /** Which tab to land on when the sheet opens — e.g. "preview" for the Preview button. */
+  /** Which tab to land on when the sheet opens — e.g. "questions" or "preview". */
   initialTab?: Tab;
 }) {
   const [tab, setTab] = useState<Tab>("details");
   const [form, setForm] = useState<ExamFormData>(emptyForm);
-  // Snapshot of the question bank as of the last successful save (or initial load),
-  // used to warn before discarding unsaved question edits on close.
-  const savedQuestionBankRef = useRef<AdminExamQuestion[]>([]);
+  const [showAnswersInPreview, setShowAnswersInPreview] = useState(true);
+  const savedSnapshotRef = useRef<string>(JSON.stringify(emptyForm));
   const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   useEffect(() => {
@@ -91,107 +94,59 @@ export function ExamManagerSheet({
       setTab(initialTab);
       const loaded = exam ? examToForm(exam) : { ...emptyForm, ...preset };
       setForm(loaded);
-      savedQuestionBankRef.current = loaded.questionBank;
+      savedSnapshotRef.current = JSON.stringify(loaded);
+      setShowAnswersInPreview(true);
     }
-    // initialTab is read once per open (a fresh mode/tab request), not tracked live —
-    // omitting it from deps is intentional so re-renders don't reset the active tab.
+    // initialTab is read once per open so re-renders never snap the user back to the first tab.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, exam, preset]);
 
-  const hasUnsavedQuestions =
-    JSON.stringify(form.questionBank) !== JSON.stringify(savedQuestionBankRef.current);
+  const hasUnsavedChanges = useMemo(
+    () => JSON.stringify(form) !== savedSnapshotRef.current,
+    [form],
+  );
 
-  const handleSave = (data: ExamFormData) => {
-    savedQuestionBankRef.current = data.questionBank;
+  const course = form.courseId ? getCourseById(form.courseId) : undefined;
+  const displayTitle =
+    form.chapterTitle || form.title || (mode === "create" ? "New exam" : "Untitled exam");
+
+  const bankHealth = useMemo(
+    () => getBankHealth(form.questionBank, parseInt(form.questions, 10) || 0),
+    [form.questionBank, form.questions],
+  );
+
+  const commitSave = (data: ExamFormData) => {
+    if (!data.title.trim()) {
+      setTab("details");
+      toast.error("Please add an exam title before saving");
+      return;
+    }
+    if (data.published && !bankHealth.ok) {
+      toast.warning(`Saved "${data.chapterTitle || data.title}" with bank issues`, {
+        description: bankHealth.issues.join(" · "),
+      });
+    }
+    savedSnapshotRef.current = JSON.stringify(data);
     onSave(data);
   };
 
   const requestClose = () => {
-    if (hasUnsavedQuestions) {
+    if (hasUnsavedChanges) {
       setConfirmDiscard(true);
       return;
     }
     onClose();
   };
 
-  const loadTemplates = () => {
-    if (!form.courseId || !form.chapterId) return;
-    setForm((prev) => ({
-      ...prev,
-      questionBank: loadTemplateBank(form.courseId, form.chapterId),
-    }));
-    setTab("questions");
-  };
-
-  // ── JSON export / import of the question bank ──
-  const importInputRef = useRef<HTMLInputElement>(null);
-
-  const exportBank = () => {
-    const blob = new Blob([JSON.stringify(form.questionBank, null, 2)], {
-      type: "application/json",
-    });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `${(form.title || "exam").toLowerCase().replace(/[^a-z0-9]+/g, "-")}-questions.json`;
-    anchor.click();
-    URL.revokeObjectURL(url);
-    toast.success(`Exported ${form.questionBank.length} questions`);
-  };
-
-  const handleImportFile = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = ""; // allow re-selecting the same file later
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const parsed: unknown = JSON.parse(String(reader.result));
-        if (!Array.isArray(parsed)) throw new Error("not an array");
-        const stamp = Date.now();
-        const imported: AdminExamQuestion[] = [];
-        parsed.forEach((raw: unknown, i) => {
-          if (typeof raw !== "object" || raw === null) return;
-          const r = raw as Record<string, unknown>;
-          if (typeof r.question !== "string" || !Array.isArray(r.options)) return;
-          const options = r.options.map((o) => String(o));
-          if (options.length < 2) return;
-          const correctIndex =
-            typeof r.correctIndex === "number" &&
-            r.correctIndex >= 0 &&
-            r.correctIndex < options.length
-              ? r.correctIndex
-              : 0;
-          imported.push({
-            id: `q-import-${stamp}-${i}`,
-            question: r.question,
-            options,
-            correctIndex,
-            explanation: typeof r.explanation === "string" ? r.explanation : "",
-          });
-        });
-        if (imported.length === 0) {
-          toast.error("No valid questions found in that file");
-          return;
-        }
-        setForm((prev) => ({ ...prev, questionBank: [...prev.questionBank, ...imported] }));
-        const skipped = parsed.length - imported.length;
-        toast.success(
-          `Imported ${imported.length} question${imported.length !== 1 ? "s" : ""}`,
-          skipped > 0 ? { description: `${skipped} invalid entries were skipped` } : undefined,
-        );
+  const loadTemplates =
+    form.courseId && form.chapterId
+      ? () => {
+        const loaded = loadTemplateBank(form.courseId, form.chapterId);
+        setForm((prev) => ({ ...prev, questionBank: loaded }));
+        toast.success(`Loaded ${loaded.length} starter questions`);
         setTab("questions");
-      } catch {
-        toast.error("Invalid JSON file", {
-          description:
-            "Expected an array of { question, options[], correctIndex, explanation } objects.",
-        });
       }
-    };
-    reader.readAsText(file);
-  };
-
-  const bankHealth = getBankHealth(form.questionBank, parseInt(form.questions, 10) || 0);
+      : undefined;
 
   const tabs: { id: Tab; label: string; icon: typeof Settings2 }[] = [
     { id: "details", label: "Details", icon: Settings2 },
@@ -199,205 +154,288 @@ export function ExamManagerSheet({
     { id: "preview", label: "Preview", icon: Eye },
   ];
 
+  const previewCount = Math.max(1, parseInt(form.questions, 10) || 10);
+
   return (
     <Sheet open={open} onOpenChange={(v) => !v && requestClose()}>
-      <SheetContent className="flex w-full flex-col overflow-hidden sm:max-w-2xl lg:max-w-3xl">
-        <SheetHeader className="shrink-0">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <SheetTitle className="font-serif text-slate-900 dark:text-white">
-              {mode === "create" ? "Create mock exam" : "Manage mock exam"}
-            </SheetTitle>
-            <Badge
-              variant="secondary"
-              className={cn(
-                "text-[11px] font-semibold",
-                form.published
-                  ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                  : "bg-amber-500/15 text-amber-700 dark:text-amber-300",
-              )}
-            >
-              {form.published ? "Published" : "Draft"}
-            </Badge>
-          </div>
-          <SheetDescription>
-            Configure chapter exam settings, edit the question bank, and publish to students.
-          </SheetDescription>
-        </SheetHeader>
-
-        <div className="mt-4 flex shrink-0 gap-1.5 overflow-x-auto border-b border-border pb-2.5">
-          {tabs.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTab(t.id)}
-              className={cn(
-                "flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 py-2 text-sm font-semibold transition cursor-pointer",
-                tab === t.id
-                  ? "bg-sky-600 text-white shadow-xs dark:bg-sky-500"
-                  : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800",
-              )}
-            >
-              <t.icon className="size-3.5" />
-              {t.label}
-              {t.id === "questions" && (
+      <SheetContent className="flex w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl lg:max-w-3xl">
+        {/* ── Contextual Header ── */}
+        <SheetHeader className="shrink-0 space-y-2 border-b border-border px-5 py-4 pr-12 text-left">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                {course && (
+                  <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground">
+                    {course.courseCode ?? course.short}
+                  </span>
+                )}
+                {exam?.id && (
+                  <span className="font-mono text-[10px] text-muted-foreground">{exam.id}</span>
+                )}
                 <Badge
                   variant="secondary"
                   className={cn(
-                    "ml-1 h-5 px-1.5 text-[10px]",
-                    tab === t.id && "bg-white/20 text-white",
+                    "h-5 px-2 text-[10px] font-semibold",
+                    form.published
+                      ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                      : "bg-amber-500/15 text-amber-700 dark:text-amber-300",
                   )}
                 >
-                  {form.questionBank.length}
+                  {form.published ? "Published" : "Draft"}
                 </Badge>
-              )}
-            </button>
-          ))}
-        </div>
+              </div>
+              <SheetTitle className="truncate font-serif text-lg font-bold text-foreground">
+                {displayTitle}
+              </SheetTitle>
+              <SheetDescription className="truncate text-xs">
+                {course
+                  ? course.name
+                  : mode === "create"
+                    ? "Create a new mock or exit exam sitting."
+                    : form.subject}
+              </SheetDescription>
+            </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto py-4">
+            <label
+              htmlFor="sheet-published-quick-toggle"
+              className="flex shrink-0 items-center gap-2 rounded-lg border border-border bg-muted/30 px-2.5 py-1.5 text-xs font-medium text-foreground cursor-pointer"
+            >
+              <span>{form.published ? "Live" : "Draft"}</span>
+              <Switch
+                id="sheet-published-quick-toggle"
+                checked={form.published}
+                onCheckedChange={(published) => setForm((prev) => ({ ...prev, published }))}
+              />
+            </label>
+          </div>
+
+          {/* ── Tabs ── */}
+          <div className="flex gap-1 overflow-x-auto pt-1" role="tablist" aria-label="Exam editor tabs">
+            {tabs.map((t) => {
+              const active = tab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setTab(t.id)}
+                  className={cn(
+                    "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer",
+                    active
+                      ? "bg-slate-900 text-white dark:bg-white dark:text-slate-950"
+                      : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                  )}
+                >
+                  <t.icon className="size-3.5" />
+                  <span>{t.label}</span>
+                  {t.id === "questions" && (
+                    <span
+                      className={cn(
+                        "rounded px-1.5 font-mono text-[10px] tabular-nums",
+                        active
+                          ? "bg-white/20 text-white dark:bg-slate-900/15 dark:text-slate-950"
+                          : "bg-muted text-muted-foreground",
+                      )}
+                    >
+                      {form.questionBank.length}
+                    </span>
+                  )}
+                  {t.id === "questions" && !bankHealth.ok && (
+                    <AlertTriangle
+                      className={cn(
+                        "size-3",
+                        active ? "text-amber-300 dark:text-rose-600" : "text-rose-500",
+                      )}
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </SheetHeader>
+
+        {/* ── Scrollable Tab Content ── */}
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
           {tab === "details" && (
             <ExamForm
               key={exam?.id ?? "new"}
+              formId={FORM_ID}
+              hideActions
               initial={form}
-              submitLabel={mode === "create" ? "Create exam" : "Save changes"}
-              onCancel={requestClose}
-              onSubmit={(data) => handleSave({ ...data, questionBank: form.questionBank })}
+              onChange={(next) => setForm({ ...next, questionBank: form.questionBank })}
+              onSubmit={(data) => commitSave({ ...data, questionBank: form.questionBank })}
             />
           )}
 
           {tab === "questions" && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={loadTemplates}
-                  disabled={!form.courseId || !form.chapterId}
-                >
-                  Load MoE template bank
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="gap-1.5"
-                  onClick={() => importInputRef.current?.click()}
-                >
-                  <Upload className="size-3.5" /> Import JSON
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="gap-1.5"
-                  disabled={form.questionBank.length === 0}
-                  onClick={exportBank}
-                >
-                  <Download className="size-3.5" /> Export JSON
-                </Button>
-                <input
-                  ref={importInputRef}
-                  type="file"
-                  accept=".json,application/json"
-                  className="hidden"
-                  onChange={handleImportFile}
-                />
-                <Button type="button" size="sm" onClick={() => handleSave(form)}>
-                  Save question bank
-                </Button>
-              </div>
-
-              {/* Bank health summary */}
-              {form.questionBank.length > 0 &&
-                (bankHealth.ok ? (
-                  <div className="flex items-center gap-2 rounded-xl border border-emerald-300/70 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300">
-                    <CheckCircle2 className="size-3.5 shrink-0" />
-                    Bank is healthy — {form.questionBank.length} complete questions, enough for{" "}
-                    {form.questions} per attempt.
-                  </div>
-                ) : (
-                  <div className="rounded-xl border border-amber-300/70 bg-amber-50 px-3.5 py-2.5 dark:border-amber-800 dark:bg-amber-950/30">
-                    <p className="flex items-center gap-2 text-xs font-bold text-amber-800 dark:text-amber-300">
-                      <AlertTriangle className="size-3.5 shrink-0" />
-                      {bankHealth.issues.length} issue{bankHealth.issues.length !== 1 ? "s" : ""} to
-                      fix before publishing
-                    </p>
-                    <ul className="mt-1 list-inside list-disc space-y-0.5 text-[11px] text-amber-700 dark:text-amber-200/90">
-                      {bankHealth.issues.map((issue) => (
-                        <li key={issue}>{issue}</li>
-                      ))}
-                    </ul>
-                  </div>
-                ))}
-
-              <ExamQuestionEditor
-                questions={form.questionBank}
-                maxQuestions={parseInt(form.questions, 10) || undefined}
-                onChange={(questionBank) => setForm((prev) => ({ ...prev, questionBank }))}
-              />
-            </div>
+            <ExamQuestionEditor
+              questions={form.questionBank}
+              maxQuestions={parseInt(form.questions, 10) || undefined}
+              examSlug={form.title || exam?.id || "exam"}
+              onLoadTemplates={loadTemplates}
+              onChange={(questionBank) => setForm((prev) => ({ ...prev, questionBank }))}
+            />
           )}
 
           {tab === "preview" && (
             <div className="space-y-4">
-              <div className="rounded-2xl border border-border bg-muted/40 p-4">
-                <h3 className="font-serif text-lg font-bold text-slate-900 dark:text-white">
-                  {form.title || "Untitled exam"}
-                </h3>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {form.description || "No description"}
-                </p>
-                <div className="mt-3 flex flex-wrap gap-2 text-xs">
+              <div className="rounded-xl border border-border bg-muted/30 p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h3 className="font-serif text-base font-bold text-foreground">
+                      {form.title || "Untitled exam"}
+                    </h3>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {form.description || "No student description set."}
+                    </p>
+                  </div>
+                  <label
+                    htmlFor="preview-show-answers"
+                    className="flex shrink-0 items-center gap-2 text-xs font-medium text-muted-foreground cursor-pointer"
+                  >
+                    <span>Show answers</span>
+                    <Switch
+                      id="preview-show-answers"
+                      checked={showAnswersInPreview}
+                      onCheckedChange={setShowAnswersInPreview}
+                    />
+                  </label>
+                </div>
+                <div className="mt-3 flex flex-wrap gap-1.5 text-[11px]">
                   <Badge variant="secondary">{form.subject}</Badge>
                   <Badge variant="secondary">{form.difficulty}</Badge>
                   <Badge variant="secondary">{form.duration} min</Badge>
                   <Badge variant="secondary">{form.questions} Q / attempt</Badge>
                   <Badge variant="secondary">Pass {form.passScore}%</Badge>
-                  <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-300 border-0">
-                    +{form.xpReward} XP
-                  </Badge>
                 </div>
               </div>
-              {form.questionBank.slice(0, parseInt(form.questions, 10) || 3).map((q, i) => (
-                <div key={q.id} className="rounded-xl border border-border bg-card p-4">
-                  <p className="text-sm font-semibold text-slate-900 dark:text-white">
-                    {i + 1}. {q.question || "(empty question)"}
+
+              {form.questionBank.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-border py-10 text-center">
+                  <p className="text-sm font-semibold text-foreground">Nothing to preview yet</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Add questions in the Questions tab to preview how students will see this exam.
                   </p>
-                  <ul className="mt-2 space-y-1">
-                    {q.options.map((opt, oi) => (
-                      <li
-                        key={oi}
-                        className={cn(
-                          "rounded-lg px-2.5 py-1 text-sm",
-                          oi === q.correctIndex
-                            ? "bg-emerald-500/15 font-medium text-emerald-800 dark:text-emerald-300"
-                            : "text-slate-700 dark:text-slate-300",
-                        )}
-                      >
-                        {String.fromCharCode(65 + oi)}. {opt || "—"}
-                      </li>
-                    ))}
-                  </ul>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="mt-3 text-xs"
+                    onClick={() => setTab("questions")}
+                  >
+                    Go to Questions
+                  </Button>
                 </div>
-              ))}
-              {form.questionBank.length === 0 && (
-                <p className="py-8 text-center text-sm text-muted-foreground">
-                  Add questions in the Questions tab to preview the student experience.
-                </p>
+              ) : (
+                <div className="space-y-3">
+                  <p className="text-[11px] text-muted-foreground">
+                    Showing first {Math.min(previewCount, form.questionBank.length)} of{" "}
+                    {form.questionBank.length} questions in the bank.
+                  </p>
+                  {form.questionBank.slice(0, previewCount).map((q, i) => (
+                    <div key={q.id} className="rounded-xl border border-border bg-card p-4">
+                      <p className="text-sm font-medium text-foreground">
+                        <span className="mr-1.5 font-mono text-xs text-muted-foreground">
+                          {i + 1}.
+                        </span>
+                        {q.question || "(empty question)"}
+                      </p>
+                      <ul className="mt-2.5 space-y-1">
+                        {q.options.map((opt, oi) => {
+                          const isCorrect = showAnswersInPreview && oi === q.correctIndex;
+                          return (
+                            <li
+                              key={oi}
+                              className={cn(
+                                "flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs",
+                                isCorrect
+                                  ? "bg-emerald-500/12 font-semibold text-emerald-800 dark:text-emerald-300"
+                                  : "text-muted-foreground",
+                              )}
+                            >
+                              <span className="font-mono text-[10px] font-bold">
+                                {String.fromCharCode(65 + oi)}.
+                              </span>
+                              <span className="flex-1">{opt || "—"}</span>
+                              {isCorrect && <CheckCircle2 className="size-3.5 shrink-0" />}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                      {showAnswersInPreview && q.explanation && (
+                        <p className="mt-2.5 rounded-lg bg-muted/40 px-3 py-2 text-[11px] text-muted-foreground">
+                          <strong className="text-foreground">Explanation:</strong> {q.explanation}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
               )}
             </div>
           )}
+        </div>
+
+        {/* ── Single Unified Sticky Footer ── */}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-5 py-3">
+          <div className="flex items-center gap-2 text-xs">
+            <span
+              className={cn(
+                "size-2 rounded-full",
+                hasUnsavedChanges ? "bg-amber-500" : "bg-emerald-500",
+              )}
+              aria-hidden="true"
+            />
+            <span className="text-muted-foreground">
+              {hasUnsavedChanges ? "Unsaved changes" : "All changes saved"}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Button type="button" size="sm" variant="outline" onClick={requestClose}>
+              Cancel
+            </Button>
+            {!form.published && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="gap-1.5"
+                onClick={() => commitSave(form)}
+              >
+                {mode === "create" ? "Save draft" : "Save changes"}
+              </Button>
+            )}
+            {!form.published ? (
+              <Button
+                type="button"
+                size="sm"
+                className="gap-1.5 bg-sky-600 text-white hover:bg-sky-700"
+                onClick={() => commitSave({ ...form, published: true })}
+              >
+                <Send className="size-3.5" />
+                Save &amp; publish
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                size="sm"
+                className="bg-slate-900 text-white hover:bg-slate-800 dark:bg-white dark:text-slate-950"
+                onClick={() => commitSave(form)}
+              >
+                {mode === "create" ? "Create exam" : "Save changes"}
+              </Button>
+            )}
+          </div>
         </div>
       </SheetContent>
 
       <AlertDialog open={confirmDiscard} onOpenChange={setConfirmDiscard}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Discard unsaved question changes?</AlertDialogTitle>
+            <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
             <AlertDialogDescription>
-              You've edited the question bank without saving. Closing now will lose those changes —
-              go back and click "Save question bank" first if you want to keep them.
+              You have unsaved edits to this exam. Closing now will discard them.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

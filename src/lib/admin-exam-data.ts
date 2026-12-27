@@ -72,11 +72,35 @@ export function getQuestionIssues(q: AdminExamQuestion): string[] {
 export type BankHealth = {
   ok: boolean;
   issues: string[];
+  /** Non-blocking quality advisories (e.g. template placeholders or skewed answer keys). */
+  warnings: string[];
   brokenQuestions: number;
+  templateCount: number;
 };
+
+const TEMPLATE_STEM_MARKERS = [
+  "which statement best describes the main focus of",
+  "is most closely associated with which learning outcome",
+  "should prioritize understanding:",
+  "which study strategy is recommended after completing",
+  "the moe freshman curriculum places",
+  "when answering mcq questions on",
+  "which resource best supports mastery of",
+  "typically appears on exit exams as:",
+  "if you score below 60% on a",
+  "collaborative study for",
+  "time management during a timed mock on",
+];
+
+function isTemplateLikeQuestion(q: AdminExamQuestion): boolean {
+  const lower = q.question.trim().toLowerCase();
+  if (!lower) return false;
+  return TEMPLATE_STEM_MARKERS.some((marker) => lower.includes(marker));
+}
 
 export function getBankHealth(bank: AdminExamQuestion[], questionsPerAttempt: number): BankHealth {
   const issues: string[] = [];
+  const warnings: string[] = [];
   if (bank.length === 0) {
     issues.push("Question bank is empty");
   } else if (bank.length < questionsPerAttempt) {
@@ -94,7 +118,54 @@ export function getBankHealth(bank: AdminExamQuestion[], questionsPerAttempt: nu
   const dupes = stems.length - new Set(stems).size;
   if (dupes > 0) issues.push(`${dupes} duplicate question stem${dupes !== 1 ? "s" : ""}`);
 
-  return { ok: issues.length === 0, issues, brokenQuestions: broken.length };
+  // Quality advisories (non-blocking warnings so admins notice boilerplate or lopsided keys)
+  const templateCount = bank.filter(isTemplateLikeQuestion).length;
+  if (templateCount > 0 && bank.length > 0) {
+    warnings.push(
+      templateCount === bank.length
+        ? `All ${templateCount} questions appear to be generic starter templates — replace with real exam questions before launch.`
+        : `${templateCount} of ${bank.length} questions look like generic starter templates.`,
+    );
+  }
+
+  if (bank.length >= 5) {
+    const answerCounts = new Map<number, number>();
+    for (const q of bank) {
+      answerCounts.set(q.correctIndex, (answerCounts.get(q.correctIndex) ?? 0) + 1);
+    }
+    const [topIdx, topCount] = [...answerCounts.entries()].sort((a, b) => b[1] - a[1])[0];
+    if (topCount / bank.length > 0.6) {
+      const letter = String.fromCharCode(65 + topIdx);
+      warnings.push(
+        `${topCount}/${bank.length} questions mark Option ${letter} as correct — shuffle answer positions for balance.`,
+      );
+    }
+  }
+
+  return {
+    ok: issues.length === 0,
+    issues,
+    warnings,
+    brokenQuestions: broken.length,
+    templateCount,
+  };
+}
+
+/** Deterministically-free shuffle of each question's options while preserving the right answer. */
+export function rebalanceQuestionOptions(questions: AdminExamQuestion[]): AdminExamQuestion[] {
+  return questions.map((q) => {
+    const items = q.options.map((text, idx) => ({ text, isCorrect: idx === q.correctIndex }));
+    for (let i = items.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [items[i], items[j]] = [items[j], items[i]];
+    }
+    const nextCorrect = items.findIndex((item) => item.isCorrect);
+    return {
+      ...q,
+      options: items.map((item) => item.text),
+      correctIndex: nextCorrect >= 0 ? nextCorrect : 0,
+    };
+  });
 }
 
 export function adminQuestionFromMc(q: {

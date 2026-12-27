@@ -174,12 +174,12 @@ export const sectionMeta: Record<AdminSection, { title: string; description: str
     description: "Edit the public homepage — hero, trust strip, announcement, and FAQ",
   },
   exams: {
-    title: "Mock Exams (Freshman)",
-    description: "Create freshman chapter mock exams, edit question banks, and publish to students",
+    title: "Mock Exams",
+    description: "Manage freshman chapter exams & question banks",
   },
   exitExams: {
-    title: "National Exit Exams",
-    description: "Manage MoE degree exit exam programs, departments, E.C. year sittings, and question banks",
+    title: "Exit Exams",
+    description: "Manage MoE degree programs, year papers & question banks",
   },
   aiStudy: {
     title: "AI Study & AI API Engine",

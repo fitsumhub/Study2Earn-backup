@@ -6,22 +6,25 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
   ClipboardList,
   Copy,
   Eye,
+  FileQuestion,
   GraduationCap,
   LayoutList,
   Loader2,
+  MoreHorizontal,
   Pencil,
   Plus,
   Search,
-  Settings2,
   Table2,
   Trash2,
   X,
   Zap,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import {
@@ -41,8 +44,15 @@ import { ModelExamsCard } from "@/components/admin/model-exams-card";
 import { getExitBlueprint } from "@/lib/exit-exam-blueprints";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -71,6 +81,7 @@ import {
   type BankHealth,
   type ExamRealStats,
 } from "@/lib/admin-exam-data";
+import { RULES, examPassXp } from "@/lib/business-rules";
 import type { AdminExam } from "@/lib/admin-types";
 import type { ExamFormData } from "@/components/admin/forms/exam-form";
 import { examToForm } from "@/components/admin/forms/exam-form";
@@ -79,7 +90,7 @@ import { cn } from "@/lib/utils";
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 
-type ExamSortKey = "title" | "attempts" | "passScore" | "xp" | "status";
+type ExamSortKey = "title" | "attempts" | "passScore" | "xp" | "status" | "bank";
 
 function SortableHead({
   label,
@@ -103,8 +114,8 @@ function SortableHead({
         type="button"
         onClick={() => onSort(sortKey)}
         className={cn(
-          "inline-flex items-center gap-1 transition-colors hover:text-brand-navy",
-          active && "font-semibold text-brand-navy",
+          "inline-flex items-center gap-1 transition-colors hover:text-foreground cursor-pointer",
+          active && "font-semibold text-foreground",
         )}
       >
         {label}
@@ -115,7 +126,7 @@ function SortableHead({
             <ArrowDown className="size-3" />
           )
         ) : (
-          <ArrowUpDown className="size-3 opacity-30" />
+          <ArrowUpDown className="size-3 opacity-35" />
         )}
       </button>
     </TableHead>
@@ -199,7 +210,7 @@ export function ExamsSection({
     { immediateEmpty: true },
   );
   const [expandedCourses, setExpandedCourses] = useState<Set<string>>(
-    () => new Set(coursePool.slice(0, isExitMode ? 6 : 3).map((c) => c.id)),
+    () => new Set(coursePool.slice(0, 2).map((c) => c.id)),
   );
   const [viewMode, setViewMode] = useState<"grouped" | "table">("grouped");
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -245,7 +256,6 @@ export function ExamsSection({
   );
 
   // ── derived ────────────────────────────────────────────────────────────────
-  // Real attempt analytics from actual student attempt records (read once per mount)
   const [realStats] = useState(() => buildRealExamStats());
 
   const healthById = useMemo(() => {
@@ -266,6 +276,10 @@ export function ExamsSection({
       totalPassed += Math.round((s.passRate / 100) * s.attempts);
     }
     const withIssues = exams.filter((e) => !healthById.get(e.id)?.ok).length;
+    const withWarnings = exams.filter((e) => {
+      const h = healthById.get(e.id);
+      return h?.ok && h.warnings.length > 0;
+    }).length;
     return {
       total: exams.length,
       published,
@@ -275,6 +289,7 @@ export function ExamsSection({
       totalAttempts,
       passRate: totalAttempts > 0 ? Math.round((totalPassed / totalAttempts) * 100) : null,
       withIssues,
+      withWarnings,
     };
   }, [exams, realStats, healthById, coursePool.length]);
 
@@ -348,14 +363,23 @@ export function ExamsSection({
       }));
   }, [filtered, isExitMode]);
 
+  const visibleCourseIds = useMemo(
+    () => groupedByCategory.flatMap((g) => g.courses.map(([courseId]) => courseId)),
+    [groupedByCategory],
+  );
+  const allCoursesExpanded =
+    visibleCourseIds.length > 0 && visibleCourseIds.every((id) => expandedCourses.has(id));
+
+  const expandAllCourses = () => setExpandedCourses(new Set(visibleCourseIds));
+  const collapseAllCourses = () => setExpandedCourses(new Set());
+
   // ── table-view sorting ─────────────────────────────────────────────────────
   const [sortKey, setSortKey] = useState<ExamSortKey | null>(null);
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
 
   const toggleSort = (key: ExamSortKey) => {
-    if (sortKey === key) {
-      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
-    } else {
+    if (sortKey === key) setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    else {
       setSortKey(key);
       setSortDir("asc");
     }
@@ -378,6 +402,8 @@ export function ExamsSection({
           return dir * (a.passScore - b.passScore);
         case "xp":
           return dir * (a.xpReward - b.xpReward);
+        case "bank":
+          return dir * ((a.questionBank?.length ?? 0) - (b.questionBank?.length ?? 0));
         case "status":
           return dir * (Number(a.published) - Number(b.published));
         default:
@@ -394,16 +420,12 @@ export function ExamsSection({
   const toggleSelect = (id: string) =>
     setSelected((prev) => {
       const s = new Set(prev);
-      if (s.has(id)) {
-        s.delete(id);
-      } else {
-        s.add(id);
-      }
+      if (s.has(id)) s.delete(id);
+      else s.add(id);
       return s;
     });
 
   const toggleAll = () => setSelected(allSelected ? new Set() : new Set(allFilteredIds));
-
   const clearSelection = () => setSelected(new Set());
 
   const publishToggleWithCheck = (exam: AdminExam) => {
@@ -418,6 +440,14 @@ export function ExamsSection({
     toggleExamPublished(exam.id);
   };
 
+  const unpublishCourseExams = (courseId: string) => {
+    const targets = exams.filter((e) => e.courseId === courseId && e.published);
+    for (const e of targets) toggleExamPublished(e.id);
+    if (targets.length > 0) {
+      toast.info(`Moved ${targets.length} exam${targets.length !== 1 ? "s" : ""} to draft`);
+    }
+  };
+
   const bulkPublish = () => {
     let flagged = 0;
     for (const id of selected) {
@@ -430,7 +460,7 @@ export function ExamsSection({
     if (flagged > 0) {
       toast.warning(
         `${flagged} published exam${flagged !== 1 ? "s have" : " has"} question-bank issues`,
-        { description: "Look for the red issue badge and fix them in the Questions tab." },
+        { description: "Open Questions on flagged items to fix them." },
       );
     }
     clearSelection();
@@ -453,15 +483,11 @@ export function ExamsSection({
   const toggleCourse = (courseId: string) =>
     setExpandedCourses((prev) => {
       const next = new Set(prev);
-      if (next.has(courseId)) {
-        next.delete(courseId);
-      } else {
-        next.add(courseId);
-      }
+      if (next.has(courseId)) next.delete(courseId);
+      else next.add(courseId);
       return next;
     });
 
-  // ── quick-edit handler ─────────────────────────────────────────────────────
   const handleQuickSave = (
     exam: AdminExam,
     patch: Partial<Pick<AdminExam, "xpReward" | "passScore" | "duration">>,
@@ -469,34 +495,54 @@ export function ExamsSection({
     updateExam(exam.id, patchExamForm(exam, patch));
   };
 
+  const hasFilters =
+    statusFilter !== "all" ||
+    categoryTab !== "all" ||
+    difficultyFilter !== "all" ||
+    (isExitMode && yearFilter !== "all") ||
+    searchQuery.trim().length > 0;
+
+  const resetFilters = () => {
+    setStatusFilter("all");
+    setCategoryTab("all");
+    setDifficultyFilter("all");
+    setYearFilter("all");
+    setSearchQuery("");
+  };
+
   return (
-    <div className="space-y-5">
-      {/* ── Clean Executive Header ── */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-border/70 pb-4">
+    <div className="space-y-4">
+      {/* ── Clean Header ── */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-border/70 pb-4">
         <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <h2 className="font-serif text-2xl font-bold tracking-tight text-foreground">
               {isExitMode ? "National Exit Exams" : "Freshman Mock Exams"}
             </h2>
             {stats.withIssues > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-md border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300">
+                <AlertTriangle className="size-3" />
+                {stats.withIssues} broken
+              </span>
+            )}
+            {stats.withWarnings > 0 && (
               <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
                 <AlertTriangle className="size-3" />
-                {stats.withIssues} need review
+                {stats.withWarnings} template review
               </span>
             )}
           </div>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-xs sm:text-sm text-muted-foreground">
             {isExitMode
-              ? "Degree exit exam programs, E.C. year sittings, and question banks."
-              : "Chapter-based freshman mock exams, difficulty levels, and question banks."}
+              ? "Manage degree exit programs, E.C. year papers, and question banks."
+              : "Manage freshman courses, chapter exams, and question banks."}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {/* Calm segmented switcher between Mock & Exit Exams */}
           <div
             role="tablist"
-            aria-label="Exam category"
+            aria-label="Exam mode"
             className="inline-flex h-9 items-center rounded-lg border border-border bg-muted/40 p-0.5"
           >
             <button
@@ -537,63 +583,68 @@ export function ExamsSection({
             onClick={openNewExam}
           >
             <Plus className="size-3.5" />
-            {isExitMode ? "New exit exam" : "New mock exam"}
+            {isExitMode ? "New exit exam" : "New exam"}
           </Button>
         </div>
       </div>
 
-      <ModelExamsCard level={isExitMode ? "exit" : "freshman"} />
-
-      {/* ── Calm Single-Strip Summary Metrics ── */}
+      {/* ── Compact Summary Strip (above Model Exams so key numbers come first) ── */}
       <div className="grid grid-cols-2 lg:grid-cols-4 rounded-xl border border-border bg-card divide-y sm:divide-y-0 sm:divide-x divide-border overflow-hidden">
-        <div className="p-4">
-          <p className="text-xs font-medium text-muted-foreground">
+        <div className="px-4 py-3.5">
+          <p className="text-[11px] font-medium text-muted-foreground">
             {isExitMode ? "Exit exam sittings" : "Chapter exams"}
           </p>
-          <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums text-foreground">
+          <p className="mt-0.5 text-xl font-semibold tracking-tight tabular-nums text-foreground">
             {stats.total}
           </p>
-          <p className="mt-0.5 text-[11px] text-muted-foreground">
-            {stats.courses} {isExitMode ? "degree programs" : "courses"}
+          <p className="text-[11px] text-muted-foreground">
+            {stats.courses} {isExitMode ? "programs" : "courses"}
           </p>
         </div>
-        <div className="p-4">
-          <p className="text-xs font-medium text-muted-foreground">Published</p>
-          <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums text-foreground">
+        <div className="px-4 py-3.5">
+          <p className="text-[11px] font-medium text-muted-foreground">Published</p>
+          <p className="mt-0.5 text-xl font-semibold tracking-tight tabular-nums text-foreground">
             {stats.published}
           </p>
-          <p className="mt-0.5 text-[11px] text-muted-foreground">
+          <p className="text-[11px] text-muted-foreground">
             {stats.drafts} draft{stats.drafts !== 1 ? "s" : ""}
           </p>
         </div>
-        <div className="p-4">
-          <p className="text-xs font-medium text-muted-foreground">Question bank</p>
-          <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums text-foreground">
+        <div className="px-4 py-3.5">
+          <p className="text-[11px] font-medium text-muted-foreground">Question bank</p>
+          <p className="mt-0.5 text-xl font-semibold tracking-tight tabular-nums text-foreground">
             {stats.totalQuestions.toLocaleString()}
           </p>
-          <p className="mt-0.5 text-[11px] text-muted-foreground">
-            {stats.withIssues > 0 ? `${stats.withIssues} needing review` : "All banks healthy"}
+          <p className="text-[11px] text-muted-foreground">
+            {stats.withIssues > 0
+              ? `${stats.withIssues} incomplete`
+              : stats.withWarnings > 0
+                ? `${stats.withWarnings} using templates`
+                : "All banks verified"}
           </p>
         </div>
-        <div className="p-4">
-          <p className="text-xs font-medium text-muted-foreground">Attempts</p>
-          <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums text-foreground">
-            {stats.totalAttempts.toLocaleString()}
+        <div className="px-4 py-3.5">
+          <p className="text-[11px] font-medium text-muted-foreground">Server rule</p>
+          <p className="mt-0.5 text-xl font-semibold tracking-tight tabular-nums text-foreground">
+            {examPassXp(100)} XP
           </p>
-          <p className="mt-0.5 text-[11px] text-muted-foreground">
-            {stats.passRate !== null ? `${stats.passRate}% avg pass rate` : "No attempts yet"}
+          <p className="text-[11px] text-muted-foreground">
+            Max/chapter · {RULES.examPassPercent}% pass
           </p>
         </div>
       </div>
 
-      {/* ── MoE National Exit Exam Blueprint Reference (Exit Exams only) ── */}
+      {/* ── Collapsible Model Exams Bar ── */}
+      <ModelExamsCard level={isExitMode ? "exit" : "freshman"} />
+
+      {/* ── MoE Blueprint Reference (Exit Exams only) ── */}
       {isExitMode && <ExitBlueprintGuide />}
 
       {/* ── Category Tabs ── */}
       <div
         role="tablist"
         aria-label={isExitMode ? "Exit exam departments" : "Mock exam tracks"}
-        className="flex flex-wrap items-center gap-1.5 border-b border-border pb-3"
+        className="flex flex-wrap items-center gap-1.5"
       >
         {categoryTabs.map((tab) => {
           const active = categoryTab === tab.key;
@@ -605,7 +656,7 @@ export function ExamsSection({
               aria-selected={active}
               onClick={() => setCategoryTab(tab.key)}
               className={cn(
-                "inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition cursor-pointer",
+                "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition cursor-pointer",
                 active
                   ? "border-slate-900 bg-slate-900 text-white dark:border-white dark:bg-white dark:text-slate-950"
                   : "border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted/60",
@@ -627,21 +678,24 @@ export function ExamsSection({
         })}
       </div>
 
-      {/* ── Clean Filter Toolbar ── */}
-      <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+      {/* ── Compact Single-Row Filter Toolbar ── */}
+      <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
         <div className="relative max-w-sm flex-1">
           {isSearchPending ? (
-            <Loader2 className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 animate-spin text-muted-foreground" />
+            <Loader2 className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 animate-spin text-muted-foreground" />
           ) : (
-            <Search className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
           )}
           <Input
+            id="admin-exams-search"
+            name="admin-exams-search"
             type="search"
+            aria-label={isExitMode ? "Search exit exams" : "Search mock exams"}
             aria-busy={isSearchPending}
             placeholder={
-              isExitMode ? "Search degree, department, year…" : "Search mock exams, chapters…"
+              isExitMode ? "Search degree, code, year…" : "Search course, code, chapter…"
             }
-            className="pl-9 pr-8 bg-card border-border h-9 text-xs rounded-lg"
+            className="h-9 rounded-lg border-border bg-card pl-9 pr-8 text-xs"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -662,12 +716,16 @@ export function ExamsSection({
             </button>
           )}
         </div>
+
         <div className="flex flex-wrap items-center gap-2">
           <Select
             value={statusFilter}
             onValueChange={(v) => setStatusFilter(v as typeof statusFilter)}
           >
-            <SelectTrigger className="w-32 h-9 bg-card border-border text-xs">
+            <SelectTrigger
+              aria-label="Filter by status"
+              className="h-9 w-30 rounded-lg border-border bg-card text-xs"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -676,10 +734,14 @@ export function ExamsSection({
               <SelectItem value="draft">Drafts</SelectItem>
             </SelectContent>
           </Select>
+
           {isExitMode && (
             <Select value={yearFilter} onValueChange={setYearFilter}>
-              <SelectTrigger className="w-32 h-9 bg-card border-border text-xs rounded-lg">
-                <SelectValue placeholder="E.C. Year" />
+              <SelectTrigger
+                aria-label="Filter by Ethiopian Calendar year"
+                className="h-9 w-28 rounded-lg border-border bg-card text-xs"
+              >
+                <SelectValue placeholder="Year" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All years</SelectItem>
@@ -691,8 +753,12 @@ export function ExamsSection({
               </SelectContent>
             </Select>
           )}
+
           <Select value={difficultyFilter} onValueChange={setDifficultyFilter}>
-            <SelectTrigger className="w-36 h-9 bg-card border-border text-xs">
+            <SelectTrigger
+              aria-label="Filter by difficulty"
+              className="h-9 w-32 rounded-lg border-border bg-card text-xs"
+            >
               <SelectValue placeholder="Difficulty" />
             </SelectTrigger>
             <SelectContent>
@@ -705,90 +771,115 @@ export function ExamsSection({
             </SelectContent>
           </Select>
 
-          {/* View toggle */}
-          <div className="flex rounded-lg border border-border bg-muted/40 h-9 p-0.5">
+          {viewMode === "grouped" && visibleCourseIds.length > 0 && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-9 gap-1 rounded-lg px-2.5 text-xs"
+              onClick={allCoursesExpanded ? collapseAllCourses : expandAllCourses}
+            >
+              {allCoursesExpanded ? (
+                <>
+                  <ChevronsDownUp className="size-3.5" />
+                  <span className="hidden sm:inline">Collapse all</span>
+                </>
+              ) : (
+                <>
+                  <ChevronsUpDown className="size-3.5" />
+                  <span className="hidden sm:inline">Expand all</span>
+                </>
+              )}
+            </Button>
+          )}
+
+          <div className="flex h-9 rounded-lg border border-border bg-muted/40 p-0.5">
             <button
               type="button"
-              title="Grouped view"
+              title="Grouped by course"
               onClick={() => setViewMode("grouped")}
               className={cn(
-                "flex items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition cursor-pointer",
+                "flex items-center gap-1 rounded-md px-2.5 text-xs font-medium transition cursor-pointer",
                 viewMode === "grouped"
                   ? "bg-background text-foreground shadow-xs"
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
-              <LayoutList className="size-3.5" /> Grouped
+              <LayoutList className="size-3.5" />
+              <span className="hidden sm:inline">Courses</span>
             </button>
             <button
               type="button"
-              title="Table view"
+              title="Flat sortable table"
               onClick={() => setViewMode("table")}
               className={cn(
-                "flex items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition cursor-pointer",
+                "flex items-center gap-1 rounded-md px-2.5 text-xs font-medium transition cursor-pointer",
                 viewMode === "table"
                   ? "bg-background text-foreground shadow-xs"
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
-              <Table2 className="size-3.5" /> Table
+              <Table2 className="size-3.5" />
+              <span className="hidden sm:inline">Table</span>
             </button>
           </div>
         </div>
       </div>
 
-      {/* ── bulk action bar ── */}
+      {/* ── Bulk Action Bar ── */}
       {someSelected && (
-        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-sky-500/35 bg-sky-500/5 px-4 py-3 animate-in fade-in-0 slide-in-from-top-2 duration-200">
-          <span className="text-sm font-semibold text-slate-900 dark:text-white tabular-nums">
-            {selected.size} exam{selected.size !== 1 ? "s" : ""} selected
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-sky-500/35 bg-sky-500/8 px-3.5 py-2.5 animate-in fade-in-0 duration-150">
+          <span className="text-xs font-semibold text-foreground tabular-nums">
+            {selected.size} selected
           </span>
-          <div className="flex flex-wrap gap-2 ml-auto">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={bulkPublish}
-              className="gap-1.5 bg-card border-border cursor-pointer"
-            >
-              <Check className="size-3.5 text-emerald-600" /> Publish selected
+          <div className="ml-auto flex flex-wrap gap-1.5">
+            <Button size="sm" variant="outline" onClick={bulkPublish} className="h-8 gap-1 text-xs">
+              <Check className="size-3.5 text-emerald-600" /> Publish
             </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={bulkUnpublish}
-              className="gap-1.5 bg-card border-border cursor-pointer"
-            >
-              <X className="size-3.5" /> Unpublish selected
+            <Button size="sm" variant="outline" onClick={bulkUnpublish} className="h-8 gap-1 text-xs">
+              <X className="size-3.5" /> Set draft
             </Button>
             <Button
               size="sm"
               variant="outline"
               onClick={() => setConfirmBulkDelete(true)}
-              className="gap-1.5 text-destructive border-destructive/30 hover:bg-destructive hover:text-white cursor-pointer"
+              className="h-8 gap-1 border-rose-500/30 text-xs text-rose-600 hover:bg-rose-600 hover:text-white"
             >
-              <Trash2 className="size-3.5" /> Delete selected
+              <Trash2 className="size-3.5" /> Delete
             </Button>
-            <Button size="sm" variant="ghost" onClick={clearSelection} className="cursor-pointer">
+            <Button size="sm" variant="ghost" onClick={clearSelection} className="h-8 text-xs">
               Clear
             </Button>
           </div>
         </div>
       )}
 
-      <p className="text-sm text-muted-foreground">
-        {isSearchPending ? (
-          <span className="inline-flex items-center gap-1.5">
-            <Loader2 className="size-3.5 animate-spin text-sky-500" />
-            Searching {isExitMode ? "exit exams" : "mock exams"}…
-          </span>
-        ) : (
-          <>
-            Showing {filtered.length} of {exams.length}{" "}
-            {isExitMode ? "exit exam sittings" : "chapter mock exams"}
-            {debouncedSearch.trim() ? ` matching "${debouncedSearch.trim()}"` : ""}
-          </>
+      {/* ── Result Count Line ── */}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+        <p>
+          {isSearchPending ? (
+            <span className="inline-flex items-center gap-1.5">
+              <Loader2 className="size-3 animate-spin" />
+              Searching…
+            </span>
+          ) : (
+            <>
+              Showing <strong className="text-foreground">{filtered.length}</strong> of{" "}
+              {exams.length} {isExitMode ? "sittings" : "exams"}
+              {debouncedSearch.trim() ? ` matching “${debouncedSearch.trim()}”` : ""}
+            </>
+          )}
+        </p>
+        {hasFilters && (
+          <button
+            type="button"
+            onClick={resetFilters}
+            className="text-xs font-medium text-sky-600 hover:underline dark:text-sky-400 cursor-pointer"
+          >
+            Reset filters
+          </button>
         )}
-      </p>
+      </div>
 
       {/* ══ TABLE VIEW ══ */}
       {viewMode === "table" &&
@@ -796,34 +887,40 @@ export function ExamsSection({
           <AdminEmptyState
             icon={ClipboardList}
             title="No exams match your filters"
-            description="Try clearing the search query or changing the status, track, or difficulty filters."
+            description="Try clearing your search or adjusting the status, track, or difficulty filters."
           />
         ) : (
-          <Card className="admin-3d-card bg-card rounded-2xl overflow-hidden">
+          <Card className="overflow-hidden rounded-xl border border-border bg-card shadow-none">
             <div className="overflow-x-auto">
-              <Table className="min-w-[900px]">
+              <Table className="min-w-[820px]">
                 <TableHeader>
-                  <TableRow className="bg-muted/50">
+                  <TableRow className="bg-muted/40">
                     <TableHead className="w-10">
                       <Checkbox
                         checked={allSelected}
                         onCheckedChange={toggleAll}
-                        aria-label="Select all"
+                        aria-label="Select all visible exams"
                       />
                     </TableHead>
                     <SortableHead
-                      label="Exam / Chapter"
+                      label="Chapter / Paper"
                       sortKey="title"
                       activeKey={sortKey}
                       dir={sortDir}
                       onSort={toggleSort}
                     />
                     <TableHead>Course</TableHead>
-                    <TableHead>Subject</TableHead>
-                    <TableHead className="text-center">Difficulty</TableHead>
-                    <TableHead className="text-center">Q / min</TableHead>
                     <SortableHead
-                      label="Pass %"
+                      label="Bank"
+                      sortKey="bank"
+                      activeKey={sortKey}
+                      dir={sortDir}
+                      onSort={toggleSort}
+                      className="text-center"
+                    />
+                    <TableHead className="text-center">Format</TableHead>
+                    <SortableHead
+                      label="Pass"
                       sortKey="passScore"
                       activeKey={sortKey}
                       dir={sortDir}
@@ -831,7 +928,7 @@ export function ExamsSection({
                       className="text-center"
                     />
                     <SortableHead
-                      label="XP"
+                      label="Display XP"
                       sortKey="xp"
                       activeKey={sortKey}
                       dir={sortDir}
@@ -862,59 +959,49 @@ export function ExamsSection({
                     const course = getCourseById(exam.courseId);
                     const real = realStats.get(realStatsKey(exam));
                     const health = healthById.get(exam.id);
+                    const bankSize = exam.questionBank?.length ?? 0;
                     return (
                       <TableRow
                         key={exam.id}
-                        className={cn(selected.has(exam.id) && "bg-brand-navy/3")}
+                        className={cn(selected.has(exam.id) && "bg-sky-500/6")}
                       >
                         <TableCell>
                           <Checkbox
                             checked={selected.has(exam.id)}
                             onCheckedChange={() => toggleSelect(exam.id)}
-                            aria-label={`Select ${exam.title}`}
+                            aria-label={`Select ${exam.chapterTitle || exam.title}`}
                           />
                         </TableCell>
                         <TableCell>
                           <button
                             type="button"
                             onClick={() => openExamManager(exam)}
-                            className="text-left font-semibold text-slate-900 dark:text-white hover:text-sky-600 dark:hover:text-sky-400 hover:underline text-sm cursor-pointer focus-visible:rounded-md"
+                            className="text-left text-xs font-semibold text-foreground hover:text-sky-600 hover:underline dark:hover:text-sky-400 cursor-pointer"
                           >
                             {exam.chapterTitle || exam.title}
                           </button>
-                          <div className="flex items-center gap-1.5">
-                            <p className="text-[11px] text-muted-foreground font-mono">{exam.id}</p>
-                            {health && !health.ok && <HealthBadge health={health} />}
+                          <div className="mt-0.5 flex items-center gap-1.5">
+                            <span className="font-mono text-[10px] text-muted-foreground">
+                              {exam.id}
+                            </span>
+                            {health && <HealthIndicator health={health} />}
                           </div>
                         </TableCell>
-                        <TableCell className="text-sm text-muted-foreground">
+                        <TableCell className="text-xs text-muted-foreground">
                           {course?.short ?? exam.courseId}
                         </TableCell>
-                        <TableCell>
-                          <Badge variant="outline" className="text-[10px]">
-                            {exam.subject}
-                          </Badge>
-                        </TableCell>
                         <TableCell className="text-center">
-                          <Badge
-                            variant="outline"
-                            className={cn(
-                              "text-[10px]",
-                              exam.difficulty === "Advanced" &&
-                                "border-rose-500/30 text-rose-700 dark:text-rose-300 bg-rose-500/10",
-                              exam.difficulty === "Intermediate" &&
-                                "border-amber-500/30 text-amber-700 dark:text-amber-300 bg-amber-500/10",
-                              exam.difficulty === "Easy" &&
-                                "border-emerald-500/30 text-emerald-700 dark:text-emerald-300 bg-emerald-500/10",
-                            )}
+                          <button
+                            type="button"
+                            onClick={() => openExamManager(exam, undefined, "questions")}
+                            className="rounded-md bg-muted/60 px-2 py-0.5 font-mono text-[11px] font-medium text-foreground hover:bg-muted cursor-pointer"
                           >
-                            {exam.difficulty}
-                          </Badge>
+                            {bankSize} Q
+                          </button>
                         </TableCell>
-                        <TableCell className="text-center text-sm tabular-nums">
-                          {exam.questions} Q / {exam.duration} min
+                        <TableCell className="text-center text-xs tabular-nums text-muted-foreground">
+                          {exam.questions}Q · {exam.duration}m
                         </TableCell>
-                        {/* Pass score — quick editable */}
                         <TableCell className="text-center">
                           <QuickEditCell
                             label="Pass score"
@@ -925,10 +1012,10 @@ export function ExamsSection({
                             onSave={(v) => handleQuickSave(exam, { passScore: v })}
                           />
                         </TableCell>
-                        {/* XP reward — quick editable */}
                         <TableCell className="text-center">
                           <QuickEditCell
-                            label="XP reward"
+                            label="Display XP"
+                            helper={`Server pays max ${examPassXp(100)} XP at ${RULES.examPassPercent}%+.`}
                             value={exam.xpReward}
                             unit="XP"
                             min={10}
@@ -937,73 +1024,32 @@ export function ExamsSection({
                             highlight
                           />
                         </TableCell>
-                        <TableCell className="text-center text-sm text-muted-foreground">
+                        <TableCell className="text-center text-xs text-muted-foreground tabular-nums">
                           {real ? (
-                            <div>
-                              <p className="font-semibold text-slate-900 dark:text-white tabular-nums">
-                                {real.attempts}
-                              </p>
-                              <p className="text-[10px]">
-                                {real.passRate}% pass · avg {real.avgScore}%
-                              </p>
-                            </div>
+                            <span title={`${real.passRate}% pass · avg ${real.avgScore}%`}>
+                              {real.attempts}
+                            </span>
                           ) : (
-                            <span className="text-muted-foreground">—</span>
+                            "—"
                           )}
                         </TableCell>
                         <TableCell className="text-center">
-                          <button
-                            type="button"
+                          <StatusPill
+                            published={exam.published}
                             onClick={() => publishToggleWithCheck(exam)}
-                            className={cn(
-                              "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold transition-colors cursor-pointer focus-visible:rounded-full",
-                              exam.published
-                                ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25"
-                                : "bg-muted text-slate-600 dark:text-slate-300 hover:bg-muted/80",
-                            )}
-                          >
-                            {exam.published ? (
-                              <>
-                                <Check className="size-2.5" /> Live
-                              </>
-                            ) : (
-                              "Draft"
-                            )}
-                          </button>
+                          />
                         </TableCell>
                         <TableCell>
-                          <div className="flex items-center justify-end gap-1">
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="h-7 w-7 p-0 text-slate-700 dark:text-slate-200 hover:text-sky-600 dark:hover:text-sky-400 cursor-pointer"
-                              aria-label={`Edit ${exam.chapterTitle || exam.title}`}
-                              title="Edit exam"
-                              onClick={() => openExamManager(exam)}
-                            >
-                              <Pencil className="size-3.5" />
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="h-7 w-7 p-0 cursor-pointer"
-                              aria-label={`Duplicate ${exam.chapterTitle || exam.title}`}
-                              title="Duplicate"
-                              onClick={() => duplicateExam(exam.id)}
-                            >
-                              <Copy className="size-3.5" />
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="h-7 w-7 p-0 text-destructive hover:text-destructive cursor-pointer"
-                              aria-label={`Delete ${exam.chapterTitle || exam.title}`}
-                              title="Delete exam"
-                              onClick={() => setConfirmDelete(exam)}
-                            >
-                              <Trash2 className="size-3.5" />
-                            </Button>
-                          </div>
+                          <RowActions
+                            exam={exam}
+                            onEdit={() => openExamManager(exam)}
+                            onQuestions={() => openExamManager(exam, undefined, "questions")}
+                            onPreview={() => openExamManager(exam, undefined, "preview")}
+                            onDuplicate={() => duplicateExam(exam.id)}
+                            onToggle={() => publishToggleWithCheck(exam)}
+                            onDelete={() => setConfirmDelete(exam)}
+                            compact
+                          />
                         </TableCell>
                       </TableRow>
                     );
@@ -1014,33 +1060,42 @@ export function ExamsSection({
           </Card>
         ))}
 
-      {/* ══ GROUPED BY CATEGORY VIEW ══ */}
+      {/* ══ GROUPED BY COURSE VIEW ══ */}
       {viewMode === "grouped" &&
         (groupedByCategory.length === 0 ? (
           <AdminEmptyState
             icon={ClipboardList}
             title="No exams match your filters"
-            description="Try clearing the search query or picking a different category."
+            description="Try clearing your search or picking a different category."
           />
         ) : (
-          <div className="space-y-6">
+          <div className="space-y-5">
             {groupedByCategory.map((group) => (
-              <section key={group.category} className="space-y-2.5">
+              <section key={group.category} className="space-y-2">
                 <div className="flex items-center justify-between px-0.5">
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                     {group.category}
                   </h3>
-                  <span className="text-xs text-muted-foreground tabular-nums">
+                  <span className="text-[11px] text-muted-foreground tabular-nums">
                     {group.courses.length} {isExitMode ? "program" : "course"}
                     {group.courses.length !== 1 ? "s" : ""} · {group.examCount}{" "}
                     {isExitMode ? "sittings" : "exams"}
                   </span>
                 </div>
-                <div className="space-y-2.5">
+
+                <div className="space-y-2">
                   {group.courses.map(([courseId, courseExams]) => {
                     const course = getCourseById(courseId);
                     const expanded = expandedCourses.has(courseId);
                     const publishedCount = courseExams.filter((e) => e.published).length;
+                    const publishPct =
+                      courseExams.length > 0
+                        ? Math.round((publishedCount / courseExams.length) * 100)
+                        : 0;
+                    const bankTotal = courseExams.reduce(
+                      (sum, e) => sum + (e.questionBank?.length ?? 0),
+                      0,
+                    );
                     const courseSelCount = courseExams.filter((e) => selected.has(e.id)).length;
                     const courseAllSelected =
                       courseExams.length > 0 && courseSelCount === courseExams.length;
@@ -1048,9 +1103,9 @@ export function ExamsSection({
                     return (
                       <Card
                         key={courseId}
-                        className="rounded-xl border border-border bg-card shadow-none overflow-hidden"
+                        className="overflow-hidden rounded-xl border border-border bg-card shadow-none"
                       >
-                        <div className="flex w-full flex-col gap-3 border-b border-border/70 bg-muted/25 px-4 py-3 text-left transition hover:bg-muted/45 sm:flex-row sm:items-center">
+                        <div className="flex w-full flex-col gap-2.5 px-4 py-3 transition hover:bg-muted/30 sm:flex-row sm:items-center">
                           <div className="flex min-w-0 flex-1 items-center gap-3">
                             <Checkbox
                               checked={courseAllSelected || (courseSelCount > 0 && "indeterminate")}
@@ -1071,48 +1126,57 @@ export function ExamsSection({
                               type="button"
                               onClick={() => toggleCourse(courseId)}
                               aria-expanded={expanded}
-                              className="flex min-w-0 flex-1 items-center gap-2.5 text-left cursor-pointer focus-visible:rounded-lg"
+                              className="flex min-w-0 flex-1 items-center gap-2.5 text-left cursor-pointer focus-visible:rounded-md"
                             >
                               {expanded ? (
                                 <ChevronDown className="size-4 shrink-0 text-foreground/70" />
                               ) : (
                                 <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
                               )}
-                              <span className="min-w-0 flex-1">
-                                <span className="flex flex-wrap items-center gap-2 text-sm font-semibold text-foreground">
-                                  <span>{course?.name ?? "Other"}</span>
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-sm font-semibold text-foreground">
+                                    {course?.name ?? "Other"}
+                                  </span>
                                   {course?.courseCode && (
                                     <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground">
                                       {course.courseCode}
                                     </span>
                                   )}
-                                </span>
-                                <span className="block text-xs text-muted-foreground tabular-nums">
-                                  {courseExams.length} {isExitMode ? "sittings" : "chapters"} ·{" "}
-                                  {publishedCount} published
                                   {courseSelCount > 0 && (
-                                    <span className="ml-2 font-medium text-foreground">
-                                      · {courseSelCount} selected
+                                    <span className="rounded bg-sky-500/12 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300">
+                                      {courseSelCount} selected
                                     </span>
                                   )}
-                                </span>
-                              </span>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground tabular-nums">
+                                  <span>
+                                    {publishedCount}/{courseExams.length} published
+                                  </span>
+                                  <span>{bankTotal} Qs in bank</span>
+                                  <span className="hidden h-1.5 w-20 overflow-hidden rounded-full bg-muted sm:inline-block">
+                                    <span
+                                      className={cn(
+                                        "block h-full rounded-full transition-all",
+                                        publishPct === 100
+                                          ? "bg-emerald-500"
+                                          : publishPct > 0
+                                            ? "bg-sky-500"
+                                            : "bg-transparent",
+                                      )}
+                                      style={{ width: `${publishPct}%` }}
+                                    />
+                                  </span>
+                                </div>
+                              </div>
                             </button>
                           </div>
-                          <div className="flex flex-wrap gap-2 sm:shrink-0">
+
+                          <div className="flex shrink-0 items-center gap-1.5 pl-7 sm:pl-0">
                             <Button
                               size="sm"
                               variant="outline"
-                              className="h-8 text-xs rounded-lg"
-                              onClick={() => publishCourseExams(courseId)}
-                              disabled={publishedCount === courseExams.length}
-                            >
-                              Publish all
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="h-8 text-xs rounded-lg"
+                              className="h-8 gap-1 rounded-lg px-2.5 text-xs"
                               onClick={() =>
                                 openExamManager(undefined, {
                                   courseId,
@@ -1122,13 +1186,47 @@ export function ExamsSection({
                                 })
                               }
                             >
-                              <Plus className="mr-1 size-3.5" /> Add
+                              <Plus className="size-3.5" />
+                              Add
                             </Button>
+
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="size-8 rounded-lg p-0 text-muted-foreground hover:text-foreground"
+                                  aria-label={`Course actions for ${course?.name ?? courseId}`}
+                                >
+                                  <MoreHorizontal className="size-4" />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end" className="w-44">
+                                <DropdownMenuItem
+                                  disabled={publishedCount === courseExams.length}
+                                  onClick={() => publishCourseExams(courseId)}
+                                >
+                                  <Check className="mr-2 size-3.5 text-emerald-600" />
+                                  Publish all ({courseExams.length - publishedCount})
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  disabled={publishedCount === 0}
+                                  onClick={() => unpublishCourseExams(courseId)}
+                                >
+                                  <X className="mr-2 size-3.5" />
+                                  Set all draft ({publishedCount})
+                                </DropdownMenuItem>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem onClick={() => toggleCourse(courseId)}>
+                                  {expanded ? "Collapse course" : "Expand course"}
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
                           </div>
                         </div>
 
                         {expanded && (
-                          <CardContent className="divide-y p-0">
+                          <CardContent className="divide-y divide-border/70 border-t border-border/70 p-0">
                             {isExitMode &&
                               (() => {
                                 const bp = getExitBlueprint(courseId);
@@ -1141,7 +1239,7 @@ export function ExamsSection({
                                     {bp.themes.map((t) => (
                                       <span
                                         key={t.name}
-                                        className="rounded border border-border bg-background px-1.5 py-0.5 text-[10.5px]"
+                                        className="rounded border border-border bg-background px-1.5 py-0.5 text-[10px]"
                                       >
                                         {t.name}
                                         {typeof t.approxWeightPct === "number"
@@ -1152,22 +1250,32 @@ export function ExamsSection({
                                   </div>
                                 );
                               })()}
-                            {courseExams.map((exam) => (
-                              <ExamRow
-                                key={exam.id}
-                                exam={exam}
-                                real={realStats.get(realStatsKey(exam))}
-                                health={healthById.get(exam.id)}
-                                selected={selected.has(exam.id)}
-                                onSelect={() => toggleSelect(exam.id)}
-                                onEdit={() => openExamManager(exam)}
-                                onPreview={() => openExamManager(exam, undefined, "preview")}
-                                onToggle={() => publishToggleWithCheck(exam)}
-                                onDuplicate={() => duplicateExam(exam.id)}
-                                onDelete={() => setConfirmDelete(exam)}
-                                onQuickSave={(patch) => handleQuickSave(exam, patch)}
-                              />
-                            ))}
+                            {courseExams.map((exam, idx) => {
+                              const chapterMeta = course?.chapters.find(
+                                (ch) => ch.id === exam.chapterId,
+                              );
+                              return (
+                                <ExamRow
+                                  key={exam.id}
+                                  exam={exam}
+                                  chapterIndex={idx + 1}
+                                  yearEc={chapterMeta?.yearEc}
+                                  real={realStats.get(realStatsKey(exam))}
+                                  health={healthById.get(exam.id)}
+                                  selected={selected.has(exam.id)}
+                                  onSelect={() => toggleSelect(exam.id)}
+                                  onEdit={() => openExamManager(exam)}
+                                  onQuestions={() =>
+                                    openExamManager(exam, undefined, "questions")
+                                  }
+                                  onPreview={() => openExamManager(exam, undefined, "preview")}
+                                  onToggle={() => publishToggleWithCheck(exam)}
+                                  onDuplicate={() => duplicateExam(exam.id)}
+                                  onDelete={() => setConfirmDelete(exam)}
+                                  onQuickSave={(patch) => handleQuickSave(exam, patch)}
+                                />
+                              );
+                            })}
                           </CardContent>
                         )}
                       </Card>
@@ -1179,7 +1287,7 @@ export function ExamsSection({
           </div>
         ))}
 
-      {/* ── All Ethiopia Exit Exam Programs Directory (Exit Exams only) ── */}
+      {/* ── Ethiopia Exit Exam Programs Directory (Exit Exams only) ── */}
       {isExitMode && (
         <ExitProgramsDirectory
           liveCountsByCourseId={
@@ -1203,20 +1311,22 @@ export function ExamsSection({
         />
       )}
 
-      {/* ── minimal tip line ── */}
-      <p className="text-xs text-muted-foreground pt-1">
-        Tip: Click any XP or Pass % value to edit inline. Student path:{" "}
+      {/* ── Concise Footer Tip ── */}
+      <p className="pt-1 text-xs text-muted-foreground">
+        Tip: Click <strong className="font-medium text-foreground">Live / Draft</strong> to toggle
+        status, or click <strong className="font-medium text-foreground">Pass / XP</strong> values
+        to edit inline. Student path:{" "}
         <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px] text-foreground">
           /exams/&#123;course&#125;/&#123;chapter&#125;
         </code>
       </p>
 
-      {/* ── delete single confirmation ── */}
+      {/* ── Delete Single Confirmation ── */}
       <AlertDialog open={!!confirmDelete} onOpenChange={(v) => !v && setConfirmDelete(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              Delete "{confirmDelete?.chapterTitle || confirmDelete?.title}"?
+              Delete &ldquo;{confirmDelete?.chapterTitle || confirmDelete?.title}&rdquo;?
             </AlertDialogTitle>
             <AlertDialogDescription>
               This exam ({confirmDelete?.id}) will be permanently removed.
@@ -1245,7 +1355,7 @@ export function ExamsSection({
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* ── delete bulk confirmation ── */}
+      {/* ── Delete Bulk Confirmation ── */}
       <AlertDialog open={confirmBulkDelete} onOpenChange={setConfirmBulkDelete}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -1275,11 +1385,14 @@ export function ExamsSection({
 
 function ExamRow({
   exam,
+  chapterIndex,
+  yearEc,
   real,
   health,
   selected,
   onSelect,
   onEdit,
+  onQuestions,
   onPreview,
   onToggle,
   onDuplicate,
@@ -1287,11 +1400,14 @@ function ExamRow({
   onQuickSave,
 }: {
   exam: AdminExam;
+  chapterIndex: number;
+  yearEc?: number;
   real?: ExamRealStats;
   health?: BankHealth;
   selected: boolean;
   onSelect: () => void;
   onEdit: () => void;
+  onQuestions: () => void;
   onPreview: () => void;
   onToggle: () => void;
   onDuplicate: () => void;
@@ -1301,58 +1417,49 @@ function ExamRow({
   return (
     <div
       className={cn(
-        "flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between transition-colors hover:bg-muted/30",
-        selected && "bg-sky-500/5",
+        "flex flex-col gap-2.5 px-4 py-3 transition-colors hover:bg-muted/25 sm:flex-row sm:items-center sm:justify-between",
+        selected && "bg-sky-500/6",
       )}
     >
-      <div className="flex items-start gap-3 min-w-0 flex-1">
+      <div className="flex min-w-0 flex-1 items-start gap-3">
         <Checkbox
           checked={selected}
           onCheckedChange={onSelect}
-          aria-label={`Select ${exam.title}`}
+          aria-label={`Select ${exam.chapterTitle || exam.title}`}
           className="mt-0.5 shrink-0"
         />
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
+
+        <span
+          className={cn(
+            "mt-0.5 flex shrink-0 items-center justify-center rounded-md bg-muted font-mono text-[10px] font-semibold text-muted-foreground",
+            yearEc ? "h-5 px-1.5" : "size-5",
+          )}
+        >
+          {yearEc ?? chapterIndex}
+        </span>
+
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={onEdit}
-              className="text-left font-semibold text-slate-900 dark:text-white hover:text-sky-600 dark:hover:text-sky-400 hover:underline text-sm cursor-pointer focus-visible:rounded-md"
+              className="text-left text-sm font-medium text-foreground hover:text-sky-600 hover:underline dark:hover:text-sky-400 cursor-pointer focus-visible:rounded-sm"
             >
               {exam.chapterTitle || exam.title}
             </button>
-            <Badge
-              variant="secondary"
-              className={cn(
-                exam.published
-                  ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                  : "bg-muted text-slate-600 dark:text-slate-300",
-              )}
-            >
-              {exam.published ? "Published" : "Draft"}
-            </Badge>
-            <Badge
-              variant="outline"
-              className={cn(
-                "text-[10px]",
-                exam.difficulty === "Advanced" &&
-                  "border-rose-500/30 text-rose-700 dark:text-rose-300",
-                exam.difficulty === "Intermediate" &&
-                  "border-amber-500/30 text-amber-700 dark:text-amber-300",
-                exam.difficulty === "Easy" &&
-                  "border-emerald-500/30 text-emerald-700 dark:text-emerald-300",
-              )}
-            >
+            <StatusPill published={exam.published} onClick={onToggle} />
+            <span className="rounded bg-muted/60 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
               {exam.difficulty}
-            </Badge>
-            {health && !health.ok && <HealthBadge health={health} />}
-          </div>
-          <div className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-muted-foreground">
-            <span>
-              {exam.questions} Q / {exam.duration} min
             </span>
-            <span className="flex items-center gap-1">
-              Pass:
+            {health && <HealthIndicator health={health} />}
+          </div>
+
+          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11.5px] text-muted-foreground">
+            <span className="tabular-nums">
+              {exam.questions} Q · {exam.duration}m
+            </span>
+            <span className="inline-flex items-center gap-0.5">
+              Pass
               <QuickEditCell
                 label="Pass score"
                 value={exam.passScore}
@@ -1363,10 +1470,11 @@ function ExamRow({
                 compact
               />
             </span>
-            <span className="flex items-center gap-1 text-brand-gold font-medium">
-              <Zap className="size-3" />
+            <span className="inline-flex items-center gap-0.5">
+              <Zap className="size-3 text-amber-500" />
               <QuickEditCell
-                label="XP reward"
+                label="Display XP"
+                helper={`Server pays max ${examPassXp(100)} XP at ${RULES.examPassPercent}%+.`}
                 value={exam.xpReward}
                 unit="XP"
                 min={10}
@@ -1376,96 +1484,195 @@ function ExamRow({
                 highlight
               />
             </span>
-            <span>{exam.questionBank?.length ?? 0} in bank</span>
-            <span className={cn(real && "text-slate-600 dark:text-slate-300 font-medium")}>
-              {real
-                ? `${real.attempts} attempt${real.attempts !== 1 ? "s" : ""} · ${real.passRate}% pass · avg ${real.avgScore}%`
-                : "no attempts yet"}
-            </span>
+            {real && (
+              <span className="font-medium text-foreground/80 tabular-nums">
+                {real.attempts} attempt{real.attempts !== 1 ? "s" : ""} · {real.passRate}% pass
+              </span>
+            )}
           </div>
         </div>
       </div>
 
-      {/* ── action buttons ── */}
-      <div className="flex flex-wrap gap-1.5 shrink-0">
-        <Button
-          size="sm"
-          variant="outline"
-          className="gap-1.5 h-8 bg-card border-border cursor-pointer"
-          onClick={onEdit}
-        >
-          <Settings2 className="size-3.5" /> Manage
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="gap-1.5 h-8 cursor-pointer"
-          onClick={onPreview}
-        >
-          <Eye className="size-3.5" /> Preview
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="h-8 w-8 p-0 cursor-pointer"
-          onClick={onDuplicate}
-          aria-label={`Duplicate ${exam.chapterTitle || exam.title}`}
-          title="Duplicate exam"
-        >
-          <Copy className="size-3.5" />
-        </Button>
-        <Button
-          size="sm"
-          variant={exam.published ? "outline" : "default"}
-          className={cn(
-            "h-8 gap-1 cursor-pointer",
-            !exam.published &&
-              "bg-gradient-to-r from-sky-600 to-blue-600 hover:brightness-110 text-white",
-          )}
-          onClick={onToggle}
-        >
-          {exam.published ? (
-            <>
-              <X className="size-3.5" /> Unpublish
-            </>
-          ) : (
-            <>
-              <Check className="size-3.5" /> Publish
-            </>
-          )}
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="h-8 gap-1 text-destructive hover:text-destructive hover:bg-destructive/5"
-          onClick={onDelete}
-        >
-          <Trash2 className="size-3.5" /> Delete
-        </Button>
-      </div>
+      <RowActions
+        exam={exam}
+        onEdit={onEdit}
+        onQuestions={onQuestions}
+        onPreview={onPreview}
+        onDuplicate={onDuplicate}
+        onToggle={onToggle}
+        onDelete={onDelete}
+      />
     </div>
   );
 }
 
-// ─── HealthBadge ──────────────────────────────────────────────────────────────
+// ─── Streamlined Row Actions ──────────────────────────────────────────────────
 
-function HealthBadge({ health }: { health: BankHealth }) {
+function RowActions({
+  exam,
+  onEdit,
+  onQuestions,
+  onPreview,
+  onDuplicate,
+  onToggle,
+  onDelete,
+  compact = false,
+}: {
+  exam: AdminExam;
+  onEdit: () => void;
+  onQuestions: () => void;
+  onPreview: () => void;
+  onDuplicate: () => void;
+  onToggle: () => void;
+  onDelete: () => void;
+  compact?: boolean;
+}) {
+  const bankSize = exam.questionBank?.length ?? 0;
   return (
-    <Badge
-      variant="outline"
-      title={health.issues.join("\n")}
-      className="gap-1 border-rose-500/30 bg-rose-500/10 text-[10px] text-rose-700 dark:text-rose-300"
+    <div
+      className={cn(
+        "flex shrink-0 items-center gap-1.5",
+        compact ? "justify-end" : "pl-11 sm:pl-0",
+      )}
     >
-      <AlertTriangle className="size-2.5" />
-      {health.issues.length} issue{health.issues.length !== 1 ? "s" : ""}
-    </Badge>
+      {!compact && (
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-7.5 gap-1 rounded-lg px-2.5 text-xs"
+          onClick={onQuestions}
+        >
+          <FileQuestion className="size-3.5 text-muted-foreground" />
+          <span>Questions</span>
+          <span className="font-mono text-[10px] text-muted-foreground">{bankSize}</span>
+        </Button>
+      )}
+      <Button
+        size="sm"
+        variant={compact ? "ghost" : "outline"}
+        className={cn(
+          "rounded-lg text-xs",
+          compact ? "h-7 px-2" : "h-7.5 gap-1 px-2.5",
+        )}
+        onClick={onEdit}
+      >
+        <Pencil className="size-3" />
+        {!compact && <span>Edit</span>}
+      </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="size-7.5 rounded-lg p-0 text-muted-foreground hover:text-foreground"
+            aria-label={`More actions for ${exam.chapterTitle || exam.title}`}
+          >
+            <MoreHorizontal className="size-4" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-44">
+          {compact && (
+            <DropdownMenuItem onClick={onQuestions}>
+              <FileQuestion className="mr-2 size-3.5" />
+              Questions ({bankSize})
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuItem onClick={onPreview}>
+            <Eye className="mr-2 size-3.5" />
+            Preview
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={onToggle}>
+            {exam.published ? (
+              <>
+                <X className="mr-2 size-3.5" />
+                Set as draft
+              </>
+            ) : (
+              <>
+                <Check className="mr-2 size-3.5 text-emerald-600" />
+                Publish
+              </>
+            )}
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={onDuplicate}>
+            <Copy className="mr-2 size-3.5" />
+            Duplicate
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            onClick={onDelete}
+            className="text-rose-600 focus:text-rose-600 dark:text-rose-400"
+          >
+            <Trash2 className="mr-2 size-3.5" />
+            Delete exam
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
   );
+}
+
+// ─── StatusPill ───────────────────────────────────────────────────────────────
+
+function StatusPill({ published, onClick }: { published: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={published ? "Click to set as draft" : "Click to publish"}
+      className={cn(
+        "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold transition cursor-pointer",
+        published
+          ? "bg-emerald-500/12 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
+          : "bg-muted text-muted-foreground hover:text-foreground",
+      )}
+    >
+      <span
+        className={cn(
+          "size-1.5 rounded-full",
+          published ? "bg-emerald-500" : "bg-muted-foreground/60",
+        )}
+      />
+      {published ? "Live" : "Draft"}
+    </button>
+  );
+}
+
+// ─── HealthIndicator ──────────────────────────────────────────────────────────
+
+function HealthIndicator({ health }: { health: BankHealth }) {
+  if (!health.ok) {
+    return (
+      <Badge
+        variant="outline"
+        title={health.issues.join("\n")}
+        className="h-4.5 gap-1 border-rose-500/30 bg-rose-500/10 px-1.5 text-[10px] font-medium text-rose-700 dark:text-rose-300"
+      >
+        <AlertTriangle className="size-2.5" />
+        {health.issues.length} issue{health.issues.length !== 1 ? "s" : ""}
+      </Badge>
+    );
+  }
+  if (health.warnings.length > 0) {
+    return (
+      <Badge
+        variant="outline"
+        title={health.warnings.join("\n")}
+        className="h-4.5 gap-1 border-amber-500/30 bg-amber-500/10 px-1.5 text-[10px] font-medium text-amber-700 dark:text-amber-300"
+      >
+        <AlertTriangle className="size-2.5" />
+        Template
+      </Badge>
+    );
+  }
+  return null;
 }
 
 // ─── QuickEditCell ────────────────────────────────────────────────────────────
 
 function QuickEditCell({
   label,
+  helper,
   value,
   unit,
   min,
@@ -1475,6 +1682,7 @@ function QuickEditCell({
   highlight = false,
 }: {
   label: string;
+  helper?: string;
   value: number;
   unit: string;
   min: number;
@@ -1485,6 +1693,13 @@ function QuickEditCell({
 }) {
   const [draft, setDraft] = useState(String(value));
   const [open, setOpen] = useState(false);
+
+  // Always reset draft when the popover opens or external value changes.
+  useEffect(() => {
+    if (open) setDraft(String(value));
+  }, [open, value]);
+
+  const inputId = `quick-edit-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
 
   const commit = () => {
     const n = parseInt(draft, 10);
@@ -1501,21 +1716,26 @@ function QuickEditCell({
           type="button"
           title={`Edit ${label}`}
           className={cn(
-            "inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-semibold transition-colors hover:ring-1",
-            highlight
-              ? "text-brand-gold hover:bg-brand-gold/8 hover:ring-brand-gold/30"
-              : "hover:bg-slate-100 hover:ring-slate-300",
-            compact ? "text-xs" : "text-sm",
+            "inline-flex items-center gap-0.5 rounded px-1 py-0.5 font-medium transition hover:bg-muted cursor-pointer",
+            highlight ? "text-amber-700 dark:text-amber-400" : "text-foreground/85",
+            compact ? "text-[11.5px]" : "text-xs",
           )}
         >
-          <Pencil className="size-2.5 opacity-40" />
-          {value} {unit}
+          <span>
+            {value}
+            {unit === "%" ? "%" : ` ${unit}`}
+          </span>
+          <Pencil className="size-2.5 opacity-35" />
         </button>
       </PopoverTrigger>
-      <PopoverContent className="w-52 p-3" align="start">
-        <p className="mb-2 text-xs font-semibold text-brand-navy">{label}</p>
-        <div className="flex gap-2">
+      <PopoverContent className="w-56 p-3" align="start">
+        <Label htmlFor={inputId} className="mb-2 block text-xs font-semibold text-foreground">
+          {label}
+        </Label>
+        <div className="flex items-center gap-2">
           <Input
+            id={inputId}
+            name={inputId}
             type="number"
             min={min}
             max={max}
@@ -1525,20 +1745,17 @@ function QuickEditCell({
               if (e.key === "Enter") commit();
               if (e.key === "Escape") setOpen(false);
             }}
-            className="h-8 text-sm"
+            className="h-8 text-xs tabular-nums"
             autoFocus
           />
-          <Label className="flex items-center text-xs text-muted-foreground">{unit}</Label>
+          <span className="text-xs text-muted-foreground">{unit}</span>
         </div>
-        <p className="mt-1 text-[10px] text-muted-foreground">
+        <p className="mt-1.5 text-[10px] text-muted-foreground">
           Range: {min}–{max}
+          {helper ? ` · ${helper}` : ""}
         </p>
         <div className="mt-3 flex gap-2">
-          <Button
-            size="sm"
-            className="flex-1 h-7 bg-brand-navy hover:bg-brand-navy/90 text-xs"
-            onClick={commit}
-          >
+          <Button size="sm" className="h-7 flex-1 text-xs" onClick={commit}>
             Save
           </Button>
           <Button
