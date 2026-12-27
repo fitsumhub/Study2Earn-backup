@@ -1761,8 +1761,8 @@ function AnalyticsCharts({
     );
     const totalActive = horizon.data.reduce((s, p) => s + p.active, 0);
     const totalExams = horizon.data.reduce((s, p) => s + p.exams, 0);
-    // Exams per reader means nothing until somebody has read.
-    const convRate = totalActive > 0 ? `${((totalExams / totalActive) * 100).toFixed(1)}%` : "—";
+    // Exams per reader ratio (can exceed 1.0 when active readers take multiple chapters).
+    const convRate = totalActive > 0 ? `${(totalExams / totalActive).toFixed(1)} / reader` : "—";
     return { peakPoint, totalExams, convRate };
   }, [horizon.data]);
 
@@ -1821,7 +1821,7 @@ function AnalyticsCharts({
               </strong>
             </span>
             <span className="rounded-md border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 font-mono text-emerald-700 dark:text-emerald-300">
-              Rate <strong>{engagementStats.convRate}</strong>
+              Avg <strong>{engagementStats.convRate}</strong>
             </span>
           </div>
         </CardHeader>

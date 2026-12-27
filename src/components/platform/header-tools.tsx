@@ -166,8 +166,12 @@ export function SearchDialog({
           Search articles, past exams, courses and universities
         </DialogDescription>
         <div className="flex items-center gap-2 border-b border-slate-200 px-4 dark:border-slate-800">
-          <Search className="size-5 shrink-0 text-slate-400" />
+          <Search className="size-5 shrink-0 text-slate-400" aria-hidden="true" />
+          <label htmlFor="header-search-input" className="sr-only">
+            {t("nav.search")}
+          </label>
           <input
+            id="header-search-input"
             ref={inputRef}
             value={q}
             onChange={(e) => setQ(e.target.value)}

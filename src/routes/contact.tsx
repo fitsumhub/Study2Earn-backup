@@ -411,7 +411,7 @@ function ContactPage() {
                   )}
 
                   {/* Honeypot field for spam bots */}
-                  <div className="sr-only" aria-hidden="true">
+                  <div className="sr-only">
                     <Label htmlFor="contact-company-trap">Leave this empty</Label>
                     <input
                       id="contact-company-trap"

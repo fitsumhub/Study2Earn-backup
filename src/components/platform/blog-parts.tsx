@@ -212,6 +212,9 @@ export function BlogSearchForm({
       className="flex w-full max-w-xl items-center gap-2 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm focus-within:border-sky-400 focus-within:ring-2 focus-within:ring-sky-200 dark:border-slate-700 dark:bg-slate-900 dark:focus-within:ring-sky-900"
     >
       <SearchIcon className="ml-2.5 size-5 shrink-0 text-slate-400" aria-hidden="true" />
+      <label htmlFor="blog-hub-search" className="sr-only">
+        {t("nav.search")}
+      </label>
       <input
         id="blog-hub-search"
         name="q"
