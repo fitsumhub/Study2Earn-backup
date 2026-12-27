@@ -189,7 +189,11 @@ await check(
     eq(await total("2022"), 2, "year");
     eq(await total("2015"), 2, "Ethiopian calendar year (2022 G.C.)");
     const r = await find(null, { q: "kinematics" });
-    eq(r.total, 1, "words inside the PDF are searchable");
+    eq(
+      r.items.filter((h) => h.type === "exam").length,
+      1,
+      "words inside the PDF are searchable",
+    );
     eq(r.items[0].type, "exam");
     assert(
       r.items[0].snippet?.toLowerCase().includes("kinematics"),
@@ -215,7 +219,9 @@ await check(
       "course page",
     );
     assert(
-      !(await find(null, { q: "general chemistry" })).items.some((h) => /Chemistry/.test(h.title)),
+      !(await find(null, { q: "general chemistry" })).items.some(
+        (h) => h.type === "course" && /Chemistry/.test(h.title),
+      ),
       "a course with no papers is not offered (dead end)",
     );
     assert(
@@ -515,6 +521,21 @@ await check("abuse limits: search is rate-limited per address", async () => {
     }
   }
   assert(limited, "120/min limit");
+});
+
+await check("catalog search finds library books, mock exam courses, and chapters for 'physics'", async () => {
+  const res = await find(null, { q: "physics" });
+  assert(res.items.some((h) => h.type === "book"), "finds physics library book");
+  assert(
+    res.items.some((h) => h.type === "mock_exam" && h.url.startsWith("/exams/general-physics")),
+    "finds physics mock exam course or chapter",
+  );
+  const onlyBooks = await find(null, { q: "physics", type: "book" });
+  assert(onlyBooks.total >= 1 && onlyBooks.items.every((h) => h.type === "book"));
+  const onlyMocks = await find(null, { q: "physics", type: "mock_exam" });
+  assert(onlyMocks.total >= 2 && onlyMocks.items.every((h) => h.type === "mock_exam"));
+  const sug = await SR.suggest(ctx(null), "phys");
+  assert(sug.items.some((s) => s.type === "book" || s.type === "mock_exam"));
 });
 
 finish(t0);

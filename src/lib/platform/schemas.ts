@@ -335,6 +335,8 @@ export const searchSchema = z.object({
       "article",
       "exam",
       "course",
+      "book",
+      "mock_exam",
       "university",
       "department",
       "category",

@@ -31,6 +31,8 @@ const ICONS: Record<SearchEntity, typeof Search> = {
   article: Newspaper,
   exam: FileText,
   course: BookOpen,
+  book: BookOpen,
+  mock_exam: GraduationCap,
   university: Building2,
   department: GraduationCap,
   category: Folder,
