@@ -7,6 +7,7 @@ import { ApiError, roleCan } from "../../lib/platform/constants";
 import { requireUser, type Ctx } from "../auth/ctx.server";
 import { q, tx } from "../db/client.server";
 import { audit } from "./audit.server";
+import { invalidateCache } from "./cache.server";
 import { assertConsoleOpen } from "./console-access.server";
 
 const SLICE = "rewards-control";
@@ -85,7 +86,7 @@ export async function setUsdtRate(ctx: Ctx, input: { rate: number; expected: num
   const stale = () =>
     new ApiError(409, "stale_rate", "The rate changed while you were editing. Check it again.");
 
-  return tx(async (db) => {
+  const result = await tx(async (db) => {
     const cur = await db.query<{ value: { json: string }; revision: number }>(
       `select value, revision from published_state where key = $1`,
       [SLICE],
@@ -121,4 +122,7 @@ export async function setUsdtRate(ctx: Ctx, input: { rate: number; expected: num
     );
     return { rate, revision: next.rows[0].revision, previousRevision };
   });
+  // Payouts read a cached copy of the published settings: drop it so the new rate applies at once.
+  invalidateCache("published:");
+  return result;
 }
