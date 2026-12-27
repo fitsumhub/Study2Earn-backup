@@ -104,3 +104,18 @@ ads, blog posts, published library files) is in your local database and is **not
 The help, privacy, terms, and contact pages read `VITE_SUPPORT_EMAIL` at build time (unset by
 default, which displays `"our support address (not published yet)"`). Set `VITE_SUPPORT_EMAIL` to
 a monitored mailbox in Vercel Environment Variables and redeploy when ready.
+
+## 7. Protected `main` Release Workflow
+
+Never run `vercel deploy --prod` directly from a dirty working tree or feature branch.
+
+1. In GitHub → Settings → Branches → Add branch protection rule for `main`:
+   - Require a pull request before merging (no direct pushes).
+   - Require status checks to pass before merging: `typecheck`, `tests`, `build`.
+   - Disable force pushes and branch deletion.
+2. In GitHub → Settings → Environments → create `production` with required reviewers.
+3. Add repository secrets `VERCEL_TOKEN`, `VERCEL_ORG_ID`, and `VERCEL_PROJECT_ID` (or connect
+   Vercel directly to the GitHub `main` branch and disable manual CLI prod deploys).
+4. Every production release attaches `githubCommitSha` and `githubCommitRef=main`.
+5. Keep migrations `029_ai_chunk_cache`, `030_payout_safety`, and `031_revoke_client_grants`
+   reviewed and backed up before promoting schema changes.
