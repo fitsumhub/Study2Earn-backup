@@ -43,6 +43,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useIntegrations } from "@/hooks/use-integrations";
+import { persistNotesReadPct, readNotesReadPct } from "@/lib/aplus/notes-progress";
 import { summarizeNotesFn } from "@/lib/api/ai-study.functions";
 import { getEthiopianYear } from "@/lib/ethiopian-calendar";
 import { updateStudySet, type StudySet, type StudySetNotes } from "@/lib/study-set-store";
@@ -1019,8 +1020,10 @@ export function StudySetNotesTab({
   const [tocViewMode, setTocViewMode] = useState<"rail" | "grid">("rail");
   const [focusMode, setFocusMode] = useState(false);
   const [moeDetailsOpen, setMoeDetailsOpen] = useState(false);
-  const [readingProgress, setReadingProgress] = useState(0);
+  const [readingProgress, setReadingProgress] = useState(() => readNotesReadPct(studySet));
   const [activeSectionQuery, setActiveSectionQuery] = useState<string>(TOC_SECTIONS[0].query);
+  const rootRef = React.useRef<HTMLDivElement>(null);
+  const persistTimerRef = React.useRef<number | undefined>(undefined);
   const tocScrollRef = React.useRef<HTMLDivElement>(null);
   const activeTocBtnRef = React.useRef<HTMLButtonElement | null>(null);
 
@@ -1089,27 +1092,46 @@ export function StudySetNotesTab({
     setNotesMarkdown(buildChatGPTStyleNotesMarkdown(studySet));
   }, [studySet]);
 
-  // Scroll spy & reading progress tracker
+  // Scroll spy & persisted reading progress tracker (works inside inner scroll containers too)
+  React.useEffect(() => {
+    setReadingProgress(readNotesReadPct(studySet));
+  }, [studySet]);
+
   React.useEffect(() => {
     if (typeof window === "undefined") return;
+    const container = rootRef.current?.closest(".overflow-y-auto") as HTMLElement | null;
 
     const handleScroll = () => {
-      // 1. Calculate reading progress percentage
-      const totalHeight = document.documentElement.scrollHeight - window.innerHeight;
+      // 1. Calculate reading progress percentage from the real scroll container
+      const scrollTop = container ? container.scrollTop : window.scrollY;
+      const totalHeight = container
+        ? container.scrollHeight - container.clientHeight
+        : document.documentElement.scrollHeight - window.innerHeight;
       if (totalHeight > 0) {
-        const pct = Math.min(100, Math.max(0, Math.round((window.scrollY / totalHeight) * 100)));
-        setReadingProgress(pct);
+        const pct = Math.min(100, Math.max(0, Math.round((scrollTop / totalHeight) * 100)));
+        setReadingProgress((prev) => {
+          const next = Math.max(prev, pct);
+          if (next > prev) {
+            window.clearTimeout(persistTimerRef.current);
+            persistTimerRef.current = window.setTimeout(() => {
+              persistNotesReadPct(studySet.id, next);
+            }, 600);
+          }
+          return next;
+        });
       }
 
       // 2. Active section detection based on current scroll position
       const headings = Array.from(document.querySelectorAll("h2"));
       if (!headings.length) return;
 
-      const triggerY = window.scrollY + 180;
+      const triggerY = scrollTop + 180;
       let matchedQuery = TOC_SECTIONS[0].query;
 
       for (const h of headings) {
-        const top = h.getBoundingClientRect().top + window.scrollY;
+        const top = container
+          ? h.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop
+          : h.getBoundingClientRect().top + window.scrollY;
         if (top <= triggerY) {
           const text = (h.textContent || "").toLowerCase();
           const match = TOC_SECTIONS.find((s) => text.includes(s.query.toLowerCase()));
@@ -1121,10 +1143,14 @@ export function StudySetNotesTab({
       setActiveSectionQuery(matchedQuery);
     };
 
-    window.addEventListener("scroll", handleScroll, { passive: true });
+    const target: EventTarget = container ?? window;
+    target.addEventListener("scroll", handleScroll, { passive: true });
     handleScroll();
-    return () => window.removeEventListener("scroll", handleScroll);
-  }, []);
+    return () => {
+      target.removeEventListener("scroll", handleScroll);
+      window.clearTimeout(persistTimerRef.current);
+    };
+  }, [studySet.id]);
 
   const handleRunAiSummarize = useCallback(
     async (usePasted: boolean) => {
@@ -1750,7 +1776,10 @@ export function StudySetNotesTab({
       {/* ══════════════════════════════════════════════════════
           4. MAIN READING CANVAS (Notion / Linear Document Canvas)
       ══════════════════════════════════════════════════════ */}
-      <div className="relative rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs overflow-hidden">
+      <div
+        ref={rootRef}
+        className="relative rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs overflow-hidden"
+      >
         {/* Subtle Reading Progress Micro-Bar */}
         <div className="h-0.5 w-full bg-slate-100 dark:bg-slate-800">
           <div

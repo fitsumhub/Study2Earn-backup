@@ -26,6 +26,7 @@ import { toast } from "sonner";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useNotesReadPct } from "@/lib/aplus/notes-progress";
 import {
   addFlashcardToSet,
   getStudySets,
@@ -70,6 +71,16 @@ const StudySetDeepLearningCopilot = lazy(() =>
     default: m.StudySetDeepLearningCopilot,
   })),
 );
+
+function NotesReadBadge({ studySet }: { studySet: StudySet }) {
+  const readPct = useNotesReadPct(studySet);
+  return (
+    <div className="hidden sm:inline-flex items-center gap-1 rounded-full border border-indigo-200/80 bg-indigo-50/80 px-2.5 py-1 text-xs font-bold text-indigo-700 dark:border-indigo-900/60 dark:bg-indigo-950/60 dark:text-indigo-300 tabular-nums">
+      <BookOpen className="size-3" />
+      <span>{readPct}% Read</span>
+    </div>
+  );
+}
 
 export type StudySetTabKey =
   | "notes"
@@ -489,6 +500,7 @@ export function StudySetDetailWorkspace({
 
           {/* Action buttons on right */}
           <div className="flex items-center gap-1.5 shrink-0">
+            <NotesReadBadge studySet={studySet} />
             <div className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-slate-200/80 bg-slate-100/80 px-2.5 py-1 text-xs font-bold text-slate-700 dark:border-slate-800 dark:bg-slate-800/80 dark:text-slate-200 shadow-2xs">
               <Sparkles className="size-3 text-amber-500 fill-amber-500/20" />
               <span>{studySet.progress.overallPct}% Mastered</span>
