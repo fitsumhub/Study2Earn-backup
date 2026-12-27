@@ -10,6 +10,7 @@ import { q, q1, run, tx } from "../db/client.server";
 import { signToken, verifyToken } from "../security/tokens.server";
 import { getStorage } from "../storage/adapter.server";
 import { audit } from "./audit.server";
+import { cached, invalidateCache } from "./cache.server";
 import { getSetting } from "./settings.server";
 
 export type Published = Record<string, { value: string; revision: number }>;
@@ -124,12 +125,14 @@ function scopePaymentSlice(
 }
 
 export async function getPublished(): Promise<Published> {
-  const rows = await q<{ key: string; value: { json: string }; revision: number }>(
-    `select key, value, revision from published_state`,
-  );
-  return Object.fromEntries(
-    rows.map((r) => [r.key, { value: r.value.json, revision: r.revision }]),
-  );
+  return cached("published:all", 60_000, async () => {
+    const rows = await q<{ key: string; value: { json: string }; revision: number }>(
+      `select key, value, revision from published_state`,
+    );
+    return Object.fromEntries(
+      rows.map((r) => [r.key, { value: r.value.json, revision: r.revision }]),
+    );
+  });
 }
 
 export type Change = { id: string; value: string; baseRevision: number };
@@ -200,6 +203,7 @@ export async function publish(ctx: Ctx, changes: Change[]): Promise<Record<strin
     }
     return out;
   });
+  invalidateCache("published:");
   await audit(
     ctx,
     fullSettings || academic ? "content.publish" : "payment.settings_updated",

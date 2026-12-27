@@ -8,18 +8,21 @@ import { DEFAULT_PROFILE_FRAMES, type ProfileFrame } from "../../lib/frame-data"
 import { rewards as builtInRewards } from "../../lib/mock-data";
 import type { SliceId } from "../../lib/publish-keys";
 import { q1 } from "../db/client.server";
+import { cached } from "./cache.server";
 
 export async function publishedJson<T>(id: SliceId, fallback: T): Promise<T> {
-  const row = await q1<{ value: { json: string } }>(
-    `select value from published_state where key = $1`,
-    [id],
-  );
-  if (!row) return fallback;
-  try {
-    return (JSON.parse(row.value.json) as T) ?? fallback;
-  } catch {
-    return fallback;
-  }
+  return cached(`published:json:${id}`, 30_000, async () => {
+    const row = await q1<{ value: { json: string } }>(
+      `select value from published_state where key = $1`,
+      [id],
+    );
+    if (!row) return fallback;
+    try {
+      return (JSON.parse(row.value.json) as T) ?? fallback;
+    } catch {
+      return fallback;
+    }
+  });
 }
 
 const positive = (value: unknown, fallback: number) => {

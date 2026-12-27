@@ -27,6 +27,7 @@ const payouts = await import("@/server/services/withdrawals.server");
 const shop = await import("@/server/services/redemptions.server");
 const certs = await import("@/server/services/certificates.server");
 const referrals = await import("@/server/services/referrals.server");
+const { invalidateCache } = await import("@/server/services/cache.server");
 
 const ctx = (who) => {
   resetRateLimits();
@@ -401,6 +402,7 @@ await check("server exam catalog matches 142 chapters and published gate blocks 
     if (prevFlag === undefined) delete process.env.ENFORCE_MOCK_EXAM_PUBLISHED;
     else process.env.ENFORCE_MOCK_EXAM_PUBLISHED = prevFlag;
     await run(`delete from published_state where key = 'admin.exams'`);
+    invalidateCache("published:");
   }
 });
 
@@ -679,8 +681,10 @@ await check("the server ranks referrers and decides who may refer", async () => 
      on conflict (key) do update set value = excluded.value`,
     [JSON.stringify({ json: JSON.stringify({ blockedUserIds: [a.user.id] }) })],
   );
+  invalidateCache("published:");
   eq((await referrals.myReferrals(ctx(a))).canRefer, false);
   await run(`delete from published_state where key = 'referral-control'`);
+  invalidateCache("published:");
 });
 
 await check("manual XP grants are listed for admins, with the account's name", async () => {
