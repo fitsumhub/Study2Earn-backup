@@ -141,9 +141,8 @@ let lastDbQuotaSyncAt = 0;
 const DB_QUOTA_WINDOW_MS = 3_600_000;
 const DB_QUOTA_SYNC_TTL_MS = 60_000;
 const DB_QUOTA_TIMEOUT_MS = 800;
-
-/** Tasks that prefer gemini-3.8-flash before gemini-3.5-flash-lite. */
-const GEMINI_HIGH_QUALITY_TASKS = new Set(["smart_notes", "notes", "exam_mcq", "exam", "quiz"]);
+/** After a used-up daily quota the provider's other models are left alone for this long. */
+const PROVIDER_REST_MS = 60_000;
 
 /** Changes when the key or address changes, so a corrected key is tried at once. */
 export function routeId(route: AiRoute): string {
@@ -155,7 +154,7 @@ export function routeId(route: AiRoute): string {
 
 const GROQ_MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"];
 
-export function modelCandidates(route: AiRoute, task?: string): string[] {
+export function modelCandidates(route: AiRoute): string[] {
   const retired = RETIRED_AI_MODELS[route.provider as AiProviderId] ?? [];
   const clean = (list: string[]) =>
     [...new Set(list)].filter((m) => Boolean(m) && !retired.includes(m));
@@ -166,17 +165,17 @@ export function modelCandidates(route: AiRoute, task?: string): string[] {
     return [route.model];
   }
   if (route.provider !== "gemini") return [route.model];
-  // Use gemini-3.8-flash first only for smart_notes and exam_mcq; keep gemini-3.5-flash-lite for everything else.
-  if (task && GEMINI_HIGH_QUALITY_TASKS.has(task) && route.model === "gemini-3.5-flash-lite") {
-    return clean([
-      "gemini-3.8-flash",
-      route.model,
-      "gemini-flash-lite-latest",
-      "gemini-flash-latest",
-    ]);
-  }
+  // Prioritize gemini-3.5-flash-lite ahead of gemini-3.8-flash and legacy aliases.
+  const primary =
+    route.model && (route.source === "caller" || route.model !== "gemini-3.8-flash")
+      ? route.model
+      : "gemini-3.5-flash-lite";
+  const ordered =
+    route.model === "gemini-3.8-flash" && route.source !== "caller"
+      ? ["gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-flash-latest"]
+      : [primary, "gemini-flash-lite-latest", "gemini-flash-latest"];
   // Pinned Gemini versions get retired; the "-latest" aliases keep working.
-  return clean([route.model, "gemini-flash-lite-latest", "gemini-flash-latest"]);
+  return clean(ordered);
 }
 
 export type QuotaCooldownRow = {
@@ -184,6 +183,7 @@ export type QuotaCooldownRow = {
   model: string;
   at: number;
   message: string;
+  kind?: "quota" | "auth";
 };
 
 /**
@@ -225,14 +225,16 @@ export async function syncQuotaBlocksFromDb(
       }),
     ]);
     for (const row of rows) {
-      const until = row.at + windowMs;
+      const isAuth = row.kind === "auth";
+      const until = row.at + (isAuth ? 10 * 60_000 : windowMs);
       if (until <= now) continue;
       for (const route of routes) {
         if (route.provider !== row.provider) continue;
-        const key = `${routeId(route)}|${row.model}`;
+        // An auth rejection condemns the whole provider route on cold start too.
+        const key = `${routeId(route)}|${isAuth ? "*" : row.model}`;
         const existing = blocks.get(key);
         if (!existing || existing.until < until) {
-          blocks.set(key, { kind: "quota", until, message: row.message });
+          blocks.set(key, { kind: isAuth ? "auth" : "quota", until, message: row.message });
         }
       }
     }
@@ -245,13 +247,15 @@ export async function syncQuotaBlocksFromDb(
   }
 }
 
+/** The block that keeps this model out longest: the provider's own, or one for this model. */
 export function blockFor(route: AiRoute, model: string, now = Date.now()): Block | undefined {
   const id = routeId(route);
+  let found: Block | undefined;
   for (const key of [`${id}|*`, `${id}|${model}`]) {
     const block = blocks.get(key);
-    if (block && block.until > now) return block;
+    if (block && block.until > now && (!found || block.until > found.until)) found = block;
   }
-  return undefined;
+  return found;
 }
 
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
@@ -271,14 +275,23 @@ export function recordFailure(
           ? 10 * 60_000
           : 0; // one-off trouble: the caller's retry is enough
   if (!windowMs) return;
+  const id = routeId(route);
+  const block = { kind: failure.kind, until: now + windowMs, message: failure.message };
   // A rejected key condemns every model of the route.
-  const key = `${routeId(route)}|${failure.kind === "auth" ? "*" : model}`;
-  blocks.set(key, { kind: failure.kind, until: now + windowMs, message: failure.message });
+  blocks.set(`${id}|${failure.kind === "auth" ? "*" : model}`, block);
+  // A 429 rests the whole provider: asking its other models at once only spends more of the quota.
+  if (failure.kind !== "rate-limit" && failure.kind !== "quota") return;
+  const until = now + (failure.kind === "rate-limit" ? windowMs : PROVIDER_REST_MS);
+  const rest = blocks.get(`${id}|*`);
+  if (!rest || rest.until < until)
+    blocks.set(`${id}|*`, { kind: "rate-limit", until, message: failure.message });
 }
 
+/** A success shows the key and model work. A cooldown still runs out by itself: with requests in
+ * parallel, an older one succeeding says nothing about the 429 that came after it was sent. */
 export function recordSuccess(route: AiRoute, model: string): void {
-  blocks.delete(`${routeId(route)}|*`);
-  blocks.delete(`${routeId(route)}|${model}`);
+  for (const key of [`${routeId(route)}|*`, `${routeId(route)}|${model}`])
+    if (blocks.get(key)?.kind !== "rate-limit") blocks.delete(key);
 }
 
 export function clearRouteHealth(route: AiRoute): void {
@@ -314,12 +327,11 @@ export function takeSlot(route: AiRoute, now = Date.now()): void {
 export function openAttempts(
   routes: AiRoute[],
   now = Date.now(),
-  task?: string,
 ): Array<{ route: AiRoute; model: string }> {
   return routes.flatMap((route) =>
     slotWaitMs(route, now) > 0
       ? []
-      : modelCandidates(route, task)
+      : modelCandidates(route)
           .filter((model) => !blockFor(route, model, now))
           .map((model) => ({ route, model })),
   );

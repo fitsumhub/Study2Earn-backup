@@ -104,6 +104,19 @@ function mergeById<T extends { id: string }>(stored: T[], defaults: T[]): T[] {
   return [...stored, ...defaults.filter((item) => !storedIds.has(item.id))];
 }
 
+function mergeExamsByChapter(stored: AdminExam[], defaults: AdminExam[]): AdminExam[] {
+  const storedKeys = new Set(
+    stored.map((e) => (e.courseId && e.chapterId ? `${e.courseId}:${e.chapterId}` : e.id)),
+  );
+  return [
+    ...stored,
+    ...defaults.filter((d) => {
+      const k = d.courseId && d.chapterId ? `${d.courseId}:${d.chapterId}` : d.id;
+      return !storedKeys.has(k);
+    }),
+  ];
+}
+
 function sanitizeAdminData(partial: unknown): AdminStoreData {
   const defaults = buildDefaultAdminData();
   if (!partial || typeof partial !== "object") return defaults;
@@ -112,10 +125,13 @@ function sanitizeAdminData(partial: unknown): AdminStoreData {
 
   return {
     exams: isArray<AdminExam>(data.exams)
-      ? data.exams
-          .filter((e) => e?.id && e?.title)
-          // Attempt counts are counted by the server; nothing stored here is one.
-          .map((e) => ({ ...mergeExamWithCourseDefaults(e as AdminExam), attempts: 0 }))
+      ? mergeExamsByChapter(
+          data.exams
+            .filter((e) => e?.id && e?.title)
+            // Attempt counts are counted by the server; nothing stored here is one.
+            .map((e) => ({ ...mergeExamWithCourseDefaults(e as AdminExam), attempts: 0 })),
+          defaults.exams,
+        )
       : defaults.exams,
     rewards: isArray<AdminReward>(data.rewards)
       ? data.rewards.filter((r) => r?.id && r?.title)

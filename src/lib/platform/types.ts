@@ -619,6 +619,8 @@ export type SearchEntity =
   | "article"
   | "exam"
   | "course"
+  | "book"
+  | "mock_exam"
   | "university"
   | "department"
   | "category"

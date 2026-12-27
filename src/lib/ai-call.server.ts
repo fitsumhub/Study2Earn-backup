@@ -59,6 +59,7 @@ export interface StreamModelOptions {
   idleMs?: number;
   /** Cancels the upstream request (the student pressed Stop or closed the page). */
   signal?: AbortSignal;
+  minimalThinking?: boolean;
   /** For the usage log. */
   task?: string;
   attempt?: number;
@@ -173,7 +174,7 @@ export async function* streamModel(
           model,
           temperature,
           max_tokens: maxTokens,
-          ...reasoningOptions(route, model),
+          ...reasoningOptions(route, model, opts.minimalThinking),
           stream: true,
           messages: [
             ...(opts.system ? [{ role: "system" as const, content: opts.system }] : []),
@@ -239,16 +240,29 @@ export async function* streamModel(
   }
 }
 
-/** GPT-OSS thinks before it answers; on Groq keep that short so the answer is not cut off. */
-const reasoningOptions = (route: AiRoute, model: string) =>
-  route.provider === "groq" && model.startsWith("openai/gpt-oss-")
-    ? { reasoning_effort: "low" as const }
-    : {};
+/** Minimal thinking on speed-critical routes keeps latency & thinking-token burn near zero. */
+const reasoningOptions = (route: AiRoute, model: string, minimalThinking?: boolean) => {
+  if (route.provider === "groq" && model.startsWith("openai/gpt-oss-")) {
+    return { reasoning_effort: "low" as const };
+  }
+  if (route.provider === "gemini" && minimalThinking) {
+    return { reasoning_effort: "minimal" as const };
+  }
+  return {};
+};
+
+export interface JsonSchemaSpec {
+  name: string;
+  schema: Record<string, unknown>;
+  strict?: boolean;
+}
 
 export interface CallOptions {
   timeoutMs?: number;
   maxTokens?: number;
   json?: boolean;
+  jsonSchema?: JsonSchemaSpec;
+  minimalThinking?: boolean;
   temperature?: number;
   system?: string;
   /** For the usage log. */
@@ -304,7 +318,10 @@ async function sendOnce(
   prompt: string,
   opts: CallOptions,
 ): Promise<AiReply> {
-  const { timeoutMs = 60_000, maxTokens = 8000, json = true, temperature = 0.2 } = opts;
+  const { timeoutMs = 15_000, maxTokens = 8000, json = true, temperature = 0.2 } = opts;
+  // openrouter/free can hang for ~2 minutes when free endpoints queue; cap it short.
+  const effectiveTimeoutMs =
+    route.provider === "openrouter" ? Math.min(timeoutMs, 12_000) : timeoutMs;
   let body: string | undefined;
   let retryAfter: string | null = null;
   const capture: typeof fetch = async (input, init) => {
@@ -323,7 +340,7 @@ async function sendOnce(
       const client = new Anthropic({
         apiKey: route.apiKey,
         baseURL: route.baseUrl || undefined,
-        timeout: timeoutMs,
+        timeout: effectiveTimeoutMs,
         maxRetries: 0,
         fetch: capture,
       });
@@ -346,30 +363,68 @@ async function sendOnce(
     const client = new OpenAI({
       apiKey: route.apiKey,
       baseURL: route.baseUrl || undefined,
-      timeout: timeoutMs,
+      timeout: effectiveTimeoutMs,
       maxRetries: 0,
       fetch: capture,
     });
-    const send = (asJson: boolean) =>
+    const send = (mode: "schema" | "object" | "none", useMinimal = Boolean(opts.minimalThinking)) =>
       client.chat.completions.create({
         model,
         temperature,
         max_tokens: maxTokens,
-        ...reasoningOptions(route, model),
-        ...(asJson ? { response_format: { type: "json_object" as const } } : {}),
+        ...reasoningOptions(route, model, useMinimal),
+        ...(mode === "schema" && opts.jsonSchema
+          ? {
+              response_format: {
+                type: "json_schema" as const,
+                json_schema: {
+                  name: opts.jsonSchema.name,
+                  strict: opts.jsonSchema.strict ?? true,
+                  schema: opts.jsonSchema.schema,
+                },
+              },
+            }
+          : mode !== "none"
+            ? { response_format: { type: "json_object" as const } }
+            : {}),
         messages: [
           ...(opts.system ? [{ role: "system" as const, content: opts.system }] : []),
           { role: "user" as const, content: prompt },
         ],
       });
+    const initialMode = !json ? "none" : opts.jsonSchema ? "schema" : "object";
     let res;
     try {
-      res = await send(json);
+      res = await send(initialMode);
     } catch (err) {
-      // Some free and self-hosted models refuse JSON mode; the prompt still asks for JSON.
+      // Some free/self-hosted models reject json_schema or reasoning_effort; degrade cleanly.
       const status = (err as { status?: number }).status;
-      if (!json || status !== 400 || !/response_format|json/i.test(body ?? "")) throw err;
-      res = await send(false);
+      if (status !== 400) throw err;
+      const errBody = body ?? "";
+      if (/reasoning_effort|thinking/i.test(errBody)) {
+        try {
+          res = await send(initialMode, false);
+        } catch (err2) {
+          const s2 = (err2 as { status?: number }).status;
+          if (!json || s2 !== 400 || !/response_format|json_schema|json/i.test(body ?? ""))
+            throw err2;
+          res = await send(initialMode === "schema" ? "object" : "none", false);
+        }
+      } else if (json && /response_format|json_schema|json/i.test(errBody)) {
+        if (initialMode === "schema") {
+          try {
+            res = await send("object");
+          } catch (err2) {
+            const s2 = (err2 as { status?: number }).status;
+            if (s2 !== 400 || !/response_format|json/i.test(body ?? "")) throw err2;
+            res = await send("none");
+          }
+        } else {
+          res = await send("none");
+        }
+      } else {
+        throw err;
+      }
     }
     const choice = res.choices?.[0];
     return {

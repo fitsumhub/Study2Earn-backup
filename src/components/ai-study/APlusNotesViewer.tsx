@@ -54,6 +54,7 @@ import { keyBlocks, sectionFor, weakItems } from "@/lib/aplus/smart-notes";
 import type { APlusNoteChapter, APlusQuestion } from "@/lib/aplus/types";
 import { tidyNotes } from "@/lib/aplus/validate";
 import { updateStudySet, type StudySet } from "@/lib/study-set-store";
+import { notifyNotesProgressChange } from "@/lib/aplus/notes-progress";
 import { getActiveStorageUserId, scopedKey } from "@/lib/user-scope";
 import { cn } from "@/lib/utils";
 import { APlusReportCard } from "./APlusReportCard";
@@ -411,6 +412,7 @@ export function APlusNotesViewer({
       } catch {
         /* ignore */
       }
+      notifyNotesProgressChange(studySet.id);
       if (getActiveStorageUserId()) {
         window.clearTimeout(saveSyncRef.current);
         saveSyncRef.current = window.setTimeout(() => {

@@ -10,10 +10,12 @@ import {
   PIPELINE_STAGES,
   type APlusTaskKey,
   type APlusTaskState,
+  type ChunkField,
   type ChunkResult,
   type PipelineStageId,
   type PipelineStageMap,
   type PipelineStageState,
+  type PipelineTimings,
 } from "./types";
 
 const KEY_BASE = "study2earn-aplus-jobs-v1";
@@ -56,6 +58,13 @@ export interface APlusJob {
   info?: APlusDocInfo;
   /** Which engine wrote each chapter, recorded when the materials are saved. */
   generation?: JobSource;
+  /** Per-chunk part states so individual failed sections can be retried independently. */
+  chunkStatus?: Record<
+    string,
+    { chapterTitle: string; range: string } & Partial<Record<APlusTaskKey, APlusTaskState>>
+  >;
+  /** Pipeline stage timings logged during generation. */
+  timings?: PipelineTimings;
 }
 
 export interface APlusDocInfo {
@@ -63,6 +72,7 @@ export interface APlusDocInfo {
   units: number;
   ocrPages: number;
   language: "en" | "am";
+  plan?: 1 | 2;
 }
 
 function read(): Record<string, APlusJob> {
@@ -188,7 +198,15 @@ export function findUnfinished(fingerprint: string): APlusJob | undefined {
  * notes were AI-written but whose questions fell back to the offline engine still contributes its notes.
  * Each earlier job's results are read once, however many chunks are looked up.
  */
-export function cachedChunks(keys: string[], excludeJob?: string): Map<string, ChunkResult> {
+export function cachedChunks(
+  keys: string[],
+  excludeJob?: string,
+  filter?: {
+    contentHashes?: Record<string, string>;
+    promptVersions?: Partial<Record<ChunkField, number>>;
+    model?: string;
+  },
+): Map<string, ChunkResult> {
   const found = new Map<string, ChunkResult>();
   for (const j of listJobs()) {
     if (j.id === excludeJob || !j.resultsRef) continue;
@@ -198,7 +216,33 @@ export function cachedChunks(keys: string[], excludeJob?: string): Map<string, C
       const have = found.get(key);
       if (!hit || (have && CHUNK_FIELDS.every((f) => have[f] !== undefined))) continue;
       const ai = dropOfflineFields(hit).result;
-      if (ai) found.set(key, { ...ai, ...have, engine: "ai" });
+      if (!ai) continue;
+      if (filter && (filter.promptVersions || filter.model || filter.contentHashes)) {
+        const filtered: ChunkResult = { engine: "ai", cacheMeta: ai.cacheMeta };
+        for (const f of CHUNK_FIELDS) {
+          if (ai[f] === undefined) continue;
+          const meta = ai.cacheMeta?.[f];
+          if (
+            filter.contentHashes?.[key] &&
+            meta?.contentHash &&
+            meta.contentHash !== filter.contentHashes[key]
+          )
+            continue;
+          if (
+            filter.promptVersions?.[f] !== undefined &&
+            meta?.promptVersion !== undefined &&
+            meta.promptVersion !== filter.promptVersions[f]
+          )
+            continue;
+          if (filter.model && meta?.model && meta.model !== filter.model) continue;
+          Object.assign(filtered, { [f]: ai[f] });
+        }
+        if (CHUNK_FIELDS.some((f) => filtered[f] !== undefined)) {
+          found.set(key, { ...filtered, ...have, engine: "ai" });
+        }
+        continue;
+      }
+      found.set(key, { ...ai, ...have, engine: "ai" });
     }
   }
   return found;

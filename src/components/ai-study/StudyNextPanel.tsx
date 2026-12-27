@@ -1,19 +1,16 @@
 import { FileText, GraduationCap, Layers } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { readStoredNotesView, useNotesReadPct } from "@/lib/aplus/notes-progress";
 import { cardSchedule, readSrsMap, subscribeCoach } from "@/lib/study-coach-store";
 import type { StudySet } from "@/lib/study-set-store";
 import { cn } from "@/lib/utils";
 
 type Mode = "notes" | "flashcards" | "quiz";
 
-/** Same storage key the A+ notes viewer keeps its reading progress under. */
+/** Same scoped storage key the A+ notes viewer and Smart Notes keep reading progress under. */
 const readChaptersOf = (setId: string): string[] => {
-  try {
-    const view = JSON.parse(localStorage.getItem(`study2earn-aplus-view:${setId}`) ?? "{}");
-    return Array.isArray(view.read) ? view.read : [];
-  } catch {
-    return [];
-  }
+  const view = readStoredNotesView(setId);
+  return Array.isArray(view.read) ? view.read : [];
 };
 
 /**
@@ -27,10 +24,11 @@ export function StudyNextPanel({
   studySet: StudySet;
   onOpenMode: (mode: Mode) => void;
 }) {
-  // Progress lives in localStorage: read it in the browser only, so the server and the first
-  // client render agree.
+  // Progress lives in localStorage (mirrored to Postgres): read it in the browser only, so the
+  // server and the first client render agree.
   const [ready, setReady] = useState(false);
   const [tick, setTick] = useState(0);
+  const notesReadPct = useNotesReadPct(studySet);
   useEffect(() => {
     setReady(true);
     return subscribeCoach(() => setTick((n) => n + 1));
@@ -70,7 +68,7 @@ export function StudyNextPanel({
         ? "quiz"
         : "notes";
 
-  const readPct = stats.chapters > 0 ? Math.round((stats.readCount / stats.chapters) * 100) : 0;
+  const readPct = notesReadPct;
   const masteredPct = stats.cards > 0 ? Math.round((stats.mastered / stats.cards) * 100) : 0;
 
   const tiles = [
@@ -78,13 +76,13 @@ export function StudyNextPanel({
       mode: "notes" as const,
       icon: FileText,
       title: "Read your notes",
-      big: stats.chapters > 0 ? `${readPct}%` : String(stats.concepts),
-      unit: stats.chapters > 0 ? "read" : "key concepts",
+      big: `${readPct}%`,
+      unit: "read",
       detail:
         stats.chapters > 0
           ? `${stats.readCount} of ${stats.chapters} chapters`
-          : "Structured summary",
-      pct: stats.chapters > 0 ? readPct : 0,
+          : `${stats.concepts} key concepts · Structured summary`,
+      pct: readPct,
       tone: {
         icon: "bg-sky-500/10 text-sky-700 dark:text-sky-300",
         bar: "bg-sky-500",

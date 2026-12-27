@@ -384,24 +384,20 @@ export function IntegrationsSection({ admin }: { admin?: AdminDashboardState } =
 
           <ServiceRow
             icon={Sparkles}
-            name="Google Gemini (AI Study Stack)"
-            purpose="Primary free AI · gemini-3.8-flash for notes/MCQs, gemini-3.5-flash-lite for the rest"
-            state={geminiState}
-            action="Set up"
+            name="AI Study Engine Chain"
+            purpose={
+              activeChain.length > 0
+                ? `Active failover: ${activeChain.map((p) => p.id).join(" → ")}`
+                : "No AI key usable right now (offline builder fallback active)"
+            }
+            state={activeChain.length > 0 ? "connected" : geminiState}
+            action="Configure"
           >
-            {geminiState === "off" ? (
-              <SetupSteps
-                host={host}
-                first="Create free keys at aistudio.google.com (primary), console.groq.com (secondary), and openrouter.ai (fallback)."
-                names={["GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY"]}
-              />
-            ) : (
-              <SetupSteps
-                host={host}
-                first="To enable the full 3-tier free failover chain (Gemini → Groq → OpenRouter), keep these environment variables set:"
-                names={["GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY"]}
-              />
-            )}
+            <SetupSteps
+              host={host}
+              first="You can edit, replace, or remove AI keys below (requires AI_KEYS_SECRET in Production) or set fallback keys on the host:"
+              names={["GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY", "AI_KEYS_SECRET"]}
+            />
           </ServiceRow>
 
           <ServiceRow
@@ -484,11 +480,11 @@ export function IntegrationsSection({ admin }: { admin?: AdminDashboardState } =
                     type="button"
                     size="sm"
                     variant="outline"
-                    className="h-9"
+                    className="h-9 border-rose-500/30 text-rose-600 hover:bg-rose-500/10 dark:text-rose-400"
                     disabled={savingAdsense}
                     onClick={() => void savePublisherId("")}
                   >
-                    Turn off
+                    Delete ID
                   </Button>
                 )}
               </div>

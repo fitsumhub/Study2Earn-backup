@@ -24,9 +24,10 @@ const store = () => import("../ai-settings-store.server");
 async function providersView(ctx: Ctx) {
   const { listAiProviders } = await admin();
   const { readAiUsageSummary } = await import("../ai-usage.server");
+  const isKeyManager = ctx.user?.role === "superadmin" || ctx.user?.role === "admin";
   return {
     ...listAiProviders(),
-    canEditKeys: ctx.user?.role === "superadmin",
+    canEditKeys: isKeyManager,
     usage: await readAiUsageSummary(),
   };
 }
@@ -39,10 +40,10 @@ async function assertAdmin() {
   return ctx;
 }
 
-async function assertSuperadmin(ctx: Ctx) {
-  if (ctx.user?.role === "superadmin") return;
+async function assertKeyManager(ctx: Ctx) {
+  if (ctx.user?.role === "superadmin" || ctx.user?.role === "admin") return;
   const { ApiError } = await import("../platform/constants");
-  throw new ApiError(403, "forbidden", "Only a superadmin can change AI keys and addresses.");
+  throw new ApiError(403, "forbidden", "Only an administrator can change AI keys and addresses.");
 }
 
 async function limit(ctx: Ctx, what: "save" | "test") {
@@ -112,7 +113,7 @@ export const saveAiProviderFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const ctx = await assertAdmin();
     await freshSettings();
-    if (await needsSuperadmin(data)) await assertSuperadmin(ctx);
+    if (await needsSuperadmin(data)) await assertKeyManager(ctx);
     await limit(ctx, "save");
     const { saveAiProvider, testAiProvider } = await admin();
     const { assertAdminApiConfigWritable } = await import("../admin-api-config.server");
@@ -145,10 +146,50 @@ export const removeAiProviderFn = createServerFn({ method: "POST" })
   .validator(z.object({ id }))
   .handler(async ({ data }) => {
     const ctx = await assertAdmin();
-    await assertSuperadmin(ctx);
+    await assertKeyManager(ctx);
     await limit(ctx, "save");
     const { removeAiProviderKey } = await admin();
     await change(ctx, "ai.provider.remove_key", data.id, {}, () => removeAiProviderKey(data.id));
+    return providersView(ctx);
+  });
+
+/** Delete a provider's saved DB row / file override completely and restore clean defaults. */
+export const resetAiProviderFn = createServerFn({ method: "POST" })
+  .validator(z.object({ id }))
+  .handler(async ({ data }) => {
+    const ctx = await assertAdmin();
+    await freshSettings();
+    const { listAiProviders, resetAiProvider } = await admin();
+    const { AI_PROVIDERS_META, isAiProviderId } = await import("../ai-providers");
+    const row = listAiProviders().providers.find((p) => p.id === data.id);
+    const defaultUrl = isAiProviderId(data.id) ? AI_PROVIDERS_META[data.id].baseUrl : "";
+    const hasKeyOrCustomUrl =
+      row?.keySource === "saved" ||
+      Boolean(row?.keyUnreadable) ||
+      Boolean(row?.baseUrl && row.baseUrl !== defaultUrl);
+    if (hasKeyOrCustomUrl) await assertKeyManager(ctx);
+    await limit(ctx, "save");
+    await change(ctx, "ai.provider.reset", data.id, {}, () => resetAiProvider(data.id));
+    return providersView(ctx);
+  });
+
+/** Clear runtime error/cooldown state so a repaired provider can be retried immediately. */
+export const clearAiProviderHealthFn = createServerFn({ method: "POST" })
+  .validator(z.object({ id: z.string().max(20).optional() }))
+  .handler(async ({ data }) => {
+    const ctx = await assertAdmin();
+    await freshSettings();
+    await limit(ctx, "test");
+    const { clearAiProviderHealth } = await admin();
+    clearAiProviderHealth(data?.id);
+    const { audit } = await import("../../server/services/audit.server");
+    await audit(
+      ctx,
+      "ai.provider.clear_health",
+      data?.id && data.id !== "all" ? { type: "ai_provider", id: data.id } : null,
+      `ai.provider.clear_health ${data?.id || "all"}`,
+      {},
+    );
     return providersView(ctx);
   });
 
@@ -194,7 +235,7 @@ export const testAiProviderFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const ctx = await assertAdmin();
     await freshSettings();
-    if (await needsSuperadmin(data)) await assertSuperadmin(ctx);
+    if (await needsSuperadmin(data)) await assertKeyManager(ctx);
     await limit(ctx, "test");
     const { testAiProvider } = await admin();
     return testAiProvider(data);
@@ -205,7 +246,7 @@ export const listAiModelsFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const ctx = await assertAdmin();
     await freshSettings();
-    if (await needsSuperadmin(data)) await assertSuperadmin(ctx);
+    if (await needsSuperadmin(data)) await assertKeyManager(ctx);
     await limit(ctx, "test");
     const { listAiModels } = await admin();
     return listAiModels(data);

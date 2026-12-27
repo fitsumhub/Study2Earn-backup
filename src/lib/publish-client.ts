@@ -7,6 +7,7 @@ import { useSyncExternalStore } from "react";
 
 import {
   finishSharedUploadFn,
+  getAdminPublishedFn,
   getPublishedFn,
   publishFn,
   startSharedUploadFn,
@@ -32,11 +33,19 @@ const EVENTS = [
   "referral-control-change",
   "referral-change",
   "storage",
+  "model-exams-change",
 ];
 /** Ad view and click counts move on their own; they are not edits. */
 const COUNTERS = ["impressions", "clicks", "daily"] as const;
 
+const ADMIN_DATA_STORAGE_KEY = "study2earn-admin-data";
 let remote: Record<string, { value: string; revision: number }> = {};
+const publicSlices = new Map<SliceId, unknown>();
+
+/** Read an in-memory published slice (populated on public pull without touching localStorage). */
+export function readPublicSlice<T>(id: SliceId): T | null {
+  return publicSlices.has(id) ? (publicSlices.get(id) as T) : null;
+}
 
 const readJson = <T>(key: string, fallback: T): T => {
   try {
@@ -116,14 +125,38 @@ function announce() {
 /** Load what is published. `keepDrafts` protects an admin's unsaved edits. */
 export async function pull(admin: boolean) {
   const keepDrafts = admin || localStorage.getItem(EDITOR_KEY) === "1";
-  remote = await unwrap(getPublishedFn());
+  remote = await unwrap(admin ? getAdminPublishedFn() : getPublishedFn());
   const synced = readJson<Synced>(SYNC_KEY, {});
   let touched = false;
+  // Clear legacy study2earn-admin-data from non-editor browsers so old question dumps are removed.
+  if (!keepDrafts && localStorage.getItem(ADMIN_DATA_STORAGE_KEY) !== null) {
+    try {
+      localStorage.removeItem(ADMIN_DATA_STORAGE_KEY);
+      for (const slice of PUBLISH_SLICES) {
+        if (slice.key === ADMIN_DATA_STORAGE_KEY) delete synced[slice.id];
+      }
+      touched = true;
+    } catch {
+      // ignore storage errors
+    }
+  }
   for (const slice of PUBLISH_SLICES) {
     const server = remote[slice.id];
     // Never published on this database, whatever the browser remembers from an earlier one.
     if (!server) {
       delete synced[slice.id];
+      publicSlices.delete(slice.id);
+      continue;
+    }
+    // Never write admin.* slices to localStorage for regular visitors — keep sanitized copies in memory only.
+    if (!keepDrafts && slice.key === ADMIN_DATA_STORAGE_KEY) {
+      try {
+        publicSlices.set(slice.id, JSON.parse(server.value));
+      } catch {
+        publicSlices.delete(slice.id);
+      }
+      delete synced[slice.id];
+      touched = true;
       continue;
     }
     const known = synced[slice.id];
@@ -209,6 +242,28 @@ export function discard() {
     synced[slice.id] = { hash: hash(read(slice) ?? server.value), revision: server.revision };
   }
   localStorage.setItem(SYNC_KEY, JSON.stringify(synced));
+  announce();
+  refresh();
+}
+
+/**
+ * The USDT rate was saved on its own, outside "Save changes". Show it here straight away, keeping
+ * any other unsaved payout edits.
+ */
+export function adoptUsdtRate(saved: { rate: number; revision: number; previousRevision: number }) {
+  const slice = PUBLISH_SLICES.find((s) => s.id === "rewards-control")!;
+  const local = read(slice);
+  if (local === null) return;
+  const synced = readJson<Synced>(SYNC_KEY, {});
+  const known = synced[slice.id];
+  const next = JSON.stringify({ ...JSON.parse(local), etbPerUsdt: saved.rate });
+  write(slice, next);
+  // Only move on from the revision the change was made to: anyone else's newer save stays unseen.
+  if (known && known.revision === saved.previousRevision) {
+    const unsaved = hash(local) !== known.hash;
+    synced[slice.id] = { hash: unsaved ? known.hash : hash(next), revision: saved.revision };
+    localStorage.setItem(SYNC_KEY, JSON.stringify(synced));
+  }
   announce();
   refresh();
 }
@@ -312,6 +367,15 @@ export async function saveChanges() {
     }
     try {
       const revisions = await unwrap(publishFn({ data: { changes } }));
+      // The server keeps its own USDT rate, so take back what it actually stored.
+      if (changes.some((c) => c.id === "rewards-control")) {
+        const stored = (await unwrap(getPublishedFn()))["rewards-control"];
+        const mine = changes.find((c) => c.id === "rewards-control")!;
+        if (stored && stored.revision === revisions["rewards-control"]) {
+          mine.value = stored.value;
+          write(PUBLISH_SLICES.find((s) => s.id === "rewards-control")!, stored.value);
+        }
+      }
       for (const c of changes) {
         remote[c.id] = { value: c.value, revision: revisions[c.id] };
         synced[c.id] = { hash: hash(c.value), revision: revisions[c.id] };
@@ -320,7 +384,7 @@ export async function saveChanges() {
       announce();
     } catch (e) {
       // After a clash, remember the newer version so a second save replaces it on purpose.
-      remote = await unwrap(getPublishedFn());
+      remote = await unwrap(getAdminPublishedFn());
       for (const c of changes)
         if (!remote[c.id]) delete synced[c.id];
         else if (synced[c.id]) synced[c.id].revision = remote[c.id].revision;

@@ -3,14 +3,15 @@ import { randomUUID } from "node:crypto";
 
 import { ethiopianBanks } from "../../lib/ethiopian-banks";
 import { LIBRARY_EXTENSIONS, LIBRARY_MAX_BYTES, mimeOfExt } from "../../lib/library-upload";
-import { ApiError, ROLE_LABELS, roleCan } from "../../lib/platform/constants";
+import { ApiError, roleCan } from "../../lib/platform/constants";
 import { SHARED_FILE_PREFIX, SLICE_IDS } from "../../lib/publish-keys";
 import { requirePerm, requireUser, type Ctx } from "../auth/ctx.server";
-import { q, q1, run, tx } from "../db/client.server";
+import { q, q1, run, tx, type Db } from "../db/client.server";
 import { signToken, verifyToken } from "../security/tokens.server";
 import { getStorage } from "../storage/adapter.server";
 import { audit } from "./audit.server";
-import { getSetting } from "./settings.server";
+import { cached, invalidateCache } from "./cache.server";
+import { assertConsoleOpen } from "./console-access.server";
 
 export type Published = Record<string, { value: string; revision: number }>;
 
@@ -27,6 +28,7 @@ const ACADEMIC_SLICE_IDS = new Set([
   "categories",
   "admin.content",
   "admin.exams",
+  "model-exams",
 ]);
 const PAYMENT_SETTINGS_KEYS = new Set([
   "withdrawalsEnabled",
@@ -64,8 +66,7 @@ function scopePaymentSlice(
   prev: Record<string, unknown>,
   incoming: Record<string, unknown>,
 ): Record<string, unknown> {
-  const allowedKeys =
-    sliceId === "admin.settings" ? PAYMENT_SETTINGS_KEYS : PAYMENT_RATE_KEYS;
+  const allowedKeys = sliceId === "admin.settings" ? PAYMENT_SETTINGS_KEYS : PAYMENT_RATE_KEYS;
   for (const key of Object.keys(prev)) {
     if (!allowedKeys.has(key) && key in incoming) {
       if (JSON.stringify(prev[key]) !== JSON.stringify(incoming[key])) {
@@ -123,13 +124,99 @@ function scopePaymentSlice(
   return merged;
 }
 
+/**
+ * The USDT rate is changed only by its own service (usdt-rate.server.ts), so "Save changes" from
+ * a browser holding an older copy cannot put an old rate back.
+ */
+async function keepUsdtRate(db: Db, value: string): Promise<string> {
+  const cur = await db.query<{ value: { json: string } }>(
+    `select value from published_state where key = 'rewards-control'`,
+  );
+  const next = parsePlainObj(value, "rewards-control");
+  const prev = cur.rows[0] ? parsePlainObj(cur.rows[0].value.json, "rewards-control") : {};
+  if ("etbPerUsdt" in prev) next.etbPerUsdt = prev.etbPerUsdt;
+  else delete next.etbPerUsdt;
+  return JSON.stringify(next);
+}
+
+const PUBLIC_EXAM_KEYS = [
+  "id",
+  "title",
+  "subject",
+  "difficulty",
+  "duration",
+  "questions",
+  "published",
+  "courseId",
+  "chapterId",
+  "chapterTitle",
+  "description",
+  "passScore",
+  "xpReward",
+  "etbReward",
+  "badge",
+] as const;
+
+/** Public exam list: published titles/metadata only — never unpublished exams or answer keys. */
+function sanitizePublicExams(rawJson: string): string {
+  try {
+    const parsed = JSON.parse(rawJson);
+    if (!Array.isArray(parsed)) return "[]";
+    const safe = parsed
+      .filter((item) => item && typeof item === "object" && (item as { published?: boolean }).published === true)
+      .map((item) => {
+        const src = item as Record<string, unknown>;
+        const out: Record<string, unknown> = {};
+        for (const k of PUBLIC_EXAM_KEYS) {
+          if (k in src && src[k] !== undefined) out[k] = src[k];
+        }
+        return out;
+      });
+    return JSON.stringify(safe);
+  } catch {
+    return "[]";
+  }
+}
+
+function sanitizePublicPublished(raw: Published): Published {
+  const out: Published = {};
+  for (const [key, entry] of Object.entries(raw)) {
+    // Internal anti-cheating thresholds are never part of the public dump.
+    if (key === "integrity-rules") continue;
+    if (key === "admin.exams") {
+      out[key] = { value: sanitizePublicExams(entry.value), revision: entry.revision };
+      continue;
+    }
+    out[key] = entry;
+  }
+  return out;
+}
+
+async function getRawPublished(): Promise<Published> {
+  return cached("published:all", 60_000, async () => {
+    const rows = await q<{ key: string; value: { json: string }; revision: number }>(
+      `select key, value, revision from published_state`,
+    );
+    return Object.fromEntries(
+      rows.map((r) => [r.key, { value: r.value.json, revision: r.revision }]),
+    );
+  });
+}
+
+/** Public visitor payload: only published titles and non-sensitive settings, never answers. */
 export async function getPublished(): Promise<Published> {
-  const rows = await q<{ key: string; value: { json: string }; revision: number }>(
-    `select key, value, revision from published_state`,
-  );
-  return Object.fromEntries(
-    rows.map((r) => [r.key, { value: r.value.json, revision: r.revision }]),
-  );
+  return sanitizePublicPublished(await getRawPublished());
+}
+
+/** Full unsanitized published slices for staff editors only. */
+export async function getAdminPublished(ctx: Ctx): Promise<Published> {
+  const user = requireUser(ctx);
+  const allowed =
+    roleCan(user.role, "settings.manage") ||
+    roleCan(user.role, "academics.manage") ||
+    roleCan(user.role, "payments.manage");
+  if (!allowed) throw new ApiError(403, "forbidden", "Staff access is required.");
+  return getRawPublished();
 }
 
 export type Change = { id: string; value: string; baseRevision: number };
@@ -142,16 +229,7 @@ export async function publish(ctx: Ctx, changes: Change[]): Promise<Record<strin
   if (!fullSettings && !academic && !payments) {
     throw new ApiError(403, "forbidden", "You don't have permission to publish settings.");
   }
-  if (!fullSettings) {
-    const paused: Partial<Record<string, boolean>> = (await getSetting("rbac.policy")).consoleAccess;
-    if (paused?.[user.role] === false) {
-      throw new ApiError(
-        403,
-        "role_console_disabled",
-        `${ROLE_LABELS[user.role].en} console access is currently paused by a Superadmin.`,
-      );
-    }
-  }
+  await assertConsoleOpen(user);
   if (!Array.isArray(changes) || !changes.length) return {};
   for (const c of changes) {
     if (!SLICE_IDS.includes(c.id)) throw new ApiError(400, "bad_section", "Unknown section.");
@@ -178,6 +256,7 @@ export async function publish(ctx: Ctx, changes: Change[]): Promise<Record<strin
         const incoming = parsePlainObj(c.value, c.id);
         valueToSave = JSON.stringify(scopePaymentSlice(c.id, prev, incoming));
       }
+      if (c.id === "rewards-control") valueToSave = await keepUsdtRate(db, valueToSave);
       // Refused when someone else published since this editor last loaded it.
       const saved = await db.query<{ revision: number }>(
         `insert into published_state (key, value, updated_by)
@@ -200,6 +279,7 @@ export async function publish(ctx: Ctx, changes: Change[]): Promise<Record<strin
     }
     return out;
   });
+  invalidateCache("published:");
   await audit(
     ctx,
     fullSettings || academic ? "content.publish" : "payment.settings_updated",

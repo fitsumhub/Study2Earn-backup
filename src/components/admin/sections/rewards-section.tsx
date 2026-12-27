@@ -649,19 +649,11 @@ export function RewardsSection({ admin }: { admin: AdminDashboardState }) {
                       Current USDT peg: {xpPerUsdt.toLocaleString()} XP = 1 USDT
                     </p>
                   </div>
-                  <div className="grid gap-1.5">
-                    <Label htmlFor="etb-per-usdt">ETB equivalent per 1 USDT</Label>
-                    <Input
-                      id="etb-per-usdt"
-                      type="number"
-                      min={1}
-                      value={control.etbPerUsdt}
-                      onChange={(e) =>
-                        patchControl({ etbPerUsdt: Math.max(1, Number(e.target.value) || 1) })
-                      }
-                    />
+                  <div className="grid content-start gap-1.5">
+                    <p className="text-sm font-medium">ETB equivalent per 1 USDT</p>
+                    <p className="font-mono text-sm">{control.etbPerUsdt.toLocaleString()} ETB</p>
                     <p className="text-[11px] text-muted-foreground">
-                      Min cashout cost:{" "}
+                      Change it in the USDT rate card under Withdrawals. Min cashout cost:{" "}
                       {(control.minWithdrawalEtb * control.xpPerEtb).toLocaleString()} XP
                     </p>
                   </div>

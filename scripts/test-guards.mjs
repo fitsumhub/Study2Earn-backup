@@ -44,6 +44,8 @@ const EXPECT = {
     getAiProvidersFn: "staff",
     saveAiProviderFn: ["staff", probe],
     removeAiProviderFn: ["staff", probe],
+    resetAiProviderFn: ["staff", probe],
+    clearAiProviderHealthFn: ["staff", { id: "gemini" }],
     orderAiProvidersFn: ["staff", { order: ["x"] }],
     saveAiSettingsFn: "staff",
     testAiProviderFn: ["staff", probe],
@@ -147,6 +149,20 @@ const EXPECT = {
     aplusVerifyFn: [
       "user",
       { sourceText: "x", items: [{ id: "1", question: "q", options: ["a", "b"] }] },
+    ],
+    aplusLogTimingFn: [
+      "user",
+      {
+        jobId: "j1",
+        fileName: "doc.pdf",
+        extractionMs: 100,
+        aiMs: 500,
+        savingMs: 10,
+        firstVisibleMs: 400,
+        totalMs: 610,
+        chunks: 1,
+        pageCoveragePct: 100,
+      },
     ],
   },
   auth: {
@@ -345,6 +361,8 @@ const EXPECT = {
     myWithdrawalsFn: "user",
     recentPayoutsFn: "public",
     adminListWithdrawalsFn: "staff",
+    getUsdtRateFn: "staff",
+    setUsdtRateFn: ["staff", { rate: 140, expected: 135 }],
     adminSetWithdrawalStatusFn: "staff",
     redeemFn: ["user", { kind: "reward", itemId: "x", key }],
     myRedemptionsFn: "user",
@@ -362,6 +380,7 @@ const EXPECT = {
   },
   published: {
     getPublishedFn: "public",
+    getAdminPublishedFn: "staff",
     publishFn: "staff",
     startSharedUploadFn: "staff",
     finishSharedUploadFn: "staff",
@@ -460,6 +479,75 @@ await h.check("a student learns nothing from the studio badges", async () => {
   });
   const res = await cms.getCmsBadgesFn({});
   h.eq(JSON.stringify(res), JSON.stringify({ ok: true, data: { access: false } }));
+});
+
+await h.check("cross-student isolation: student B cannot read/delete student A records or call admin APIs", async () => {
+  const usersMod = await load("src/server/services/users.server.ts");
+  const studentB = await usersMod.register(
+    {
+      user: null,
+      ipHash: "h2",
+      userAgent: "t",
+      token: null,
+      secure: false,
+      origin: "http://x",
+      ip: "2",
+    },
+    { name: "Guard Student Two", email: "guard-student-2@example.test", password: "guard-pass-456" },
+  );
+  const sessA = await createSession(student.user.id);
+  const sessB = await createSession(studentB.user.id);
+
+  const aiDb = await load("src/lib/api/ai-study-db.functions.ts");
+  const money = await load("src/lib/api/money.functions.ts");
+  const pub = await load("src/lib/api/published.functions.ts");
+
+  // Student A creates a private study set
+  globalThis.__testRequest = new Request("http://localhost/_serverFn/x", {
+    headers: { cookie: `s2e_session=${sessA.token}` },
+  });
+  const saved = await aiDb.saveAiStudySetFn({
+    data: { id: "set-idor-test-a", title: "Private Set A", subject: "Physics", data: {} },
+  });
+  h.eq(saved.ok, true, "student A saves own set");
+
+  // Student B tries to read or delete Student A's study set
+  const readB = await statusOf(
+    aiDb.getAiStudySetDetailFn,
+    { setId: "set-idor-test-a" },
+    sessB.token,
+  );
+  h.assert(readB === 404 || readB === 403, `student B read set A → ${readB}`);
+  const delB = await statusOf(aiDb.deleteAiStudySetFn, { setId: "set-idor-test-a" }, sessB.token);
+  globalThis.__testRequest = new Request("http://localhost/_serverFn/x", {
+    headers: { cookie: `s2e_session=${sessA.token}` },
+  });
+  const checkA = await aiDb.getAiStudySetDetailFn({ data: { setId: "set-idor-test-a" } });
+  h.assert(
+    checkA && checkA.ok === true && checkA.data?.set?.id === "set-idor-test-a"
+      || checkA?.data?.id === "set-idor-test-a",
+    `student A set survived student B delete attempt (${delB})`,
+  );
+
+  // Student A starts an exam; Student B cannot read/submit/discard it
+  globalThis.__testRequest = new Request("http://localhost/_serverFn/x", {
+    headers: { cookie: `s2e_session=${sessA.token}` },
+  });
+  const started = await money.startExamFn({
+    data: { courseId: "general-physics", chapterId: "ch-1" },
+  });
+  h.eq(started.ok, true);
+  const subB = await statusOf(
+    money.submitExamFn,
+    { attemptId: started.data.attemptId, answers: {} },
+    sessB.token,
+  );
+  h.eq(subB, 404, "student B cannot submit student A's attempt");
+
+  // Student B cannot call admin endpoints
+  h.eq(await statusOf(money.adminListWithdrawalsFn, {}, sessB.token), 403);
+  h.eq(await statusOf(money.adminListBalancesFn, {}, sessB.token), 403);
+  h.eq(await statusOf(pub.getAdminPublishedFn, {}, sessB.token), 403);
 });
 
 console.log(`(${total} guarded functions called)`);

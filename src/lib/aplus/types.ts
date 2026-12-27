@@ -60,6 +60,7 @@ export interface AnalysisResult {
   /** Units with almost no extractable text (likely scanned images). */
   lowTextUnits: number[];
   warnings: string[];
+  plan?: 1 | 2;
 }
 
 export interface APlusNoteChapter {
@@ -123,6 +124,12 @@ export interface APlusCardDraft {
 /** The three things generated for every chunk of the document. */
 export type ChunkField = "notes" | "cards" | "questions";
 
+export interface ChunkCacheMeta {
+  contentHash: string;
+  promptVersion: number;
+  model: string;
+}
+
 export interface ChunkResult {
   notes?: string;
   cards?: APlusCardDraft[];
@@ -135,6 +142,17 @@ export interface ChunkResult {
    * without it counts as offline in every field.
    */
   offline?: ChunkField[];
+  /** Cache metadata per generated field so prompt/model changes invalidate stale hits. */
+  cacheMeta?: Partial<Record<ChunkField, ChunkCacheMeta>>;
+}
+
+export interface PipelineTimings {
+  extractionMs: number;
+  aiMs: number;
+  savingMs: number;
+  firstVisibleMs: number | null;
+  totalMs: number;
+  cacheHits?: number;
 }
 
 export interface CoverageRow {
@@ -159,6 +177,7 @@ export interface APlusReport {
   ocrPages?: number;
   engine: "ai" | "mixed" | "offline";
   tokensEstimated: number;
+  timings?: PipelineTimings;
 }
 
 /** Stored (compactly) on the StudySet. Heavy payloads live in blob refs. */

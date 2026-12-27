@@ -27,6 +27,7 @@ const payouts = await import("@/server/services/withdrawals.server");
 const shop = await import("@/server/services/redemptions.server");
 const certs = await import("@/server/services/certificates.server");
 const referrals = await import("@/server/services/referrals.server");
+const { invalidateCache } = await import("@/server/services/cache.server");
 
 const ctx = (who) => {
   resetRateLimits();
@@ -62,7 +63,18 @@ const admin = await newAdmin();
 let keys = 0;
 const key = () => `test-key-${++keys}-000000`;
 const grant = (who, delta) =>
-  wallet.adminAdjustXp(ctx(admin), { userId: who.user.id, delta, reason: "test", key: key() });
+  wallet.adminAdjustXp(ctx(admin), {
+    userId: who.user.id,
+    delta,
+    reason: "Test grant",
+    key: key(),
+  });
+const grantEarned = (who, delta) =>
+  run(
+    `insert into xp_ledger (user_id, amount, reason, reference_id, note, is_withdrawable)
+     values ($1, $2, 'exam_pass', $3, 'Earned exam XP', true)`,
+    [who.user.id, delta, key()],
+  );
 
 /** Correct answers, read straight from the database (the browser never gets them before submitting). */
 async function correctAnswers(attemptId) {
@@ -359,8 +371,48 @@ await check("the pages' list of courses with a question bank matches the loader"
     eq(curated.hasCuratedBank(course.id), loader.hasCuratedBank(course.id), course.id);
 });
 
+await check("server exam catalog matches 142 chapters and published gate blocks unpublished exams when enabled", async () => {
+  const prevFlag = process.env.ENFORCE_MOCK_EXAM_PUBLISHED;
+  const rev = (await published.getPublished())["admin.exams"]?.revision ?? 0;
+  try {
+    await published.publish(ctx(admin), [
+      {
+        id: "admin.exams",
+        value: JSON.stringify([
+          { courseId: "general-physics", chapterId: "ch-1", published: true },
+          { courseId: "general-physics", chapterId: "ch-2", published: false },
+        ]),
+        baseRevision: rev,
+      },
+    ]);
+    const catalog = await exams.listServerExamCatalog();
+    eq(catalog.length, 142, "all 142 chapters listed from server pools");
+    assert(catalog.every((r) => !("correctIndex" in r)), "no answer keys exposed in catalog");
+    const map = await exams.publishedExamMap();
+    eq(exams.isExamPublished(map, "general-physics", "ch-1", true), true);
+    eq(exams.isExamPublished(map, "general-physics", "ch-2", true), false);
+    eq(exams.isExamPublished(map, "general-physics", "ch-2", false), true);
+    process.env.ENFORCE_MOCK_EXAM_PUBLISHED = "true";
+    await rejects(
+      () => exams.startAttempt(ctx(null), { courseId: "general-physics", chapterId: "ch-2" }),
+      "unpublished_exam",
+      404,
+    );
+  } finally {
+    if (prevFlag === undefined) delete process.env.ENFORCE_MOCK_EXAM_PUBLISHED;
+    else process.env.ENFORCE_MOCK_EXAM_PUBLISHED = prevFlag;
+    await run(`delete from published_state where key = 'admin.exams'`);
+    invalidateCache("published:");
+  }
+});
+
 await check("a visitor can practise, but earns nothing", async () => {
-  const a = await startPhysics(null);
+  await rejects(() => startPhysics(null), "unauthenticated", 401);
+  const a = await exams.startAttempt(ctx(null), {
+    courseId: "general-physics",
+    chapterId: "ch-1",
+    practice: true,
+  });
   await age(a.attemptId, 120);
   const r = await exams.submitAttempt(ctx(null), {
     attemptId: a.attemptId,
@@ -369,6 +421,36 @@ await check("a visitor can practise, but earns nothing", async () => {
   eq(r.score, 100);
   eq(r.xpAwarded, 0);
   eq(r.xpReason, "signed_out");
+});
+
+await check("XP-paying exam lifecycle: start requires session, pass adds XP once, retake adds 0", async () => {
+  await rejects(
+    () => exams.startAttempt(ctx(null), { courseId: "general-physics", chapterId: "ch-1" }),
+    "unauthenticated",
+    401,
+  );
+  const s = await newStudent();
+  const startBal = await balance(s);
+  const first = await startPhysics(s);
+  await age(first.attemptId, 120);
+  const passed1 = await exams.submitAttempt(ctx(s), {
+    attemptId: first.attemptId,
+    answers: await correctAnswers(first.attemptId),
+  });
+  eq(passed1.passed, true);
+  assert(passed1.xpAwarded > 0, "first passing attempt pays XP");
+  eq(await balance(s), startBal + passed1.xpAwarded);
+
+  const second = await startPhysics(s);
+  await age(second.attemptId, 120);
+  const passed2 = await exams.submitAttempt(ctx(s), {
+    attemptId: second.attemptId,
+    answers: await correctAnswers(second.attemptId),
+  });
+  eq(passed2.passed, true);
+  eq(passed2.xpAwarded, 0);
+  eq(passed2.xpReason, "already_paid");
+  eq(await balance(s), startBal + passed1.xpAwarded);
 });
 
 /** Send `count` reading heartbeats, `gap` seconds of server time apart. */
@@ -427,7 +509,7 @@ const request = (who, extra = {}) =>
 
 await check("a withdrawal reserves XP and the admin sees it", async () => {
   const s = await newStudent();
-  await grant(s, 950);
+  await grantEarned(s, 950);
   const w = await request(s);
   eq(w.status, "pending");
   eq(w.xpDeducted, 500);
@@ -440,7 +522,7 @@ await check("a withdrawal reserves XP and the admin sees it", async () => {
 
 await check("two withdrawals at once cannot overspend the balance", async () => {
   const s = await newStudent();
-  await grant(s, 450);
+  await grantEarned(s, 450);
   const c = ctx(s);
   const results = await Promise.allSettled([
     payouts.createWithdrawal(c, { ...bank, idempotencyKey: key() }),
@@ -452,7 +534,7 @@ await check("two withdrawals at once cannot overspend the balance", async () => 
 
 await check("sending the same request twice makes one withdrawal", async () => {
   const s = await newStudent();
-  await grant(s, 950);
+  await grantEarned(s, 950);
   const k = key();
   const c = ctx(s);
   const a = await payouts.createWithdrawal(c, { ...bank, idempotencyKey: k });
@@ -463,9 +545,9 @@ await check("sending the same request twice makes one withdrawal", async () => {
 
 await check("bad amounts and details are refused", async () => {
   const s = await newStudent();
-  await grant(s, 950);
+  await grantEarned(s, 950);
   await rejects(() => request(s, { amountEtb: 40 }), "bad_amount", 400);
-  await rejects(() => request(s, { amountEtb: 101 }), "insufficient_xp", 400);
+  await rejects(() => request(s, { amountEtb: 101 }), "insufficient_withdrawable_xp", 400);
   await rejects(() => request(s, { amountEtb: 50.5 }), "bad_amount", 400);
   await rejects(() => request(s, { bankId: "nope" }), "bad_bank", 400);
   await rejects(() => request(s, { accountNumber: "12" }), "bad_account", 400);
@@ -475,7 +557,7 @@ await check("bad amounts and details are refused", async () => {
 
 await check("rejecting refunds exactly once, even when done twice at the same time", async () => {
   const s = await newStudent();
-  await grant(s, 950);
+  await grantEarned(s, 950);
   const w = await request(s);
   const c = ctx(admin);
   const [a, b] = await Promise.all([
@@ -491,7 +573,7 @@ await check("rejecting refunds exactly once, even when done twice at the same ti
 
 await check("approve then pay; students cannot; nobody processes their own", async () => {
   const s = await newStudent();
-  await grant(s, 950);
+  await grantEarned(s, 950);
   const w = await request(s);
   await rejects(
     () => payouts.adminSetWithdrawalStatus(ctx(s), { ids: [w.id], status: "approved" }),
@@ -521,7 +603,7 @@ await check("approve then pay; students cannot; nobody processes their own", asy
   assert(!JSON.stringify(shown).includes(s.user.name), "payouts are anonymous");
   assert(!JSON.stringify(shown).includes(bank.accountNumber), "no account numbers");
 
-  await grant(admin, 1000);
+  await grantEarned(admin, 1000);
   const own = await request(admin);
   const r = await payouts.adminSetWithdrawalStatus(ctx(admin), {
     ids: [own.id],
@@ -634,8 +716,10 @@ await check("the server ranks referrers and decides who may refer", async () => 
      on conflict (key) do update set value = excluded.value`,
     [JSON.stringify({ json: JSON.stringify({ blockedUserIds: [a.user.id] }) })],
   );
+  invalidateCache("published:");
   eq((await referrals.myReferrals(ctx(a))).canRefer, false);
   await run(`delete from published_state where key = 'referral-control'`);
+  invalidateCache("published:");
 });
 
 await check("manual XP grants are listed for admins, with the account's name", async () => {
@@ -661,23 +745,128 @@ await check("admin adjustments need permission and cannot go below zero", async 
   const s = await newStudent();
   await rejects(
     () =>
-      wallet.adminAdjustXp(ctx(s), { userId: s.user.id, delta: 100000, reason: "me", key: key() }),
+      wallet.adminAdjustXp(ctx(s), {
+        userId: s.user.id,
+        delta: 100000,
+        reason: "Self grant attempt",
+        key: key(),
+      }),
     "forbidden",
     403,
   );
   await rejects(() => grant(s, -51), "insufficient_xp", 400);
+  await rejects(
+    () =>
+      wallet.adminAdjustXp(ctx(admin), {
+        userId: s.user.id,
+        delta: 100000,
+        reason: "Huge grant",
+        key: key(),
+      }),
+    "bad_amount",
+    400,
+  );
+  await rejects(
+    () =>
+      wallet.adminAdjustXp(ctx(admin), {
+        userId: s.user.id,
+        delta: 10,
+        reason: "  ",
+        key: key(),
+      }),
+    "bad_reason",
+    400,
+  );
   const k = key();
-  await wallet.adminAdjustXp(ctx(admin), { userId: s.user.id, delta: 10, reason: "x", key: k });
-  await wallet.adminAdjustXp(ctx(admin), { userId: s.user.id, delta: 10, reason: "x", key: k });
+  await wallet.adminAdjustXp(ctx(admin), {
+    userId: s.user.id,
+    delta: 10,
+    reason: "Manual fix",
+    key: k,
+  });
+  await wallet.adminAdjustXp(ctx(admin), {
+    userId: s.user.id,
+    delta: 10,
+    reason: "Manual fix",
+    key: k,
+  });
   eq(await balance(s), 60);
+});
+
+await check("admin-granted XP is non-withdrawable by default", async () => {
+  const s = await newStudent();
+  await grant(s, 1000);
+  const w = await wallet.getWallet(ctx(s));
+  eq(w.balance, 1050);
+  eq(w.withdrawableBalance, 50);
+  await rejects(() => request(s, { amountEtb: 50 }), "insufficient_withdrawable_xp", 400);
+});
+
+await check("monthly payout budget blocks over-budget requests and approvals; transaction ref stays optional", async () => {
+  const s = await newStudent();
+  await grantEarned(s, 5000);
+  const spentRow = await q1(
+    `select coalesce(sum(amount_etb), 0)::int as n from withdrawals
+      where status in ('pending', 'approved', 'paid')
+        and requested_at >= date_trunc('month', now())`,
+  );
+  const budget = (spentRow?.n ?? 0) + 60;
+  await published.publish(ctx(admin), [
+    {
+      id: "rewards-control",
+      value: JSON.stringify({ xpPerEtb: 10, monthlyBudgetEtb: budget }),
+      baseRevision: (await published.getPublished())["rewards-control"]?.revision ?? 0,
+    },
+  ]);
+  const w1 = await request(s, { amountEtb: 60 });
+  eq(w1.status, "pending");
+  await rejects(() => request(s, { amountEtb: 50 }), "monthly_budget_exceeded", 409);
+  const paid = await payouts.adminSetWithdrawalStatus(ctx(admin), {
+    ids: [w1.id],
+    status: "paid",
+  });
+  // Transaction reference stays optional on Mark Paid.
+  eq(paid.updated.length, 1);
+  await published.publish(ctx(admin), [
+    {
+      id: "rewards-control",
+      value: JSON.stringify({ xpPerEtb: 10 }),
+      baseRevision: (await published.getPublished())["rewards-control"]?.revision ?? 0,
+    },
+  ]);
+});
+
+await check("leaderboard excludes test accounts, staff roles, and admin_adjust XP", async () => {
+  const lb = await import("@/server/services/leaderboard.server");
+  const student = await newStudent();
+  await grantEarned(student, 200);
+  const tester = await newStudent();
+  await run(`update users set is_test = true where id = $1`, [tester.user.id]);
+  await grantEarned(tester, 5000);
+  const mgr = await newStudent();
+  await run(`update users set role = 'payment_manager' where id = $1`, [mgr.user.id]);
+  await grantEarned(mgr, 5000);
+  const boosted = await newStudent();
+  await grant(boosted, 4000);
+  const board = await lb.leaderboard(ctx(student), { period: "yearly", limit: 100 });
+  const ids = board.students.map((r) => r.id);
+  assert(ids.includes(student.user.id), "real student appears");
+  assert(!ids.includes(tester.user.id), "test account excluded");
+  assert(!ids.includes(mgr.user.id), "staff role excluded");
+  const boostedRow = board.students.find((r) => r.id === boosted.user.id);
+  eq(boostedRow?.xp, 50, "admin_adjust XP must not inflate leaderboard rank");
 });
 
 await check("withdrawals use the rate the admin published", async () => {
   await published.publish(ctx(admin), [
-    { id: "rewards-control", value: JSON.stringify({ xpPerEtb: 20 }), baseRevision: 0 },
+    {
+      id: "rewards-control",
+      value: JSON.stringify({ xpPerEtb: 20 }),
+      baseRevision: (await published.getPublished())["rewards-control"]?.revision ?? 0,
+    },
   ]);
   const s = await newStudent();
-  await grant(s, 950);
+  await grantEarned(s, 950);
   eq((await request(s)).xpDeducted, 1000);
 });
 

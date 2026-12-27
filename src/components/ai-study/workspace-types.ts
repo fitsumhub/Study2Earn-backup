@@ -147,7 +147,7 @@ export function buildSessionContextText(
         .map((s) => s.fullText || s.contentSnippet)
         .filter(Boolean)
         .join("\n");
-      if (snippets) parts.push(`Source Excerpts:\n${snippets.slice(0, 6000)}`);
+      if (snippets) parts.push(`Source Excerpts:\n${snippets.slice(0, 10000)}`);
     }
 
     if (studySet.aplus?.notesRef) {

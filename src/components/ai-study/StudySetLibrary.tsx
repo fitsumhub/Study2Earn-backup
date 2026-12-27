@@ -1074,6 +1074,11 @@ function StudySetListRow({
           <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
             {studySet.subject}
           </span>
+          {studySet.isSample && (
+            <span className="rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-700 dark:border-sky-800/60 dark:bg-sky-950/50 dark:text-sky-300">
+              Sample set
+            </span>
+          )}
           {assignedFolder && (
             <span className="inline-flex items-center gap-1 rounded-md border border-slate-200/80 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
               <span

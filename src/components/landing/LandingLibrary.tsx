@@ -6,6 +6,7 @@ import { useState, type ReactNode } from "react";
 import { BookCover } from "@/components/book-cover";
 import { landingContent } from "@/content/landingContent";
 import { useLibraryProgress } from "@/hooks/use-library-progress";
+import { isBookAvailable } from "@/lib/library-store";
 import type { LibraryBook } from "@/lib/mock-data";
 import { cn } from "@/lib/utils";
 
@@ -106,8 +107,11 @@ export function LandingLibrary() {
             description: book.description,
           }));
 
+  const availableBooks = books.filter(isBookAvailable);
   const streamTotal =
-    stream === "all" ? books.length : books.filter((book) => matchesStream(book, stream)).length;
+    stream === "all"
+      ? availableBooks.length
+      : availableBooks.filter((book) => matchesStream(book, stream)).length;
 
   return (
     <LandingSection id={library.id} labelledBy={titleId}>
@@ -171,7 +175,7 @@ export function LandingLibrary() {
           </Link>
           <p className="text-xs text-muted-foreground tabular-nums">
             {stream === "all"
-              ? fillText(t(library.count), { books: books.length })
+              ? fillText(t(library.count), { books: availableBooks.length })
               : fillText(t(library.streamCount), {
                   shown: displayItems.length,
                   total: streamTotal,

@@ -327,7 +327,7 @@ export function buildCoachPlan(sets: StudySet[], now = Date.now()): CoachPlan {
         count: due.length,
       });
     }
-    if (set.weakTopics.length > 0) {
+    if (set.weakTopics.length > 0 && Boolean(set.lastStudiedAt) && (!set.isSample || set.progress.quizAccuracyPct > 0 || set.progress.lastStudiedMode === "quiz")) {
       tasks.push({
         id: `weak-${set.id}`,
         kind: "weak",

@@ -283,13 +283,13 @@ export const CERTIFICATE_TEMPLATES: CertificateTemplate[] = [
     },
   },
 
-  // ── 4. MoE National University Entrance Exam Distinction ──
+  // ── 4. Study2Earn National Entrance Exam Distinction ──
   {
     id: "cert-entrance-excellence",
     title: "National Entrance Exam Scholar of Excellence",
-    subtitle: "High Distinction in EUEE University Entrance Curriculum",
+    subtitle: "High Distinction in University Entrance Practice Exams",
     category: "national-entrance",
-    categoryLabel: "National MoE Distinction",
+    categoryLabel: "National Exam Distinction",
     tier: "National Distinction",
     rewardXp: 300,
     themeColor: {
@@ -300,7 +300,7 @@ export const CERTIFICATE_TEMPLATES: CertificateTemplate[] = [
       lightBg: "bg-blue-50/60",
     },
     citation:
-      "Conferred in recognition of elite competitive examination preparedness, outstanding scoring accuracy, and mastery of the Ethiopian Ministry of Education National University Entrance Examination guidelines.",
+      "Conferred by Study2Earn in recognition of elite competitive examination preparedness, outstanding scoring accuracy, and strong performance on university entrance practice assessments.",
     requirement: {
       type: "entrance-exam",
       target: 3, // 3 high-distinction exams
@@ -317,7 +317,7 @@ export const CERTIFICATE_TEMPLATES: CertificateTemplate[] = [
         minScore: 80,
         actionLabel: "Take Honor Exam",
         actionTo: "/exams",
-        source: "MoE High-Distinction Audit",
+        source: "Study2Earn High-Distinction Audit",
       },
       {
         id: "crit-entrance-qs",
@@ -340,11 +340,11 @@ export const CERTIFICATE_TEMPLATES: CertificateTemplate[] = [
         source: "Verified Reading Timer",
       },
     ],
-    skills: ["MoE Exam Readiness", "High-Score Precision (80%+)", "Comprehensive Mastery"],
-    sealText: "ETHIOPIAN MOE RECOGNITION · EXCELLENCE",
+    skills: ["Entrance Exam Readiness", "High-Score Precision (80%+)", "Comprehensive Mastery"],
+    sealText: "STUDY2EARN RECOGNITION · EXCELLENCE",
     signatory1: {
-      name: "Hon. Minister Tesfaye G.",
-      title: "National Curriculum & Assessment Bureau",
+      name: "Academic Review Board",
+      title: "Study2Earn Assessment Team",
     },
     signatory2: {
       name: "Dean K. Tilahun",

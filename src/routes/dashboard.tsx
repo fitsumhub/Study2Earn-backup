@@ -925,7 +925,7 @@ function DashboardContent() {
                 <div className="space-y-1 min-w-0">
                   <div className="inline-flex items-center gap-1.5 rounded-full border border-sky-200 dark:border-sky-400/35 bg-white/90 dark:bg-sky-400/15 px-3 py-0.5 text-xs font-bold text-sky-700 dark:text-sky-300 backdrop-blur-md">
                     <GraduationCap className="size-3.5 shrink-0" />
-                    <span>MoE Curriculum Alliance Credentials</span>
+                    <span>Study2Earn Credentials</span>
                   </div>
                   <h3 className="font-serif text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
                     Academic Certificates & Honors

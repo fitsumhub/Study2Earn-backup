@@ -154,26 +154,30 @@ export function assertAdminApiConfigWritable(
  */
 export function writeAdminApiConfig(
   config: AdminApiConfig,
-  opts: { removeKey?: string } = {},
+  opts: { removeKey?: string; deleteProvider?: string } = {},
 ): void {
   assertAdminApiConfigWritable();
   if (usesDatabaseSettings()) {
     const order = [...new Set([...(config.priority ?? []), ...AI_PROVIDER_IDS])];
     queueAiSettings({
       removeKey: opts.removeKey,
-      rows: order.filter(isAiProviderId).map((id, sortOrder) => {
-        const cfg = config.providers[id];
-        return {
-          provider: id,
-          apiKey: cfg.apiKey.trim(),
-          baseUrl: cfg.baseUrl?.trim() ?? "",
-          model: cfg.model?.trim() ?? "",
-          enabled: cfg.enabled !== false,
-          rpm: cfg.rpm ?? null,
-          sortOrder,
-          maxAttempts: config.maxAttempts ?? 3,
-        };
-      }),
+      deleteProvider: opts.deleteProvider,
+      rows: order
+        .filter(isAiProviderId)
+        .filter((id) => id !== opts.deleteProvider)
+        .map((id, sortOrder) => {
+          const cfg = config.providers[id];
+          return {
+            provider: id,
+            apiKey: cfg.apiKey.trim(),
+            baseUrl: cfg.baseUrl?.trim() ?? "",
+            model: cfg.model?.trim() ?? "",
+            enabled: cfg.enabled !== false,
+            rpm: cfg.rpm ?? null,
+            sortOrder,
+            maxAttempts: config.maxAttempts ?? 3,
+          };
+        }),
     });
     return;
   }

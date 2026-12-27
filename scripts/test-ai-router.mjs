@@ -367,7 +367,7 @@ await test("a cut-off answer keeps the complete cards and questions", () => {
   assert.equal(out.questions.length, 1);
 });
 
-console.log("\n[6] Free-only routing, Groq & Gemini 3.8 Flash fallback order, DB cooldowns");
+console.log("\n[6] Free-only routing, Groq & Gemini fallback order, DB cooldowns");
 
 await test("Groq defaults to openai/gpt-oss-120b with openai/gpt-oss-20b fallback and drops retired Llama/Mixtral models", () => {
   const { AI_PROVIDERS_META } = providerMetaMod;
@@ -399,30 +399,16 @@ await test("Groq defaults to openai/gpt-oss-120b with openai/gpt-oss-20b fallbac
   }
 });
 
-await test("Gemini tries gemini-3.8-flash first only for smart_notes and exam_mcq, keeping gemini-3.5-flash-lite for other tasks", () => {
+await test("Gemini tries gemini-3.5-flash-lite first for every task, and never adds gemini-3.8-flash by itself", () => {
   const gem = route("gemini", "gemini-3.5-flash-lite");
-  assert.deepEqual(router.modelCandidates(gem, "smart_notes"), [
-    "gemini-3.8-flash",
+  assert.deepEqual(router.modelCandidates(gem), [
     "gemini-3.5-flash-lite",
     "gemini-flash-lite-latest",
     "gemini-flash-latest",
   ]);
-  assert.deepEqual(router.modelCandidates(gem, "exam_mcq"), [
-    "gemini-3.8-flash",
-    "gemini-3.5-flash-lite",
-    "gemini-flash-lite-latest",
-    "gemini-flash-latest",
-  ]);
-  assert.deepEqual(router.modelCandidates(gem, "flashcards"), [
-    "gemini-3.5-flash-lite",
-    "gemini-flash-lite-latest",
-    "gemini-flash-latest",
-  ]);
-  assert.deepEqual(router.modelCandidates(gem, "tutor-chat"), [
-    "gemini-3.5-flash-lite",
-    "gemini-flash-lite-latest",
-    "gemini-flash-latest",
-  ]);
+  const saved38 = { ...route("gemini", "gemini-3.8-flash"), source: "saved" };
+  assert.equal(router.modelCandidates(saved38)[0], "gemini-3.5-flash-lite");
+  assert.ok(!router.modelCandidates(saved38).includes("gemini-3.8-flash"));
 });
 
 await test("free-only is the default and blocks paid providers unless AI_FREE_ONLY=false", () => {
@@ -498,6 +484,23 @@ await test("DB quota cooldown sync skips exhausted models and degrades gracefull
     loader: () => new Promise(() => {}),
   });
   assert.equal(timedOut, false);
+
+  const groqRoute = route("groq", "openai/gpt-oss-120b");
+  router.resetRouterState();
+  await router.syncQuotaBlocksFromDb([groqRoute], {
+    now,
+    force: true,
+    loader: async () => [
+      {
+        provider: "groq",
+        model: "openai/gpt-oss-120b",
+        kind: "auth",
+        at: now - 60_000,
+        message: "HTTP 401 Invalid API Key",
+      },
+    ],
+  });
+  assert.equal(router.blockFor(groqRoute, "openai/gpt-oss-20b", now)?.kind, "auth");
 });
 
 server.closeAllConnections?.();

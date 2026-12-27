@@ -98,6 +98,8 @@ async function account(role) {
 const tokens = {
   superadmin: await account("superadmin"),
   admin: await account("admin"),
+  editor: await account("editor"),
+  content_manager: await account("content_manager"),
   student: await account("student"),
 };
 
@@ -164,15 +166,16 @@ await check("with nothing saved the environment key is used", async () => {
 });
 
 /* ── Permissions ── */
-await check("only a superadmin can save a key", async () => {
+await check("non-admin roles cannot save a key, while admin & superadmin can", async () => {
   const input = { id: "gemini", apiKey: KEY_A, baseUrl: FAKE };
   h.eq((await failure(as(null, fns.saveAiProviderFn, input))).status, 401);
   h.eq((await failure(as("student", fns.saveAiProviderFn, input))).status, 403);
-  h.eq((await failure(as("admin", fns.saveAiProviderFn, input))).status, 403);
+  h.eq((await failure(as("editor", fns.saveAiProviderFn, input))).status, 403);
+  h.eq((await failure(as("content_manager", fns.saveAiProviderFn, input))).status, 403);
   h.eq((await rows()).length, 0, "something was written");
 });
 await check("a saved key is encrypted in the table and wins over the environment", async () => {
-  const view = await as("superadmin", fns.saveAiProviderFn, {
+  const view = await as("admin", fns.saveAiProviderFn, {
     id: "gemini",
     apiKey: KEY_A,
     baseUrl: FAKE,
@@ -180,6 +183,7 @@ await check("a saved key is encrypted in the table and wins over the environment
   const card = view.providers.find((p) => p.id === "gemini");
   h.eq(card.keySource, "saved");
   h.eq(card.keyHint, "••••AAAA");
+  h.eq(view.canEditKeys, true);
   h.assert(!JSON.stringify(view).includes(KEY_A), "full key sent to the browser");
   const row = await rowFor("gemini");
   h.assert(!JSON.stringify(row).includes(KEY_A), "full key in the table");
@@ -187,24 +191,22 @@ await check("a saved key is encrypted in the table and wins over the environment
   h.eq(route.apiKey, KEY_A);
   h.eq(route.source, "saved");
 });
-await check("an admin cannot remove a key or move it to another address", async () => {
-  h.eq((await failure(as("admin", fns.removeAiProviderFn, { id: "gemini" }))).status, 403);
+await check("non-admin roles cannot remove a key or probe custom endpoints", async () => {
+  h.eq((await failure(as("editor", fns.removeAiProviderFn, { id: "gemini" }))).status, 403);
   const moved = { id: "gemini", baseUrl: "https://evil.example/v1" };
-  h.eq((await failure(as("admin", fns.saveAiProviderFn, moved))).status, 403);
+  h.eq((await failure(as("content_manager", fns.saveAiProviderFn, moved))).status, 403);
   h.eq((await rowFor("gemini")).base_url, FAKE);
+  const before = seenKeys.length;
+  const probe = { id: "custom", apiKey: "good-x", baseUrl: FAKE, model: "m" };
+  h.eq((await failure(as("editor", fns.testAiProviderFn, probe))).status, 403);
+  h.eq((await failure(as("student", fns.listAiModelsFn, probe))).status, 403);
+  h.eq(seenKeys.length, before);
 });
 await check("an admin can switch a provider off and on again", async () => {
   await as("admin", fns.saveAiProviderFn, { id: "gemini", enabled: false });
   h.eq(await geminiRoute(), undefined);
   await as("admin", fns.saveAiProviderFn, { id: "gemini", enabled: true });
   h.eq((await geminiRoute()).apiKey, KEY_A);
-});
-await check("an admin cannot have the server call an address of their choosing", async () => {
-  const before = seenKeys.length;
-  const probe = { id: "custom", apiKey: "good-x", baseUrl: FAKE, model: "m" };
-  h.eq((await failure(as("admin", fns.testAiProviderFn, probe))).status, 403);
-  h.eq((await failure(as("admin", fns.listAiModelsFn, probe))).status, 403);
-  h.eq(seenKeys.length, before);
 });
 
 /* ── Failed key tests ── */
@@ -285,25 +287,40 @@ await check("if the settings table cannot be read the environment key is used", 
   }
   h.eq((await geminiRoute()).apiKey, KEY_B);
 });
-await check("without AI_KEYS_SECRET the tab is read-only and the env key is used", async () => {
-  delete process.env.AI_KEYS_SECRET;
-  try {
-    store.invalidateAiSettings();
-    h.eq((await geminiRoute()).apiKey, ENV_KEY);
-    const view = await as("superadmin", fns.getAiProvidersFn);
-    h.eq(view.writable, false);
-    h.assert(/AI_KEYS_SECRET/.test(view.readOnlyReason), view.readOnlyReason);
-    const err = await failure(
-      as("superadmin", fns.saveAiProviderFn, { id: "gemini", apiKey: KEY_A }),
-    );
-    h.assert(/AI_KEYS_SECRET/.test(err.message), err.message);
-    await failure(as("superadmin", fns.removeAiProviderFn, { id: "gemini" }));
-  } finally {
-    process.env.AI_KEYS_SECRET = SECRET;
-    store.invalidateAiSettings();
-  }
-  h.eq((await geminiRoute()).apiKey, KEY_B);
-});
+await check(
+  "without AI_KEYS_SECRET or DB secret fallback the tab is read-only; in prod with POSTGRES_URL Admin can edit",
+  async () => {
+    delete process.env.AI_KEYS_SECRET;
+    try {
+      store.invalidateAiSettings();
+      h.eq((await geminiRoute()).apiKey, ENV_KEY);
+      const view = await as("admin", fns.getAiProvidersFn);
+      h.eq(view.writable, false);
+      h.assert(/AI_KEYS_SECRET/.test(view.readOnlyReason), view.readOnlyReason);
+      const err = await failure(as("admin", fns.saveAiProviderFn, { id: "gemini", apiKey: KEY_A }));
+      h.assert(/AI_KEYS_SECRET/.test(err.message), err.message);
+      await failure(as("admin", fns.removeAiProviderFn, { id: "gemini" }));
+
+      // Simulate production deployment where POSTGRES_URL exists even if AI_KEYS_SECRET is unset:
+      process.env.NODE_ENV = "production";
+      process.env.POSTGRES_URL = "postgres://postgres:secret@db.example:5432/postgres";
+      try {
+        store.invalidateAiSettings();
+        const prodView = await as("admin", fns.getAiProvidersFn);
+        h.eq(prodView.writable, true);
+        h.eq(prodView.canEditKeys, true);
+        h.eq(prodView.usingDerivedSecret, true);
+      } finally {
+        process.env.NODE_ENV = "development";
+        delete process.env.POSTGRES_URL;
+      }
+    } finally {
+      process.env.AI_KEYS_SECRET = SECRET;
+      store.invalidateAiSettings();
+    }
+    h.eq((await geminiRoute()).apiKey, KEY_B);
+  },
+);
 await check("a changed secret falls back to env and does not destroy the saved key", async () => {
   process.env.AI_KEYS_SECRET = `${SECRET}-rotated`;
   try {
@@ -361,13 +378,41 @@ await check("a custom key saved without an address can still be tested and repla
     await as("superadmin", fns.saveAiProviderFn, input);
     const res = await as("superadmin", fns.testAiProviderFn, { id: "custom" });
     h.eq(res.ok, true, res.message);
-    await as("superadmin", fns.saveAiProviderFn, { id: "custom", model: "m2" });
+    await as("superadmin", fns.saveAiProviderFn, { id: "custom", model: "m2", rpm: 22 });
+    let view = await as("superadmin", fns.getAiProvidersFn);
+    h.eq(view.providers.find((p) => p.id === "custom").model, "m2");
+    h.eq(view.providers.find((p) => p.id === "custom").rpm, 22);
     await as("admin", fns.saveAiProviderFn, { id: "custom", enabled: false });
     await as("admin", fns.saveAiProviderFn, { id: "custom", enabled: true });
     await as("superadmin", fns.saveAiProviderFn, { ...input, apiKey: "good-custom-key-DDDD" });
   } finally {
     delete process.env.CUSTOM_AI_BASE_URL;
   }
+});
+await check(
+  "resetAiProviderFn deletes the saved DB row for admin & superadmin while blocking non-admins",
+  async () => {
+    h.eq((await failure(as("editor", fns.resetAiProviderFn, { id: "custom" }))).status, 403);
+    const view = await as("admin", fns.resetAiProviderFn, { id: "custom" });
+    h.eq(view.providers.find((p) => p.id === "custom").keySource, null);
+    h.eq(view.providers.find((p) => p.id === "custom").hasSavedOverride, false);
+    h.eq(await rowFor("custom"), undefined);
+    // Admin can also reset non-key model/RPM overrides.
+    await as("admin", fns.saveAiProviderFn, { id: "openai", model: "gpt-4o-mini", rpm: 12 });
+    h.assert(await rowFor("openai"), "openai override should exist in DB");
+    const afterAdminReset = await as("admin", fns.resetAiProviderFn, { id: "openai" });
+    h.eq(afterAdminReset.providers.find((p) => p.id === "openai").hasSavedOverride, false);
+    h.eq(await rowFor("openai"), undefined);
+  },
+);
+await check("clearAiProviderHealthFn clears runtime down/cooling blocks immediately", async () => {
+  await as("admin", fns.saveAiProviderFn, { id: "groq", model: "gone-model" });
+  const goneRes = await as("admin", fns.testAiProviderFn, { id: "groq" });
+  h.eq(goneRes.ok, false);
+  let view = await as("admin", fns.getAiProvidersFn);
+  h.eq(view.providers.find((p) => p.id === "groq").health.state, "down");
+  view = await as("admin", fns.clearAiProviderHealthFn, { id: "groq" });
+  h.eq(view.providers.find((p) => p.id === "groq").health.state, "ready");
 });
 await check("no full key reached the logs", () => {
   const text = logged.join("\n");

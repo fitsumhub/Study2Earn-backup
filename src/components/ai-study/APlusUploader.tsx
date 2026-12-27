@@ -32,6 +32,7 @@ import { listJobs, resumableJobs, deleteJob, subscribeJobs, type APlusJob } from
 import {
   regenerateAplusOutput,
   resumeAplus,
+  retryAplusSection,
   runAplus,
   runningJobIds,
   upgradeAplus,
@@ -147,6 +148,10 @@ export function APlusUploader({
       } else if ("duplicateOf" in r) {
         setDup({ ...r.duplicateOf, file: file! });
         setPhase("duplicate");
+      } else if ("queued" in r && r.queued) {
+        setError({ message: r.error, jobId: r.jobId, code: "queued" });
+        setPhase("error");
+        toast.info("Queued for background retry — you can close this page or click Retry later.");
       } else {
         setError({ message: r.error, jobId: r.jobId, code: r.code });
         setPhase("error");
@@ -287,6 +292,14 @@ export function APlusUploader({
     (setId: string, target: "notes" | "flashcards" | "exam") =>
       launch((signal, onProgress) =>
         regenerateAplusOutput({ setId, target, creds: creds(), signal, onProgress }),
+      ),
+    [creds, launch],
+  );
+
+  const retryPartOrChapter = useCallback(
+    (params: { jobId: string; setId?: string; chapterId?: string; target?: Output }) =>
+      launch((signal, onProgress) =>
+        retryAplusSection({ ...params, creds: creds(), signal, onProgress }),
       ),
     [creds, launch],
   );
@@ -766,6 +779,26 @@ export function APlusUploader({
                 );
               }}
               onCancel={cancel}
+              onRetryTask={
+                progress?.jobId
+                  ? (target) =>
+                      void retryPartOrChapter({
+                        jobId: progress.jobId!,
+                        setId: progress.previewSetId ?? undefined,
+                        target,
+                      })
+                  : undefined
+              }
+              onRetryChapter={
+                progress?.jobId
+                  ? (chapterId) =>
+                      void retryPartOrChapter({
+                        jobId: progress.jobId!,
+                        setId: progress.previewSetId ?? undefined,
+                        chapterId,
+                      })
+                  : undefined
+              }
             />
           )}
 
@@ -809,19 +842,41 @@ export function APlusUploader({
                     mode: "quiz",
                   },
                 ].map((c) => (
-                  <button
+                  <div
                     key={c.label}
-                    type="button"
-                    onClick={() => {
-                      onOpenSet(result.setId, c.mode as "notes" | "flashcards" | "quiz");
-                      onClose();
-                    }}
-                    className="rounded-2xl border border-border p-4 text-left transition hover:border-sky-500 hover:bg-sky-500/5"
+                    className="flex flex-col justify-between rounded-2xl border border-border p-4 transition hover:border-sky-500 hover:bg-sky-500/5"
                   >
-                    <c.icon className="size-5 text-sky-500" />
-                    <p className="mt-2 text-sm font-bold">{c.label}</p>
-                    <p className="text-xs text-muted-foreground">{c.n}</p>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onOpenSet(result.setId, c.mode as "notes" | "flashcards" | "quiz");
+                        onClose();
+                      }}
+                      className="text-left"
+                    >
+                      <c.icon className="size-5 text-sky-500" />
+                      <p className="mt-2 text-sm font-bold">{c.label}</p>
+                      <p className="text-xs text-muted-foreground">{c.n}</p>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void retryPartOrChapter({
+                          jobId: result.jobId,
+                          setId: result.setId,
+                          target:
+                            c.mode === "notes"
+                              ? "notes"
+                              : c.mode === "flashcards"
+                                ? "flashcards"
+                                : "exam",
+                        })
+                      }
+                      className="mt-3 inline-flex w-fit items-center gap-1 rounded-lg border border-border px-2.5 py-1 text-[11px] font-semibold text-muted-foreground hover:bg-muted hover:text-foreground"
+                    >
+                      <RotateCcw className="size-3" /> Retry {c.label}
+                    </button>
+                  </div>
                 ))}
               </div>
               {result.partial && (
@@ -837,13 +892,33 @@ export function APlusUploader({
                 report={result.report}
                 compact
                 onUpgrade={() => setRebuild({ setId: result.setId })}
+                onRetryChapter={(chapterId) =>
+                  void retryPartOrChapter({
+                    jobId: result.jobId,
+                    setId: result.setId,
+                    chapterId,
+                  })
+                }
+                onRetryPart={(target) =>
+                  void retryPartOrChapter({
+                    jobId: result.jobId,
+                    setId: result.setId,
+                    target,
+                  })
+                }
               />
             </div>
           )}
 
           {phase === "error" && error && (
             <div className="space-y-4">
-              <div className="flex gap-3 rounded-2xl bg-rose-500/10 p-4 text-rose-700 dark:text-rose-300">
+              <div
+                className={`flex gap-3 rounded-2xl p-4 ${
+                  error.code === "queued"
+                    ? "bg-amber-500/10 text-amber-800 dark:text-amber-200"
+                    : "bg-rose-500/10 text-rose-700 dark:text-rose-300"
+                }`}
+              >
                 <AlertTriangle className="size-6 shrink-0" />
                 <p className="text-sm">{error.message}</p>
               </div>
@@ -860,13 +935,33 @@ export function APlusUploader({
                   !["empty", "no-ai", "nothing-to-improve", "busy", "unauthenticated"].includes(
                     error.code ?? "",
                   ) && (
-                    <button
-                      type="button"
-                      onClick={() => void resume(error.jobId!)}
-                      className="rounded-xl bg-sky-600 px-4 py-2 text-sm font-bold text-white"
-                    >
-                      {error.code === "cancelled" ? "Resume" : "Retry"}
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => void resume(error.jobId!)}
+                        className="rounded-xl bg-sky-600 px-4 py-2 text-sm font-bold text-white"
+                      >
+                        {error.code === "cancelled" ? "Resume" : "Retry"}
+                      </button>
+                      {(
+                        [
+                          ["notes", "Retry Notes"],
+                          ["flashcards", "Retry Flashcards"],
+                          ["exam", "Retry Exam"],
+                        ] as const
+                      ).map(([part, label]) => (
+                        <button
+                          key={part}
+                          type="button"
+                          onClick={() =>
+                            void retryPartOrChapter({ jobId: error.jobId!, target: part })
+                          }
+                          className="inline-flex items-center gap-1 rounded-xl border border-border px-3 py-2 text-xs font-semibold hover:bg-muted"
+                        >
+                          <RotateCcw className="size-3.5" /> {label}
+                        </button>
+                      ))}
+                    </>
                   )}
                 <button
                   type="button"

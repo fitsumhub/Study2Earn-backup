@@ -37,6 +37,7 @@ import {
 import { AdminEmptyState } from "@/components/admin/admin-ui";
 import { ExitBlueprintGuide } from "@/components/admin/exit-blueprint-card";
 import { ExitProgramsDirectory } from "@/components/admin/exit-programs-directory";
+import { ModelExamsCard } from "@/components/admin/model-exams-card";
 import { getExitBlueprint } from "@/lib/exit-exam-blueprints";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -208,7 +209,9 @@ export function ExamsSection({
   const categoryTabs = useMemo(() => {
     const labelOf = (e: AdminExam) => {
       const course = getCourseById(e.courseId);
-      return isExitMode ? (course?.department ?? "Other") : (course?.category ?? e.subject ?? "Common");
+      return isExitMode
+        ? (course?.department ?? "Other")
+        : (course?.category ?? e.subject ?? "Common");
     };
     const counts = new Map<string, number>();
     for (const e of exams) {
@@ -223,7 +226,10 @@ export function ExamsSection({
       const ib = order.indexOf(b[0]);
       return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib) || a[0].localeCompare(b[0]);
     });
-    return [{ key: "all", label: "All", count: exams.length }, ...ordered.map(([k, count]) => ({ key: k, label: k, count }))];
+    return [
+      { key: "all", label: "All", count: exams.length },
+      ...ordered.map(([k, count]) => ({ key: k, label: k, count })),
+    ];
   }, [exams, isExitMode]);
 
   const exitYears = useMemo(
@@ -536,6 +542,8 @@ export function ExamsSection({
         </div>
       </div>
 
+      <ModelExamsCard level={isExitMode ? "exit" : "freshman"} />
+
       {/* ── Calm Single-Strip Summary Metrics ── */}
       <div className="grid grid-cols-2 lg:grid-cols-4 rounded-xl border border-border bg-card divide-y sm:divide-y-0 sm:divide-x divide-border overflow-hidden">
         <div className="p-4">
@@ -564,9 +572,7 @@ export function ExamsSection({
             {stats.totalQuestions.toLocaleString()}
           </p>
           <p className="mt-0.5 text-[11px] text-muted-foreground">
-            {stats.withIssues > 0
-              ? `${stats.withIssues} needing review`
-              : "All banks healthy"}
+            {stats.withIssues > 0 ? `${stats.withIssues} needing review` : "All banks healthy"}
           </p>
         </div>
         <div className="p-4">
@@ -633,9 +639,7 @@ export function ExamsSection({
             type="search"
             aria-busy={isSearchPending}
             placeholder={
-              isExitMode
-                ? "Search degree, department, year…"
-                : "Search mock exams, chapters…"
+              isExitMode ? "Search degree, department, year…" : "Search mock exams, chapters…"
             }
             className="pl-9 pr-8 bg-card border-border h-9 text-xs rounded-lg"
             value={searchQuery}
@@ -1179,12 +1183,7 @@ export function ExamsSection({
       {isExitMode && (
         <ExitProgramsDirectory
           liveCountsByCourseId={
-            new Map(
-              coursePool.map((c) => [
-                c.id,
-                exams.filter((e) => e.courseId === c.id).length,
-              ]),
-            )
+            new Map(coursePool.map((c) => [c.id, exams.filter((e) => e.courseId === c.id).length]))
           }
           onFocusLiveCourse={(courseId) => {
             setCategoryTab("all");
@@ -1197,7 +1196,7 @@ export function ExamsSection({
               subject: prog.track,
               duration: "120",
               questions: "100",
-              passScore: "50",
+              passScore: "60",
               description: `Practice set aligned to MoE ${prog.name} (${prog.code}) competency areas: ${prog.coreAreas.join(", ")}.`,
             });
           }}

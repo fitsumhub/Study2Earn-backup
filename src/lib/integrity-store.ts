@@ -73,7 +73,7 @@ export const INTEGRITY_RULE_META: IntegrityRuleMeta[] = [
     thresholdUnit: "attempts",
     penaltyLabel: "Integrity penalty",
     penaltyUnit: "XP",
-    live: true,
+    live: false,
     category: "exam",
   },
   {
@@ -85,7 +85,7 @@ export const INTEGRITY_RULE_META: IntegrityRuleMeta[] = [
     thresholdUnit: "event",
     penaltyLabel: "Exam void penalty",
     penaltyUnit: "XP",
-    live: true,
+    live: false,
     category: "exam",
   },
   {
@@ -109,7 +109,7 @@ export const INTEGRITY_RULE_META: IntegrityRuleMeta[] = [
     thresholdUnit: "% match",
     penaltyLabel: "Score reduction",
     penaltyUnit: "%",
-    live: true,
+    live: false,
     category: "exam",
   },
   {
@@ -121,7 +121,7 @@ export const INTEGRITY_RULE_META: IntegrityRuleMeta[] = [
     thresholdUnit: "minutes",
     penaltyLabel: "Reading time removed",
     penaltyUnit: "minutes",
-    live: true,
+    live: false,
     category: "reading",
   },
   {
@@ -140,10 +140,10 @@ export const INTEGRITY_RULE_META: IntegrityRuleMeta[] = [
     id: "dailyCap",
     title: "Daily XP Earning Velocity Cap",
     description:
-      "Cap how much XP a single student can earn per day so no automated bot script can grind the platform around the clock.",
+      "Server-enforced daily cap on reading XP so automated scripts cannot grind reading rewards around the clock.",
     thresholdLabel: "Daily XP cap",
     thresholdUnit: "XP",
-    live: false,
+    live: true,
     category: "account",
   },
   {
@@ -175,7 +175,7 @@ export const INTEGRITY_RULE_META: IntegrityRuleMeta[] = [
     thresholdUnit: "accounts",
     penaltyLabel: "Audit lock duration",
     penaltyUnit: "hours",
-    live: true,
+    live: false,
     category: "fraud",
   },
   {

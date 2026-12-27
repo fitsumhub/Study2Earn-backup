@@ -23,6 +23,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { AdminDashboardState } from "@/hooks/use-admin-dashboard";
+import { RULES } from "@/lib/business-rules";
 import type { AdminUser, QuickAction } from "@/lib/admin-types";
 import { Minus, Plus } from "lucide-react";
 import { useState } from "react";
@@ -275,8 +276,13 @@ function AdjustPointsDialog({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            if (parsedAmount === 0) return;
-            onSubmit(user.id, delta, reason);
+            if (
+              parsedAmount === 0 ||
+              parsedAmount > RULES.maxAdminAdjustXp ||
+              reason.trim().length < 3
+            )
+              return;
+            onSubmit(user.id, delta, reason.trim());
             reset();
           }}
         >
@@ -316,19 +322,29 @@ function AdjustPointsDialog({
               </button>
             </div>
             <div className="grid gap-1.5">
-              <Label htmlFor="adjust-amount">XP amount</Label>
+              <Label htmlFor="adjust-amount">
+                XP amount (max {RULES.maxAdminAdjustXp.toLocaleString()} XP)
+              </Label>
               <Input
                 id="adjust-amount"
                 type="number"
-                min={0}
+                min={1}
+                max={RULES.maxAdminAdjustXp}
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
               />
+              {direction === "add" && (
+                <p className="text-xs text-muted-foreground">
+                  Admin-granted XP is bonus XP and is non-withdrawable by default.
+                </p>
+              )}
             </div>
             <div className="grid gap-1.5">
-              <Label htmlFor="adjust-reason">Reason (saved in the XP record)</Label>
+              <Label htmlFor="adjust-reason">Reason (required, saved in the XP record)</Label>
               <Textarea
                 id="adjust-reason"
+                required
+                minLength={3}
                 placeholder="e.g. Bonus for helping report a bug"
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
@@ -346,7 +362,14 @@ function AdjustPointsDialog({
             <Button type="button" variant="outline" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" disabled={parsedAmount === 0}>
+            <Button
+              type="submit"
+              disabled={
+                parsedAmount === 0 ||
+                parsedAmount > RULES.maxAdminAdjustXp ||
+                reason.trim().length < 3
+              }
+            >
               {direction === "add" ? "Award" : "Deduct"} {parsedAmount || 0} XP
             </Button>
           </div>

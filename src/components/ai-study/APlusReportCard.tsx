@@ -1,6 +1,6 @@
-import { AlertTriangle, CheckCircle2, ShieldCheck, Sparkles } from "lucide-react";
+import { AlertTriangle, CheckCircle2, RotateCcw, ShieldCheck, Sparkles } from "lucide-react";
 
-import type { APlusReport } from "@/lib/aplus/types";
+import type { APlusReport, APlusTaskKey } from "@/lib/aplus/types";
 import { cn } from "@/lib/utils";
 
 /** Quality report: coverage, verification and warnings from the A+ pipeline. */
@@ -8,11 +8,17 @@ export function APlusReportCard({
   report,
   compact = false,
   onUpgrade,
+  onRetryChapter,
+  onRetryPart,
 }: {
   report: APlusReport;
   compact?: boolean;
   /** Re-run the sections the offline fallback wrote with the AI provider. */
   onUpgrade?: () => void;
+  /** Retry an individual incomplete/failed chapter. */
+  onRetryChapter?: (chapterId: string) => void;
+  /** Retry an individual task type (notes / flashcards / exam). */
+  onRetryPart?: (target: APlusTaskKey) => void;
 }) {
   const d = report.difficulty;
   const total = d.easy + d.medium + d.hard || 1;
@@ -80,7 +86,8 @@ export function APlusReportCard({
                 <th className="py-1 pr-3 font-semibold">Source</th>
                 <th className="py-1 pr-3 font-semibold">Notes</th>
                 <th className="py-1 pr-3 font-semibold">Cards</th>
-                <th className="py-1 font-semibold">Questions</th>
+                <th className="py-1 pr-3 font-semibold">Questions</th>
+                {onRetryChapter && <th className="py-1 font-semibold text-right">Retry</th>}
               </tr>
             </thead>
             <tbody>
@@ -96,11 +103,46 @@ export function APlusReportCard({
                     )}
                   </td>
                   <td className="py-1 pr-3 tabular-nums">{c.cards}</td>
-                  <td className="py-1 tabular-nums">{c.questions}</td>
+                  <td className="py-1 pr-3 tabular-nums">{c.questions}</td>
+                  {onRetryChapter && (
+                    <td className="py-1 text-right">
+                      {(!c.notes || c.cards === 0 || c.questions === 0) && (
+                        <button
+                          type="button"
+                          onClick={() => onRetryChapter(c.chapterId)}
+                          className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-0.5 text-[11px] font-semibold hover:bg-muted"
+                        >
+                          <RotateCcw className="size-3" /> Retry
+                        </button>
+                      )}
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {onRetryPart && (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="font-medium text-muted-foreground">Individual retry:</span>
+          {(
+            [
+              ["notes", "Retry Notes"],
+              ["flashcards", "Retry Flashcards"],
+              ["exam", "Retry Exam"],
+            ] as const
+          ).map(([part, label]) => (
+            <button
+              key={part}
+              type="button"
+              onClick={() => onRetryPart(part)}
+              className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1 text-[11px] font-semibold hover:bg-muted"
+            >
+              <RotateCcw className="size-3" /> {label}
+            </button>
+          ))}
         </div>
       )}
 
@@ -136,6 +178,8 @@ export function APlusReportCard({
         {report.removed.cards + report.removed.questions > 0 &&
           `Quality control removed ${report.removed.cards} weak card(s) and ${report.removed.questions} weak/duplicate question(s). `}
         Estimated AI usage ≈ {Math.round(report.tokensEstimated / 1000)}k tokens.
+        {report.timings &&
+          ` · Timings: extract ${(report.timings.extractionMs / 1000).toFixed(2)}s, first notes ${report.timings.firstVisibleMs === null ? "—" : (report.timings.firstVisibleMs / 1000).toFixed(1) + "s"}, AI ${(report.timings.aiMs / 1000).toFixed(1)}s, save ${(report.timings.savingMs / 1000).toFixed(2)}s, total ${(report.timings.totalMs / 1000).toFixed(1)}s.`}
       </p>
     </div>
   );

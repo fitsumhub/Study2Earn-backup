@@ -33,6 +33,7 @@ import { useState, useEffect } from "react";
 import { toast } from "sonner";
 
 import { ComingSoonGate } from "@/components/coming-soon-gate";
+import { useReferralControl } from "@/hooks/use-referral-control";
 import { ReferralPanel } from "@/components/referral-panel";
 import { ReadingRewardCard } from "@/components/reading-reward-card";
 import { RequireAuthClient } from "@/components/require-auth-client";
@@ -225,6 +226,7 @@ function RewardsContent() {
   const validQueryTab = queryTab && VALID_SECTIONS.includes(queryTab) ? queryTab : undefined;
   const initialTab: Section = validQueryTab ?? (queryCert ? "certificates" : "overview");
   const { user } = useAuth();
+  const referral = useReferralControl();
   const wallet = useWallet();
   const reading = useReadingTime();
   const { getRecentAttempts } = useExamProgress();
@@ -1189,7 +1191,7 @@ function RewardsContent() {
                         },
                         {
                           label: "Campus Referrals",
-                          reward: "+500 XP / peer",
+                          reward: `+${referral.referrerXp} XP / peer`,
                           badgeColor: "bg-emerald-50 text-emerald-700 border-emerald-200",
                           icon: Users2,
                           desc: "Give your ambassador link to university classmates",
@@ -1198,7 +1200,7 @@ function RewardsContent() {
                         },
                         {
                           label: "AI Study Sets",
-                          reward: "+30 XP / session",
+                          reward: "Study Practice",
                           badgeColor: "bg-purple-50 text-purple-700 border-purple-200",
                           icon: Zap,
                           desc: "Flashcards, quizzes, AI tutor drills & cheat sheets",

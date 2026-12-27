@@ -132,6 +132,7 @@ export const libraryBooks: LibraryBook[] = [
     pages: 201,
     rating: 4.9,
     pdfUrl: "/pdfs/General Physics Phys 1011 Module.pdf",
+    coverUrl: "/covers/books/bk-physics.webp",
     description:
       "Ministry of Science and Higher Education (MoSHE) module covering measurement, kinematics, fluid mechanics, thermodynamics, waves, electromagnetism, and applied physics.",
   },
@@ -149,6 +150,7 @@ export const libraryBooks: LibraryBook[] = [
     pages: 367,
     rating: 4.8,
     pdfUrl: "/pdfs/General_Chemistry_Module_web.pdf",
+    coverUrl: "/covers/books/bk-chemistry.webp",
     description:
       "Complete official Ethiopian MoSHE General Chemistry module — atomic structure, stoichiometry, chemical bonding, molecular geometry, equilibrium, acid-base theory, and organic chemistry.",
   },
@@ -168,6 +170,7 @@ export const libraryBooks: LibraryBook[] = [
     pages: 172,
     rating: 4.8,
     pdfUrl: "/pdfs/Mathematics for Natural Science.pdf",
+    coverUrl: "/covers/books/bk-maths.webp",
     description:
       "MoSHE Freshman Mathematics textbook for Natural Sciences — propositional logic, set theory, real & complex numbers, functions, and analytic geometry.",
   },
@@ -186,6 +189,7 @@ export const libraryBooks: LibraryBook[] = [
     pages: 88,
     rating: 4.9,
     pdfUrl: "/pdfs/Maths exercise answer for cha 1-4-1.pdf",
+    coverUrl: "/covers/books/bk-maths-guide.webp",
     description:
       "Complete step-by-step worked solutions and instructor guide for Chapters 1–4 of the MoSHE Mathematics for Natural Sciences module.",
   },
@@ -204,6 +208,7 @@ export const libraryBooks: LibraryBook[] = [
     pages: 245,
     rating: 4.8,
     pdfUrl: "/pdfs/biology.pdf",
+    coverUrl: "/covers/books/bk-biology.webp",
     description:
       "MoSHE General Biology module covering biomolecules, cell structure, metabolism, genetics, infectious diseases, taxonomy, ecology, botany, zoology, and applied biology.",
   },
@@ -223,6 +228,7 @@ export const libraryBooks: LibraryBook[] = [
     pages: 254,
     rating: 4.9,
     pdfUrl: "/pdfs/Logic and Critical Thinking (Final) (1)  FINAL.pdf",
+    coverUrl: "/covers/books/bk-logic.webp",
     description:
       "MoSHE module on philosophy, deductive and inductive argument evaluation, language & definitions, critical thinking standards, informal fallacies, and categorical propositions.",
   },
@@ -240,6 +246,7 @@ export const libraryBooks: LibraryBook[] = [
     xpEarned: 0,
     pages: 750,
     rating: 4.9,
+    coverUrl: "/covers/books/bk-hurley-logic.webp",
     pdfUrl: "/pdfs/Patrick_J_Hurley_A_concise_introduction_to_logicBookZZ_org.pdf",
     description:
       "Patrick J. Hurley's authoritative 750-page logic textbook — informal logic, fallacies, categorical syllogisms, propositional logic, natural deduction, predicate logic, and inductive reasoning.",
@@ -258,6 +265,7 @@ export const libraryBooks: LibraryBook[] = [
     xpEarned: 0,
     pages: 68,
     rating: 4.8,
+    coverUrl: "/covers/books/bk-hurley-answers.webp",
     pdfUrl: "/pdfs/ANSWER_Patrick_Hurley_A_Concise_Introduction_To_Logic_Exercise_Answers.pdf",
     description:
       "Exercise answers for Patrick J. Hurley's A Concise Introduction to Logic — covering exercises from Chapter 1 through Chapter 5.",
@@ -278,6 +286,7 @@ export const libraryBooks: LibraryBook[] = [
     pages: 78,
     rating: 4.7,
     pdfUrl: "/pdfs/Communicative English Language Skills I.pdf",
+    coverUrl: "/covers/books/bk-english.webp",
     description:
       "MoSHE first-semester freshman English module integrating academic reading, note-taking, grammar essentials, vocabulary, and speaking skills.",
   },
@@ -296,6 +305,7 @@ export const libraryBooks: LibraryBook[] = [
     pages: 92,
     rating: 4.7,
     pdfUrl: "/pdfs/Communicative English Language Skills II FINAL-converted(3).pdf",
+    coverUrl: "/covers/books/bk-english-ii.webp",
     description:
       "Second-semester freshman English module covering life skills, scientific speculation, environmental protection, indigenous knowledge, cultural heritage, and active/passive grammar.",
   },
@@ -313,6 +323,7 @@ export const libraryBooks: LibraryBook[] = [
     pages: 117,
     rating: 4.6,
     pdfUrl: "/pdfs/Physical Fitness Module final - FINAL.pdf",
+    coverUrl: "/covers/books/bk-fitness.webp",
     description:
       "Freshman Physical Fitness course module — concepts of fitness, health benefits of physical activity, nutrition choices, exercise prescription, and fitness assessment.",
   },
@@ -331,6 +342,7 @@ export const libraryBooks: LibraryBook[] = [
     lastRead: "Jun 04",
     pages: 198,
     rating: 4.8,
+    coverUrl: "/covers/books/bk-civics.webp",
     pdfUrl: "/pdfs/Moral and Civics Module.pdf",
     description:
       "MoSHE teaching module on Ethiopian moral philosophy, normative & meta-ethics, ethical decision making, state, government, citizenship, constitution, democracy, and human rights.",
@@ -350,6 +362,7 @@ export const libraryBooks: LibraryBook[] = [
     pages: 4,
     rating: 4.9,
     pdfUrl: "/pdfs/CivicMidExam–WolaitaSodoUniversity.pdf",
+    coverUrl: "/covers/books/bk-civics-midexam.webp",
     description:
       "Authentic past university midterm assessment paper from Wolaita Sodo University for Moral & Citizenship Education — ideal for timed self-testing before midterms.",
   },
@@ -367,6 +380,7 @@ export const libraryBooks: LibraryBook[] = [
     lastRead: "1 week ago",
     pages: 148,
     rating: 4.7,
+    coverUrl: "/covers/books/bk-psych.webp",
     pdfUrl: "/pdfs/Pysychology Module (2).pdf",
     description:
       "MoSHE General Psychology module — sensation, perception, learning theories, memory, motivation, personality, psychological disorders, life skills, academic & social skills.",
@@ -384,6 +398,7 @@ export const libraryBooks: LibraryBook[] = [
     xpEarned: 0,
     pages: 175,
     rating: 4.6,
+    coverUrl: "/covers/books/bk-geo.webp",
     pdfUrl: "/pdfs/Geography Module Final.pdf",
     description:
       "MoSHE module covering Ethiopia and the Horn's location, geology, topography, drainage systems, climate, soils & vegetation, population dynamics, and economic activities.",
@@ -402,6 +417,7 @@ export const libraryBooks: LibraryBook[] = [
     lastRead: "2 weeks ago",
     pages: 163,
     rating: 4.5,
+    coverUrl: "/covers/books/bk-anthro.webp",
     pdfUrl: "/pdfs/Anthropology Module Final  Version_yet_to_be_Approved.pdf",
     description:
       "Draft MoSHE Anthropology module (not yet approved) — sub-fields of anthropology, culture & kinship, human diversity in Ethiopia, marginalized groups, multiculturalism, customary governance, and indigenous knowledge.",
@@ -420,6 +436,7 @@ export const libraryBooks: LibraryBook[] = [
     xpEarned: 0,
     pages: 418,
     rating: 4.9,
+    coverUrl: "/covers/books/bk-serway-student.webp",
     pdfUrl: "/pdfs/raymond_a_serway_john_w_jewett_student_solutibookzz_org_1.pdf",
     description:
       "Serway & Jewett (8th Ed.) Student Solutions Manual & Study Guide Volume 1 — problem-solving strategies, review checklists, and step-by-step worked solutions for Chapters 1–22.",
@@ -438,6 +455,7 @@ export const libraryBooks: LibraryBook[] = [
     xpEarned: 0,
     pages: 2437,
     rating: 4.9,
+    coverUrl: "/covers/books/bk-serway-instructor.webp",
     pdfUrl: "/pdfs/Physics_for_Scientists_and_Engineers_with_Modern_Physics_Instructor.pdf",
     description:
       "Complete 2,437-page Serway & Jewett Instructor Solutions Manual spanning Volumes 1 & 2 — Mechanics, Oscillations & Waves, Thermodynamics, Electricity & Magnetism, Optics, and Modern Physics.",
@@ -455,6 +473,7 @@ export const libraryBooks: LibraryBook[] = [
     xpEarned: 0,
     pages: 14,
     rating: 4.5,
+    coverUrl: "/covers/books/bk-demo.webp",
     description:
       "Lightweight 14-page sample PDF for instant offline reader testing and quick browser previews.",
     pdfUrl: "/pdfs/sample-textbook.pdf",
@@ -475,6 +494,7 @@ export const libraryBooks: LibraryBook[] = [
     xpEarned: 0,
     pages: 12,
     rating: 4.5,
+    coverUrl: "/covers/books/bk-sample-study-skills.webp",
     description:
       "12-slide PowerPoint deck: setting goals, active recall, spaced repetition, weekly planning, focus blocks, note-taking and a 7-day starter plan. A sample of the PowerPoint (.pptx) format.",
     pdfUrl: "/library-samples/study-skills-for-university-success.pptx",
@@ -492,6 +512,7 @@ export const libraryBooks: LibraryBook[] = [
     xpEarned: 0,
     pages: 10,
     rating: 4.5,
+    coverUrl: "/covers/books/bk-sample-exam-prep.webp",
     description:
       "10-slide PowerPoint deck: reading the exam, working backwards from the date, topic tracking, question strategies for multiple-choice, essays and calculations, and exam-day routines.",
     pdfUrl: "/library-samples/exam-preparation-masterclass.pptx",
@@ -509,6 +530,7 @@ export const libraryBooks: LibraryBook[] = [
     xpEarned: 0,
     pages: 2,
     rating: 4.5,
+    coverUrl: "/covers/books/bk-sample-writing.webp",
     description:
       "Word document: understanding command words, planning, structuring paragraphs, using sources honestly, editing and a final checklist. A sample of the Word (.docx) format.",
     pdfUrl: "/library-samples/academic-writing-guide.docx",
@@ -526,6 +548,7 @@ export const libraryBooks: LibraryBook[] = [
     xpEarned: 0,
     pages: 2,
     rating: 4.5,
+    coverUrl: "/covers/books/bk-sample-revision.webp",
     description:
       "Word document: a four-week revision plan with templates, session structure, a mistakes notebook, the last 48 hours and a weekly review table.",
     pdfUrl: "/library-samples/exam-revision-handbook.docx",
@@ -541,6 +564,7 @@ export const libraryBooks: LibraryBook[] = [
     xpEarned: 0,
     pages: 142,
     rating: 4.3,
+    coverUrl: "/covers/books/bk-global.webp",
     description:
       "Contemporary global issues, technology, climate, and geopolitics for freshman social science tracks.",
   },
@@ -556,6 +580,7 @@ export const libraryBooks: LibraryBook[] = [
     lastRead: "Jun 01",
     pages: 118,
     rating: 4.4,
+    coverUrl: "/covers/books/bk-inclusiveness.webp",
     description:
       "Diversity, equity, disability inclusion, and collaborative learning in Ethiopian higher education.",
   },
@@ -571,6 +596,7 @@ export const libraryBooks: LibraryBook[] = [
     lastRead: "May 28",
     pages: 224,
     rating: 4.6,
+    coverUrl: "/covers/books/bk-entrep.webp",
     description:
       "Business ideation, lean startups, financial literacy, and Ethiopian entrepreneurial ecosystems.",
   },
@@ -586,6 +612,7 @@ export const libraryBooks: LibraryBook[] = [
     lastRead: "Never",
     pages: 312,
     rating: 4.9,
+    coverUrl: "/covers/books/bk-structural.webp",
     description:
       "Advanced structural analysis for civil engineering — beams, frames, and load distribution.",
   },
@@ -600,6 +627,7 @@ export const libraryBooks: LibraryBook[] = [
     xpEarned: 0,
     pages: 456,
     rating: 4.8,
+    coverUrl: "/covers/books/bk-anatomy.webp",
     description:
       "Comprehensive human anatomy for medicine freshmen — systems, organs, and clinical correlations.",
   },
@@ -616,6 +644,7 @@ export const libraryBooks: LibraryBook[] = [
     xpEarned: 0,
     pages: 320,
     rating: 4.9,
+    coverUrl: "/covers/books/bk-fikir.webp",
     description:
       "Haddis Alemayehu's timeless classic — the tragic love of Bezabih and Seble against the backdrop of feudal Ethiopia. Free to read.",
   },
@@ -630,6 +659,7 @@ export const libraryBooks: LibraryBook[] = [
     xpEarned: 0,
     pages: 286,
     rating: 4.8,
+    coverUrl: "/covers/books/bk-oromay.webp",
     description:
       "Bealu Girma's daring political novel set during the Red Star Campaign in Asmara — love, propaganda, and courage. Free to read.",
   },
@@ -644,6 +674,7 @@ export const libraryBooks: LibraryBook[] = [
     xpEarned: 0,
     pages: 208,
     rating: 4.6,
+    coverUrl: "/covers/books/bk-thirteenth-sun.webp",
     description:
       "Daniachew Worku's English-language novel — a pilgrimage to a holy mountain becomes a journey between tradition and modern Ethiopia. Free to read.",
   },
@@ -658,6 +689,7 @@ export const libraryBooks: LibraryBook[] = [
     xpEarned: 0,
     pages: 164,
     rating: 4.5,
+    coverUrl: "/covers/books/bk-tobbiya.webp",
     description:
       "Afäwärq Gäbrä Iyäsus's 1908 allegorical romance — widely regarded as the first novel written in Amharic. Free to read.",
   },
@@ -672,6 +704,7 @@ export const libraryBooks: LibraryBook[] = [
     xpEarned: 0,
     pages: 132,
     rating: 4.7,
+    coverUrl: "/covers/books/bk-esat-abeba.webp",
     description:
       "A selection of Tsegaye Gabre-Medhin's fiery verse — nationhood, love, and the African spirit. Free to read.",
   },
@@ -686,6 +719,7 @@ export const libraryBooks: LibraryBook[] = [
     xpEarned: 0,
     pages: 118,
     rating: 4.6,
+    coverUrl: "/covers/books/bk-songs-trees.webp",
     description:
       "An anthology of Ethiopian Amharic poetry in translation — voices old and new, from folk verse to the modern page. Free to read.",
   },
@@ -700,6 +734,7 @@ export const libraryBooks: LibraryBook[] = [
     xpEarned: 0,
     pages: 248,
     rating: 4.7,
+    coverUrl: "/covers/books/bk-forex.webp",
     pdfUrl: "/pdfs/sample-textbook.pdf",
     description:
       "A practical introduction to currency markets, risk management, chart reading, and disciplined trading. Educational content only — not financial advice.",
@@ -715,6 +750,7 @@ export const libraryBooks: LibraryBook[] = [
     xpEarned: 0,
     pages: 302,
     rating: 4.8,
+    coverUrl: "/covers/books/bk-forex-technical.webp",
     pdfUrl: "/pdfs/sample-textbook.pdf",
     description:
       "Deep-dive into technical analysis tools used by professional Forex traders — indicators, chart patterns, multi-timeframe analysis, and trade setups.",
@@ -730,6 +766,7 @@ export const libraryBooks: LibraryBook[] = [
     xpEarned: 0,
     pages: 278,
     rating: 4.9,
+    coverUrl: "/covers/books/bk-forex-price-action.webp",
     pdfUrl: "/pdfs/sample-textbook.pdf",
     description:
       "Trade without indicators using pure price movement — master pin bars, inside bars, engulfing candles, and supply & demand zones for clean Forex entries.",
@@ -745,6 +782,7 @@ export const libraryBooks: LibraryBook[] = [
     xpEarned: 0,
     pages: 220,
     rating: 4.9,
+    coverUrl: "/covers/books/bk-forex-risk.webp",
     pdfUrl: "/pdfs/sample-textbook.pdf",
     description:
       "The #1 reason traders blow accounts is psychology and poor risk management. This course covers position sizing, drawdown recovery, emotions, and building an unshakeable trading mindset.",
@@ -760,6 +798,7 @@ export const libraryBooks: LibraryBook[] = [
     xpEarned: 0,
     pages: 336,
     rating: 4.8,
+    coverUrl: "/covers/books/bk-forex-advanced.webp",
     pdfUrl: "/pdfs/sample-textbook.pdf",
     description:
       "Institutional-grade Forex strategies: ICT concepts, smart money trading, order blocks, fair value gaps, VWAP, and session-based trading for serious students.",
@@ -775,6 +814,7 @@ export const libraryBooks: LibraryBook[] = [
     xpEarned: 0,
     pages: 172,
     rating: 4.6,
+    coverUrl: "/covers/books/bk-forex-beginner.webp",
     pdfUrl: "/pdfs/sample-textbook.pdf",
     description:
       "Zero to first trade in 6 chapters — designed for complete beginners. Covers broker selection, demo accounts, basic chart reading, and safe first steps in the currency market.",
@@ -790,6 +830,7 @@ export const libraryBooks: LibraryBook[] = [
     xpEarned: 0,
     pages: 214,
     rating: 4.6,
+    coverUrl: "/covers/books/bk-personal-finance.webp",
     pdfUrl: "/pdfs/sample-textbook.pdf",
     description:
       "Build practical money skills: budgeting, saving, debt awareness, diversification, and long-term financial planning.",
@@ -805,6 +846,7 @@ export const libraryBooks: LibraryBook[] = [
     xpEarned: 0,
     pages: 286,
     rating: 4.8,
+    coverUrl: "/covers/books/bk-web-development.webp",
     pdfUrl: "/pdfs/sample-textbook.pdf",
     description:
       "Learn the foundations of the web from HTML structure and CSS layout to JavaScript, accessibility, and deployment.",
@@ -820,6 +862,7 @@ export const libraryBooks: LibraryBook[] = [
     xpEarned: 0,
     pages: 198,
     rating: 4.5,
+    coverUrl: "/covers/books/bk-digital-marketing.webp",
     pdfUrl: "/pdfs/sample-textbook.pdf",
     description:
       "Understand audiences, content strategy, social platforms, search, email campaigns, and ethical measurement.",

@@ -130,7 +130,7 @@ function TermsPage() {
                 <ul className="mt-3 space-y-2 list-none">
                   {[
                     "Withdrawal requests are subject to identity verification before the first payout.",
-                    "XP earned through referrals is contingent on the referred user completing a verified exam attempt.",
+                    "XP earned through referrals is credited when a referred student creates an account and may be revoked if fraudulent activity is detected.",
                     "Study2Earn reserves the right to revoke XP or freeze accounts where fraudulent activity is detected.",
                     "Payout timelines are 3–5 business days after admin approval. Delays due to banking partners are outside our control.",
                     "Rewards are offered as incentives for genuine study activity, not as guaranteed financial instruments.",

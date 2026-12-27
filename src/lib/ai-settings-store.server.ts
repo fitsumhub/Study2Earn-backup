@@ -3,8 +3,10 @@
  * synchronously, so every entry point awaits `loadAiSettings()` first and then reads the snapshot.
  * Without the database (or AI_KEYS_SECRET) the snapshot holds no keys and the environment's are used.
  */
+import { createHash } from "node:crypto";
 import process from "node:process";
 
+import { databaseUrl, env, isProd } from "../server/env.server";
 import { decryptKey, encryptKey } from "./ai-key-crypto.server";
 
 const TTL_MS = 30_000;
@@ -27,6 +29,7 @@ export type StoredAiProvider = {
 export type AiSettingsWrite = {
   rows: Array<Omit<StoredAiProvider, "hasKey">>;
   removeKey?: string;
+  deleteProvider?: string;
 };
 
 type State = {
@@ -41,14 +44,28 @@ const state = () => (g.__s2eAiSettings ??= { at: 0, ok: true, rows: [], pending:
 export const usesDatabaseSettings = (env: { PROD?: boolean } | undefined = import.meta.env) =>
   Boolean(env?.PROD) || process.env.AI_SETTINGS_STORE === "db";
 
-function secret(): string | null {
-  const value = process.env.AI_KEYS_SECRET?.trim() ?? "";
-  return value.length >= 32 ? value : null;
+function secretInfo(): { value: string; derived: boolean } | null {
+  const explicit = process.env.AI_KEYS_SECRET?.trim() ?? "";
+  if (explicit.length >= 32) return { value: explicit, derived: false };
+  // On real database deployments (Vercel Production / Supabase / Neon), derive a stable key from
+  // APP_SECRET or the connection string so Admins can still edit keys without a read-only lockout.
+  const fallbackSeed = isProd()
+    ? (env("APP_SECRET") ?? env("POSTGRES_URL") ?? env("DATABASE_URL"))
+    : env("S2E_DB") === "memory"
+      ? undefined
+      : (env("APP_SECRET") ?? databaseUrl());
+  if (!fallbackSeed) return null;
+  return {
+    value: createHash("sha256").update(`s2e-ai-keys:${fallbackSeed}`).digest("hex"),
+    derived: true,
+  };
 }
+
+export const usingDerivedKeysSecret = (): boolean => secretInfo()?.derived === true;
 
 /** Why the admin page cannot change anything, or null when it can. */
 export function databaseReadOnlyReason(): string | null {
-  if (!secret())
+  if (!secretInfo())
     return (
       "Keys can't be saved from the live site until AI_KEYS_SECRET (at least 32 random " +
       "characters) is added to your hosting dashboard's environment variables and the site is " +
@@ -72,7 +89,7 @@ export function invalidateAiSettings(): void {
 async function readRows(): Promise<StoredAiProvider[]> {
   const { q } = await import("../server/db/client.server");
   const rows = await q(`select * from ai_provider_settings order by sort_order, provider`);
-  const key = secret();
+  const key = secretInfo()?.value ?? null;
   return rows.map((row) => ({
     provider: String(row.provider),
     apiKey:
@@ -130,14 +147,20 @@ export async function flushAiSettings(updatedBy: string | null): Promise<void> {
   const write = current.pending;
   current.pending = null;
   if (!write) return;
-  const key = secret();
+  const key = secretInfo()?.value ?? null;
   if (!key) throw new Error(databaseReadOnlyReason() ?? "AI_KEYS_SECRET is missing.");
   const before = new Map(current.rows.map((row) => [row.provider, row]));
   const { getDb } = await import("../server/db/client.server");
   await (
     await getDb()
   ).tx(async (db) => {
+    if (write.deleteProvider) {
+      await db.query(`delete from ai_provider_settings where provider = $1`, [
+        write.deleteProvider,
+      ]);
+    }
     for (const row of write.rows) {
+      if (row.provider === write.deleteProvider) continue;
       const old = before.get(row.provider);
       const remove = write.removeKey === row.provider;
       const replace =

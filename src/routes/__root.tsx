@@ -50,6 +50,9 @@ import {
 } from "../lib/seo-metadata";
 
 function NotFoundComponent() {
+  useEffect(() => {
+    document.title = "Page not found — Study2Earn";
+  }, []);
   return (
     <div className="flex min-h-screen flex-col bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-slate-100">
       {/* Minimal inline header */}

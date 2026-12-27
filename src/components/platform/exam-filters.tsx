@@ -535,7 +535,11 @@ export function ExamSearchBox({
       )}
     >
       <SearchIcon className="ml-2.5 size-5 shrink-0 text-slate-400" aria-hidden="true" />
+      <label htmlFor="exam-papers-search" className="sr-only">
+        {t("exams.search")}
+      </label>
       <input
+        id="exam-papers-search"
         type="search"
         value={q}
         onChange={(e) => setQ(e.target.value)}

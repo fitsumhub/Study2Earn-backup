@@ -4,6 +4,7 @@
  */
 import { z } from "zod";
 
+import { RULES } from "../business-rules";
 import {
   ACCESS_TIERS,
   ARTICLE_KINDS,
@@ -334,6 +335,8 @@ export const searchSchema = z.object({
       "article",
       "exam",
       "course",
+      "book",
+      "mock_exam",
       "university",
       "department",
       "category",
@@ -419,8 +422,14 @@ export const redeemSchema = z.object({
 export const certificateSchema = z.object({ certificateId: idText });
 export const adjustXpSchema = z.object({
   userId: idText,
-  delta: z.number().int(),
-  reason: z.string().max(200),
+  delta: z
+    .number()
+    .int()
+    .refine(
+      (n) => n !== 0 && Math.abs(n) <= RULES.maxAdminAdjustXp,
+      `Enter a whole XP amount between -${RULES.maxAdminAdjustXp} and ${RULES.maxAdminAdjustXp}.`,
+    ),
+  reason: z.string().trim().min(3, "A reason (at least 3 characters) is required.").max(200),
   key: requestKey,
 });
 export const referralCountSchema = z.object({ id: z.string().uuid(), counted: z.boolean() });

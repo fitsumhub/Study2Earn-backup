@@ -110,4 +110,53 @@ await check("a shared file is served with ranges", async () => {
   assert(url.startsWith("/api/shared/"));
 });
 
+await check("public published strips unpublished exams, answers, and integrity rules; admin endpoint stays protected", async () => {
+  const revExams = (await P.getAdminPublished(ctx(admin)))["admin.exams"]?.revision ?? 0;
+  const revRules = (await P.getAdminPublished(ctx(admin)))["integrity-rules"]?.revision ?? 0;
+  await P.publish(ctx(admin), [
+    {
+      id: "admin.exams",
+      baseRevision: revExams,
+      value: JSON.stringify([
+        {
+          id: "EX-PUB",
+          title: "Published Mock",
+          published: true,
+          courseId: "general-physics",
+          chapterId: "ch-1",
+          questionBank: [{ id: "q1", prompt: "Secret?", correctIndex: 2, explanation: "Ans" }],
+        },
+        {
+          id: "EX-UNPUB",
+          title: "Hidden Unpublished Mock",
+          published: false,
+          courseId: "general-physics",
+          chapterId: "ch-2",
+          questionBank: [{ id: "q2", prompt: "Hidden?", correctIndex: 0, explanation: "No" }],
+        },
+      ]),
+    },
+    {
+      id: "integrity-rules",
+      baseRevision: revRules,
+      value: JSON.stringify({ examRush: { enabled: true, threshold: 90 } }),
+    },
+  ]);
+
+  const pub = await P.getPublished();
+  eq(pub["integrity-rules"], undefined, "integrity rules must not be exposed publicly");
+  const pubExams = JSON.parse(pub["admin.exams"].value);
+  eq(pubExams.length, 1, "only published exams returned");
+  eq(pubExams[0].title, "Published Mock");
+  assert(!("questionBank" in pubExams[0]), "questionBank stripped from public payload");
+  assert(!pub["admin.exams"].value.includes("correctIndex"), "correctIndex never leaked");
+  assert(!pub["admin.exams"].value.includes("Hidden Unpublished Mock"), "unpublished hidden");
+
+  await rejects(() => P.getAdminPublished(ctx(null)), undefined, 401);
+  await rejects(() => P.getAdminPublished(ctx(student)), "forbidden", 403);
+  const full = await P.getAdminPublished(ctx(admin));
+  assert(full["integrity-rules"], "staff can read integrity rules");
+  eq(JSON.parse(full["admin.exams"].value).length, 2, "staff can read full exam list");
+});
+
 finish(t0);

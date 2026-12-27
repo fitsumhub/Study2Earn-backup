@@ -9,6 +9,8 @@ export const SEARCH_TABS = [
   "article",
   "exam",
   "course",
+  "book",
+  "mock_exam",
   "university",
   "department",
   "topic",

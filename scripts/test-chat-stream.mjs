@@ -563,7 +563,7 @@ await test("bad requests are refused before any provider is asked", async () => 
   assert.equal((await post(JSON.stringify({ nope: 1 }))).status, 400);
   assert.equal((await post(JSON.stringify({ messages: [] }))).status, 400);
   assert.equal(
-    (await post(JSON.stringify({ messages: [{ role: "user", content: "x".repeat(9000) }] })))
+    (await post(JSON.stringify({ messages: [{ role: "user", content: "x".repeat(17000) }] })))
       .status,
     400,
   );
@@ -692,6 +692,21 @@ await test("while an admin has AI paused the server's providers are not asked", 
     model: "good",
   });
   assert.equal(done(own).source, "ai");
+});
+
+await test("AI Tutor strips hallucinated page citations not present in [Page N of M] markers", async () => {
+  const { extractAllowedPages, stripInvalidCitations } = await import(
+    "../src/lib/aplus/citations.ts"
+  );
+  const src = "--- [Page 9 of 20] ---\nNewton's second law states F = ma.\n--- [Page 10 of 20] ---\n";
+  const pages = extractAllowedPages(src);
+  assert.deepEqual(pages, [9, 10]);
+  assert.equal(
+    stripInvalidCitations("Force equals mass times acceleration [Page 1] [Page 9].", pages),
+    "Force equals mass times acceleration [Page 9].",
+  );
+  const prompt = gen.buildChatSystemInstruction({ course: "Physics", allowedPages: pages }, "law?");
+  assert.match(prompt, /Allowed pages: 9, 10/);
 });
 
 server.close();

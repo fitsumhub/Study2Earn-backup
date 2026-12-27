@@ -25,6 +25,9 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useIntegrations } from "@/hooks/use-integrations";
 import { deepLearningToolFn } from "@/lib/api/ai-study.functions";
+import { getBlob } from "@/lib/aplus/blob";
+import { useNotesReadPct } from "@/lib/aplus/notes-progress";
+import type { APlusNoteChapter } from "@/lib/aplus/types";
 import type { StudySet } from "@/lib/study-set-store";
 import { cn } from "@/lib/utils";
 import { MarkdownRenderer } from "./MarkdownRenderer";
@@ -185,13 +188,22 @@ export function StudySetDeepLearningCopilot({
     toast.success("New chat session started");
   };
 
-  const contextText =
-    studySet.sources
-      ?.map((s) => s.fullText || s.contentSnippet)
-      .filter(Boolean)
-      .join("\n\n") ||
-    studySet.notes?.summary ||
-    studySet.title;
+  const notesReadPct = useNotesReadPct(studySet);
+  const aplusChapters = studySet.aplus?.notesRef
+    ? (getBlob<{ chapters: APlusNoteChapter[] }>(studySet.aplus.notesRef)?.chapters ?? [])
+    : [];
+  const contextParts: string[] = [];
+  const rawSources = studySet.sources
+    ?.map((s) => s.fullText || s.contentSnippet)
+    .filter(Boolean)
+    .join("\n\n");
+  if (rawSources) contextParts.push(rawSources);
+  if (aplusChapters.length) {
+    contextParts.push(
+      aplusChapters.map((c) => `### ${c.title} (${c.range})\n${c.markdown.slice(0, 1500)}`).join("\n\n"),
+    );
+  }
+  const contextText = contextParts.join("\n\n") || studySet.notes?.summary || studySet.title;
 
   const handleExecuteTool = (customTool?: ToolType, customQuery?: string) => {
     const toolToRun = customTool || activeTool;
@@ -325,6 +337,9 @@ export function StudySetDeepLearningCopilot({
                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
                   <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
                   Grounded on {studySet.title}
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700 dark:border-indigo-900/60 dark:bg-indigo-950/60 dark:text-indigo-300 tabular-nums">
+                  {notesReadPct}% Read
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">

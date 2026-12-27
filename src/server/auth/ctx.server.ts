@@ -4,7 +4,13 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { ApiError, roleCan, type Permission, type SessionUser } from "../../lib/platform/constants";
+import {
+  ApiError,
+  isRolePaused,
+  roleCan,
+  type Permission,
+  type SessionUser,
+} from "../../lib/platform/constants";
 import { env, hashValue, isProd, supabaseAuthEnabled } from "../env.server";
 import { SESSION_COOKIE, resolveSession, resolveSupabaseUser } from "./session.server";
 import {
@@ -89,17 +95,23 @@ export function ctxFromRequest(request: Request): Promise<Ctx> {
           const hasSbCookie = supabaseCookieNames.length > 0;
           if (hasSbCookie) {
             const rawAccess = extractSupabaseAccessToken(cookieHeader);
-            let claims = rawAccess ? await verifySupabaseJwt(rawAccess).catch(() => null) : null;
+            let access = rawAccess;
+            let claims = access ? await verifySupabaseJwt(access).catch(() => null) : null;
             if (!claims) {
               // Access token expired or missing; refresh via @supabase/ssr and re-verify JWT.
               const { data } = await supabase.auth.refreshSession();
-              const refreshed = data.session?.access_token;
-              if (refreshed) {
-                claims = await verifySupabaseJwt(refreshed).catch(() => null);
+              access = data.session?.access_token ?? null;
+              if (access) {
+                claims = await verifySupabaseJwt(access).catch(() => null);
               }
             }
             if (claims) {
-              user = await resolveSupabaseUser(claims);
+              const { sub } = claims;
+              user = await resolveSupabaseUser(claims, async () => {
+                // Ask Supabase itself: the token's user_metadata is writable by the account.
+                const { data } = await supabase.auth.getUser(access ?? undefined);
+                return data.user?.id === sub && Boolean(data.user.email_confirmed_at);
+              });
             }
           }
         }
@@ -149,6 +161,13 @@ export function can(user: SessionUser | null | undefined, perm: Permission): boo
 export function requirePerm(ctx: Ctx, perm: Permission): SessionUser {
   const user = requireUser(ctx);
   if (!roleCan(user.role, perm)) {
+    if (isRolePaused(user.role)) {
+      throw new ApiError(
+        403,
+        "role_console_disabled",
+        "A Superadmin has paused console access for your role.",
+      );
+    }
     throw new ApiError(403, "forbidden", "You don't have permission to do that.");
   }
   return user;

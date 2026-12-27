@@ -35,7 +35,7 @@ import {
   type AiFailure,
   type AiRoute,
 } from "./ai-router.server";
-import { aiSettingsRows } from "./ai-settings-store.server";
+import { aiSettingsRows, usingDerivedKeysSecret } from "./ai-settings-store.server";
 import { readAiUsage } from "./ai-usage.server";
 
 type Env = { PROD?: boolean } | undefined;
@@ -85,7 +85,7 @@ function managed(config: AdminApiConfig): AdminApiConfig {
   };
 }
 
-function save(config: AdminApiConfig, opts: { removeKey?: string } = {}) {
+function save(config: AdminApiConfig, opts: { removeKey?: string; deleteProvider?: string } = {}) {
   const priority = providerOrder(config, true);
   const active = priority.find((id) => serverRoute(id, config, true));
   writeAdminApiConfig(
@@ -115,6 +115,8 @@ export function listAiProviders(env: Env = import.meta.env) {
     const freeTier = isFreeAiProvider(id);
     const blockedByFreeOnly = freeOnly && !freeTier;
     const state = route && enabled && !blockedByFreeOnly ? routeState(route) : null;
+    const savedRow = aiSettingsRows().find((r) => r.provider === id);
+    const hasSavedOverride = usesDatabaseOverride(saved, cfg, meta, savedRow);
     return {
       id,
       model: route?.model ?? ((saved && cfg.model) || meta.defaultModel),
@@ -127,7 +129,8 @@ export function listAiProviders(env: Env = import.meta.env) {
       // Only the tail: enough to tell two keys apart, useless to steal.
       keyHint: key || env ? `••••${(key || env).slice(-4)}` : null,
       // Saved, but AI_KEYS_SECRET no longer opens it: it has to be typed in again.
-      keyUnreadable: aiSettingsRows().some((r) => r.provider === id && r.hasKey && !r.apiKey),
+      keyUnreadable: Boolean(savedRow?.hasKey && !savedRow.apiKey),
+      hasSavedOverride,
       hasEnvKey: !!env,
       usable: !!route && enabled && !blockedByFreeOnly,
       health: state,
@@ -138,12 +141,30 @@ export function listAiProviders(env: Env = import.meta.env) {
   return {
     writable: !readOnlyReason,
     readOnlyReason,
+    usingDerivedSecret: usingDerivedKeysSecret(),
     freeOnly,
     aiEnabled: saved ? config.aiEnabled !== false : true,
     maxAttempts: config.maxAttempts ?? 3,
     providers,
     usage: readAiUsage(),
   };
+}
+
+function usesDatabaseOverride(
+  saved: boolean,
+  cfg: AdminApiConfig["providers"][AiProviderId],
+  meta: (typeof AI_PROVIDERS_META)[AiProviderId],
+  savedRow: ReturnType<typeof aiSettingsRows>[number] | undefined,
+): boolean {
+  if (savedRow) return true;
+  if (!saved) return false;
+  return (
+    Boolean(cfg.apiKey.trim()) ||
+    Boolean(cfg.model && cfg.model !== meta.defaultModel) ||
+    Boolean(cfg.baseUrl && cfg.baseUrl !== meta.baseUrl) ||
+    cfg.enabled === false ||
+    cfg.rpm !== undefined
+  );
 }
 
 /** `canEditKeys` is added by the server function, which knows who is asking. */
@@ -196,6 +217,33 @@ export function saveAiProvider(input: SaveProviderInput, env: Env = import.meta.
   if (input.makePrimary)
     next.priority = [...new Set([id, ...providerOrder(next, true)])] as AiProviderId[];
   save(next);
+}
+
+export function resetAiProvider(rawId: string, env: Env = import.meta.env) {
+  assertAdminApiConfigWritable(env);
+  const id = requireId(rawId);
+  const meta = AI_PROVIDERS_META[id];
+  const config = managed(readAdminApiConfig());
+  const route = serverRoute(id, config, true, { ignoreDisabled: true });
+  if (route) clearRouteHealth(route);
+  const next: AdminApiConfig = {
+    ...config,
+    providers: {
+      ...config.providers,
+      [id]: { apiKey: "", model: meta.defaultModel, baseUrl: meta.baseUrl, enabled: true },
+    },
+  };
+  save(next, { deleteProvider: id });
+}
+
+export function clearAiProviderHealth(rawId?: string) {
+  const saved = hasSavedConfig();
+  const config = readAdminApiConfig();
+  const ids = rawId && rawId !== "all" ? [requireId(rawId)] : [...AI_PROVIDER_IDS];
+  for (const id of ids) {
+    const route = serverRoute(id, config, saved, { ignoreDisabled: true });
+    if (route) clearRouteHealth(route);
+  }
 }
 
 export function removeAiProviderKey(rawId: string, env: Env = import.meta.env) {

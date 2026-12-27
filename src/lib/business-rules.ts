@@ -10,6 +10,10 @@ export const RULES = {
   xpPerEtb: 10,
   minWithdrawalEtb: 50,
   maxWithdrawalEtb: 5000,
+  /** Default monthly cap across all cash payouts (ETB). Overridable via rewards-control.monthlyBudgetEtb. */
+  monthlyPayoutBudgetEtb: 10_000,
+  /** Maximum single manual XP adjustment by staff (add or remove). */
+  maxAdminAdjustXp: 5_000,
   etbPerUsdt: 135,
   minWithdrawalUsdt: 3,
   maxWithdrawalUsdt: 40,

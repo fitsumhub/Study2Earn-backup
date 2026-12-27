@@ -174,6 +174,11 @@ function score(q: APlusQuestion, a: Answer | undefined): number {
 
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
+const checkable = (q: APlusQuestion) =>
+  (q.type === "mcq" || q.type === "scenario" || q.type === "true-false") &&
+  !!q.options &&
+  q.correctIndex !== undefined;
+
 type ReviewFilter = "all" | "review" | "flagged";
 
 export function APlusExam({
@@ -396,7 +401,17 @@ export function APlusExam({
     const weakTopics = [...byChapter].filter(([, v]) => v.t / v.n < 0.6).map(([k]) => k);
     const correctCount = graded.filter((g) => g.s >= 0.99).length;
     const durationSec = Math.max(1, Math.round((Date.now() - startedAt.current) / 1000));
-    recordQuizAttempt(studySet.id, { scorePct: pct, weakTopics });
+    const hasUnverifiedOrOffline = paper.some(
+      (q) => q.offline || (checkable(q) && q.verification !== "verified"),
+    );
+    const verifiedCorrectCount = graded.filter(
+      ({ q, s }) => s >= 0.99 && !q.offline && (!checkable(q) || q.verification === "verified"),
+    ).length;
+    recordQuizAttempt(studySet.id, {
+      scorePct: pct,
+      weakTopics,
+      verifiedOnly: !hasUnverifiedOrOffline && verifiedCorrectCount > 0,
+    });
     if (getActiveStorageUserId()) {
       void recordAiStudyQuizAttemptFn({
         data: {
@@ -410,10 +425,18 @@ export function APlusExam({
           wrongIds,
           masteredIds,
           mistakes,
+          details: {
+            xpEligible: !hasUnverifiedOrOffline,
+            unverifiedCount: paper.filter((q) => checkable(q) && q.verification !== "verified")
+              .length,
+            offlineCount: paper.filter((q) => q.offline).length,
+          },
         },
       }).catch(() => {});
     }
-    logActivity(Math.min(10, paper.length));
+    if (!hasUnverifiedOrOffline && verifiedCorrectCount > 0) {
+      logActivity(Math.min(10, verifiedCorrectCount));
+    }
     setStage("result");
   };
 
@@ -617,7 +640,9 @@ export function APlusExam({
           {(confirmed > 0 || unconfirmed > 0) && (
             <p className="mt-2 text-xs text-muted-foreground">
               {confirmed} checked against your source by a second AI pass
-              {unconfirmed > 0 && ` · ${unconfirmed} not verified`}.
+              {unconfirmed > 0 &&
+                ` · ${unconfirmed} awaiting verification (no XP for unverified answers)`}
+              .
             </p>
           )}
         </div>

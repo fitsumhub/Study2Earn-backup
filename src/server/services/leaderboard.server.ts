@@ -50,11 +50,13 @@ async function ranked(ctx: Ctx, period: LeaderboardCadence): Promise<BoardStuden
        from users u
        left join (select user_id, sum(amount) as xp from xp_ledger
                    where created_at >= $1
-                     and reason not in ('withdrawal', 'withdrawal_refund', 'redemption')
+                     and reason not in ('withdrawal', 'withdrawal_refund', 'redemption', 'admin_adjust')
                    group by user_id) x on x.user_id = u.id
        left join (select user_id, sum(seconds) as seconds from reading_days
                    where day >= $2::date group by user_id) r on r.user_id = u.id
-      where u.status = 'active' and u.role not in ('admin', 'editor')
+      where u.status = 'active'
+        and coalesce(u.is_test, false) = false
+        and u.role = 'student'
         and (coalesce(x.xp, 0) > 0 or coalesce(r.seconds, 0) > 0)
       order by xp desc, seconds desc, u.created_at, u.id`,
     [start.toISOString(), addisDate(start)],

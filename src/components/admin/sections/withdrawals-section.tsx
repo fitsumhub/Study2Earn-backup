@@ -35,6 +35,7 @@ import React, { useId, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { BankLogo } from "@/components/bank-logo";
+import { UsdtRateCard } from "@/components/admin/usdt-rate-card";
 import { UsdtLogo } from "@/components/usdt-logo";
 import { AdminEmptyState, AdminKpiCard, AdminSectionBanner } from "@/components/admin/admin-ui";
 import { Badge } from "@/components/ui/badge";
@@ -448,6 +449,8 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
         }
       />
 
+      <UsdtRateCard />
+
       {/* ── Collapsible Payment Gateway & Bank Kill Switches ── */}
       {methodsOpen && (
         <div className="admin-3d-card rounded-2xl bg-card overflow-hidden animate-in fade-in slide-in-from-top-2 duration-200">
@@ -626,11 +629,13 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
                   </p>
                 </div>
                 <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                  1 USDT ≈ {Math.round(rewardsControl.xpPerEtb * rewardsControl.etbPerUsdt).toLocaleString()} XP
+                  1 USDT ≈{" "}
+                  {Math.round(rewardsControl.xpPerEtb * rewardsControl.etbPerUsdt).toLocaleString()}{" "}
+                  XP
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
                 <div className="space-y-1">
                   <Label htmlFor="pm-xp-per-etb" className="text-[11px] font-semibold">
                     XP per 1 ETB
@@ -644,23 +649,6 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
                     onChange={(e) => {
                       const v = Number(e.target.value);
                       if (Number.isFinite(v) && v >= 1) patchRewardsControl({ xpPerEtb: v });
-                    }}
-                    className="h-8 text-xs font-mono"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor="pm-etb-per-usdt" className="text-[11px] font-semibold">
-                    ETB per 1 USDT
-                  </Label>
-                  <Input
-                    id="pm-etb-per-usdt"
-                    type="number"
-                    min={1}
-                    max={100000}
-                    value={rewardsControl.etbPerUsdt}
-                    onChange={(e) => {
-                      const v = Number(e.target.value);
-                      if (Number.isFinite(v) && v >= 1) patchRewardsControl({ etbPerUsdt: v });
                     }}
                     className="h-8 text-xs font-mono"
                   />

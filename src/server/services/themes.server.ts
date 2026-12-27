@@ -35,9 +35,9 @@ const CHOICE_KEY = "appearance.choice";
 const MAX_CUSTOM_THEMES = 40;
 const MAX_SCHEDULES = 100;
 
-// A short cache: theme lookups happen on every page view. Writes clear it at once on this
-// instance; other instances catch up within a few seconds.
-const TTL_MS = 5_000;
+// Cached for 60s per instance to avoid hammering Postgres on every page view. Writes clear it at
+// once on this instance; other instances catch up within a minute.
+const TTL_MS = 60_000;
 type Snapshot = {
   themes: ThemeRecord[];
   activation: ActivationState;

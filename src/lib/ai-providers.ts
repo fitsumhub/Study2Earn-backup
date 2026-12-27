@@ -55,7 +55,7 @@ export const AI_PROVIDERS_META: Record<AiProviderId, AiProviderMeta> = {
     envVar: "GEMINI_API_KEY",
     keyUrl: "https://aistudio.google.com/apikey",
     rpm: 15,
-    note: "Free tier has a daily request limit per model. gemini-3.8-flash is tried first for smart_notes and exam_mcq.",
+    note: "Free tier has a daily request limit per model; gemini-3.8-flash allows very few, so it is only used if chosen here.",
   },
   groq: {
     id: "groq",

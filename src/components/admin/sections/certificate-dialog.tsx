@@ -37,7 +37,7 @@ const CATEGORIES: { id: CertificateCategory; label: string }[] = [
   { id: "study-time", label: "Study Time & Focus" },
   { id: "questions-solved", label: "Examination Mastery" },
   { id: "curriculum-mastery", label: "Curriculum Laureate" },
-  { id: "national-entrance", label: "National MoE Distinction" },
+  { id: "national-entrance", label: "National Exam Distinction" },
   { id: "streak-discipline", label: "Discipline & Streak" },
   { id: "applied-finance", label: "Applied Economics & Finance" },
 ];

@@ -20,6 +20,7 @@ import {
   Zap,
 } from "lucide-react";
 import React, { memo, useEffect, useRef, useState } from "react";
+import { useNotesReadPct } from "@/lib/aplus/notes-progress";
 import type { StudySet } from "@/lib/study-set-store";
 import { cn } from "@/lib/utils";
 import { HighlightToAskPopover } from "./HighlightToAskPopover";
@@ -109,6 +110,23 @@ export interface TutorChatProps {
   onStarterPasteNotes: () => void;
   /** Jump to another study mode (used by the "pick up where you left off" panel). */
   onOpenMode?: (mode: "notes" | "flashcards" | "quiz") => void;
+}
+
+/** Shared % Read + Sample badges for the loaded study material card in AI Tutor. */
+function LoadedStudyBadges({ studySet }: { studySet: StudySet }) {
+  const notesReadPct = useNotesReadPct(studySet);
+  return (
+    <>
+      {studySet.isSample && (
+        <span className="inline-flex items-center rounded-full border border-sky-200 bg-sky-50 px-2.5 py-0.5 text-[10px] font-bold text-sky-700 dark:border-sky-800/60 dark:bg-sky-950/50 dark:text-sky-300">
+          Sample set
+        </span>
+      )}
+      <span className="inline-flex items-center rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[10px] font-bold text-indigo-700 dark:border-indigo-900/60 dark:bg-indigo-950/60 dark:text-indigo-300 tabular-nums">
+        {notesReadPct}% Read
+      </span>
+    </>
+  );
 }
 
 export function TutorChat({
@@ -328,10 +346,13 @@ export function TutorChat({
         <div className="rounded-2xl border border-border bg-card p-5 sm:p-6 shadow-xs">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/25 bg-sky-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-sky-700 dark:text-sky-300">
-                <Sparkles className="size-3" aria-hidden />
-                <span>Active Study Material Loaded</span>
-              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/25 bg-sky-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-sky-700 dark:text-sky-300">
+                  <Sparkles className="size-3" aria-hidden />
+                  <span>Active Study Material Loaded</span>
+                </span>
+                {activeStudySet && <LoadedStudyBadges studySet={activeStudySet} />}
+              </div>
               <h2 className="mt-2 font-serif text-xl font-bold text-foreground">
                 {activeStudySet?.title || pastedNote?.title}
               </h2>

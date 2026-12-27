@@ -171,6 +171,22 @@ export const adminSetWithdrawalStatusFn = createServerFn({ method: "POST" })
     });
   });
 
+// ── USDT rate (the service checks who is asking) ────────────────────────────
+
+export const getUsdtRateFn = createServerFn({ method: "GET" }).handler(async () => {
+  const { apiRun } = await mods();
+  const { getUsdtRate } = await import("../../server/services/usdt-rate.server");
+  return apiRun((ctx) => getUsdtRate(ctx));
+});
+
+export const setUsdtRateFn = createServerFn({ method: "POST" })
+  .validator(input<{ rate: number; expected: number }>())
+  .handler(async ({ data }) => {
+    const { apiRun } = await mods();
+    const { setUsdtRate } = await import("../../server/services/usdt-rate.server");
+    return apiRun((ctx) => setUsdtRate(ctx, data));
+  });
+
 // ── Redemptions and certificates ────────────────────────────────────────────
 
 export const redeemFn = createServerFn({ method: "POST" })

@@ -1,4 +1,5 @@
 /** What a user's XP is, where it came from, and the one way staff can correct it. */
+import { RULES } from "../../lib/business-rules";
 import { ApiError } from "../../lib/platform/constants";
 import { requirePerm, requireUser, type Ctx } from "../auth/ctx.server";
 import { q, q1, tx } from "../db/client.server";
@@ -8,6 +9,7 @@ import { assertCanSpend, balanceOf, credit, lockUser } from "./ledger.server";
 
 export type Wallet = {
   balance: number;
+  withdrawableBalance: number;
   lifetimeEarned: number;
   examXp: number;
   readingXp: number;
@@ -23,8 +25,15 @@ export type Wallet = {
 
 export async function getWallet(ctx: Ctx): Promise<Wallet> {
   const user = requireUser(ctx);
-  const totals = await q<{ reason: string; net: number; earned: number; n: number }>(
+  const totals = await q<{
+    reason: string;
+    net: number;
+    withdrawable_net: number;
+    earned: number;
+    n: number;
+  }>(
     `select reason, sum(amount)::int as net,
+            coalesce(sum(amount) filter (where is_withdrawable = true), 0)::int as withdrawable_net,
             coalesce(sum(amount) filter (where amount > 0), 0)::int as earned,
             count(*)::int as n
        from xp_ledger where user_id = $1 group by reason`,
@@ -48,8 +57,11 @@ export async function getWallet(ctx: Ctx): Promise<Wallet> {
       where user_id = $1 order by created_at desc limit 100`,
     [user.id],
   );
+  const totalBalance = totals.reduce((sum, t) => sum + t.net, 0);
+  const rawWithdrawable = totals.reduce((sum, t) => sum + t.withdrawable_net, 0);
   return {
-    balance: totals.reduce((sum, t) => sum + t.net, 0),
+    balance: totalBalance,
+    withdrawableBalance: Math.max(0, Math.min(totalBalance, rawWithdrawable)),
     // Money given back by a rejected withdrawal is not new earnings.
     lifetimeEarned: totals
       .filter((t) => t.reason !== "withdrawal_refund")
@@ -126,16 +138,22 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Add or remove a student's XP. `key` makes a repeated click harmless. */
 export async function adminAdjustXp(
   ctx: Ctx,
-  input: { userId: string; delta: number; reason: string; key: string },
+  input: { userId: string; delta: number; reason: string; key: string; withdrawable?: boolean },
 ): Promise<{ balance: number }> {
   const actor = requirePerm(ctx, "users.manage");
   const delta = Number(input.delta);
-  if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > 1_000_000)
-    throw new ApiError(400, "bad_amount", "Enter a whole number of XP.");
+  if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > RULES.maxAdminAdjustXp)
+    throw new ApiError(
+      400,
+      "bad_amount",
+      `Enter a whole number of XP between -${RULES.maxAdminAdjustXp.toLocaleString("en-US")} and ${RULES.maxAdminAdjustXp.toLocaleString("en-US")}.`,
+    );
   const key = String(input.key ?? "");
   if (key.length < 8 || key.length > 80)
     throw new ApiError(400, "bad_key", "Reload the page and try again.");
-  const note = plainText(input.reason ?? "", 200) || "Adjusted by staff";
+  const note = plainText(input.reason ?? "", 200).trim();
+  if (note.length < 3)
+    throw new ApiError(400, "bad_reason", "A reason (at least 3 characters) is required.");
   const id = String(input.userId ?? "");
   const target = UUID.test(id)
     ? await q1<{ id: string }>(`select id from users where id = $1`, [id])
@@ -154,7 +172,10 @@ export async function adminAdjustXp(
     );
     if (!done.rows.length) {
       if (delta < 0) await assertCanSpend(db, target.id, -delta);
-      await credit(db, target.id, delta, "admin_adjust", key, note);
+      // Admin-granted XP is non-withdrawable by default to prevent abuse of cash payouts.
+      await credit(db, target.id, delta, "admin_adjust", key, note, {
+        withdrawable: input.withdrawable === true,
+      });
     }
     return balanceOf(db, target.id);
   });

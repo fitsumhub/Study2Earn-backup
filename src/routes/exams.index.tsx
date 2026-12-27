@@ -41,6 +41,8 @@ import { useExamProgress } from "@/hooks/use-exam-progress";
 import { useWallet } from "@/hooks/use-wallet";
 import { useExamsCatalog, type EnrichedExamCourse } from "@/hooks/use-exams-catalog";
 import { useMistakes } from "@/hooks/use-mistakes";
+import { useModelExams } from "@/hooks/use-model-exams";
+import { MODEL_CATEGORIES, MODEL_COURSE_ID } from "@/lib/model-exams";
 import { STUDY_TRACK_LABELS } from "@/lib/auth-data";
 import { buildBreadcrumbSchema, buildSeoHead, JsonLd } from "@/lib/seo-metadata";
 import { cn } from "@/lib/utils";
@@ -89,7 +91,7 @@ const CATEGORY_META: Record<
 
 const CATEGORIES = ["All", "Natural Science", "Social Science", "Common"] as const;
 const EXIT_DEPARTMENTS = ["All", "Computing", "Business", "Law", "Health"] as const;
-const LEVELS = ["all", "freshman", "exit"] as const;
+const LEVELS = ["freshman", "exit", "model"] as const;
 type ExamLevelFilter = (typeof LEVELS)[number];
 
 const EXIT_DEPT_META: Record<string, { pill: string; badge: string; icon: typeof Target }> = {
@@ -189,6 +191,8 @@ function formatRelativeAttempt(iso: string): string {
 
 // ─── Main Exams Page ──────────────────────────────────────────────────────────
 
+const searching = (q: string) => q.trim().length > 0;
+
 function ExamsPage() {
   const rates = useLiveRates();
   const { user } = useAuth();
@@ -196,9 +200,13 @@ function ExamsPage() {
   const { getCourseStats, getOverallStats, getRecentAttempts, getNextChapter, isChapterCompleted } =
     useExamProgress();
   const { unresolvedCount, mistakes } = useMistakes();
+  const { config: modelExams } = useModelExams();
+  const modelCategories = modelExams.enabled
+    ? MODEL_CATEGORIES.filter((c) => modelExams.categories[c.id].enabled)
+    : [];
 
   const [query, setQuery] = useState("");
-  const [level, setLevel] = useState<ExamLevelFilter>("all");
+  const [level, setLevel] = useState<ExamLevelFilter>("freshman");
   const [category, setCategory] = useState<(typeof CATEGORIES)[number]>("All");
   const [exitDepartment, setExitDepartment] = useState<(typeof EXIT_DEPARTMENTS)[number]>("All");
   const [gameMode, setGameMode] = useState<GameMode>("all");
@@ -267,7 +275,7 @@ function ExamsPage() {
       if (c.level === "exit") exit++;
       else freshman++;
     }
-    return { all: courses.length, freshman, exit };
+    return { freshman, exit };
   }, [courses]);
 
   const freshmanCourses = useMemo(() => courses.filter((c) => c.level !== "exit"), [courses]);
@@ -325,7 +333,11 @@ function ExamsPage() {
     let inProgress = 0;
     let mastered = 0;
     let mistakeCourses = 0;
-    for (const c of courses) {
+    // Count the same courses the grid below is showing.
+    const pool = searching(query)
+      ? courses
+      : courses.filter((c) => (c.level === "exit") === (level === "exit"));
+    for (const c of pool) {
       const s = statsByCourse.get(c.id);
       if (c.durationMinutes <= 20) speed++;
       if (
@@ -341,27 +353,29 @@ function ExamsPage() {
       if (mistakeCourseIds.has(c.id)) mistakeCourses++;
     }
     return {
-      all: courses.length,
+      all: pool.length,
       speed,
       national,
       "in-progress": inProgress,
       mastered,
       mistakes: mistakeCourses,
     };
-  }, [courses, statsByCourse, mistakeCourseIds]);
+  }, [courses, statsByCourse, mistakeCourseIds, level, query]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     const matches = courses.filter((course) => {
       const stats = statsByCourse.get(course.id);
       const isExit = course.level === "exit";
-      const matchesLevel = level === "all" || (level === "exit" ? isExit : !isExit);
+      // A search looks through every course, whatever level is selected.
+      const matchesLevel = q !== "" || (level === "exit" ? isExit : !isExit);
       if (!matchesLevel) return false;
 
       const matchesCategory =
-        level === "exit"
+        q !== "" ||
+        (level === "exit"
           ? exitDepartment === "All" || course.department === exitDepartment
-          : category === "All" || course.category === category;
+          : category === "All" || course.category === category);
 
       const matchesQuery =
         !q ||
@@ -432,7 +446,7 @@ function ExamsPage() {
 
   const hasActiveFilter =
     query.trim().length > 0 ||
-    level !== "all" ||
+    level !== "freshman" ||
     category !== "All" ||
     exitDepartment !== "All" ||
     gameMode !== "all";
@@ -444,8 +458,9 @@ function ExamsPage() {
 
   const handleLevelChange = (next: ExamLevelFilter) => {
     setLevel(next);
-    if (next === "exit") setCategory("All");
-    if (next === "freshman") setExitDepartment("All");
+    setQuery("");
+    if (next !== "freshman") setCategory("All");
+    if (next !== "exit") setExitDepartment("All");
   };
 
   const handleHeroSearchSubmit = (e: React.FormEvent<HTMLFormElement>) => {
@@ -453,16 +468,9 @@ function ExamsPage() {
     scrollToCatalog();
   };
 
-  const handleHeroCategoryClick = (cat: (typeof CATEGORIES)[number]) => {
-    setLevel("freshman");
-    setExitDepartment("All");
-    setCategory(cat);
-    if (cat !== "All") scrollToCatalog();
-  };
-
   const resetAllFilters = () => {
     setQuery("");
-    setLevel("all");
+    setLevel("freshman");
     setCategory("All");
     setExitDepartment("All");
     setGameMode("all");
@@ -495,54 +503,6 @@ function ExamsPage() {
                 </strong>{" "}
                 · {overall.total} Chapter Exams
               </span>
-            </div>
-
-            <div className="hidden lg:flex items-center gap-1.5 text-[11px]">
-              <button
-                type="button"
-                onClick={() => {
-                  handleLevelChange("exit");
-                  scrollToCatalog();
-                }}
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-semibold transition cursor-pointer",
-                  level === "exit"
-                    ? "border-amber-500 bg-amber-500 text-slate-950"
-                    : "border-amber-300/80 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 hover:border-amber-400",
-                )}
-              >
-                <GraduationCap className="size-3" />
-                <span>Exit Exams</span>
-                <span className="text-[10px] font-bold tabular-nums opacity-80">
-                  {levelCounts.exit}
-                </span>
-              </button>
-              {(["Natural Science", "Social Science", "Common"] as const).map((cat) => {
-                const active = level !== "exit" && category === cat;
-                return (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => handleHeroCategoryClick(cat)}
-                    className={cn(
-                      "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-semibold transition cursor-pointer",
-                      active
-                        ? "border-sky-500 bg-sky-600 text-white"
-                        : "border-sky-200/80 dark:border-white/10 bg-white dark:bg-white/5 text-slate-700 dark:text-slate-300 hover:border-sky-400",
-                    )}
-                  >
-                    <span>{cat}</span>
-                    <span
-                      className={cn(
-                        "text-[10px] font-bold tabular-nums",
-                        active ? "text-white/85" : "text-slate-400",
-                      )}
-                    >
-                      {categoryCounts[cat] ?? 0}
-                    </span>
-                  </button>
-                );
-              })}
             </div>
           </div>
         </div>
@@ -588,10 +548,9 @@ function ExamsPage() {
                       </span>
                     </h1>
                     <p className="mt-1.5 max-w-xl text-slate-600 dark:text-slate-300 text-xs sm:text-sm leading-snug">
-                      Timed mock exams across Natural Science, Social Science &amp; Common courses.
-                      Score <strong className="text-sky-700 dark:text-sky-300">60%+</strong> to
-                      pass, earn <strong className="text-slate-900 dark:text-white">XP</strong>, and
-                      withdraw{" "}
+                      Timed chapter exams and full-length model exams. Score{" "}
+                      <strong className="text-sky-700 dark:text-sky-300">60%+</strong> to pass, earn{" "}
+                      <strong className="text-slate-900 dark:text-white">XP</strong>, and withdraw{" "}
                       <strong className="text-emerald-600 dark:text-emerald-400">
                         ETB payouts
                       </strong>{" "}
@@ -646,115 +605,131 @@ function ExamsPage() {
                     </div>
                   </form>
 
-                  {/* Level Switcher: All / Freshman / Exit Exam */}
+                  {/* Step 1: level */}
+                  <p className="pt-1 text-xs font-bold text-slate-700 dark:text-slate-200">
+                    1. What do you want to take?
+                  </p>
                   <div
                     role="tablist"
-                    aria-label="Exam curriculum level"
-                    className="grid w-full grid-cols-3 sm:inline-flex sm:w-auto items-center gap-1 rounded-2xl border border-sky-200/90 dark:border-white/15 bg-white/90 dark:bg-slate-900/80 p-1 shadow-2xs"
+                    aria-label="Kind of exam"
+                    className="grid max-w-xl grid-cols-3 gap-2"
                   >
                     {(
                       [
-                        { id: "all", label: "All Exams", count: levelCounts.all },
-                        { id: "freshman", label: "Freshman", count: levelCounts.freshman },
-                        { id: "exit", label: "Exit Exam", count: levelCounts.exit },
+                        {
+                          id: "freshman",
+                          label: "Freshman",
+                          hint: `${levelCounts.freshman} courses`,
+                          icon: Layers,
+                        },
+                        {
+                          id: "exit",
+                          label: "Exit Exam",
+                          hint: `${levelCounts.exit} programs`,
+                          icon: GraduationCap,
+                        },
+                        {
+                          id: "model",
+                          label: "Model Exams",
+                          hint: `${modelCategories.length} full papers`,
+                          icon: ClipboardList,
+                        },
                       ] as const
-                    ).map((item) => {
-                      const active = level === item.id;
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          role="tab"
-                          aria-selected={active}
-                          onClick={() => handleLevelChange(item.id)}
-                          className={cn(
-                            "inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-xl px-2 py-1.5 text-[11px] font-bold transition cursor-pointer sm:gap-1.5 sm:px-3 sm:text-xs",
-                            active
-                              ? item.id === "exit"
-                                ? "bg-amber-400 text-slate-950 shadow-xs"
-                                : "bg-gradient-to-r from-sky-500 to-blue-600 text-white shadow-xs"
-                              : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white",
-                          )}
-                        >
-                          {item.id === "exit" && (
-                            <GraduationCap className="hidden size-3.5 sm:block" />
-                          )}
-                          <span>{item.label}</span>
-                          <span
+                    )
+                      .filter((item) => item.id !== "model" || modelCategories.length > 0)
+                      .map((item) => {
+                        const active = level === item.id && !searching(query);
+                        const Icon = item.icon;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            role="tab"
+                            aria-selected={active}
+                            onClick={() => handleLevelChange(item.id)}
                             className={cn(
-                              "rounded-full px-1.5 py-px text-[10px] font-bold tabular-nums",
+                              "flex flex-col items-center gap-0.5 rounded-2xl border px-2 py-3 text-center transition cursor-pointer",
                               active
-                                ? item.id === "exit"
-                                  ? "bg-slate-950/15 text-slate-950"
-                                  : "bg-white/25 text-white"
-                                : "bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400",
+                                ? "border-sky-500 bg-gradient-to-br from-sky-500 to-blue-600 text-white shadow-md"
+                                : "border-sky-200/90 dark:border-white/15 bg-white/90 dark:bg-slate-900/80 text-slate-700 dark:text-slate-200 hover:border-sky-400",
                             )}
                           >
-                            {item.count}
-                          </span>
-                        </button>
-                      );
-                    })}
+                            <Icon className="size-5" />
+                            <span className="text-xs sm:text-sm font-black">{item.label}</span>
+                            <span className="text-[10px] font-medium opacity-80">{item.hint}</span>
+                          </button>
+                        );
+                      })}
                   </div>
 
-                  {/* Category / Department Selector Pills */}
-                  <div
-                    role="group"
-                    aria-label={
-                      level === "exit"
-                        ? "Filter Exit Exams by department"
-                        : "Filter mock exams by category"
-                    }
-                    className="flex flex-wrap items-center gap-2"
-                  >
-                    {visibleChips.map((chip) => {
-                      const Icon = chip.icon;
-                      return (
-                        <button
-                          key={chip.key}
-                          type="button"
-                          aria-pressed={chip.active}
-                          onClick={chip.onClick}
-                          className={cn(
-                            "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer",
-                            chip.active
-                              ? "border-sky-500 bg-gradient-to-r from-sky-500 to-blue-600 text-white shadow-xs"
-                              : "border-sky-200/90 dark:border-white/15 bg-white/90 dark:bg-white/[0.06] text-slate-700 dark:text-slate-200 hover:border-sky-400 hover:bg-white dark:hover:bg-white/12",
-                          )}
-                        >
-                          <Icon
+                  {/* Step 2: category */}
+                  <p className="pt-1 text-xs font-bold text-slate-700 dark:text-slate-200">
+                    2. Pick your category
+                  </p>
+                  {level === "model" ? (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {modelCategories.map((cat) => {
+                        const settings = modelExams.categories[cat.id];
+                        const Icon =
+                          (cat.level === "exit" ? EXIT_DEPT_META : CATEGORY_META)[cat.name]?.icon ??
+                          Layers;
+                        return (
+                          <Link
+                            key={cat.id}
+                            to="/exams/$courseId/$chapterId"
+                            params={{ courseId: MODEL_COURSE_ID, chapterId: cat.id }}
+                            className="group rounded-2xl border border-sky-200/90 dark:border-white/15 bg-white dark:bg-slate-900/80 p-3 transition hover:-translate-y-0.5 hover:border-sky-500 hover:shadow-md"
+                          >
+                            <Icon className="size-4 text-sky-600 dark:text-sky-300" />
+                            <span className="mt-1.5 block text-sm font-bold">{cat.name}</span>
+                            <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+                              {settings.questions} questions · {settings.minutes} min
+                            </span>
+                            <span className="mt-1.5 inline-flex items-center gap-1 text-xs font-black text-sky-600 dark:text-sky-300">
+                              Start <ArrowRight className="size-3 group-hover:translate-x-0.5" />
+                            </span>
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div role="group" aria-label="Category" className="flex flex-wrap gap-2">
+                      {visibleChips.map((chip) => {
+                        const Icon = chip.icon;
+                        const active = chip.active && !searching(query);
+                        return (
+                          <button
+                            key={chip.key}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => {
+                              setQuery("");
+                              chip.onClick();
+                              scrollToCatalog();
+                            }}
                             className={cn(
-                              "size-3.5 shrink-0",
-                              chip.active ? "text-white" : "text-sky-600 dark:text-sky-300",
-                            )}
-                          />
-                          <span>{chip.label}</span>
-                          {chip.isUserTrack && (
-                            <GraduationCap
-                              className={cn(
-                                "size-3 shrink-0",
-                                chip.active ? "text-white/90" : "text-sky-600 dark:text-sky-300",
-                              )}
-                              aria-label="Your track"
-                            />
-                          )}
-                          <span
-                            className={cn(
-                              "rounded-full px-1.5 py-px text-[10px] font-bold tabular-nums",
-                              chip.active
-                                ? "bg-white/25 text-white"
-                                : "bg-sky-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300",
+                              "inline-flex items-center gap-2 rounded-2xl border px-4 py-2.5 text-sm font-bold transition cursor-pointer",
+                              active
+                                ? "border-sky-500 bg-gradient-to-r from-sky-500 to-blue-600 text-white shadow-xs"
+                                : "border-sky-200/90 dark:border-white/15 bg-white/90 dark:bg-white/[0.06] text-slate-700 dark:text-slate-200 hover:border-sky-400",
                             )}
                           >
-                            {chip.count}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
+                            <Icon className="size-4 shrink-0" />
+                            <span>{chip.label}</span>
+                            {chip.isUserTrack && (
+                              <GraduationCap className="size-3.5" aria-label="Your track" />
+                            )}
+                            <span className="text-[11px] tabular-nums opacity-70">
+                              {chip.count}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
 
-                  {/* Action Buttons */}
-                  <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
+                  {/* Shortcuts */}
+                  <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs font-bold">
                     {nextChapter && (
                       <Link
                         to="/exams/$courseId/$chapterId"
@@ -762,34 +737,19 @@ function ExamsPage() {
                           courseId: nextChapter.course.id,
                           chapterId: nextChapter.chapter.id,
                         }}
-                        className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 px-5 py-2.5 text-xs sm:text-sm font-black text-white shadow-md shadow-sky-500/25 transition-all hover:-translate-y-0.5 active:scale-95"
+                        className="inline-flex items-center gap-1.5 text-sky-700 dark:text-sky-300 hover:underline"
                       >
-                        <Play className="size-4 fill-white" />
-                        <span>Take Exam: {nextChapter.course.short}</span>
-                        <ArrowRight className="size-4" />
+                        <Play className="size-3.5 fill-current" /> Continue:{" "}
+                        {nextChapter.course.short}
                       </Link>
                     )}
-
                     {unresolvedCount > 0 && (
                       <Link
                         to="/exams/mistakes"
-                        className="inline-flex items-center gap-2 rounded-xl border border-red-200 dark:border-red-400/40 bg-red-50 dark:bg-red-500/15 hover:bg-red-100 dark:hover:bg-red-500/25 px-4 py-2.5 text-xs sm:text-sm font-bold text-red-700 dark:text-red-200 transition"
+                        className="inline-flex items-center gap-1.5 text-red-700 dark:text-red-300 hover:underline"
                       >
-                        <Brain className="size-4 text-red-500 dark:text-red-300" />
-                        <span>Drill Mistakes ({unresolvedCount})</span>
+                        <Brain className="size-3.5" /> Drill mistakes ({unresolvedCount})
                       </Link>
-                    )}
-
-                    {hasActiveFilter && (
-                      <a
-                        href="#courses-catalog"
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 dark:border-white/15 bg-white/90 dark:bg-white/8 hover:bg-white dark:hover:bg-white/15 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-sky-900 dark:text-white/90 shadow-2xs transition"
-                      >
-                        <span>
-                          View {filtered.length} Match{filtered.length !== 1 ? "es" : ""}
-                        </span>
-                        <ArrowRight className="size-3.5" />
-                      </a>
                     )}
                   </div>
 
@@ -1049,7 +1009,10 @@ function ExamsPage() {
             )}
 
             {/* ── Unified Command Filter Bar ── */}
-            <section id="courses-catalog" className="space-y-4">
+            <section
+              id="courses-catalog"
+              className={cn("space-y-4", level === "model" && !searching(query) && "hidden")}
+            >
               <div className="rounded-2xl border border-sky-200/70 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-4 shadow-xs space-y-4">
                 {/* Mode Switcher Tabs */}
                 <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-3.5">
@@ -1127,64 +1090,7 @@ function ExamsPage() {
                   })}
                 </div>
 
-                {/* Search + Category Pills + Sort */}
-                <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                  <div className="flex flex-col sm:flex-row gap-3 flex-1">
-                    {/* Search Input */}
-                    <div className="relative flex-1 max-w-sm">
-                      <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-sky-500 dark:text-slate-400" />
-                      <input
-                        id="exams-search"
-                        name="examsSearch"
-                        aria-label="Search exam courses and chapters"
-                        type="text"
-                        placeholder="Search courses, codes, or topics…"
-                        value={query}
-                        onChange={(e) => setQuery(e.target.value)}
-                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-sky-50/40 dark:bg-slate-800/70 py-2 pl-9 pr-8 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:border-sky-500 dark:focus:border-sky-400 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-1 focus:ring-sky-500 transition"
-                      />
-                      {query && (
-                        <button
-                          type="button"
-                          aria-label="Clear course search"
-                          onClick={() => setQuery("")}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-                        >
-                          <X className="size-3.5" />
-                        </button>
-                      )}
-                    </div>
-
-                    {/* Dynamic Category / Department Filter Chips */}
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {visibleChips.map((chip) => (
-                        <button
-                          key={chip.key}
-                          type="button"
-                          onClick={chip.onClick}
-                          className={cn(
-                            "inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer",
-                            chip.active
-                              ? "border-sky-500 bg-gradient-to-r from-sky-500 to-blue-600 text-white shadow-xs"
-                              : "border-slate-200 dark:border-slate-700 bg-sky-50/50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 hover:border-sky-300 dark:hover:border-slate-600 hover:text-sky-900 dark:hover:text-white",
-                          )}
-                        >
-                          {chip.label}
-                          <span
-                            className={cn(
-                              "rounded-full px-1.5 py-px text-[10px] font-bold tabular-nums",
-                              chip.active
-                                ? "bg-white/25 text-white"
-                                : "bg-white dark:bg-slate-700 text-slate-500 dark:text-slate-400",
-                            )}
-                          >
-                            {chip.count}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
+                <div className="flex justify-end">
                   {/* Sort + Display Toggle + Reset */}
                   <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0">
                     <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">

@@ -166,7 +166,11 @@ export function pgConnectionString(url: string): string {
   if (!/\.supabase\.(co|com)$/.test(parsed.hostname)) return url;
   if (parsed.searchParams.get("sslmode") !== "require") return url;
   if (parsed.searchParams.has("uselibpqcompat")) return url;
-  // Appended rather than re-serialised, so the password is passed on byte for byte.
+  // Appended before any fragment rather than re-serialised, so the password is passed on byte for byte.
+  const hashIdx = url.indexOf("#");
+  if (hashIdx >= 0) {
+    return `${url.slice(0, hashIdx)}&uselibpqcompat=true${url.slice(hashIdx)}`;
+  }
   return `${url}&uselibpqcompat=true`;
 }
 
@@ -177,11 +181,15 @@ async function openPostgres(url: string): Promise<{ db: Db; location: string }> 
   // PGlite returns int8 as a JS number; make node-postgres agree so both drivers behave alike.
   types.setTypeParser(20, (v: string) => Number(v));
   types.setTypeParser(1082, (v: string) => v); // date → "YYYY-MM-DD" (no timezone shifting)
+  // Keep per-instance pools tiny for serverless fan-out against Supabase transaction pooling (EMAXCONN).
+  const rawMax = Number(env("DATABASE_POOL_MAX"));
+  const max = Number.isInteger(rawMax) && rawMax >= 1 ? Math.min(rawMax, 10) : 2;
   const pool = new Pool({
     connectionString: pgConnectionString(url),
-    max: Number(env("DATABASE_POOL_MAX") ?? 5),
+    max,
     idleTimeoutMillis: 10_000,
     connectionTimeoutMillis: 10_000,
+    allowExitOnIdle: true,
     ...(env("DATABASE_SSL") === "disable" ? { ssl: false } : {}),
   });
   pool.on("error", (err: Error) => console.error("[db] idle client error:", err.message));

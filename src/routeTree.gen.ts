@@ -37,6 +37,7 @@ import { Route as ThemePreviewRouteImport } from './routes/theme-preview'
 import { Route as AdminIndexRouteImport } from './routes/admin.index'
 import { Route as AdminLoginRouteImport } from './routes/admin.login'
 import { Route as ApiAiChatRouteImport } from './routes/api.ai-chat'
+import { Route as ApiAplusStreamRouteImport } from './routes/api.aplus-stream'
 import { Route as AuthCallbackRouteImport } from './routes/auth.callback'
 import { Route as BlogIndexRouteImport } from './routes/blog.index'
 import { Route as BlogSlugRouteImport } from './routes/blog.$slug'
@@ -207,6 +208,11 @@ const AdminLoginRoute = AdminLoginRouteImport.update({
 const ApiAiChatRoute = ApiAiChatRouteImport.update({
   id: '/api/ai-chat',
   path: '/api/ai-chat',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAplusStreamRoute = ApiAplusStreamRouteImport.update({
+  id: '/api/aplus-stream',
+  path: '/api/aplus-stream',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthCallbackRoute = AuthCallbackRouteImport.update({
@@ -394,6 +400,7 @@ export interface FileRoutesByFullPath {
   '/theme-preview': typeof ThemePreviewRoute
   '/admin/login': typeof AdminLoginRoute
   '/api/ai-chat': typeof ApiAiChatRoute
+  '/api/aplus-stream': typeof ApiAplusStreamRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/blog/$slug': typeof BlogSlugRoute
   '/blog/write': typeof BlogWriteRoute
@@ -451,6 +458,7 @@ export interface FileRoutesByTo {
   '/theme-preview': typeof ThemePreviewRoute
   '/admin/login': typeof AdminLoginRoute
   '/api/ai-chat': typeof ApiAiChatRoute
+  '/api/aplus-stream': typeof ApiAplusStreamRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/blog/$slug': typeof BlogSlugRoute
   '/blog/write': typeof BlogWriteRoute
@@ -512,6 +520,7 @@ export interface FileRoutesById {
   '/theme-preview': typeof ThemePreviewRoute
   '/admin/login': typeof AdminLoginRoute
   '/api/ai-chat': typeof ApiAiChatRoute
+  '/api/aplus-stream': typeof ApiAplusStreamRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/blog/$slug': typeof BlogSlugRoute
   '/blog/write': typeof BlogWriteRoute
@@ -575,6 +584,7 @@ export interface FileRouteTypes {
     | '/theme-preview'
     | '/admin/login'
     | '/api/ai-chat'
+    | '/api/aplus-stream'
     | '/auth/callback'
     | '/blog/$slug'
     | '/blog/write'
@@ -632,6 +642,7 @@ export interface FileRouteTypes {
     | '/theme-preview'
     | '/admin/login'
     | '/api/ai-chat'
+    | '/api/aplus-stream'
     | '/auth/callback'
     | '/blog/$slug'
     | '/blog/write'
@@ -692,6 +703,7 @@ export interface FileRouteTypes {
     | '/theme-preview'
     | '/admin/login'
     | '/api/ai-chat'
+    | '/api/aplus-stream'
     | '/auth/callback'
     | '/blog/$slug'
     | '/blog/write'
@@ -753,6 +765,7 @@ export interface RootRouteChildren {
   TermsRoute: typeof TermsRoute
   ThemePreviewRoute: typeof ThemePreviewRoute
   ApiAiChatRoute: typeof ApiAiChatRoute
+  ApiAplusStreamRoute: typeof ApiAplusStreamRoute
   AuthCallbackRoute: typeof AuthCallbackRoute
   BlogSlugRoute: typeof BlogSlugRoute
   BlogWriteRoute: typeof BlogWriteRoute
@@ -973,6 +986,13 @@ declare module '@tanstack/react-router' {
       path: '/api/ai-chat'
       fullPath: '/api/ai-chat'
       preLoaderRoute: typeof ApiAiChatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/aplus-stream': {
+      id: '/api/aplus-stream'
+      path: '/api/aplus-stream'
+      fullPath: '/api/aplus-stream'
+      preLoaderRoute: typeof ApiAplusStreamRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/auth/callback': {
@@ -1288,6 +1308,7 @@ const rootRouteChildren: RootRouteChildren = {
   TermsRoute: TermsRoute,
   ThemePreviewRoute: ThemePreviewRoute,
   ApiAiChatRoute: ApiAiChatRoute,
+  ApiAplusStreamRoute: ApiAplusStreamRoute,
   AuthCallbackRoute: AuthCallbackRoute,
   BlogSlugRoute: BlogSlugRoute,
   BlogWriteRoute: BlogWriteRoute,

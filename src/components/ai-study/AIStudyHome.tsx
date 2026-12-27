@@ -173,7 +173,14 @@ export function AIStudyHome({
                     onClick={() => onOpenSet(set.id, "notes")}
                     className="block w-full text-left"
                   >
-                    <span className="block truncate text-sm font-bold">{set.title}</span>
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      <span className="truncate text-sm font-bold">{set.title}</span>
+                      {set.isSample && (
+                        <span className="shrink-0 rounded-md border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[10px] font-bold text-sky-700 dark:border-sky-800/60 dark:bg-sky-950/50 dark:text-sky-300">
+                          Sample set
+                        </span>
+                      )}
+                    </span>
                     <span className="block truncate text-xs text-muted-foreground">
                       {set.courseCode} · {set.progress.overallPct}% mastered
                     </span>

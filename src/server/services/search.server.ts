@@ -9,6 +9,9 @@
  *   · if nothing matches ALL words, results matching SOME words are shown (flagged `relaxed`);
  *   · if that is still empty, trigram similarity catches typos ("calculas") when pg_trgm exists.
  */
+import { hasDedicatedPdf } from "../../lib/book-pdfs";
+import { examCourses } from "../../lib/exam-data";
+import { libraryBooks } from "../../lib/mock-data";
 import { ApiError, LIMITS } from "../../lib/platform/constants";
 import type {
   SearchEntity,
@@ -26,11 +29,118 @@ export const SEARCH_ENTITIES: readonly SearchEntity[] = [
   "article",
   "exam",
   "course",
+  "book",
+  "mock_exam",
   "university",
   "department",
   "category",
   "tag",
 ];
+
+type CatalogEntry = {
+  type: "book" | "mock_exam";
+  id: string;
+  title: string;
+  subtitle: string;
+  url: string;
+  snippet: string | null;
+  hay: string;
+  boost: number;
+};
+
+let catalogCache: CatalogEntry[] | null = null;
+
+function catalogEntries(): CatalogEntry[] {
+  if (catalogCache) return catalogCache;
+  const out: CatalogEntry[] = [];
+  for (const b of libraryBooks) {
+    if (!(b.resourceType === "sample" || hasDedicatedPdf(b)) || b.published === false) continue;
+    const subtitle = `Library Book · ${b.category || "Textbook"}`;
+    out.push({
+      type: "book",
+      id: b.id,
+      title: b.name,
+      subtitle,
+      url: `/library/${b.id}`,
+      snippet: b.description ? b.description.slice(0, 160) : null,
+      hay: `${b.name} ${b.short ?? ""} ${b.courseCode ?? ""} ${b.category ?? ""} ${b.description ?? ""}`.toLowerCase(),
+      boost: b.resourceType === "sample" ? 2 : 5,
+    });
+  }
+  for (const c of examCourses) {
+    out.push({
+      type: "mock_exam",
+      id: `course:${c.id}`,
+      title: c.name,
+      subtitle: `Mock Exam Course · ${c.category} · ${c.chapters.length} chapters`,
+      url: `/exams/${c.id}`,
+      snippet: `Practice ${c.name} (${c.short}) mock exams across ${c.chapters.length} chapters.`,
+      hay: `${c.name} ${c.short} ${c.category} ${c.level ?? ""} ${c.id}`.toLowerCase(),
+      boost: 6,
+    });
+    for (const ch of c.chapters) {
+      out.push({
+        type: "mock_exam",
+        id: `${c.id}:${ch.id}`,
+        title: `${c.short} — ${ch.title}`,
+        subtitle: `Mock Exam · ${c.name}`,
+        url: `/exams/${c.id}/${ch.id}`,
+        snippet: `Interactive chapter mock exam for ${ch.title} in ${c.name}.`,
+        hay: `${c.name} ${c.short} ${ch.title} ${c.category} mock exam`.toLowerCase(),
+        boost: 4,
+      });
+    }
+  }
+  catalogCache = out;
+  return out;
+}
+
+function matchCatalog(
+  tokens: string[],
+  mode: "all" | "any",
+  typeFilter?: SearchEntity | "topic" | "all",
+): { items: SearchHitDto[]; bookCount: number; mockCount: number } {
+  if (!tokens.length) return { items: [], bookCount: 0, mockCount: 0 };
+  const matches = catalogEntries()
+    .map((entry) => {
+      let score = 0;
+      let matched = 0;
+      const titleLow = entry.title.toLowerCase();
+      for (const t of tokens) {
+        if (titleLow.includes(t)) {
+          score += 5;
+          matched += 1;
+        } else if (entry.hay.includes(t)) {
+          score += 2;
+          matched += 1;
+        }
+      }
+      if (mode === "all" && matched < tokens.length) return null;
+      if (mode === "any" && matched === 0) return null;
+      return { entry, score: score + entry.boost };
+    })
+    .filter((x): x is { entry: CatalogEntry; score: number } => Boolean(x))
+    .sort((a, b) => b.score - a.score || a.entry.title.localeCompare(b.entry.title));
+
+  const bookCount = matches.filter((m) => m.entry.type === "book").length;
+  const mockCount = matches.filter((m) => m.entry.type === "mock_exam").length;
+  const filtered =
+    !typeFilter || typeFilter === "all"
+      ? matches
+      : typeFilter === "book" || typeFilter === "mock_exam"
+        ? matches.filter((m) => m.entry.type === typeFilter)
+        : [];
+  const items: SearchHitDto[] = filtered.map(({ entry }) => ({
+    type: entry.type,
+    id: entry.id,
+    title: entry.title,
+    subtitle: entry.subtitle,
+    url: entry.url,
+    snippet: entry.snippet,
+    meta: {},
+  }));
+  return { items, bookCount, mockCount };
+}
 
 export type SearchOpts = {
   q: string;
@@ -243,13 +353,44 @@ export async function search(ctx: Ctx, opts: SearchOpts): Promise<SearchResultDt
   let relaxed = false;
   let suggestion: string | null = null;
   let mode: "all" | "any" = "all";
-  let { total, rows } = await run3(tokens, "all", opts, raw, page, pageSize);
-  if (!total && tokens.length > 1) {
+  let total = 0;
+  let rows: Row[] = [];
+  let catalog = matchCatalog(tokens, "all", opts.type);
+
+  if (opts.type === "book" || opts.type === "mock_exam") {
+    const dbCounts = await countsByType(tokens, "all", opts);
+    if (!catalog.items.length && tokens.length > 1) {
+      mode = "any";
+      catalog = matchCatalog(tokens, "any", opts.type);
+      relaxed = catalog.items.length > 0;
+    }
+    const counts = {
+      ...dbCounts,
+      ...(catalog.bookCount ? { book: catalog.bookCount } : {}),
+      ...(catalog.mockCount ? { mock_exam: catalog.mockCount } : {}),
+    };
+    const paged = catalog.items.slice((page - 1) * pageSize, page * pageSize);
+    return {
+      query: raw,
+      total: catalog.items.length,
+      page,
+      pageSize,
+      pageCount: Math.max(1, Math.ceil(catalog.items.length / pageSize)),
+      items: paged,
+      counts,
+      relaxed,
+      suggestion,
+    };
+  }
+
+  ({ total, rows } = await run3(tokens, "all", opts, raw, page, pageSize));
+  if (!total && !catalog.items.length && tokens.length > 1) {
     mode = "any";
     ({ total, rows } = await run3(tokens, "any", opts, raw, page, pageSize));
-    relaxed = total > 0;
+    catalog = matchCatalog(tokens, "any", opts.type);
+    relaxed = total > 0 || catalog.items.length > 0;
   }
-  if (!total && dbInfo()?.hasTrgm) {
+  if (!total && !catalog.items.length && dbInfo()?.hasTrgm) {
     // Typos: the closest titles by trigram similarity to the whole query.
     const params: unknown[] = [raw.toLowerCase()];
     const where = [
@@ -267,20 +408,32 @@ export async function search(ctx: Ctx, opts: SearchOpts): Promise<SearchResultDt
       suggestion = near[0].title;
     }
   }
-  const counts = total ? await countsByType(tokens, mode, opts) : {};
+  const dbCounts = total ? await countsByType(tokens, mode, opts) : {};
+  const counts = {
+    ...dbCounts,
+    ...(catalog.bookCount ? { book: catalog.bookCount } : {}),
+    ...(catalog.mockCount ? { mock_exam: catalog.mockCount } : {}),
+  };
+  const includeCatalog = (!opts.type || opts.type === "all") && catalog.items.length > 0;
+  const pageStart = (page - 1) * pageSize;
+  const catalogOffset = Math.max(0, pageStart - total);
+  const combinedItems: SearchHitDto[] = includeCatalog
+    ? [...rows.map(hit), ...catalog.items.slice(catalogOffset)].slice(0, pageSize)
+    : rows.map(hit);
+  const combinedTotal = includeCatalog ? total + catalog.items.length : total;
 
   if (opts.log !== false && page === 1 && !isBot(ctx.userAgent)) {
-    await logSearch(ctx, raw, total).catch((e) =>
+    await logSearch(ctx, raw, combinedTotal).catch((e) =>
       console.error("[search] log failed:", (e as Error).message),
     );
   }
   return {
     query: raw,
-    total,
+    total: combinedTotal,
     page,
     pageSize,
-    pageCount: Math.max(1, Math.ceil(total / pageSize)),
-    items: rows.map(hit),
+    pageCount: Math.max(1, Math.ceil(combinedTotal / pageSize)),
+    items: combinedItems,
     counts,
     relaxed,
     suggestion,
@@ -328,8 +481,11 @@ export async function suggest(ctx: Ctx, raw: string): Promise<SuggestDto> {
      ) s where rn <= 3 order by starts desc, trank, boost desc, title limit 8`,
     params,
   );
+  const catalogSugs: SuggestionDto[] = matchCatalog(tokens, "all")
+    .items.slice(0, 3)
+    .map((h) => ({ type: h.type, title: h.title, subtitle: h.subtitle, url: h.url }));
   const mine = recent.filter((r) => r.toLowerCase().includes(text.toLowerCase())).slice(0, 3);
-  return { items: rows.map(sug), recent: mine, popular: [] };
+  return { items: [...rows.map(sug), ...catalogSugs].slice(0, 8), recent: mine, popular: [] };
 }
 
 // ── History & zero-result tracking ──────────────────────────────────────────

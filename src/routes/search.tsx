@@ -87,6 +87,8 @@ const TAB_ICON: Record<SearchEntity, typeof Newspaper> = {
   article: Newspaper,
   exam: FileText,
   course: BookOpenCheck,
+  book: BookOpenCheck,
+  mock_exam: GraduationCap,
   university: Building2,
   department: Layers,
   category: Folder,
@@ -128,6 +130,8 @@ function useTabs(counts: Partial<Record<SearchEntity, number>>) {
     { key: "article", label: t("search.articles"), count: n("article") },
     { key: "exam", label: t("search.exams"), count: n("exam") },
     { key: "course", label: t("search.courses"), count: n("course") },
+    { key: "book", label: t("search.books"), count: n("book") },
+    { key: "mock_exam", label: t("search.mockExams"), count: n("mock_exam") },
     { key: "university", label: t("search.universities"), count: n("university") },
     { key: "department", label: t("search.departments"), count: n("department") },
     { key: "topic", label: t("search.topics"), count: n("category") + n("tag") },
@@ -482,7 +486,7 @@ function StartPanel({ start, search }: { start: SuggestDto; search: SearchParams
       )}
       <div className="flex flex-wrap gap-3">
         <AppLink
-          href="/blog?tab=papers"
+          href="/past-exams"
           className="inline-flex items-center gap-2 rounded-xl bg-sky-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-sky-700"
         >
           <FileText className="size-4" /> {t("search.browseExams")}

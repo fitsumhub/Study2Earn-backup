@@ -7,6 +7,7 @@ export const PUBLISH_SLICES = [
   { id: "library-deleted", label: "Removed books", key: "study2earn-library-deleted" },
   { id: "categories", label: "Categories", key: "study2earn-categories" },
   { id: "admin.content", label: "Content list", key: "study2earn-admin-data", field: "content" },
+  { id: "model-exams", label: "Model exams", key: "study2earn-model-exams" },
   { id: "admin.exams", label: "Mock exams", key: "study2earn-admin-data", field: "exams" },
   { id: "admin.rewards", label: "Reward catalog", key: "study2earn-admin-data", field: "rewards" },
   { id: "admin.settings", label: "Settings", key: "study2earn-admin-data", field: "settings" },
