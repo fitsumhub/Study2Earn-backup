@@ -1,8 +1,10 @@
 import {
   AlertTriangle,
   CheckCircle2,
+  Database,
   Eye,
   FileQuestion,
+  Loader2,
   Send,
   Settings2,
 } from "lucide-react";
@@ -36,9 +38,13 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
+import { useAdminExamBankReports } from "@/hooks/use-admin-exam-banks";
+import { errorMessage, unwrap } from "@/lib/api/client";
+import { adminCuratedBankFn } from "@/lib/api/money.functions";
 import { getBankHealth } from "@/lib/admin-exam-data";
 import { examPassXp } from "@/lib/business-rules";
 import { getCourseById } from "@/lib/exam-data";
+import { isTemplateQuestion } from "@/lib/exam-quality";
 import type { AdminExam } from "@/lib/admin-types";
 import { cn } from "@/lib/utils";
 
@@ -86,8 +92,10 @@ export function ExamManagerSheet({
   const [tab, setTab] = useState<Tab>("details");
   const [form, setForm] = useState<ExamFormData>(emptyForm);
   const [showAnswersInPreview, setShowAnswersInPreview] = useState(true);
+  const [loadingServerBank, setLoadingServerBank] = useState(false);
   const savedSnapshotRef = useRef<string>(JSON.stringify(emptyForm));
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const { data: serverBankReports } = useAdminExamBankReports(open);
 
   useEffect(() => {
     if (open) {
@@ -115,13 +123,41 @@ export function ExamManagerSheet({
     [form.questionBank, form.questions],
   );
 
+  const serverBankKey = form.courseId && form.chapterId ? `${form.courseId}:${form.chapterId}` : "";
+  const serverBankEntry = serverBankKey ? serverBankReports?.[serverBankKey] : undefined;
+  const isLocalPlaceholderOnly =
+    form.questionBank.length === 0 || form.questionBank.every((q) => isTemplateQuestion(q));
+  const effectiveCanPublish =
+    bankHealth.ok || Boolean(isLocalPlaceholderOnly && serverBankEntry?.report.canPublish);
+
+  const handleLoadServerBank = async () => {
+    if (!form.courseId || !form.chapterId) return;
+    setLoadingServerBank(true);
+    try {
+      const qs = await unwrap(
+        adminCuratedBankFn({ data: { courseId: form.courseId, chapterId: form.chapterId } }),
+      );
+      if (qs.length === 0) {
+        toast.info("No curated server bank found for this sitting.");
+        return;
+      }
+      setForm((prev) => ({ ...prev, questionBank: qs }));
+      toast.success(`Loaded ${qs.length} curated questions from the server bank`);
+      setTab("questions");
+    } catch (e) {
+      toast.error("Could not load server bank", { description: errorMessage(e) });
+    } finally {
+      setLoadingServerBank(false);
+    }
+  };
+
   const commitSave = (data: ExamFormData) => {
     if (!data.title.trim()) {
       setTab("details");
       toast.error("Please add an exam title before saving");
       return;
     }
-    if (data.published && !bankHealth.ok) {
+    if (data.published && !effectiveCanPublish) {
       toast.warning(`Saved "${data.chapterTitle || data.title}" with bank issues`, {
         description: bankHealth.issues.join(" · "),
       });
@@ -141,11 +177,11 @@ export function ExamManagerSheet({
   const loadTemplates =
     form.courseId && form.chapterId
       ? () => {
-        const loaded = loadTemplateBank(form.courseId, form.chapterId);
-        setForm((prev) => ({ ...prev, questionBank: loaded }));
-        toast.success(`Loaded ${loaded.length} starter questions`);
-        setTab("questions");
-      }
+          const loaded = loadTemplateBank(form.courseId, form.chapterId);
+          setForm((prev) => ({ ...prev, questionBank: loaded }));
+          toast.success(`Loaded ${loaded.length} starter questions`);
+          setTab("questions");
+        }
       : undefined;
 
   const tabs: { id: Tab; label: string; icon: typeof Settings2 }[] = [
@@ -160,7 +196,7 @@ export function ExamManagerSheet({
     <Sheet open={open} onOpenChange={(v) => !v && requestClose()}>
       <SheetContent className="flex w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl lg:max-w-3xl">
         {/* ── Contextual Header ── */}
-        <SheetHeader className="shrink-0 space-y-2 border-b border-border px-5 py-4 pr-12 text-left">
+        <SheetHeader className="shrink-0 space-y-2 border-b border-border px-5 py-4 pr-14 text-left">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
@@ -210,7 +246,11 @@ export function ExamManagerSheet({
           </div>
 
           {/* ── Tabs ── */}
-          <div className="flex gap-1 overflow-x-auto pt-1" role="tablist" aria-label="Exam editor tabs">
+          <div
+            className="flex gap-1 overflow-x-auto pt-1"
+            role="tablist"
+            aria-label="Exam editor tabs"
+          >
             {tabs.map((t) => {
               const active = tab === t.id;
               return (
@@ -241,7 +281,7 @@ export function ExamManagerSheet({
                       {form.questionBank.length}
                     </span>
                   )}
-                  {t.id === "questions" && !bankHealth.ok && (
+                  {t.id === "questions" && !effectiveCanPublish && (
                     <AlertTriangle
                       className={cn(
                         "size-3",
@@ -269,13 +309,47 @@ export function ExamManagerSheet({
           )}
 
           {tab === "questions" && (
-            <ExamQuestionEditor
-              questions={form.questionBank}
-              maxQuestions={parseInt(form.questions, 10) || undefined}
-              examSlug={form.title || exam?.id || "exam"}
-              onLoadTemplates={loadTemplates}
-              onChange={(questionBank) => setForm((prev) => ({ ...prev, questionBank }))}
-            />
+            <div className="space-y-3">
+              {isLocalPlaceholderOnly && serverBankEntry && serverBankEntry.count > 0 && (
+                <div className="flex flex-col gap-2.5 rounded-xl border border-sky-500/35 bg-sky-500/[0.06] px-3.5 py-3 text-xs text-foreground sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex items-start gap-2">
+                    <Database className="mt-0.5 size-4 shrink-0 text-sky-600 dark:text-sky-400" />
+                    <div className="space-y-0.5">
+                      <p className="font-semibold">
+                        Real server bank active: {serverBankEntry.count} curated questions
+                      </p>
+                      <p className="text-[11px] text-muted-foreground">
+                        Students already sit the {serverBankEntry.count} hand-written questions
+                        stored securely on the server (the {form.questionBank.length} cards below
+                        are legacy starter placeholders).
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={loadingServerBank}
+                    onClick={() => void handleLoadServerBank()}
+                    className="h-8 shrink-0 gap-1.5 bg-sky-600 text-xs text-white hover:bg-sky-700"
+                  >
+                    {loadingServerBank ? (
+                      <Loader2 className="size-3.5 animate-spin" />
+                    ) : (
+                      <Database className="size-3.5" />
+                    )}
+                    Load {serverBankEntry.count} real Qs
+                  </Button>
+                </div>
+              )}
+
+              <ExamQuestionEditor
+                questions={form.questionBank}
+                maxQuestions={parseInt(form.questions, 10) || undefined}
+                examSlug={form.title || exam?.id || "exam"}
+                onLoadTemplates={loadTemplates}
+                onChange={(questionBank) => setForm((prev) => ({ ...prev, questionBank }))}
+              />
+            </div>
           )}
 
           {tab === "preview" && (

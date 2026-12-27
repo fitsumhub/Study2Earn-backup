@@ -2,8 +2,13 @@
 import { randomUUID } from "node:crypto";
 
 import { ethiopianBanks } from "../../lib/ethiopian-banks";
+import { getCachedChapterQuestions, loadCourseExamBank } from "../../lib/exam-banks/loader";
 import { examCourses } from "../../lib/exam-data";
-import { findNewlyPublishedBlockedExams, type QualityExamInput } from "../../lib/exam-quality";
+import {
+  findNewlyPublishedBlockedExams,
+  isTemplateQuestion,
+  type QualityExamInput,
+} from "../../lib/exam-quality";
 import { LIBRARY_EXTENSIONS, LIBRARY_MAX_BYTES, mimeOfExt } from "../../lib/library-upload";
 import { ApiError, roleCan } from "../../lib/platform/constants";
 import { SHARED_FILE_PREFIX, SLICE_IDS } from "../../lib/publish-keys";
@@ -186,7 +191,27 @@ async function assertNewPublishedExamsValid(db: Db, rawIncoming: string): Promis
     baselineById = defaultPublishedExamBaseline();
   }
 
-  const blocked = findNewlyPublishedBlockedExams(incoming as QualityExamInput[], baselineById);
+  // When an exam still holds an empty or placeholder-only seed bank AND its course/chapter has a
+  // real curated server bank (what students actually take), validate against that real bank.
+  const effectiveIncoming: QualityExamInput[] = [];
+  for (const raw of incoming as (QualityExamInput & { courseId?: string; chapterId?: string })[]) {
+    if (!raw || typeof raw !== "object") continue;
+    const prev = typeof raw.id === "string" ? baselineById.get(raw.id) : undefined;
+    const isNewPublish = raw.published === true && prev?.published !== true;
+    const bank = Array.isArray(raw.questionBank) ? raw.questionBank : [];
+    const placeholderOnly = bank.length === 0 || bank.every((q) => isTemplateQuestion(q));
+    if (isNewPublish && placeholderOnly && raw.courseId && raw.chapterId) {
+      await loadCourseExamBank(raw.courseId);
+      const curated = getCachedChapterQuestions(raw.courseId, raw.chapterId);
+      if (curated && curated.length > 0) {
+        effectiveIncoming.push({ ...raw, questionBank: curated });
+        continue;
+      }
+    }
+    effectiveIncoming.push(raw);
+  }
+
+  const blocked = findNewlyPublishedBlockedExams(effectiveIncoming, baselineById);
   if (blocked.length > 0) {
     const first = blocked[0];
     const summary =

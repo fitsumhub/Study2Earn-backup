@@ -96,6 +96,24 @@ export const submitExamFn = createServerFn({ method: "POST" })
     return apiRun(async (ctx) => submitAttempt(ctx, parse(schemas.submitExamSchema, data)));
   });
 
+export const adminExamBankReportsFn = createServerFn({ method: "GET" }).handler(async () => {
+  const { apiRun } = await mods();
+  const { adminExamBankReports } = await import("../../server/services/mock-exams.server");
+  return apiRun((ctx) => adminExamBankReports(ctx));
+});
+
+export const adminCuratedBankFn = createServerFn({ method: "POST" })
+  .validator(input<{ courseId: string; chapterId: string }>())
+  .handler(async ({ data }) => {
+    const { apiRun, parse, schemas } = await mods();
+    const { adminCuratedChapterQuestions } =
+      await import("../../server/services/mock-exams.server");
+    return apiRun(async (ctx) => {
+      const v = parse(schemas.examRefSchema, data);
+      return adminCuratedChapterQuestions(ctx, v.courseId, v.chapterId);
+    });
+  });
+
 // ── Reading ─────────────────────────────────────────────────────────────────
 
 export const readingBeatFn = createServerFn({ method: "POST" })

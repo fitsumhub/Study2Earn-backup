@@ -82,6 +82,8 @@ export type AdminExam = {
   badge?: string;
   questionBank: AdminExamQuestion[];
   attempts: number;
+  /** Optional ISO timestamp stamped when edited in the CMS (no DB migration required). */
+  updatedAt?: string;
 };
 
 export type AdminReward = {

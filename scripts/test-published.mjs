@@ -313,4 +313,51 @@ await check(
   },
 );
 
+await check(
+  "server gate validates placeholder-only exit exam sittings against real curated server banks",
+  async () => {
+    const { run } = await import("@/server/db/client.server");
+    const { invalidateCache } = await import("@/server/services/cache.server");
+    await run(`delete from published_state where key = 'admin.exams'`);
+    invalidateCache("published:");
+
+    const rev = await P.publish(ctx(admin), [
+      {
+        id: "admin.exams",
+        baseRevision: 0,
+        value: JSON.stringify([
+          {
+            id: "EX-1111",
+            title: "SE Exit — 2018 E.C. Practice Set",
+            courseId: "exit-se",
+            chapterId: "ch-2",
+            published: true,
+            questions: 20,
+            questionBank: [], // placeholder/empty locally, backed by 50 real curated questions on server
+          },
+        ]),
+      },
+    ]);
+    assert(rev["admin.exams"] >= 1, "curated server-backed exit exam sitting should publish");
+
+    // Staff-only bank report returns counts/report WITHOUT leaking answers or stems
+    const M = await import("@/server/services/mock-exams.server");
+    await rejects(() => M.adminExamBankReports(ctx(student)), "forbidden", 403);
+    await rejects(
+      () => M.adminCuratedChapterQuestions(ctx(student), "exit-se", "ch-2"),
+      "forbidden",
+      403,
+    );
+    const reports = await M.adminExamBankReports(ctx(admin));
+    eq(reports["exit-se:ch-2"].count, 50);
+    eq(reports["exit-se:ch-2"].report.canPublish, true);
+    assert(
+      !JSON.stringify(reports).includes("correctIndex"),
+      "reports must not leak answer indices",
+    );
+    const loaded = await M.adminCuratedChapterQuestions(ctx(admin), "exit-se", "ch-2");
+    eq(loaded.length, 50);
+  },
+);
+
 finish(t0);

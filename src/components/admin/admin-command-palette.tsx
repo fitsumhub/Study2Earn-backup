@@ -99,15 +99,15 @@ const SECTIONS: {
   },
   {
     section: "exams",
-    label: "Mock Exams (Freshman Chapters)",
+    label: "Mock Exams",
     icon: ClipboardList,
-    keywords: ["tests", "quizzes", "questions", "freshman", "chapter"],
+    keywords: ["tests", "quizzes", "questions", "freshman", "chapter", "mock"],
   },
   {
     section: "exitExams",
-    label: "National Exit Exams (Degree Programs)",
+    label: "Exit Exams",
     icon: GraduationCap,
-    keywords: ["exit exam", "moe", "degree", "cs", "law", "nursing", "accounting", "2019"],
+    keywords: ["exit exam", "moe", "degree", "cs", "law", "nursing", "accounting", "2019", "sittings"],
   },
   {
     section: "aiStudy",

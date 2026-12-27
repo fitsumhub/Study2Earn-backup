@@ -540,43 +540,6 @@ export function ExamsSection({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <div
-            role="tablist"
-            aria-label="Exam mode"
-            className="inline-flex h-9 items-center rounded-lg border border-border bg-muted/40 p-0.5"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={!isExitMode}
-              onClick={() => setSection("exams")}
-              className={cn(
-                "inline-flex h-full items-center gap-1.5 rounded-md px-3 text-xs font-medium transition cursor-pointer",
-                !isExitMode
-                  ? "bg-background text-foreground shadow-xs"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              <ClipboardList className="size-3.5" />
-              Mock Exams
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={isExitMode}
-              onClick={() => setSection("exitExams")}
-              className={cn(
-                "inline-flex h-full items-center gap-1.5 rounded-md px-3 text-xs font-medium transition cursor-pointer",
-                isExitMode
-                  ? "bg-background text-foreground shadow-xs"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              <GraduationCap className="size-3.5" />
-              Exit Exams
-            </button>
-          </div>
-
           <Button
             size="sm"
             className="h-9 gap-1.5 rounded-lg bg-slate-900 text-white hover:bg-slate-800 dark:bg-white dark:text-slate-950 dark:hover:bg-slate-200 px-3.5 text-xs font-semibold shadow-xs cursor-pointer"
@@ -836,7 +799,12 @@ export function ExamsSection({
             <Button size="sm" variant="outline" onClick={bulkPublish} className="h-8 gap-1 text-xs">
               <Check className="size-3.5 text-emerald-600" /> Publish
             </Button>
-            <Button size="sm" variant="outline" onClick={bulkUnpublish} className="h-8 gap-1 text-xs">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={bulkUnpublish}
+              className="h-8 gap-1 text-xs"
+            >
               <X className="size-3.5" /> Set draft
             </Button>
             <Button
@@ -1265,9 +1233,7 @@ export function ExamsSection({
                                   selected={selected.has(exam.id)}
                                   onSelect={() => toggleSelect(exam.id)}
                                   onEdit={() => openExamManager(exam)}
-                                  onQuestions={() =>
-                                    openExamManager(exam, undefined, "questions")
-                                  }
+                                  onQuestions={() => openExamManager(exam, undefined, "questions")}
                                   onPreview={() => openExamManager(exam, undefined, "preview")}
                                   onToggle={() => publishToggleWithCheck(exam)}
                                   onDuplicate={() => duplicateExam(exam.id)}
@@ -1550,10 +1516,7 @@ function RowActions({
       <Button
         size="sm"
         variant={compact ? "ghost" : "outline"}
-        className={cn(
-          "rounded-lg text-xs",
-          compact ? "h-7 px-2" : "h-7.5 gap-1 px-2.5",
-        )}
+        className={cn("rounded-lg text-xs", compact ? "h-7 px-2" : "h-7.5 gap-1 px-2.5")}
         onClick={onEdit}
       >
         <Pencil className="size-3" />

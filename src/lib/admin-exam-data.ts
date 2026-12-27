@@ -8,6 +8,7 @@ import {
   type ExamCourse,
 } from "@/lib/exam-data";
 import { readExamAttempts } from "@/hooks/use-exam-progress";
+import { examPassXp } from "@/lib/business-rules";
 import {
   evaluateExamQuality,
   getQuestionQualityIssues,
@@ -143,7 +144,7 @@ export function buildExamFromChapter(
     chapterTitle: chapter.title,
     description: `Chapter mock exam for ${chapter.title} (${course.name}).`,
     passScore: PASSING_SCORE,
-    xpReward: 100,
+    xpReward: examPassXp(100),
     etbReward: course.durationMinutes >= 30 ? 50 : 25,
     badge: index === 0 ? "Featured" : undefined,
     questionBank: bank,
@@ -194,7 +195,7 @@ export function mergeExamWithCourseDefaults(
     chapterTitle: exam.chapterTitle ?? chapter?.title ?? defaults?.chapterTitle ?? "",
     description: exam.description ?? defaults?.description ?? "",
     passScore: exam.passScore ?? defaults?.passScore ?? PASSING_SCORE,
-    xpReward: exam.xpReward ?? defaults?.xpReward ?? 100,
+    xpReward: exam.xpReward ?? defaults?.xpReward ?? examPassXp(100),
     etbReward: exam.etbReward ?? defaults?.etbReward ?? 25,
     badge: exam.badge ?? defaults?.badge,
     questionBank: exam.questionBank ?? defaults?.questionBank ?? [],

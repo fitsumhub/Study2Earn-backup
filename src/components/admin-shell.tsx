@@ -130,18 +130,16 @@ const navGroups: {
       { label: "Content", section: "content", icon: BookOpen, badgeKey: "content" },
       { label: "Categories", section: "categories", icon: FolderTree },
       {
-        label: "Exams",
+        label: "Mock Exams",
         section: "exams",
         icon: ClipboardList,
         badgeKey: "exams",
-        children: [
-          {
-            label: "Exit Exams",
-            section: "exitExams",
-            icon: GraduationCap,
-            badgeKey: "exitExams",
-          },
-        ],
+      },
+      {
+        label: "Exit Exams",
+        section: "exitExams",
+        icon: GraduationCap,
+        badgeKey: "exitExams",
       },
       { label: "AI Study", section: "aiStudy", icon: Sparkles },
       { label: "Site Content", section: "siteContent", icon: PanelTop },
@@ -851,9 +849,13 @@ function AdminNavItem({
   const badgeHint =
     item.section === "content" && badge > 0
       ? `${badge} pending sync`
-      : item.section === "exams" && badge > 0
-        ? `${badge} draft exam${badge === 1 ? "" : "s"}`
+      : (item.section === "exams" || item.section === "exitExams") && badge > 0
+        ? `${badge} draft${badge === 1 ? "" : "s"}`
         : undefined;
+  const badgeText =
+    (item.section === "exams" || item.section === "exitExams") && badge > 0
+      ? `${badge} drafts`
+      : String(badge);
 
   return (
     <SidebarMenuItem>
@@ -890,13 +892,13 @@ function AdminNavItem({
               title={badgeHint}
               aria-label={badgeHint}
               className={cn(
-                "h-5 min-w-5 justify-center px-1.5 text-[10px] font-mono font-bold group-data-[collapsible=icon]:hidden",
+                "h-5 min-w-5 justify-center px-1.5 text-[10px] font-mono font-medium whitespace-nowrap group-data-[collapsible=icon]:hidden",
                 active
                   ? "bg-white/20 text-white border border-white/25"
                   : "bg-slate-100 text-slate-700 border border-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700",
               )}
             >
-              {badge}
+              {badgeText}
             </Badge>
           )}
         </SidebarMenuButton>

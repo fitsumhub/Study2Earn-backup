@@ -36,7 +36,12 @@ import {
   isIndependentlyChecked,
   loadGeneratedChapter,
 } from "../../lib/question-gen";
-import { requireUser, type Ctx } from "../auth/ctx.server";
+import {
+  evaluateExamQuality,
+  isTemplateQuestion,
+  type ExamQualityReport,
+} from "../../lib/exam-quality";
+import { requirePerm, requireUser, type Ctx } from "../auth/ctx.server";
 import { q, q1, run, tx } from "../db/client.server";
 import { enforceRate } from "../security/ratelimit.server";
 import { credit } from "./ledger.server";
@@ -510,6 +515,72 @@ export async function submitAttempt(
     );
     return graded(updated.rows[0]);
   });
+}
+
+export type ServerBankReport = {
+  count: number;
+  report: ExamQualityReport;
+};
+
+const bankReportCache = new Map<string, ServerBankReport>();
+
+/**
+ * Staff-only summary of real curated server question banks for every chapter/sitting.
+ * Returns counts and quality reports only — never question text, options, or answer keys.
+ */
+export async function adminExamBankReports(ctx: Ctx): Promise<Record<string, ServerBankReport>> {
+  requirePerm(ctx, "exam.manage");
+  const out: Record<string, ServerBankReport> = {};
+  for (const course of examCourses) {
+    await loadCourseExamBank(course.id);
+    for (const ch of course.chapters) {
+      const key = `${course.id}:${ch.id}`;
+      let entry = bankReportCache.get(key);
+      if (!entry) {
+        const qs = getCachedChapterQuestions(course.id, ch.id) ?? [];
+        if (qs.length === 0) continue;
+        entry = {
+          count: qs.length,
+          report: evaluateExamQuality({
+            id: key,
+            questions: course.questionsPerExam,
+            questionBank: qs,
+          }),
+        };
+        bankReportCache.set(key, entry);
+      }
+      out[key] = entry;
+    }
+  }
+  return out;
+}
+
+/**
+ * Staff-only loader for one chapter/sitting's real curated hand-written questions.
+ * Used when an admin explicitly clicks "Load real server bank" in the exam editor.
+ */
+export async function adminCuratedChapterQuestions(ctx: Ctx, courseId: string, chapterId: string) {
+  requirePerm(ctx, "exam.manage");
+  courseAndChapter(courseId, chapterId);
+  await loadCourseExamBank(courseId);
+  const qs = getCachedChapterQuestions(courseId, chapterId) ?? [];
+  return qs.map((q) => ({
+    id: q.id,
+    question: q.question,
+    options: [...q.options],
+    correctIndex: q.correctIndex,
+    explanation: q.explanation,
+  }));
+}
+
+/** True when a saved exam bank is empty or contains solely shipped placeholder templates. */
+export function isPlaceholderOnlyBank(
+  bank:
+    | readonly { question: string; options: readonly string[]; correctIndex: number }[]
+    | undefined,
+): boolean {
+  if (!Array.isArray(bank) || bank.length === 0) return true;
+  return bank.every((q) => isTemplateQuestion(q));
 }
 
 /** Graded attempts that count as study: not abandoned and not withheld for integrity. */
