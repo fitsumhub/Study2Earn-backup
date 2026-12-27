@@ -47,6 +47,7 @@ export const examCourses: ExamCourse[] = [
     category: "Common",
     durationMinutes: 20,
     questionsPerExam: 8,
+    coverUrl: "/covers/exams/emerging-tech.webp",
     chapters: [
       { id: "ch-1", title: "Digital Transformation Basics" },
       { id: "ch-2", title: "Artificial Intelligence Fundamentals" },
@@ -84,6 +85,7 @@ export const examCourses: ExamCourse[] = [
     category: "Common",
     durationMinutes: 15,
     questionsPerExam: 8,
+    coverUrl: "/covers/exams/inclusiveness.webp",
     chapters: [
       { id: "ch-1", title: "Understanding Diversity" },
       { id: "ch-2", title: "Inclusive Classrooms" },
@@ -220,6 +222,7 @@ export const examCourses: ExamCourse[] = [
     category: "Social Science",
     durationMinutes: 25,
     questionsPerExam: 8,
+    coverUrl: "/covers/exams/economics.webp",
     chapters: [
       { id: "ch-1", title: "Scarcity & Choice" },
       { id: "ch-2", title: "Supply & Demand" },
@@ -236,6 +239,7 @@ export const examCourses: ExamCourse[] = [
     category: "Social Science",
     durationMinutes: 20,
     questionsPerExam: 8,
+    coverUrl: "/covers/exams/global-affairs.webp",
     chapters: [
       { id: "ch-1", title: "Globalization" },
       { id: "ch-2", title: "International Relations" },
@@ -251,6 +255,7 @@ export const examCourses: ExamCourse[] = [
     category: "Social Science",
     durationMinutes: 20,
     questionsPerExam: 8,
+    coverUrl: "/covers/exams/geography-ethiopia.webp",
     chapters: [
       { id: "ch-1", title: "Landforms & Climate" },
       { id: "ch-2", title: "Hydrology & Natural Resources" },
@@ -267,6 +272,7 @@ export const examCourses: ExamCourse[] = [
     category: "Social Science",
     durationMinutes: 25,
     questionsPerExam: 10,
+    coverUrl: "/covers/exams/general-psychology.webp",
     chapters: [
       { id: "ch-1", title: "Introduction to Psychology" },
       { id: "ch-2", title: "Research Methods" },
@@ -285,6 +291,7 @@ export const examCourses: ExamCourse[] = [
     category: "Common",
     durationMinutes: 20,
     questionsPerExam: 8,
+    coverUrl: "/covers/exams/entrepreneurship.webp",
     chapters: [
       { id: "ch-1", title: "Entrepreneurial Mindset" },
       { id: "ch-2", title: "Opportunity Recognition" },
@@ -301,6 +308,7 @@ export const examCourses: ExamCourse[] = [
     category: "Social Science",
     durationMinutes: 20,
     questionsPerExam: 8,
+    coverUrl: "/covers/exams/anthropology.webp",
     chapters: [
       { id: "ch-1", title: "What is Anthropology?" },
       { id: "ch-2", title: "Culture & Society" },
@@ -321,6 +329,7 @@ export const examCourses: ExamCourse[] = [
     courseCode: "CS-EXIT",
     durationMinutes: 45,
     questionsPerExam: 20,
+    coverUrl: "/covers/exams/exit-cs.webp",
     chapters: [
       { id: "ch-1", title: "2019 E.C. Model I", yearEc: 2019, sitting: "Mock" },
       { id: "ch-2", title: "2019 E.C. Model II", yearEc: 2019, sitting: "Mock" },
@@ -342,6 +351,7 @@ export const examCourses: ExamCourse[] = [
     courseCode: "SE-EXIT",
     durationMinutes: 45,
     questionsPerExam: 20,
+    coverUrl: "/covers/exams/exit-se.webp",
     chapters: [
       { id: "ch-1", title: "2019 E.C. Model Paper", yearEc: 2019, sitting: "Mock" },
       { id: "ch-2", title: "2018 E.C. (2026) Practice Set", yearEc: 2018, sitting: "Regular" },
@@ -362,6 +372,7 @@ export const examCourses: ExamCourse[] = [
     courseCode: "ACCT-EXIT",
     durationMinutes: 45,
     questionsPerExam: 20,
+    coverUrl: "/covers/exams/exit-accounting.webp",
     chapters: [
       { id: "ch-1", title: "2019 E.C. Model Paper", yearEc: 2019, sitting: "Mock" },
       { id: "ch-2", title: "2018 E.C. (2026) Practice Set", yearEc: 2018, sitting: "Regular" },
@@ -381,6 +392,7 @@ export const examCourses: ExamCourse[] = [
     courseCode: "MGMT-EXIT",
     durationMinutes: 45,
     questionsPerExam: 20,
+    coverUrl: "/covers/exams/exit-management.webp",
     chapters: [
       { id: "ch-1", title: "2019 E.C. Model Paper", yearEc: 2019, sitting: "Mock" },
       { id: "ch-2", title: "2018 E.C. (2026) Practice Set", yearEc: 2018, sitting: "Regular" },
@@ -400,6 +412,7 @@ export const examCourses: ExamCourse[] = [
     courseCode: "LAW-EXIT",
     durationMinutes: 45,
     questionsPerExam: 20,
+    coverUrl: "/covers/exams/exit-law.webp",
     chapters: [
       { id: "ch-1", title: "2019 E.C. Model Paper", yearEc: 2019, sitting: "Mock" },
       { id: "ch-2", title: "2018 E.C. (2026) Practice Set", yearEc: 2018, sitting: "Regular" },
@@ -420,6 +433,7 @@ export const examCourses: ExamCourse[] = [
     courseCode: "NURS-EXIT",
     durationMinutes: 45,
     questionsPerExam: 20,
+    coverUrl: "/covers/exams/exit-nursing.webp",
     chapters: [
       { id: "ch-1", title: "2019 E.C. Model Paper", yearEc: 2019, sitting: "Mock" },
       { id: "ch-2", title: "2018 E.C. (2026) Practice Set", yearEc: 2018, sitting: "Regular" },
