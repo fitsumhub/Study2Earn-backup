@@ -32,6 +32,7 @@ import {
   type AiFailure,
   type AiRoute,
 } from "./ai-router.server";
+import { extractAllowedPages, stripInvalidCitations } from "./aplus/citations";
 import {
   buildChatSystemInstruction,
   offlineTutorNotice,
@@ -197,9 +198,10 @@ export async function* streamChatCompletion(
     .filter((m) => m.role === "system")
     .map((m) => m.content)
     .join("\n\n");
+  const allowedPages = extractAllowedPages(lastUser);
   const system = [
     buildChatSystemInstruction(
-      { systemPrompt: params.systemPrompt, course, tool, language },
+      { systemPrompt: params.systemPrompt, course, tool, language, allowedPages },
       lastUser,
     ),
     extraSystem,
@@ -281,6 +283,13 @@ export async function* streamChatCompletion(
         if (signal?.aborted) return true;
         if (!emitted)
           throw new AiCallError({ kind: "other", message: "the provider sent an empty reply" });
+        if (allowedPages.length > 0) {
+          const cleaned = stripInvalidCitations(attemptText, allowedPages);
+          if (cleaned !== attemptText) {
+            yield { type: "reset" };
+            yield { type: "delta", text: cleaned };
+          }
+        }
         recordSuccess(route, model);
         slowRoutes.delete(attemptKey(route, model));
         yield {
@@ -421,7 +430,7 @@ const bodySchema = z.object({
     .array(
       z.object({
         role: z.enum(["user", "assistant", "system"]),
-        content: z.string().max(8000),
+        content: z.string().max(16_000),
       }),
     )
     .min(1)

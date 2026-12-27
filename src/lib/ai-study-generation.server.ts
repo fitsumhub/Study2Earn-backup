@@ -11,6 +11,11 @@ import {
 } from "./ai-generate.server";
 import { AI_PROVIDERS_META, isAiProviderId } from "./ai-providers";
 import { modelCandidates, type AiRoute } from "./ai-router.server";
+import {
+  extractAllowedPages,
+  formatAllowedPagesHint,
+  stripInvalidCitations,
+} from "./aplus/citations";
 import { z } from "zod/v4";
 import type {
   StudySetNotes,
@@ -381,12 +386,21 @@ function tutorRules(language: "en" | "am") {
  * rule ("lead with the answer") also makes a streamed reply useful from its very first sentence.
  */
 export function buildChatSystemInstruction(
-  params: { systemPrompt?: string; course?: string; tool?: string; language?: "en" | "am" },
+  params: {
+    systemPrompt?: string;
+    course?: string;
+    tool?: string;
+    language?: "en" | "am";
+    allowedPages?: number[];
+  },
   lastUserMsg = "",
 ): string {
   const course = params.course || "General University Course";
   const tool = params.tool || "general";
   const language = params.language || (isAmharicText(lastUserMsg) ? "am" : "en");
+  const pagesHint = params.allowedPages?.length
+    ? `\n- CITATION RULE: Only cite page numbers that appear verbatim in the source [Page N of M] or [Page N] markers. Allowed pages: ${formatAllowedPagesHint(params.allowedPages)}. Never invent [Page 1] or any unlisted page number.`
+    : `\n- CITATION RULE: If no [Page N] markers appear in the provided text, do not invent page citations.`;
   // The admin page's default prompt is the *question-writing* one (DEFAULT_SYSTEM_PROMPT). The chat
   // used to receive it as its own instructions and so answered questions as a quiz writer: only a
   // prompt someone actually wrote for the tutor is added.
@@ -398,7 +412,7 @@ Formatting instructions:
 - Lead with the direct answer in your first sentence, then explain.
 - Use structured, clean Markdown with clear headings (## and ###).
 - Use bullet points, bold key terms, blockquotes, and tables where appropriate.
-- Include KaTeX/LaTeX math formatting ($formula$ or $$formula$$) for formulas. Keep citations such as [Page 3] outside the math delimiters.
+- Include KaTeX/LaTeX math formatting ($formula$ or $$formula$$) for formulas. Keep citations such as [Page 3] outside the math delimiters.${pagesHint}
 - If writing code, always specify the language in markdown fences.
 - Highlight common Ethiopian university exam pitfalls and high-yield memory aids.
 - Be encouraging, precise, and pedagogically sound.`;
@@ -2832,6 +2846,12 @@ Answer the student's question clearly and thoroughly.
 
         // The offline engine also returns text with ok: true; that is not the AI's answer.
         if (completionRes.source === "ai" && completionRes.content) {
+          const allowed = extractAllowedPages(contextText);
+          const cleanedContent = stripInvalidCitations(completionRes.content, allowed);
+          const realCitations = allowed
+            .filter((p) => new RegExp(`\\[(?:Page|Slide)\\s+${p}\\b`, "i").test(cleanedContent))
+            .slice(0, 6)
+            .map((p) => ({ title: titleHint, section: `Page ${p}` }));
           return {
             ok: true,
             tool,
@@ -2848,13 +2868,13 @@ Answer the student's question clearly and thoroughly.
                       : tool === "study_planner"
                         ? `Revision Study Plan: ${titleHint}`
                         : `AI Tutor: ${query}`,
-            content: completionRes.content,
+            content: cleanedContent,
             suggestedFollowUps: [
               `Give me an example of ${query}`,
               `Test my understanding on ${query}`,
               `Teach me ${query} step by step`,
             ],
-            citations: [{ title: titleHint, section: "Source Document Synthesis" }],
+            citations: realCitations,
           };
         }
       }

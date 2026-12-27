@@ -898,7 +898,7 @@ export function AIStudyWorkspace({
           const lastIdx = apiMessages.length - 1;
           apiMessages[lastIdx] = {
             ...apiMessages[lastIdx],
-            content: `Loaded Study Material:\n${contextText.slice(0, 4500)}\n\nStudent Question: ${trimmed}`,
+            content: `Loaded Study Material:\n${contextText.slice(0, 12000)}\n\nStudent Question: ${trimmed}`,
           };
         }
 

@@ -25,6 +25,8 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useIntegrations } from "@/hooks/use-integrations";
 import { deepLearningToolFn } from "@/lib/api/ai-study.functions";
+import { getBlob } from "@/lib/aplus/blob";
+import type { APlusNoteChapter } from "@/lib/aplus/types";
 import type { StudySet } from "@/lib/study-set-store";
 import { cn } from "@/lib/utils";
 import { MarkdownRenderer } from "./MarkdownRenderer";
@@ -185,13 +187,21 @@ export function StudySetDeepLearningCopilot({
     toast.success("New chat session started");
   };
 
-  const contextText =
-    studySet.sources
-      ?.map((s) => s.fullText || s.contentSnippet)
-      .filter(Boolean)
-      .join("\n\n") ||
-    studySet.notes?.summary ||
-    studySet.title;
+  const aplusChapters = studySet.aplus?.notesRef
+    ? (getBlob<{ chapters: APlusNoteChapter[] }>(studySet.aplus.notesRef)?.chapters ?? [])
+    : [];
+  const contextParts: string[] = [];
+  const rawSources = studySet.sources
+    ?.map((s) => s.fullText || s.contentSnippet)
+    .filter(Boolean)
+    .join("\n\n");
+  if (rawSources) contextParts.push(rawSources);
+  if (aplusChapters.length) {
+    contextParts.push(
+      aplusChapters.map((c) => `### ${c.title} (${c.range})\n${c.markdown.slice(0, 1500)}`).join("\n\n"),
+    );
+  }
+  const contextText = contextParts.join("\n\n") || studySet.notes?.summary || studySet.title;
 
   const handleExecuteTool = (customTool?: ToolType, customQuery?: string) => {
     const toolToRun = customTool || activeTool;
