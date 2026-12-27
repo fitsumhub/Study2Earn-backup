@@ -37,6 +37,7 @@ import {
   upsertAiStudyChatSessionFn,
 } from "@/lib/api/ai-study-db.functions";
 import { hydrateJobsFromServer } from "@/lib/aplus/jobs";
+import { useNotesReadPct } from "@/lib/aplus/notes-progress";
 import { SERVER_SESSION_EVENT } from "@/lib/platform/legacy-bridge";
 import { setLinkState } from "@/lib/study-set-link";
 import { StudySetUnavailable } from "./StudySetUnavailable";
@@ -289,6 +290,17 @@ function buildInitialSessionState(
     ],
     activeSessionId: INITIAL_SESSION_ID,
   };
+}
+
+/** Shared % Read indicator synced with Smart Notes and AI Tutor. */
+function WorkspaceNotesReadBadge({ studySet }: { studySet: StudySet }) {
+  const notesReadPct = useNotesReadPct(studySet);
+  return (
+    <span className="hidden sm:inline-flex shrink-0 items-center gap-1 rounded-full border border-indigo-200/80 bg-indigo-50/80 px-2.5 py-0.5 text-[11px] font-bold text-indigo-700 dark:border-indigo-900/60 dark:bg-indigo-950/60 dark:text-indigo-300 tabular-nums @[52rem]:hidden">
+      <BookOpen className="size-3" aria-hidden />
+      <span>{notesReadPct}% Read</span>
+    </span>
+  );
 }
 
 export function AIStudyWorkspace({
@@ -1811,6 +1823,14 @@ export function AIStudyWorkspace({
                     {activeStudySet.courseCode}
                   </span>
                 )}
+                {!showHome && !linkState && activeStudySet?.isSample && (
+                  <span className="hidden sm:inline-flex shrink-0 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-700 dark:border-sky-800/60 dark:bg-sky-950/50 dark:text-sky-300 @[52rem]:hidden">
+                    Sample set
+                  </span>
+                )}
+                {!showHome && !linkState && activeStudySet && (
+                  <WorkspaceNotesReadBadge studySet={activeStudySet} />
+                )}
               </div>
 
               <div className="flex shrink-0 items-center gap-1.5 max-sm:ml-auto @[52rem]:order-3">
@@ -2290,7 +2310,16 @@ export function AIStudyWorkspace({
                 className="flex w-full items-center justify-between rounded-xl border border-border bg-muted/40 px-3.5 py-2.5 text-left transition-colors duration-150 hover:border-sky-500/40 hover:bg-sky-500/10 focus-visible:rounded-xl"
               >
                 <div className="min-w-0 pr-3">
-                  <p className="truncate text-sm font-semibold text-foreground">{set.title}</p>
+                  <p className="flex items-center gap-1.5 min-w-0">
+                    <span className="truncate text-sm font-semibold text-foreground">
+                      {set.title}
+                    </span>
+                    {set.isSample && (
+                      <span className="shrink-0 rounded-md border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[10px] font-bold text-sky-700 dark:border-sky-800/60 dark:bg-sky-950/50 dark:text-sky-300">
+                        Sample set
+                      </span>
+                    )}
+                  </p>
                   <p className="truncate text-xs text-slate-500 dark:text-slate-400">
                     <span className="font-mono text-[11px]">{set.courseCode}</span> · {set.subject}
                   </p>
