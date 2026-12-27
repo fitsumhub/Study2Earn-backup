@@ -739,10 +739,10 @@ export function useAdminDashboard() {
           prev.map((e) =>
             e.id === managingExam.id
               ? ({
-                  ...e,
-                  ...formToExam(data, e.id),
-                  attempts: e.attempts,
-                } as AdminExam)
+                ...e,
+                ...formToExam(data, e.id),
+                attempts: e.attempts,
+              } as AdminExam)
               : e,
           ),
         );
@@ -1165,13 +1165,20 @@ export function useAdminDashboard() {
       const name = adjustPointsUser?.name ?? "the student";
       setAdjustPointsUser(null);
       if (delta === 0) return;
+      const cleanReason = reason.trim();
+      if (cleanReason.length < 3) {
+        toast.error(`XP not changed for ${name}`, {
+          description: "A reason (at least 3 characters) is required.",
+        });
+        return;
+      }
       const sign = delta > 0 ? "+" : "";
       let balance: number;
       try {
         const data = {
           userId,
           delta,
-          reason: reason.trim() || "Adjusted by an admin",
+          reason: cleanReason,
           key: newRequestKey(),
         };
         balance = (await unwrap(adminAdjustXpFn({ data }))).balance;
@@ -1184,7 +1191,7 @@ export function useAdminDashboard() {
       pushActivity({
         time: "Just now",
         action: delta > 0 ? "XP awarded" : "XP deducted",
-        detail: `${name} — ${sign}${delta} XP${reason.trim() ? `: ${reason.trim()}` : ""}`,
+        detail: `${name} — ${sign}${delta} XP: ${cleanReason}`,
         type: "user",
       });
       toast.success(`${sign}${delta} XP — ${name}`, {

@@ -132,6 +132,7 @@ async function priced(input: WithdrawalInput) {
       amountUsdt: null,
       amountEtb: etb,
       xp: Math.round(etb * rules.xpPerEtb),
+      monthlyBudgetEtb: rules.monthlyBudgetEtb,
     };
   }
   if (input.method !== "usdt") throw bad("bad_method", "Choose how you want to be paid.");
@@ -152,6 +153,7 @@ async function priced(input: WithdrawalInput) {
     amountUsdt: usdt,
     amountEtb: Math.round(usdt * rules.etbPerUsdt),
     xp: Math.round(usdt * rules.etbPerUsdt * rules.xpPerEtb),
+    monthlyBudgetEtb: rules.monthlyBudgetEtb,
   };
 }
 
@@ -164,12 +166,25 @@ export async function createWithdrawal(ctx: Ctx, input: WithdrawalInput): Promis
 
   const id = await tx(async (db) => {
     await lockUser(db, user.id);
+    await db.query(`select pg_advisory_xact_lock(727299)`);
     const existing = await db.query<{ id: string }>(
       `select id from withdrawals where user_id = $1 and idempotency_key = $2`,
       [user.id, key],
     );
     if (existing.rows[0]) return existing.rows[0].id;
-    await assertCanSpend(db, user.id, v.xp);
+    await assertCanSpend(db, user.id, v.xp, { withdrawableOnly: true });
+    const monthSpend = await db.query<{ n: number }>(
+      `select coalesce(sum(amount_etb), 0)::int as n from withdrawals
+        where status in ('pending', 'approved', 'paid')
+          and requested_at >= date_trunc('month', now())`,
+    );
+    if ((monthSpend.rows[0]?.n ?? 0) + v.amountEtb > v.monthlyBudgetEtb) {
+      throw new ApiError(
+        409,
+        "monthly_budget_exceeded",
+        `This month's payout budget (${v.monthlyBudgetEtb.toLocaleString("en-US")} ETB) has been reached. Try again next month.`,
+      );
+    }
     const inserted = await db.query<{ id: string }>(
       `insert into withdrawals
          (user_id, method, bank_id, bank_name, account_number, account_name, binance_uid,
@@ -233,10 +248,35 @@ export async function adminSetWithdrawalStatus(
   const ids = Array.isArray(input.ids) ? input.ids.slice(0, 200).map(String) : [];
   const note = plainText(input.note ?? "", 500) || null;
   const reference = plainText(input.transactionReference ?? "", 120) || null;
+  const rules = await payoutRules();
   const updated: string[] = [];
   const skipped: string[] = [];
   for (const id of ids) {
     const changed = await tx(async (db) => {
+      if (input.status === "approved" || input.status === "paid") {
+        await db.query(`select pg_advisory_xact_lock(727299)`);
+        const cur = await db.query<{ amount_etb: number; status: string }>(
+          `select amount_etb, status from withdrawals where id = $1`,
+          [id],
+        );
+        const targetRow = cur.rows[0];
+        if (targetRow && from.includes(targetRow.status as WithdrawalStatus)) {
+          const monthSpend = await db.query<{ n: number }>(
+            `select coalesce(sum(amount_etb), 0)::int as n from withdrawals
+              where id <> $1
+                and status in ('approved', 'paid')
+                and coalesce(paid_at, approved_at, requested_at) >= date_trunc('month', now())`,
+            [id],
+          );
+          if ((monthSpend.rows[0]?.n ?? 0) + targetRow.amount_etb > rules.monthlyBudgetEtb) {
+            throw new ApiError(
+              409,
+              "monthly_budget_exceeded",
+              `Approving or paying ${id} exceeds this month's payout budget (${rules.monthlyBudgetEtb.toLocaleString("en-US")} ETB).`,
+            );
+          }
+        }
+      }
       // Only one caller can move the row out of its old status, so a refund happens once.
       const { rows } = await db.query<{ user_id: string; xp_deducted: number }>(
         `update withdrawals
