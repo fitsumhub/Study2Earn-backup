@@ -28,6 +28,7 @@ const ACADEMIC_SLICE_IDS = new Set([
   "categories",
   "admin.content",
   "admin.exams",
+  "model-exams",
 ]);
 const PAYMENT_SETTINGS_KEYS = new Set([
   "withdrawalsEnabled",

@@ -22,6 +22,13 @@ import {
   scorePaper,
   type PaperQuestion,
 } from "../../lib/exam-paper";
+import {
+  coursesInModelCategory,
+  drawModelPaper,
+  getModelCategory,
+  MODEL_COURSE_ID,
+  modelExamsConfig,
+} from "../../lib/model-exams";
 import { ApiError } from "../../lib/platform/constants";
 import {
   combineQuestionPool,
@@ -41,7 +48,8 @@ export type XpReason =
   | "tab_switches"
   | "already_paid"
   | "signed_out"
-  | "abandoned";
+  | "abandoned"
+  | "practice";
 
 type AttemptRow = {
   id: string;
@@ -177,8 +185,45 @@ export async function listServerExamCatalog() {
   return out;
 }
 
+/** A model exam's category, the admin's settings for it, and its pool: one list per course. */
+async function modelExam(categoryId: string) {
+  const category = getModelCategory(String(categoryId));
+  if (!category) throw new ApiError(404, "not_found", "That exam does not exist.");
+  const config = modelExamsConfig(await publishedJson<unknown>("model-exams", {}));
+  const settings = config.categories[category.id];
+  const pools: MCQuestion[][] = [];
+  // Hand-written banks only: they are the reviewed questions and cheap to load across courses.
+  for (const course of coursesInModelCategory(category)) {
+    await loadCourseExamBank(course.id);
+    pools.push(course.chapters.flatMap((ch) => getCachedChapterQuestions(course.id, ch.id) ?? []));
+  }
+  const size = pools.reduce((n, pool) => n + pool.length, 0);
+  return {
+    open: config.enabled && settings.enabled,
+    settings,
+    pools,
+    size,
+    count: Math.min(settings.questions, size),
+  };
+}
+
 /** Numbers for the intro screen. No question text. */
 export async function examInfo(ctx: Ctx, courseId: string, chapterId: string) {
+  if (courseId === MODEL_COURSE_ID) {
+    const exam = await modelExam(chapterId);
+    const size = exam.open ? exam.size : 0;
+    return {
+      poolSize: size,
+      handWritten: size,
+      generated: 0,
+      checked: 0,
+      lengths: size ? [exam.count] : [],
+      minutes: exam.settings.minutes,
+      minSeconds: (await integrityRules()).minExamSeconds,
+      maxXp: 0,
+      xpPaid: 0 as number | null,
+    };
+  }
   const { course } = courseAndChapter(courseId, chapterId);
   await assertExamPublished(courseId, chapterId);
   const pool = await poolFor(courseId, chapterId);
@@ -198,6 +243,7 @@ export async function examInfo(ctx: Ctx, courseId: string, chapterId: string) {
     xpPaid = paid ? Number(paid.amount) : 0;
   }
   return {
+    minutes: undefined as number | undefined,
     poolSize: pool.length,
     handWritten,
     generated: pool.length - handWritten,
@@ -292,9 +338,11 @@ export async function startAttempt(
     practice?: boolean;
   },
 ): Promise<PublicAttempt> {
-  const { course } = courseAndChapter(input.courseId, input.chapterId);
-  await assertExamPublished(input.courseId, input.chapterId);
-  // XP-paying exams strictly require a valid server session before starting; practice stays opt-in.
+  const isModel = input.courseId === MODEL_COURSE_ID;
+  const course = isModel ? null : courseAndChapter(input.courseId, input.chapterId).course;
+  const model = isModel ? await modelExam(input.chapterId) : null;
+  if (!isModel) await assertExamPublished(input.courseId, input.chapterId);
+  // Starting an exam needs a valid server session (theme previews aside), model exams included.
   const user = input.practice ? null : requireUser(ctx);
   enforceRate(`exam-start:${user?.id ?? ctx.ipHash}`, user ? 40 : 20, 600_000, "new exam papers");
 
@@ -317,14 +365,25 @@ export async function startAttempt(
     }
   }
 
-  const pool = await poolFor(input.courseId, input.chapterId);
-  if (!pool.length) throw new ApiError(409, "no_questions", "This chapter has no questions yet.");
-  const lengths = paperLengths(course, pool.length);
-  const count = lengths.includes(Number(input.questionCount))
-    ? Number(input.questionCount)
-    : Math.min(course.questionsPerExam, pool.length);
-  const paper = drawPaper(pool, count, randomInt(1, 2 ** 31), isIndependentlyChecked);
-  const seconds = examMinutesFor(course, paper.length) * 60;
+  const seed = randomInt(1, 2 ** 31);
+  let paper: PaperQuestion[];
+  let seconds: number;
+  if (model) {
+    if (!model.open)
+      throw new ApiError(409, "not_available", "This model exam is not open right now.");
+    paper = drawModelPaper(model.pools, model.count, seed);
+    seconds = model.settings.minutes * 60;
+  } else {
+    const pool = await poolFor(input.courseId, input.chapterId);
+    if (!pool.length) throw new ApiError(409, "no_questions", "This chapter has no questions yet.");
+    const lengths = paperLengths(course!, pool.length);
+    const count = lengths.includes(Number(input.questionCount))
+      ? Number(input.questionCount)
+      : Math.min(course!.questionsPerExam, pool.length);
+    paper = drawPaper(pool, count, seed, isIndependentlyChecked);
+    seconds = examMinutesFor(course!, paper.length) * 60;
+  }
+  if (!paper.length) throw new ApiError(409, "no_questions", "This exam has no questions yet.");
 
   const inserted = await q1<AttemptRow & { now: Date }>(
     `insert into mock_exam_attempts (user_id, course_id, chapter_id, paper, deadline_at)
@@ -424,7 +483,8 @@ export async function submitAttempt(
 
     let xp = 0;
     let reason: XpReason | null = null;
-    if (!row.user_id) reason = "signed_out";
+    if (row.course_id === MODEL_COURSE_ID) reason = "practice";
+    else if (!row.user_id) reason = "signed_out";
     else if (!passed) reason = "not_passed";
     else if (rushed) reason = "too_fast";
     else if (tooManyTabs) reason = "tab_switches";
@@ -466,8 +526,9 @@ export async function countedAttempts(userId: string) {
     `select id, course_id, chapter_id, score, passed, coalesce(xp_awarded, 0) as xp_awarded, submitted_at
        from mock_exam_attempts
       where user_id = $1 and submitted_at is not null and score is not null
+        and course_id <> $2
         and coalesce(xp_reason, '') not in ('too_fast', 'tab_switches')
       order by submitted_at desc limit 500`,
-    [userId],
+    [userId, MODEL_COURSE_ID],
   );
 }

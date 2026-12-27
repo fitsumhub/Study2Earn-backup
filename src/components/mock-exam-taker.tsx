@@ -55,6 +55,7 @@ import {
 } from "@/lib/exam-data";
 import { getExamThumbnail } from "@/lib/exam-thumbnails";
 import { examMinutesFor, type PaperQuestion } from "@/lib/exam-paper";
+import { MODEL_COURSE_ID } from "@/lib/model-exams";
 import { useAuth } from "@/hooks/use-auth";
 import { useExamProgress } from "@/hooks/use-exam-progress";
 import { useRefreshWallet } from "@/hooks/use-server-account";
@@ -139,12 +140,15 @@ function xpNote(result: GradedAttempt, minSeconds: number): string {
       return "No XP: sign in before you start an exam to earn XP.";
     case "abandoned":
       return "No XP: this attempt had already been closed.";
+    case "practice":
+      return "Model exams are practice only: they earn no XP.";
     default:
       return `No XP: you need ${RULES.examPassPercent}% to earn XP.`;
   }
 }
 
 export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter: ExamChapter }) {
+  const isModel = course.id === MODEL_COURSE_ID;
   const rates = useLiveRates();
   const { user } = useAuth();
   const { recordAttempt, getChapterProgress } = useExamProgress();
@@ -295,11 +299,15 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
   const lengthOptions = info.data?.lengths ?? [];
   const longestPaper = lengthOptions[lengthOptions.length - 1] ?? 0;
   // A paper never asks for more questions than the pool holds.
-  const paperSize = Math.min(questionCount, poolSize || questionCount);
+  // A model exam has one length and time, both set by the admin.
+  const paperSize = isModel
+    ? (lengthOptions[0] ?? course.questionsPerExam)
+    : Math.min(questionCount, poolSize || questionCount);
+  const paperMinutes = info.data?.minutes ?? examMinutesFor(course, paperSize);
 
   // The questions on screen: the attempt's fixed paper (empty before an attempt starts).
   const questions: PublicQuestion[] = useMemo(() => attempt?.questions ?? [], [attempt]);
-  const totalSeconds = attempt?.durationSeconds ?? examMinutesFor(course, paperSize) * 60;
+  const totalSeconds = attempt?.durationSeconds ?? paperMinutes * 60;
   // No more changes once time is up or while the paper is being sent.
   const locked = busy === "submitting" || (phase === "active" && secondsLeft <= 0);
 
@@ -336,6 +344,13 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
     });
     // A theme preview may be clicked through, but must not count as a real attempt.
     if (isThemePreview()) return;
+    // Model exams leave chapter progress, mistakes and XP alone.
+    if (isModel) {
+      toast.info(graded.passed ? "Model exam passed" : `Score: ${graded.score}%`, {
+        description: xpNote(graded, minSeconds),
+      });
+      return;
+    }
 
     const withheld = graded.xpReason === "too_fast" || graded.xpReason === "tab_switches";
     // A withheld attempt is not a first pass, so it must not mark the chapter completed.
@@ -385,6 +400,7 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
     tabSwitches,
     course,
     chapter,
+    isModel,
     user,
     minSeconds,
     recordAttempt,
@@ -608,10 +624,83 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
     void submitExam();
   };
 
+  const backTo = isModel
+    ? ({ to: "/exams" } as const)
+    : ({ to: "/exams/$courseId", params: { courseId: course.id } } as const);
+
   const progressPct = questions.length ? (answeredCount / questions.length) * 100 : 0;
   const timerPct = totalSeconds ? (secondsLeft / totalSeconds) * 100 : 0;
   const timerCritical = secondsLeft <= 60;
   const timerWarning = secondsLeft <= totalSeconds * 0.25 && !timerCritical;
+
+  /* ── MODEL EXAM INTRO ───────────────────────────────── */
+  if (phase === "intro" && isModel) {
+    const closed = poolReady && poolSize === 0;
+    return (
+      <section className="mx-auto max-w-2xl rounded-3xl border border-sky-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/95 p-6 sm:p-8 shadow-xs">
+        <p className="text-xs font-bold uppercase tracking-wider text-sky-600 dark:text-sky-400">
+          Practice only · no XP
+        </p>
+        <h1 className="mt-1 font-serif text-2xl sm:text-3xl font-bold">{chapter.title}</h1>
+        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+          A full-length practice paper mixed from this category's practice questions. It is not an
+          official exam, and every attempt draws a new mix.
+        </p>
+        {info.isError ? (
+          <p role="alert" className="mt-5 text-sm text-red-600 dark:text-red-400">
+            {errorMessage(info.error)}
+          </p>
+        ) : closed ? (
+          <p className="mt-5 text-sm font-semibold">This model exam is not open right now.</p>
+        ) : (
+          <dl className="mt-5 grid grid-cols-3 gap-3 text-center">
+            {[
+              ["Questions", poolReady ? paperSize : "…"],
+              ["Minutes", poolReady ? paperMinutes : "…"],
+              ["To pass", `${PASSING_SCORE}%`],
+            ].map(([label, value]) => (
+              <div key={label} className="rounded-2xl bg-sky-50 dark:bg-slate-800 py-3">
+                <dt className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  {label}
+                </dt>
+                <dd className="text-xl font-black tabular-nums">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        <div className="mt-6 flex flex-wrap gap-3">
+          {unfinished ? (
+            <>
+              <Button onClick={resumeExam} className="gap-2 cursor-pointer">
+                <PlayCircle className="size-4" /> Resume your attempt
+              </Button>
+              <Button variant="outline" onClick={() => void discardSavedSession()}>
+                Discard it
+              </Button>
+            </>
+          ) : !user && !isThemePreview() && !closed ? (
+            <Button asChild>
+              <Link
+                to="/login"
+                search={{ redirect: `/exams/${course.id}/${chapter.id}`, ref: undefined }}
+              >
+                Sign in to start
+              </Link>
+            </Button>
+          ) : (
+            <Button
+              onClick={startExam}
+              disabled={busy !== null || !poolReady || closed || !sessionRead}
+              className="gap-2 bg-gradient-to-r from-sky-500 to-blue-600 text-white font-bold cursor-pointer"
+            >
+              <Play className="size-4 fill-current" />
+              {busy === "starting" ? "Preparing your paper…" : "Start model exam"}
+            </Button>
+          )}
+        </div>
+      </section>
+    );
+  }
 
   /* ── INTRO ──────────────────────────────────────────── */
   if (phase === "intro") {
@@ -1300,7 +1389,7 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
           />
 
           <p className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-4">
-            {passed ? "🎉 Chapter Exam Passed!" : "Keep Practising"}
+            {passed ? `🎉 ${isModel ? "Model" : "Chapter"} Exam Passed!` : "Keep Practising"}
           </p>
 
           {/* SVG score ring */}
@@ -1343,12 +1432,13 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
             {poolSize > 0 && (
               <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-3 py-1 text-xs text-emerald-700 dark:text-emerald-300 font-medium">
                 <Sparkles className="size-3.5 text-emerald-600 dark:text-emerald-400" />
-                Drawn from a {poolSize.toLocaleString()}-question chapter pool
+                Drawn from a {poolSize.toLocaleString()}-question {isModel ? "category" : "chapter"}{" "}
+                pool
               </span>
             )}
           </div>
 
-          {!passed && (
+          {!passed && !isModel && (
             <p className="mt-2.5 text-xs text-slate-500 dark:text-slate-400">
               Score at least {PASSING_SCORE}% to mark this chapter exam passed
             </p>
@@ -1392,7 +1482,7 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
               <RotateCcw className="size-4" />
               {passed ? "Retake Exam" : "Try again"}
             </Button>
-            {wrongCount > 0 && (
+            {wrongCount > 0 && !isModel && (
               <Button
                 variant="outline"
                 asChild
@@ -1405,9 +1495,7 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
               </Button>
             )}
             <Button variant="outline" asChild>
-              <Link to="/exams/$courseId" params={{ courseId: course.id }}>
-                All chapters
-              </Link>
+              <Link {...backTo}>{isModel ? "All exams" : "All chapters"}</Link>
             </Button>
           </div>
 
@@ -1453,16 +1541,18 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
               color: "text-amber-600 dark:text-amber-400",
               bg: "bg-amber-50/70 dark:bg-amber-950/40 border-amber-200/80 dark:border-amber-800/70",
             },
-          ].map((s) => (
-            <div key={s.label} className={cn("rounded-2xl border p-3.5 text-center", s.bg)}>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                {s.label}
-              </p>
-              <p className={cn("mt-1 font-serif text-xl font-bold tabular-nums", s.color)}>
-                {s.value}
-              </p>
-            </div>
-          ))}
+          ]
+            .filter((s) => !isModel || s.label !== "XP earned")
+            .map((s) => (
+              <div key={s.label} className={cn("rounded-2xl border p-3.5 text-center", s.bg)}>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  {s.label}
+                </p>
+                <p className={cn("mt-1 font-serif text-xl font-bold tabular-nums", s.color)}>
+                  {s.value}
+                </p>
+              </div>
+            ))}
         </div>
 
         {/* Answer review */}
@@ -1905,9 +1995,7 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
                   : `Submit Exam (${answeredCount}/${questions.length})`}
               </Button>
               <Button variant="outline" className="w-full" asChild>
-                <Link to="/exams/$courseId" params={{ courseId: course.id }}>
-                  Save &amp; exit
-                </Link>
+                <Link {...backTo}>Save &amp; exit</Link>
               </Button>
               <p className="text-[10px] text-center text-slate-400 leading-snug">
                 {notSaved

@@ -44,6 +44,7 @@
     "test:platform-cms": "node --experimental-strip-types --import ./scripts/register-loader.mjs scripts/test-platform-cms.mjs",
     "test:published": "node --experimental-strip-types --import ./scripts/register-loader.mjs scripts/test-published.mjs",
     "test:publish-client": "node --experimental-strip-types --import ./scripts/register-loader.mjs scripts/test-publish-client.mjs",
+    "test:model-exams": "node --experimental-strip-types --import ./scripts/register-loader.mjs scripts/test-model-exams.mjs && node --experimental-strip-types --import ./scripts/register-loader.mjs scripts/test-model-exams-server.mjs",
     "test:money": "node --experimental-strip-types --import ./scripts/register-loader.mjs scripts/test-money.mjs",
     "test:guards": "node --experimental-strip-types --import ./scripts/register-loader.mjs scripts/test-guards.mjs",
     "test:themes": "node --experimental-strip-types --import ./scripts/register-loader.mjs scripts/test-themes.mjs",

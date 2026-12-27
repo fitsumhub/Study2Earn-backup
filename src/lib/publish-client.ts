@@ -33,6 +33,7 @@ const EVENTS = [
   "referral-control-change",
   "referral-change",
   "storage",
+  "model-exams-change",
 ];
 /** Ad view and click counts move on their own; they are not edits. */
 const COUNTERS = ["impressions", "clicks", "daily"] as const;
