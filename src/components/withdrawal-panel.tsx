@@ -48,6 +48,7 @@ import { useRewardsControl } from "@/hooks/use-rewards-control";
 import { useWithdrawals } from "@/hooks/use-withdrawals";
 import { buildDefaultAdminData, readAdminData, subscribeAdminData } from "@/lib/admin-store";
 import type { AdminSettings } from "@/lib/admin-types";
+import { readPublicSlice } from "@/lib/publish-client";
 import { ethiopianBanks, getBankById, type EthiopianBank } from "@/lib/ethiopian-banks";
 import {
   calcEtbToXp,
@@ -105,7 +106,7 @@ const DEFAULT_ADMIN_SETTINGS: AdminSettings = buildDefaultAdminData().settings;
 let cachedAdminSettings: AdminSettings = DEFAULT_ADMIN_SETTINGS;
 
 function refreshAdminSettingsCache() {
-  cachedAdminSettings = readAdminData().settings;
+  cachedAdminSettings = readPublicSlice<AdminSettings>("admin.settings") ?? readAdminData().settings;
 }
 
 function subscribeAdminSettings(cb: () => void) {

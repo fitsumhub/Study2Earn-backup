@@ -124,7 +124,60 @@ function scopePaymentSlice(
   return merged;
 }
 
-export async function getPublished(): Promise<Published> {
+const PUBLIC_EXAM_KEYS = [
+  "id",
+  "title",
+  "subject",
+  "difficulty",
+  "duration",
+  "questions",
+  "published",
+  "courseId",
+  "chapterId",
+  "chapterTitle",
+  "description",
+  "passScore",
+  "xpReward",
+  "etbReward",
+  "badge",
+] as const;
+
+/** Public exam list: published titles/metadata only — never unpublished exams or answer keys. */
+function sanitizePublicExams(rawJson: string): string {
+  try {
+    const parsed = JSON.parse(rawJson);
+    if (!Array.isArray(parsed)) return "[]";
+    const safe = parsed
+      .filter((item) => item && typeof item === "object" && (item as { published?: boolean }).published === true)
+      .map((item) => {
+        const src = item as Record<string, unknown>;
+        const out: Record<string, unknown> = {};
+        for (const k of PUBLIC_EXAM_KEYS) {
+          if (k in src && src[k] !== undefined) out[k] = src[k];
+        }
+        return out;
+      });
+    return JSON.stringify(safe);
+  } catch {
+    return "[]";
+  }
+}
+
+function sanitizePublicPublished(raw: Published): Published {
+  const out: Published = {};
+  for (const [key, entry] of Object.entries(raw)) {
+    // Internal anti-cheating thresholds are never part of the public dump.
+    if (key === "integrity-rules") continue;
+    if (key === "admin.exams") {
+      out[key] = { value: sanitizePublicExams(entry.value), revision: entry.revision };
+      continue;
+    }
+    out[key] = entry;
+  }
+  return out;
+}
+
+async function getRawPublished(): Promise<Published> {
   return cached("published:all", 60_000, async () => {
     const rows = await q<{ key: string; value: { json: string }; revision: number }>(
       `select key, value, revision from published_state`,
@@ -133,6 +186,22 @@ export async function getPublished(): Promise<Published> {
       rows.map((r) => [r.key, { value: r.value.json, revision: r.revision }]),
     );
   });
+}
+
+/** Public visitor payload: only published titles and non-sensitive settings, never answers. */
+export async function getPublished(): Promise<Published> {
+  return sanitizePublicPublished(await getRawPublished());
+}
+
+/** Full unsanitized published slices for staff editors only. */
+export async function getAdminPublished(ctx: Ctx): Promise<Published> {
+  const user = requireUser(ctx);
+  const allowed =
+    roleCan(user.role, "settings.manage") ||
+    roleCan(user.role, "academics.manage") ||
+    roleCan(user.role, "payments.manage");
+  if (!allowed) throw new ApiError(403, "forbidden", "Staff access is required.");
+  return getRawPublished();
 }
 
 export type Change = { id: string; value: string; baseRevision: number };

@@ -7,6 +7,7 @@ import { useSyncExternalStore } from "react";
 
 import {
   finishSharedUploadFn,
+  getAdminPublishedFn,
   getPublishedFn,
   publishFn,
   startSharedUploadFn,
@@ -36,7 +37,14 @@ const EVENTS = [
 /** Ad view and click counts move on their own; they are not edits. */
 const COUNTERS = ["impressions", "clicks", "daily"] as const;
 
+const ADMIN_DATA_STORAGE_KEY = "study2earn-admin-data";
 let remote: Record<string, { value: string; revision: number }> = {};
+const publicSlices = new Map<SliceId, unknown>();
+
+/** Read an in-memory published slice (populated on public pull without touching localStorage). */
+export function readPublicSlice<T>(id: SliceId): T | null {
+  return publicSlices.has(id) ? (publicSlices.get(id) as T) : null;
+}
 
 const readJson = <T>(key: string, fallback: T): T => {
   try {
@@ -116,14 +124,38 @@ function announce() {
 /** Load what is published. `keepDrafts` protects an admin's unsaved edits. */
 export async function pull(admin: boolean) {
   const keepDrafts = admin || localStorage.getItem(EDITOR_KEY) === "1";
-  remote = await unwrap(getPublishedFn());
+  remote = await unwrap(admin ? getAdminPublishedFn() : getPublishedFn());
   const synced = readJson<Synced>(SYNC_KEY, {});
   let touched = false;
+  // Clear legacy study2earn-admin-data from non-editor browsers so old question dumps are removed.
+  if (!keepDrafts && localStorage.getItem(ADMIN_DATA_STORAGE_KEY) !== null) {
+    try {
+      localStorage.removeItem(ADMIN_DATA_STORAGE_KEY);
+      for (const slice of PUBLISH_SLICES) {
+        if (slice.key === ADMIN_DATA_STORAGE_KEY) delete synced[slice.id];
+      }
+      touched = true;
+    } catch {
+      // ignore storage errors
+    }
+  }
   for (const slice of PUBLISH_SLICES) {
     const server = remote[slice.id];
     // Never published on this database, whatever the browser remembers from an earlier one.
     if (!server) {
       delete synced[slice.id];
+      publicSlices.delete(slice.id);
+      continue;
+    }
+    // Never write admin.* slices to localStorage for regular visitors — keep sanitized copies in memory only.
+    if (!keepDrafts && slice.key === ADMIN_DATA_STORAGE_KEY) {
+      try {
+        publicSlices.set(slice.id, JSON.parse(server.value));
+      } catch {
+        publicSlices.delete(slice.id);
+      }
+      delete synced[slice.id];
+      touched = true;
       continue;
     }
     const known = synced[slice.id];
@@ -320,7 +352,7 @@ export async function saveChanges() {
       announce();
     } catch (e) {
       // After a clash, remember the newer version so a second save replaces it on purpose.
-      remote = await unwrap(getPublishedFn());
+      remote = await unwrap(getAdminPublishedFn());
       for (const c of changes)
         if (!remote[c.id]) delete synced[c.id];
         else if (synced[c.id]) synced[c.id].revision = remote[c.id].revision;

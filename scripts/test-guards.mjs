@@ -378,6 +378,7 @@ const EXPECT = {
   },
   published: {
     getPublishedFn: "public",
+    getAdminPublishedFn: "staff",
     publishFn: "staff",
     startSharedUploadFn: "staff",
     finishSharedUploadFn: "staff",

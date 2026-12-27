@@ -13,6 +13,11 @@ export const getPublishedFn = createServerFn({ method: "POST" }).handler(async (
   return apiRun(async () => published.getPublished());
 });
 
+export const getAdminPublishedFn = createServerFn({ method: "POST" }).handler(async () => {
+  const { apiRun, published } = await mods();
+  return apiRun(async (ctx) => published.getAdminPublished(ctx));
+});
+
 export const publishFn = createServerFn({ method: "POST" })
   .validator(input<{ changes: { id: string; value: string; baseRevision: number }[] }>())
   .handler(async ({ data }) => {

@@ -3,6 +3,7 @@ import { readAdminData, subscribeAdminData } from "@/lib/admin-store";
 import type { AdminExam } from "@/lib/admin-types";
 import { examPassXp } from "@/lib/business-rules";
 import { examCourses as baseCourses, type ExamCourse } from "@/lib/exam-data";
+import { readPublicSlice } from "@/lib/publish-client";
 
 export interface EnrichedExamCourse extends ExamCourse {
   badge?: string;
@@ -24,7 +25,8 @@ export function useExamsCatalog() {
   useEffect(() => {
     const sync = () => {
       try {
-        const stored = readAdminData().exams;
+        const pub = readPublicSlice<AdminExam[]>("admin.exams");
+        const stored = pub ?? readAdminData().exams;
         setAdminExams(stored);
       } catch (err) {
         console.error("Failed to sync admin exams", err);

@@ -5,6 +5,7 @@ import { cashRewardXp } from "@/lib/live-rates";
 import { readAdminData, subscribeAdminData } from "@/lib/admin-store";
 import type { AdminReward } from "@/lib/admin-types";
 import { rewards as fallbackRewards } from "@/lib/mock-data";
+import { readPublicSlice } from "@/lib/publish-client";
 
 export type CatalogReward = {
   id: string;
@@ -43,7 +44,8 @@ export function useRewardsCatalog() {
 
   useEffect(() => {
     const sync = () => {
-      const active = toCatalog(readAdminData().rewards);
+      const pub = readPublicSlice<AdminReward[]>("admin.rewards");
+      const active = toCatalog(pub ?? readAdminData().rewards);
       setCatalog(active.length > 0 ? active : getFallbackCatalog());
     };
     sync();
