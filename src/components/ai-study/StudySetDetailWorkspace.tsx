@@ -500,6 +500,11 @@ export function StudySetDetailWorkspace({
 
           {/* Action buttons on right */}
           <div className="flex items-center gap-1.5 shrink-0">
+            {studySet.isSample && (
+              <span className="hidden sm:inline-flex items-center rounded-full border border-sky-200 bg-sky-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-sky-700 dark:border-sky-800/60 dark:bg-sky-950/60 dark:text-sky-300">
+                Sample set
+              </span>
+            )}
             <NotesReadBadge studySet={studySet} />
             <div className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-slate-200/80 bg-slate-100/80 px-2.5 py-1 text-xs font-bold text-slate-700 dark:border-slate-800 dark:bg-slate-800/80 dark:text-slate-200 shadow-2xs">
               <Sparkles className="size-3 text-amber-500 fill-amber-500/20" />

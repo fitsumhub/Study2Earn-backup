@@ -400,7 +400,7 @@ export function StudySetQuizTab({
           </div>
 
           {/* Identified Knowledge Gaps Banner */}
-          {studySet.weakTopics && studySet.weakTopics.length > 0 && (
+          {studySet.weakTopics && studySet.weakTopics.length > 0 && Boolean(studySet.lastStudiedAt) && (
             <div className="mt-6 rounded-2xl border border-rose-200 bg-rose-50/60 p-4 text-left dark:border-rose-900/40 dark:bg-rose-950/20">
               <div className="flex items-center gap-2 text-rose-700 dark:text-rose-400 font-bold text-xs">
                 <AlertCircle className="size-4" />
@@ -538,7 +538,7 @@ export function StudySetQuizTab({
           </div>
 
           {/* Mistake notebook toggle */}
-          {studySet.weakTopics && studySet.weakTopics.length > 0 && (
+          {studySet.weakTopics && studySet.weakTopics.length > 0 && Boolean(studySet.lastStudiedAt) && (
             <button
               type="button"
               onClick={() => setFocusWeakOnly(!focusWeakOnly)}

@@ -6809,6 +6809,8 @@ export const SEED_STUDY_SETS: StudySet[] = SEED_CONTENT.map((set) => ({
   ...set,
   isSample: true,
   lastStudiedAt: "",
+  // Sample sets start with no invented quiz misses.
+  weakTopics: [],
   flashcards: set.flashcards.map((card) => ({
     ...card,
     mastery: "unfamiliar" as const,

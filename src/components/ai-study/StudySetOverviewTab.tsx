@@ -134,7 +134,7 @@ export function StudySetOverviewTab({
       color:
         "from-emerald-600 via-emerald-500 to-emerald-700 hover:from-emerald-500 hover:to-emerald-800",
     };
-  } else if (studySet.weakTopics.length > 0) {
+  } else if (studySet.weakTopics.length > 0 && Boolean(studySet.lastStudiedAt)) {
     nextAction = {
       title: `Remediate: ${studySet.weakTopics[0]}`,
       desc: "Target specific misconceptions identified in your latest evaluation.",
@@ -421,7 +421,7 @@ export function StudySetOverviewTab({
       </section>
 
       {/* ── Targeted Misconceptions & Weak Topics Alert ── */}
-      {studySet.weakTopics.length > 0 && (
+      {studySet.weakTopics.length > 0 && Boolean(studySet.lastStudiedAt) && (
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 rounded-2xl border border-amber-200/90 bg-amber-50/60 p-4.5 dark:border-amber-900/40 dark:bg-amber-950/20 shadow-xs">
           <div className="flex items-start gap-3">
             <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700 dark:bg-amber-900/60 dark:text-amber-300">
