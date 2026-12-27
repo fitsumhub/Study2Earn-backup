@@ -1197,7 +1197,7 @@ export function ExamsSection({
               subject: prog.track,
               duration: "120",
               questions: "100",
-              passScore: "50",
+              passScore: "60",
               description: `Practice set aligned to MoE ${prog.name} (${prog.code}) competency areas: ${prog.coreAreas.join(", ")}.`,
             });
           }}

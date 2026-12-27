@@ -16,8 +16,9 @@ import { useState } from "react";
 
 import { landingContent } from "@/content/landingContent";
 import { useLibraryProgress } from "@/hooks/use-library-progress";
-import { ETHIOPIAN_EXAM_UNIVERSITIES } from "@/lib/curriculum-question-engine";
 import { ethiopianBanks } from "@/lib/ethiopian-banks";
+import { isBookAvailable } from "@/lib/library-store";
+import { DB_UNIVERSITY_COUNT } from "@/lib/platform-stats";
 import { cn } from "@/lib/utils";
 
 import { formatNumber, useLandingText } from "./landing-hooks";
@@ -307,8 +308,8 @@ export function LandingMoreTools() {
   const titleId = `${moreTools.id}-title`;
 
   const counts: Record<string, number> = {
-    books: books.length,
-    unis: ETHIOPIAN_EXAM_UNIVERSITIES.filter((u) => u.id !== "moe-national").length,
+    books: books.filter(isBookAvailable).length,
+    unis: DB_UNIVERSITY_COUNT,
     aiTools: aiStudy.tabs.filter((tab) => tab.id !== "upload").length,
     rails: ethiopianBanks.length + 1,
   };

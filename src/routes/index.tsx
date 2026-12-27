@@ -1,4 +1,5 @@
 import { useLiveRates } from "@/hooks/use-live-rates";
+import { RULES } from "@/lib/business-rules";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   ArrowRight,
@@ -218,7 +219,7 @@ function StudyEarningsCard({
             <span className="text-xs font-sans text-slate-400 font-normal">tests</span>
           </p>
           <p className="text-[10px] text-brand-gold mt-1.5 flex items-center gap-1 font-medium">
-            <Award className="size-3 shrink-0" /> 80%+ Pass Score
+            <Award className="size-3 shrink-0" /> {RULES.examPassPercent}%+ Pass Score
           </p>
         </div>
       </div>
@@ -774,7 +775,7 @@ function HomePage() {
         stats={[
           {
             icon: BookOpen,
-            label: "MoE Textbooks",
+            label: "Available Textbooks",
             value: rates.text(String(stats.bookCount)),
             badge: `${getEthiopianYear()} E.C. exit exam`,
             badgeColor:
@@ -1155,7 +1156,7 @@ function HomePage() {
             to="/library"
             className="text-xs sm:text-sm font-bold text-brand-navy underline decoration-brand-gold underline-offset-4 hover:text-brand-gold transition-colors shrink-0 dark:text-sky-300 dark:decoration-sky-400 dark:hover:text-sky-200"
           >
-            Explore Complete Library ({books.length} Books) →
+            Explore Complete Library ({stats.bookCount} Available) →
           </Link>
         </div>
 
