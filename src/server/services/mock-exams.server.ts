@@ -7,7 +7,13 @@
 import { randomInt } from "node:crypto";
 
 import { RULES, examPassXp } from "../../lib/business-rules";
-import { getChapter, getCourseById, type ExamCourse, type MCQuestion } from "../../lib/exam-data";
+import {
+  examCourses,
+  getChapter,
+  getCourseById,
+  type ExamCourse,
+  type MCQuestion,
+} from "../../lib/exam-data";
 import { getCachedChapterQuestions, loadCourseExamBank } from "../../lib/exam-banks/loader";
 import {
   drawPaper,
@@ -27,7 +33,7 @@ import type { Ctx } from "../auth/ctx.server";
 import { q, q1, run, tx } from "../db/client.server";
 import { enforceRate } from "../security/ratelimit.server";
 import { credit } from "./ledger.server";
-import { integrityRules } from "./money-settings.server";
+import { integrityRules, publishedJson } from "./money-settings.server";
 
 export type XpReason =
   | "not_passed"
@@ -104,9 +110,77 @@ async function poolFor(courseId: string, chapterId: string): Promise<MCQuestion[
   return pool;
 }
 
+type PublishedExamEntry = { courseId?: string; chapterId?: string; published?: boolean };
+
+/** Map of `${courseId}:${chapterId}` → published flag from `published_state['admin.exams']`. */
+export async function publishedExamMap(): Promise<Map<string, boolean>> {
+  const list = await publishedJson<PublishedExamEntry[]>("admin.exams", []);
+  const map = new Map<string, boolean>();
+  if (!Array.isArray(list)) return map;
+  for (const row of list) {
+    if (row?.courseId && row?.chapterId) {
+      map.set(`${row.courseId}:${row.chapterId}`, row.published === true);
+    }
+  }
+  return map;
+}
+
+/**
+ * Check whether a mock exam chapter may be listed or started.
+ * Stays opt-in (`ENFORCE_MOCK_EXAM_PUBLISHED=true`) until the admin explicitly approves hiding
+ * the 130 chapters that default to unpublished.
+ */
+export function isExamPublished(
+  map: Map<string, boolean>,
+  courseId: string,
+  chapterId: string,
+  enforce = process.env.ENFORCE_MOCK_EXAM_PUBLISHED === "true",
+): boolean {
+  if (!enforce || map.size === 0) return true;
+  return map.get(`${courseId}:${chapterId}`) === true;
+}
+
+export async function assertExamPublished(courseId: string, chapterId: string): Promise<void> {
+  const map = await publishedExamMap();
+  if (!isExamPublished(map, courseId, chapterId)) {
+    throw new ApiError(404, "unpublished_exam", "This mock exam is not published yet.");
+  }
+}
+
+/** Single server-backed catalog of all chapters with real pool sizes (no answer keys). */
+export async function listServerExamCatalog() {
+  const map = await publishedExamMap();
+  const out: {
+    courseId: string;
+    courseName: string;
+    category: string;
+    chapterId: string;
+    chapterTitle: string;
+    poolSize: number;
+    published: boolean;
+  }[] = [];
+  for (const course of examCourses) {
+    for (const ch of course.chapters) {
+      const pool = await poolFor(course.id, ch.id);
+      const key = `${course.id}:${ch.id}`;
+      out.push({
+        courseId: course.id,
+        courseName: course.name,
+        category: course.category,
+        chapterId: ch.id,
+        chapterTitle: ch.title,
+        poolSize: pool.length,
+        published: map.has(key) ? map.get(key) === true : true,
+      });
+    }
+  }
+  return out;
+}
+
 /** Numbers for the intro screen. No question text. */
 export async function examInfo(ctx: Ctx, courseId: string, chapterId: string) {
   const { course } = courseAndChapter(courseId, chapterId);
+  await assertExamPublished(courseId, chapterId);
   const pool = await poolFor(courseId, chapterId);
   const handWritten = Math.min(
     getCachedChapterQuestions(courseId, chapterId)?.length ?? 0,
@@ -219,6 +293,7 @@ export async function startAttempt(
   },
 ): Promise<PublicAttempt> {
   const { course } = courseAndChapter(input.courseId, input.chapterId);
+  await assertExamPublished(input.courseId, input.chapterId);
   const user = input.practice ? null : ctx.user;
   enforceRate(`exam-start:${user?.id ?? ctx.ipHash}`, user ? 40 : 20, 600_000, "new exam papers");
 

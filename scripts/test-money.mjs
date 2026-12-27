@@ -370,6 +370,40 @@ await check("the pages' list of courses with a question bank matches the loader"
     eq(curated.hasCuratedBank(course.id), loader.hasCuratedBank(course.id), course.id);
 });
 
+await check("server exam catalog matches 142 chapters and published gate blocks unpublished exams when enabled", async () => {
+  const prevFlag = process.env.ENFORCE_MOCK_EXAM_PUBLISHED;
+  const rev = (await published.getPublished())["admin.exams"]?.revision ?? 0;
+  try {
+    await published.publish(ctx(admin), [
+      {
+        id: "admin.exams",
+        value: JSON.stringify([
+          { courseId: "general-physics", chapterId: "ch-1", published: true },
+          { courseId: "general-physics", chapterId: "ch-2", published: false },
+        ]),
+        baseRevision: rev,
+      },
+    ]);
+    const catalog = await exams.listServerExamCatalog();
+    eq(catalog.length, 142, "all 142 chapters listed from server pools");
+    assert(catalog.every((r) => !("correctIndex" in r)), "no answer keys exposed in catalog");
+    const map = await exams.publishedExamMap();
+    eq(exams.isExamPublished(map, "general-physics", "ch-1", true), true);
+    eq(exams.isExamPublished(map, "general-physics", "ch-2", true), false);
+    eq(exams.isExamPublished(map, "general-physics", "ch-2", false), true);
+    process.env.ENFORCE_MOCK_EXAM_PUBLISHED = "true";
+    await rejects(
+      () => exams.startAttempt(ctx(null), { courseId: "general-physics", chapterId: "ch-2" }),
+      "unpublished_exam",
+      404,
+    );
+  } finally {
+    if (prevFlag === undefined) delete process.env.ENFORCE_MOCK_EXAM_PUBLISHED;
+    else process.env.ENFORCE_MOCK_EXAM_PUBLISHED = prevFlag;
+    await run(`delete from published_state where key = 'admin.exams'`);
+  }
+});
+
 await check("a visitor can practise, but earns nothing", async () => {
   const a = await startPhysics(null);
   await age(a.attemptId, 120);

@@ -62,7 +62,7 @@ export function useExamsCatalog() {
         ...base,
         level: base.level ?? "freshman",
         totalChapters: base.chapters.length,
-        publishedChapters: publishedExams.length > 0 ? publishedExams.length : base.chapters.length,
+        publishedChapters: courseExams.length > 0 ? publishedExams.length : base.chapters.length,
         maxXp,
         passRate,
       });
