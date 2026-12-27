@@ -116,11 +116,13 @@ export async function logAiUsage(entry: AiUsageEntry, now = Date.now()): Promise
   }
 }
 
-/** Recent unresolved quota hits from Postgres, or [] when no database is open or the query fails. */
+/** Recent unresolved quota/auth hits from Postgres, or [] when no database is open or the query fails. */
 export async function readRecentQuotaCooldowns(
   windowMs = 3_600_000,
   now = Date.now(),
-): Promise<Array<{ provider: string; model: string; at: number; message: string }>> {
+): Promise<
+  Array<{ provider: string; model: string; at: number; message: string; kind?: "quota" | "auth" }>
+> {
   if (!isDbOpen()) return [];
   const { readRecentQuotaCooldownsFromDb } = await import("../server/services/ai-usage.server");
   return readRecentQuotaCooldownsFromDb(windowMs, now);

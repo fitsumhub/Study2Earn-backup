@@ -19,6 +19,7 @@ import {
 import {
   aplusCardsFn,
   aplusExamFn,
+  aplusLogTimingFn,
   aplusNotesFn,
   aplusRegenerateItemsFn,
   aplusStatusFn,
@@ -90,6 +91,7 @@ import {
   type ChunkResult,
   type PipelineStageId,
   type PipelineStageMap,
+  type PipelineTimings,
 } from "./types";
 import {
   balanceDifficulty,
@@ -130,7 +132,7 @@ export interface ChapterProgress {
   id: string;
   title: string;
   /** "fallback": finished, but partly by the offline engine although AI was expected. */
-  state: "waiting" | "working" | "done" | "fallback";
+  state: "waiting" | "working" | "done" | "fallback" | "failed";
 }
 
 export interface EngineProgress {
@@ -156,6 +158,10 @@ export interface EngineProgress {
   sourcePct: number;
   /** Set once the notes can be read, while the rest is still being built. */
   previewSetId: string | null;
+  /** Live streamed partial markdown from the active notes stream before chunk completion. */
+  streamingPreview?: string | null;
+  /** Measured stage timings across extraction, first-visible, AI, save, and total. */
+  timings?: PipelineTimings;
 }
 
 export type EngineResult =
@@ -167,6 +173,8 @@ interface RunBase {
   creds: EngineCreds;
   onProgress?: (p: EngineProgress) => void;
   signal?: AbortSignal;
+  /** Bypass chunk result cache (used on forced fresh regenerations or uncached benchmarks). */
+  skipCache?: boolean;
 }
 
 /** "## Heading … | **Term** | Definition |" rows → key concepts for other study tabs. */
@@ -388,6 +396,8 @@ export async function runAplus(
     if (fatal.fatal) return { ok: false, code: fatal.code, error: fatal.message };
   }
 
+  const runStartedAt = Date.now();
+  const extractStartedAt = runStartedAt;
   const parts: string[] = [];
   const combinedWarnings: string[] = [];
   let totalOcr = 0;
@@ -476,12 +486,14 @@ export async function runAplus(
   }
 
   emit({ stage: "chapters", message: "Detecting chapters and topics", percent: 15 });
-  const analysed = analyzeDocument(combinedText);
+  const analysed = analyzeDocument(combinedText, { plan: 2 });
+  const extractionMs = Date.now() - extractStartedAt;
   const info: APlusDocInfo = {
     unitKind: totalUnits ? unitKind : "section",
     units: totalUnits || analysed.units.length,
     ocrPages: totalOcr,
     language: analysed.language,
+    plan: 2,
   };
 
   emit({ stage: "objectives", message: "Analyzing learning objectives", percent: 17 });
@@ -540,6 +552,8 @@ export async function runAplus(
     prog,
     emit,
     extraWarnings: combinedWarnings,
+    runStartedAt,
+    extractionMs,
   });
 }
 
@@ -687,6 +701,90 @@ export async function regenerateAplusOutput(
  * Re-run only the sections that were written by the offline fallback (the AI provider was down or
  * throttled the first time). Sections the AI already wrote are kept as they are.
  */
+/**
+ * Retry ONLY a single failed/missing chapter or task part for a job or study set, without
+ * discarding or overwriting completed chapters/sections.
+ */
+export async function retryAplusSection(
+  opts: RunBase & {
+    jobId: string;
+    setId?: string;
+    chapterId?: string;
+    target?: APlusTaskKey;
+  },
+): Promise<EngineResult> {
+  await mediaReady;
+  const { job, text } = await jobForRerun(opts.jobId, serverJobCopy);
+  if (!job || !text) {
+    return {
+      ok: false,
+      error: "The source document for this job could not be found — please upload it again.",
+    };
+  }
+  const previous = loadResults(job);
+  const results = loadResults(job);
+  const analysis = analyzeDocument(text, { plan: job.info?.plan ?? 1 });
+  const fieldForTarget: Partial<Record<APlusTaskKey, ChunkField>> = {
+    notes: "notes",
+    flashcards: "cards",
+    exam: "questions",
+  };
+  const onlyField = opts.target ? fieldForTarget[opts.target] : undefined;
+  let cleared = 0;
+
+  for (const ch of analysis.chunks) {
+    if (opts.chapterId && ch.chapterId !== opts.chapterId) continue;
+    const cur = results[ch.key];
+    if (!cur) continue;
+    const copy = { ...cur };
+    const off = offlineFieldsOf(cur);
+    const fieldsToRetry: ChunkField[] = onlyField
+      ? [onlyField]
+      : (["notes", "cards", "questions"] as ChunkField[]).filter(
+          (f) => copy[f] === undefined || off.includes(f),
+        );
+    for (const f of fieldsToRetry) {
+      if (copy[f] !== undefined || off.includes(f)) {
+        delete copy[f];
+        if (copy.offline) copy.offline = copy.offline.filter((x) => x !== f);
+        cleared++;
+      }
+    }
+    if (!copy.notes && !copy.cards?.length && !copy.questions?.length) delete results[ch.key];
+    else results[ch.key] = copy;
+  }
+
+  saveResults(job.id, results);
+  const { prog, emit } = reporter(opts, job.id);
+  emit({
+    fileName: job.fileName,
+    stage: opts.target === "notes" ? "notes" : opts.target === "flashcards" ? "flashcards" : "exam",
+    message: opts.chapterId
+      ? `Retrying failed chapter sections (${cleared} updated)`
+      : `Retrying ${opts.target ?? "incomplete"} section`,
+  });
+  patchJob(
+    job.id,
+    { status: "running", error: undefined, ...(opts.setId ? { setId: opts.setId } : {}) },
+    `Individual retry (${opts.chapterId ?? opts.target ?? "partial"})`,
+  );
+  return generate({
+    ...opts,
+    skipCache: true,
+    job: getJob(job.id) ?? job,
+    text,
+    prog,
+    emit,
+    extraWarnings: [],
+    replacing: previous,
+    retryOf: job,
+  });
+}
+
+/**
+ * Re-run only the sections that were written by the offline fallback (the AI provider was down or
+ * throttled the first time). Sections the AI already wrote are kept as they are.
+ */
 export async function upgradeAplus(opts: RunBase & { setId: string }): Promise<EngineResult> {
   await mediaReady;
   const set = getStudySetById(opts.setId);
@@ -764,6 +862,8 @@ type GenerateCtx = RunBase & {
   prog: EngineProgress;
   emit: (p: Partial<EngineProgress>) => void;
   extraWarnings: string[];
+  runStartedAt?: number;
+  extractionMs?: number;
   /** On a regeneration: the results being replaced, so AI-written parts survive an AI failure. */
   replacing?: Record<string, ChunkResult>;
   /**
@@ -826,7 +926,8 @@ const checkable = (q: APlusQuestion) =>
 
 async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
   const { job, text, creds, prog, signal, emit } = ctx;
-  const analysis: AnalysisResult = analyzeDocument(text);
+  const plan = job.info?.plan ?? 1;
+  const analysis: AnalysisResult = analyzeDocument(text, { plan });
   const warnings = [...ctx.extraWarnings, ...analysis.warnings];
   if (analysis.chunks.length === 0)
     return failJob(job.id, "No readable content was found in this document.");
@@ -846,9 +947,15 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
     warnings: [...warnings],
   });
 
+  const runStartedAt = ctx.runStartedAt ?? Date.now();
+  const extractionMs = ctx.extractionMs ?? 0;
+  let firstVisibleMs: number | null = null;
+  let savingMs = 0;
+  let cacheHits = 0;
+  const aiStartedAt = Date.now();
   let ai = false;
   let issue: string | null = null;
-  let maxAttempts = 3;
+  let maxAttempts = 2;
   try {
     const status = await aplusStatusFn({ data: creds });
     if (status && status.authenticated === false) {
@@ -856,7 +963,7 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
     }
     ai = status.aiAvailable;
     issue = status.reason ?? null;
-    maxAttempts = status.maxAttempts;
+    maxAttempts = Math.min(2, Math.max(1, status.maxAttempts ?? 2));
     emit({ provider: status.provider ?? null, aiIssue: issue });
   } catch (err) {
     const fatal = isFatalAuthOrQuota(err);
@@ -883,10 +990,14 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
     .map((c) => c.title)
     .join(" › ")
     .slice(0, 500);
-  const cache = cachedChunks(
-    analysis.chunks.map((c) => c.key),
-    job.id,
-  );
+  const contentHashes = Object.fromEntries(analysis.chunks.map((c) => [c.key, hashText(c.text)]));
+  const cache = ctx.skipCache
+    ? new Map<string, ChunkResult>()
+    : cachedChunks(
+        analysis.chunks.map((c) => c.key),
+        job.id,
+        { contentHashes },
+      );
 
   const offlineCache = new Map<string, ChunkResult>();
   const offlineFor = (chunk: Chunk) => {
@@ -897,16 +1008,21 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
   /** Each section is saved the moment it is done: a reload loses at most the requests in flight. */
   let syncTimer: ReturnType<typeof setTimeout> | null = null;
   const persist = () => {
+    const tSave = Date.now();
     saveResults(job.id, results);
+    savingMs += Date.now() - tSave;
     if (!syncTimer) {
       syncTimer = setTimeout(() => {
         syncTimer = null;
         void syncJobToServer(job.id, true);
-      }, 3000);
+      }, 1500);
     }
   };
 
   /* ── Progress ── */
+  /** Set once the server says no provider can serve us: stop asking, finish offline.
+   * Declared before chapterList and snapshot, which read it on their very first call. */
+  let aiDown: string | null = null;
   const active = new Map<string, number>();
   const busy = (chunk: Chunk, by: 1 | -1) =>
     active.set(chunk.key, (active.get(chunk.key) ?? 0) + by);
@@ -921,17 +1037,20 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
     analysis.chapters.map((ch) => {
       const chunks = analysis.chunks.filter((c) => c.chapterId === ch.id);
       const complete = chunks.every((c) => ALL_FIELDS.every((f) => has(c, f)));
-      const fellBack = ai && chunks.some((c) => offlineFieldsOf(results[c.key]).length);
+      const someOffline = ai && chunks.some((c) => offlineFieldsOf(results[c.key]).length > 0);
+      const someMissing = !chunks.every((c) => ALL_FIELDS.every((f) => has(c, f)));
       return {
         id: ch.id,
         title: ch.title,
         state: chunks.some((c) => active.get(c.key))
           ? "working"
           : complete
-            ? fellBack
+            ? someOffline
               ? "fallback"
               : "done"
-            : "waiting",
+            : someMissing && (aiDown || job.status === "partial" || job.status === "failed")
+              ? "failed"
+              : "waiting",
       };
     });
   const snapshot = () => {
@@ -941,6 +1060,34 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
       return { state: done === total ? "done" : done > 0 ? "running" : "pending", done, total };
     };
     const tasks = { notes: task("notes"), flashcards: task("cards"), exam: task("questions") };
+    const chunkStatus: NonNullable<APlusJob["chunkStatus"]> = {};
+    for (const c of analysis.chunks) {
+      chunkStatus[c.key] = {
+        chapterTitle: c.chapterTitle,
+        range: c.range,
+        notes: has(c, "notes")
+          ? "done"
+          : active.get(c.key)
+            ? "running"
+            : aiDown
+              ? "failed"
+              : "pending",
+        flashcards: has(c, "cards")
+          ? "done"
+          : active.get(c.key)
+            ? "running"
+            : aiDown
+              ? "failed"
+              : "pending",
+        exam: has(c, "questions")
+          ? "done"
+          : active.get(c.key)
+            ? "running"
+            : aiDown
+              ? "failed"
+              : "pending",
+      };
+    }
     const done = tasks.notes.done + tasks.flashcards.done + tasks.exam.done;
     const units = new Set(
       analysis.chunks
@@ -964,12 +1111,13 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
           ? `Generating Flashcards (${tasks.flashcards.done}/${tasks.flashcards.total} sections)`
           : stageNow === "exam"
             ? `Generating Exam Questions (${tasks.exam.done}/${tasks.exam.total} sections)`
-            : "Preparing validation check";
-    const pct = 20 + Math.round((done / (analysis.chunks.length * 3)) * 62);
+            : "Finalizing materials";
+    const pct = 20 + Math.round((done / (analysis.chunks.length * 3)) * 70);
     patchJob(job.id, {
       stage: stageNow,
       percent: pct,
       message: stageMsg,
+      chunkStatus,
       tasks: {
         notes: tasks.notes.state,
         flashcards: tasks.flashcards.state,
@@ -994,9 +1142,7 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
   let inflight = 0;
   let logged = 0;
   let lastProgressAt = Date.now();
-  /** Set once the server says no provider can serve us: stop asking, finish offline. */
-  let aiDown: string | null = null;
-  const limit = createLimit(5, 2, 6);
+  const limit = createLimit(4, 1, 4);
   // Shared throttle: when the providers are all busy, every worker pauses instead of hammering them.
   let cooldownUntil = 0;
   const throttle = async () => {
@@ -1043,14 +1189,17 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
   ): Promise<Partial<Record<ChunkField, unknown>>> => {
     await throttle();
     const words = countWords(chunk.text);
-    const data = { ...creds, chunk };
+    const data = { ...creds, chunk, skipCache: Boolean(ctx.skipCache) };
     const cardCount = clamp(Math.round(words / 55), 4, 20);
     const questionCount = clamp(Math.round(words / 70), 5, 16);
     const retry = <T>(fn: () => Promise<T>) =>
       withRetry(fn, {
         signal,
-        // Server completeJson already walks fallback models/samples within TOTAL_BUDGET_MS.
+        // Cap retries at 2 total attempts and 15s HTTP timeouts on the server.
+        // Never re-run a server call after server-side completeJson already exhausted its 2 attempts.
         tries: Math.min(2, tries),
+        timeoutMs: 32_000,
+        stopIf: (message) => /^AI request failed\b/.test(message),
         onFail: (attempt, message) => {
           noteFailure(message);
           log(`AI ${request} · ${chunk.chapterTitle} · attempt ${attempt}: ${message}`);
@@ -1070,13 +1219,88 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
       );
     const questions = (list: unknown[]) =>
       list.map((q, i) => normaliseQuestion(q, chunk, i)).filter(Boolean);
-    const answered = (via: string) => {
+    const answered = (via: string, isCacheHit?: boolean) => {
+      if (isCacheHit) cacheHits++;
       limit.succeeded();
       emit({ provider: via });
     };
+    const isFirstNotes = request === "notes" && chunk.key === analysis.chunks[0]?.key;
     inflight++;
     try {
       if (request === "notes") {
+        // Stream Chunk 0 tokens over SSE in the browser when live so first text appears <2s.
+        if (
+          isFirstNotes &&
+          !ctx.skipCache &&
+          typeof window !== "undefined" &&
+          typeof fetch === "function"
+        ) {
+          try {
+            const resp = await withRetry(
+              async () => {
+                const res = await fetch("/api/aplus-stream", {
+                  method: "POST",
+                  headers: { "content-type": "application/json" },
+                  signal,
+                  body: JSON.stringify({
+                    ...creds,
+                    chunk,
+                    courseTitle: course.title,
+                    previousSummary: `Document outline: ${outline}`,
+                  }),
+                });
+                if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+                const reader = res.body.getReader();
+                const dec = new TextDecoder();
+                let buf = "";
+                let streamed = "";
+                let streamModel = "";
+                let streamProv = "";
+                while (true) {
+                  const { value, done } = await reader.read();
+                  if (done) break;
+                  buf += dec.decode(value, { stream: true });
+                  const lines = buf.split("\n\n");
+                  buf = lines.pop() ?? "";
+                  for (const block of lines) {
+                    const m = block.match(/^data:\s*(.+)$/m);
+                    if (!m) continue;
+                    const ev = JSON.parse(m[1]) as {
+                      type: string;
+                      text?: string;
+                      markdown?: string;
+                      model?: string;
+                      provider?: string;
+                      error?: string;
+                    };
+                    if (ev.type === "error") throw new Error(ev.error || "Stream failed");
+                    if (ev.type === "delta" && ev.text) {
+                      streamed += ev.text;
+                      emit({ streamingPreview: streamed.slice(-1800) });
+                    } else if (ev.type === "done") {
+                      streamed = ev.markdown || streamed;
+                      streamModel = ev.model || "";
+                      streamProv = ev.provider || "";
+                    }
+                  }
+                }
+                if (streamed.trim().length < 200) throw new Error("Streamed notes too short");
+                return {
+                  markdown: streamed,
+                  via: streamProv && streamModel ? `${streamProv} · ${streamModel}` : "stream",
+                  cacheHit: false,
+                };
+              },
+              { signal, tries: 1, timeoutMs: 15_000 },
+            );
+            answered(resp.via, resp.cacheHit);
+            emit({ streamingPreview: null });
+            return { notes: cleanNoteRefs(resp.markdown, chunk) };
+          } catch {
+            emit({ streamingPreview: null });
+            // Fall through cleanly to fast structured JSON call (aplusNotesFn)
+          }
+        }
         const r = await retry(() =>
           aplusNotesFn({
             data: {
@@ -1086,26 +1310,57 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
             },
           }),
         );
-        answered(r.via);
+        answered(r.via, r.cacheHit);
+        if (r.model) {
+          results[chunk.key] = {
+            ...(results[chunk.key] ?? { engine: "ai" }),
+            cacheMeta: {
+              ...(results[chunk.key]?.cacheMeta ?? {}),
+              notes: {
+                contentHash: r.contentHash,
+                promptVersion: r.promptVersion,
+                model: r.model,
+              },
+            },
+          };
+        }
         return { notes: cleanNoteRefs(r.markdown, chunk) };
       }
       if (request === "flashcards") {
         const r = await retry(() => aplusCardsFn({ data: { ...data, count: cardCount } }));
-        answered(r.via);
+        answered(r.via, r.cacheHit);
         if (r.fallbackReason) patchJob(job.id, { fallbackReason: r.fallbackReason });
         return { cards: cards(r.cards) };
       }
       if (request === "exam") {
         const r = await retry(() => aplusExamFn({ data: { ...data, count: questionCount } }));
-        answered(r.via);
+        answered(r.via, r.cacheHit);
         if (r.fallbackReason) patchJob(job.id, { fallbackReason: r.fallbackReason });
         return { questions: questions(r.questions) };
       }
       const r = await retry(() =>
         aplusStudyItemsFn({ data: { ...data, cardCount, questionCount } }),
       );
-      answered(r.via);
+      answered(r.via, r.cacheHit);
       if (r.fallbackReason) patchJob(job.id, { fallbackReason: r.fallbackReason });
+      if (r.model) {
+        results[chunk.key] = {
+          ...(results[chunk.key] ?? { engine: "ai" }),
+          cacheMeta: {
+            ...(results[chunk.key]?.cacheMeta ?? {}),
+            cards: {
+              contentHash: r.contentHash,
+              promptVersion: r.promptVersions.flashcards,
+              model: r.model,
+            },
+            questions: {
+              contentHash: r.contentHash,
+              promptVersion: r.promptVersions.exam,
+              model: r.model,
+            },
+          },
+        };
+      }
       return { cards: cards(r.cards), questions: questions(r.questions) };
     } finally {
       inflight--;
@@ -1114,7 +1369,7 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
 
   /* ── Answer-key check: a second pass answers each AI question blind from the source ── */
   /** Batches whose check the provider could not complete (after retries). */
-  let pendingChecks: Array<{ chunk: Chunk; batch: APlusQuestion[] }> = [];
+  const pendingChecks: Array<{ chunk: Chunk; batch: APlusQuestion[] }> = [];
   const checkBatch = async (chunk: Chunk, batch: APlusQuestion[]): Promise<boolean> => {
     try {
       await throttle();
@@ -1172,39 +1427,60 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
     }
   };
 
-  /** Once every chunk has notes, save them so the student can start reading. */
-  const offerNotes = () => {
-    if (previewSetId || !ai || aiDown) return;
-    if (!analysis.chunks.every((c) => has(c, "notes"))) return;
-    if (analysis.chunks.every((c) => has(c, "cards") && has(c, "questions"))) return;
+  /** Immediately save completed parts as they arrive; reveal first notes chunk right away (<10s). */
+  const saveCompletedPart = () => {
+    if (!ai || aiDown) return;
     const chapters = noteChapters(analysis, results);
+    if (!chapters.length) return;
+    const tSave = Date.now();
+    const collectedSoFar = collectMaterials(analysis.chunks, results);
+    const cardsSoFar = cleanCards(collectedSoFar.cards).kept;
+    const qsSoFar = cleanQuestions(collectedSoFar.questions).kept;
+    const allComplete = analysis.chunks.every((c) => ALL_FIELDS.every((f) => has(c, f)));
+    const firstNow = firstVisibleMs === null;
+    if (firstNow) firstVisibleMs = Date.now() - runStartedAt;
     previewSetId = saveStudySetFromAplus({
-      job,
+      job: { ...job, setId: previewSetId ?? job.setId },
       course,
       analysis,
       generation: sourceOfResults(results, analysis.chunks),
       notesChapters: chapters,
-      cards: [],
-      questions: [],
-      preview: true,
+      cards: cardsSoFar,
+      questions: qsSoFar,
+      preview: !allComplete,
       report: buildReport({
         analysis,
         results,
-        cards: [],
-        questions: [],
+        cards: cardsSoFar,
+        questions: qsSoFar,
         notesChapters: new Set(chapters.map((n) => n.chapterId)),
         removed: { cards: 0, questions: 0 },
         verified: { questions: 0, confirmed: 0, flagged: 0 },
       }),
     });
-    patchJob(job.id, { setId: previewSetId }, "Notes ready to read");
-    void syncSetToServer(previewSetId);
-    void syncJobToServer(job.id, false);
-    emit({ previewSetId });
-    sendBrowserNotification(
-      "Smart Notes ready",
-      `${course.title}: read the notes while the flashcards and exam are built.`,
-    );
+    savingMs += Date.now() - tSave;
+    if (firstNow) {
+      patchJob(job.id, { setId: previewSetId }, `First notes visible in ${firstVisibleMs}ms`);
+      void syncSetToServer(previewSetId);
+      void syncJobToServer(job.id, false);
+      emit({
+        previewSetId,
+        timings: {
+          extractionMs,
+          aiMs: Date.now() - aiStartedAt,
+          savingMs,
+          firstVisibleMs,
+          totalMs: Date.now() - runStartedAt,
+          cacheHits,
+        },
+      });
+      sendBrowserNotification(
+        "Smart Notes ready",
+        `${course.title}: start reading while remaining sections finish building.`,
+      );
+    } else if (previewSetId) {
+      void syncSetToServer(previewSetId);
+    }
   };
 
   /** Generate one request's worth of a chunk, falling back to the offline engine per field. */
@@ -1335,13 +1611,12 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
     }
     lastProgressAt = Date.now();
     persist();
-    if (fields.includes("questions")) await verifyChunk(chunk);
     busy(chunk, -1);
-    offerNotes();
+    saveCompletedPart();
     snapshot();
   };
 
-  // Notes for every chunk first (the thing students read first), then flashcards with questions.
+  // Prioritize Chunk 0 notes first for fast first-visible UI, then remaining notes & cards/exam concurrently (limit 4).
   const tasks: Array<{ chunk: Chunk; request: Request }> = [];
   for (const chunk of analysis.chunks)
     if (!has(chunk, "notes")) tasks.push({ chunk, request: "notes" });
@@ -1352,97 +1627,7 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
 
   try {
     if (ai) await adaptivePool(tasks, limit, work, signal);
-    else await pool(tasks, 6, work, signal);
-
-    /*
-     * Provider hiccups (503/429) are usually gone a minute later. Rather than leave the student with
-     * sections built by the offline fallback, wait a little and retry just those, replacing a section
-     * only when the AI really delivers. Bounded, and abandoned early if the provider is plainly down.
-     */
-    const deadline = Date.now() + 5 * 60_000;
-    for (let round = 1; round <= 2 && ai && !aiDown && !signal?.aborted; round++) {
-      const todo = analysis.chunks.flatMap((chunk) => {
-        const offline = offlineFieldsOf(results[chunk.key]);
-        const study = offline.filter((f) => f !== "notes");
-        return [
-          ...(offline.includes("notes") ? [{ chunk, request: "notes" as Request }] : []),
-          ...(study.length ? [{ chunk, request: requestFor(study) }] : []),
-        ];
-      });
-      if (!todo.length || Date.now() > deadline) break;
-      emit({
-        message: `The AI provider was busy — retrying ${plural(todo.length, "section")} (attempt ${round} of 2)`,
-      });
-      // Quota windows are about a minute long: wait long enough for one to reopen.
-      await sleepUnlessAborted(
-        round === 1 ? clamp(cooldownUntil - Date.now(), 10_000, 30_000) : 45_000,
-        signal,
-      );
-      let recovered = 0;
-      let misses = 0;
-      await pool(
-        todo,
-        2,
-        async ({ chunk, request }) => {
-          if (aiDown || signal?.aborted || Date.now() > deadline) return;
-          if (recovered === 0 && misses >= 4) return; // plainly still down: stop wasting time
-          try {
-            const got = await callAi(chunk, request, 2);
-            const fields = FIELDS[request].filter((f) => !isEmpty(got[f]));
-            if (!fields.length) {
-              misses++;
-              return;
-            }
-            for (const f of fields)
-              results[chunk.key] = mergeChunkResult(results[chunk.key], f, got[f], false, ai);
-            recovered++;
-            lastProgressAt = Date.now();
-            persist();
-            if (fields.includes("questions")) await verifyChunk(chunk);
-            emit({
-              message: `Retrying with the AI provider — ${recovered} of ${plural(todo.length, "section")} recovered`,
-              chapterList: chapterList(),
-              verification: verification(),
-            });
-          } catch (e) {
-            onAiError(e, "retry");
-            misses++; // stays offline-built (flagged) and is offered under "Improve with AI"
-          }
-        },
-        signal,
-      );
-      if (recovered === 0) break;
-    }
-
-    /* ── Check answer keys that are still unchecked (reused or resumed sections) ── */
-    if (!signal?.aborted) {
-      emit({ stage: "verify", message: "Verifying academic quality", percent: 84 });
-      pendingChecks = [];
-      await pool(analysis.chunks, 3, verifyChunk, signal);
-      // Same idea as the generation recovery: a busy provider is usually fine a few seconds later.
-      for (
-        let round = 1;
-        round <= 2 && pendingChecks.length && !aiDown && !signal?.aborted;
-        round++
-      ) {
-        emit({
-          message: `Retrying the answer-key check for ${plural(pendingChecks.length, "batch")} (attempt ${round} of 2)`,
-        });
-        await sleepUnlessAborted(round === 1 ? 20_000 : 45_000, signal);
-        const todo = pendingChecks;
-        pendingChecks = [];
-        await pool(
-          todo,
-          2,
-          async (p) => {
-            if (aiDown || signal?.aborted || !(await checkBatch(p.chunk, p.batch)))
-              pendingChecks.push(p);
-          },
-          signal,
-        );
-        if (pendingChecks.length === todo.length) break; // nothing got through: still down
-      }
-    }
+    else await pool(tasks, 4, work, signal);
   } finally {
     clearInterval(heartbeat);
     if (syncTimer) {
@@ -1450,6 +1635,7 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
       syncTimer = null;
     }
   }
+  const aiMs = Math.max(0, Date.now() - aiStartedAt - savingMs);
   persist();
   // Assigned inside the worker callback, which TypeScript does not follow.
   const fatal = fatalError as { code?: string; message: string } | null;
@@ -1610,7 +1796,17 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
 
   /* ── Save ── */
   emit({ stage: "save", message: "Saving study set and progress to your account", percent: 95 });
+  const tFinalSave = Date.now();
   const generation = sourceOfResults(results, analysis.chunks);
+  const timings: PipelineTimings = {
+    extractionMs,
+    aiMs,
+    savingMs: savingMs + (Date.now() - tFinalSave),
+    firstVisibleMs,
+    totalMs: Date.now() - runStartedAt,
+    cacheHits,
+  };
+  report.timings = timings;
   const setId = saveStudySetFromAplus({
     job: { ...job, setId: previewSetId ?? job.setId },
     course,
@@ -1628,6 +1824,8 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
     exam: taskStates.exam === "failed" ? "failed" : "done",
     done: "done",
   });
+  timings.savingMs += Date.now() - tFinalSave;
+  timings.totalMs = Date.now() - runStartedAt;
   patchJob(
     job.id,
     {
@@ -1639,17 +1837,76 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
       stages: doneStages,
       setId,
       generation: generation ?? undefined,
+      timings,
     },
-    partial ? "Finished with gaps" : "Finished",
+    `[aplus-timing] extract=${timings.extractionMs}ms firstVisible=${timings.firstVisibleMs ?? "null"}ms ai=${timings.aiMs}ms save=${timings.savingMs}ms total=${timings.totalMs}ms coverage=${report.sourcePct}% cacheHits=${cacheHits}`,
   );
   await syncSetToServer(setId);
   await syncJobToServer(job.id, true);
+  if (typeof window !== "undefined") {
+    void aplusLogTimingFn({
+      data: {
+        jobId: job.id,
+        fileName: job.fileName,
+        extractionMs: timings.extractionMs,
+        aiMs: timings.aiMs,
+        savingMs: timings.savingMs,
+        firstVisibleMs: timings.firstVisibleMs,
+        totalMs: timings.totalMs,
+        chunks: analysis.chunks.length,
+        pageCoveragePct: report.sourcePct,
+        cacheHits,
+      },
+    }).catch(() => {});
+  }
+
+  // Asynchronous background verification: never blocks generation completion or student UI.
+  if (ai && !signal?.aborted) {
+    void (async () => {
+      try {
+        await pool(analysis.chunks, 2, verifyChunk, signal);
+        const updatedSet = getStudySetById(setId);
+        if (!updatedSet?.aplus) return;
+        const verifiedAll = analysis.chunks.flatMap((c) => results[c.key]?.questions ?? []);
+        const byId = new Map(verifiedAll.map((q) => [q.id, q]));
+        const nextExam = (
+          getBlob<{ questions: APlusQuestion[] }>(updatedSet.aplus.examRef)?.questions ?? []
+        ).map((q) => byId.get(q.id) ?? q);
+        const examRef = putBlob({ questions: nextExam }, updatedSet.aplus.examRef);
+        const verifiedStats = verification();
+        const remainingUnverified = nextExam.filter(
+          (q) => checkable(q) && q.verification !== "verified" && q.verification !== "review",
+        ).length;
+        updateStudySet(setId, {
+          aplus: {
+            ...updatedSet.aplus,
+            examRef,
+            report: {
+              ...updatedSet.aplus.report,
+              verified: {
+                questions: verifiedStats.checked,
+                confirmed: verifiedStats.confirmed,
+                flagged: verifiedStats.review,
+                unverified: remainingUnverified,
+              },
+            },
+          },
+        });
+        saveResults(job.id, results);
+        await syncSetToServer(setId);
+        await syncJobToServer(job.id, true);
+      } catch {
+        // Non-fatal background verification.
+      }
+    })();
+  }
 
   emit({
     stage: "done",
     stages: doneStages,
     message: "Your A+ materials are ready",
     percent: 100,
+    timings,
     warnings: report.warnings,
   });
   sendBrowserNotification(

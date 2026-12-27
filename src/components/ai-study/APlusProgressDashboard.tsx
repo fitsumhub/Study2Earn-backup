@@ -7,6 +7,7 @@ import {
   ListChecks,
   Loader2,
   Pause,
+  RotateCcw,
   TriangleAlert,
   X,
 } from "lucide-react";
@@ -26,12 +27,14 @@ const CHAPTER_STATE: Record<ChapterProgress["state"], { label: string; className
   working: { label: "Working", className: "text-sky-600 dark:text-sky-400" },
   done: { label: "Done", className: "text-emerald-600 dark:text-emerald-400" },
   fallback: { label: "Needs AI retry", className: "text-amber-600 dark:text-amber-400" },
+  failed: { label: "Failed", className: "text-rose-600 dark:text-rose-400" },
 };
 
 function ChapterIcon({ state }: { state: ChapterProgress["state"] }) {
   if (state === "done") return <CheckCircle2 className="size-4 shrink-0 text-emerald-500" />;
   if (state === "working") return <Loader2 className="size-4 shrink-0 animate-spin text-sky-500" />;
   if (state === "fallback") return <TriangleAlert className="size-4 shrink-0 text-amber-500" />;
+  if (state === "failed") return <AlertTriangle className="size-4 shrink-0 text-rose-500" />;
   return <Circle className="size-4 shrink-0 text-muted-foreground/40" />;
 }
 
@@ -52,6 +55,8 @@ export function APlusProgressDashboard({
   onReadNotes,
   onPause,
   onCancel,
+  onRetryTask,
+  onRetryChapter,
 }: {
   progress: EngineProgress | null;
   /** Pause was pressed; the requests already sent are still finishing. */
@@ -59,6 +64,8 @@ export function APlusProgressDashboard({
   onReadNotes: (setId: string) => void;
   onPause: () => void;
   onCancel: () => void;
+  onRetryTask?: (target: APlusTaskKey) => void;
+  onRetryChapter?: (chapterId: string) => void;
 }) {
   const pct = progress?.percent ?? 2;
   const chapters = progress?.chapterList ?? [];
@@ -113,10 +120,24 @@ export function APlusProgressDashboard({
         </p>
       )}
 
+      {progress?.streamingPreview && (
+        <div className="rounded-xl border border-sky-500/30 bg-sky-500/5 p-3">
+          <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-sky-600 dark:text-sky-400">
+            Streaming first Smart Notes…
+          </p>
+          <p className="max-h-24 overflow-hidden whitespace-pre-wrap text-xs text-muted-foreground">
+            {progress.streamingPreview}
+          </p>
+        </div>
+      )}
+
       {progress?.previewSetId && (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2">
           <p className="min-w-0 flex-1 text-sm font-semibold">
-            Your Smart Notes are ready to read.
+            Your Smart Notes are ready to read
+            {progress.timings?.firstVisibleMs != null &&
+              ` (${(progress.timings.firstVisibleMs / 1000).toFixed(1)}s)`}
+            .
           </p>
           <button
             type="button"
@@ -158,6 +179,15 @@ export function APlusProgressDashboard({
               <span className="w-20 shrink-0 text-right text-xs tabular-nums text-muted-foreground">
                 {t?.total ? `${t.done}/${t.total} parts` : "—"}
               </span>
+              {onRetryTask && (t?.state === "failed" || t?.state === "partial") && (
+                <button
+                  type="button"
+                  onClick={() => onRetryTask(key)}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border px-2 py-0.5 text-[11px] font-semibold hover:bg-muted"
+                >
+                  <RotateCcw className="size-3" /> Retry
+                </button>
+              )}
             </li>
           );
         })}
@@ -219,6 +249,15 @@ export function APlusProgressDashboard({
                 <span className={cn("shrink-0", CHAPTER_STATE[c.state].className)}>
                   {CHAPTER_STATE[c.state].label}
                 </span>
+                {onRetryChapter && (c.state === "fallback" || c.state === "failed") && (
+                  <button
+                    type="button"
+                    onClick={() => onRetryChapter(c.id)}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border px-1.5 py-0.5 text-[11px] font-semibold hover:bg-muted"
+                  >
+                    <RotateCcw className="size-3" /> Retry
+                  </button>
+                )}
               </li>
             ))}
           </ul>

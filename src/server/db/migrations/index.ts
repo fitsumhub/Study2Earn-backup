@@ -24,6 +24,7 @@ import m025 from "./025_ai_job_generation";
 import m026 from "./026_content_manager_role_repair";
 import m027 from "./027_ai_provider_settings";
 import m028 from "./028_ai_job_fallback_retry";
+import m029 from "./029_ai_chunk_cache";
 
 /** Ordered, append-only. Never edit a migration that has shipped — add a new one. */
 export const MIGRATIONS: { version: number; name: string; sql: string }[] = [
@@ -53,4 +54,5 @@ export const MIGRATIONS: { version: number; name: string; sql: string }[] = [
   { version: 26, name: "content_manager_role_repair", sql: m026 },
   { version: 27, name: "ai_provider_settings", sql: m027 },
   { version: 28, name: "ai_job_fallback_retry", sql: m028 },
+  { version: 29, name: "ai_chunk_cache", sql: m029 },
 ];

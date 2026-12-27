@@ -6,8 +6,8 @@ import type { ChunkField, ChunkResult } from "./types";
 
 export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/** A provider that never answers must not freeze the whole job. */
-export const CALL_TIMEOUT_MS = 100_000;
+/** A provider that never answers within 15s must not stall the pipeline. */
+export const CALL_TIMEOUT_MS = 15_000;
 
 export function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -56,10 +56,19 @@ export interface RetryOptions {
   onFail?: (attempt: number, message: string) => void;
   /** Backoff base; throttling errors wait longer (6× base per attempt). Tests shrink it. */
   baseDelayMs?: number;
+  /** Optional predicate to abort retries early without converting the error to AI_UNAVAILABLE. */
+  stopIf?: (message: string) => boolean;
 }
 
 export async function withRetry<T>(fn: () => Promise<T>, opts: RetryOptions = {}): Promise<T> {
-  const { signal, tries = 3, timeoutMs = CALL_TIMEOUT_MS, onFail, baseDelayMs = 1200 } = opts;
+  const {
+    signal,
+    tries = 2,
+    timeoutMs = CALL_TIMEOUT_MS,
+    onFail,
+    baseDelayMs = 1200,
+    stopIf,
+  } = opts;
   let err: unknown;
   for (let i = 0; i < tries; i++) {
     if (signal?.aborted) throw new Error("cancelled");
@@ -68,7 +77,7 @@ export async function withRetry<T>(fn: () => Promise<T>, opts: RetryOptions = {}
     } catch (e) {
       err = e;
       const message = String((e as Error)?.message ?? e);
-      if (/NO_AI_KEY/.test(message) || UNAVAILABLE.test(message)) throw e; // retrying can't help
+      if (/NO_AI_KEY/.test(message) || UNAVAILABLE.test(message) || stopIf?.(message)) throw e; // retrying can't help
       onFail?.(i + 1, message);
       if (i < tries - 1) {
         // Back off harder when the provider is throttling us; add jitter so parallel workers spread out.

@@ -150,6 +150,20 @@ const EXPECT = {
       "user",
       { sourceText: "x", items: [{ id: "1", question: "q", options: ["a", "b"] }] },
     ],
+    aplusLogTimingFn: [
+      "user",
+      {
+        jobId: "j1",
+        fileName: "doc.pdf",
+        extractionMs: 100,
+        aiMs: 500,
+        savingMs: 10,
+        firstVisibleMs: 400,
+        totalMs: 610,
+        chunks: 1,
+        pageCoveragePct: 100,
+      },
+    ],
   },
   auth: {
     getSessionFn: "public",

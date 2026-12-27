@@ -66,6 +66,20 @@ type CacheState = typeof globalThis & {
 };
 const cacheHost = globalThis as CacheState;
 const CACHE_TTL_MS = 10_000;
+const DB_READ_TIMEOUT_MS = 800;
+
+function withFastDbTimeout<T>(promise: Promise<T>, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    promise,
+    new Promise<T>((resolve) => {
+      timer = setTimeout(() => resolve(fallback), DB_READ_TIMEOUT_MS);
+      timer.unref?.();
+    }),
+  ]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
 
 function promptCacheMap() {
   if (!cacheHost.__s2ePromptCache) cacheHost.__s2ePromptCache = new Map();
@@ -402,21 +416,24 @@ export async function resolveActivePrompt(
     base = hit.value;
   } else {
     try {
-      const row = await q1<{
-        version_id: string | null;
-        version: number | null;
-        content: string | null;
-        provider: string | null;
-        model: string | null;
-        temperature: number | null;
-        max_output_tokens: number | null;
-      }>(
-        `select v.id as version_id, v.version, v.content, v.provider, v.model,
+      const row = await withFastDbTimeout(
+        q1<{
+          version_id: string | null;
+          version: number | null;
+          content: string | null;
+          provider: string | null;
+          model: string | null;
+          temperature: number | null;
+          max_output_tokens: number | null;
+        }>(
+          `select v.id as version_id, v.version, v.content, v.provider, v.model,
                 v.temperature, v.max_output_tokens
            from ai_prompts p
            left join ai_prompt_versions v on v.id = p.active_version_id
           where p.slug = $1`,
-        [slug],
+          [slug],
+        ),
+        null,
       );
       if (row && row.content) {
         base = {
@@ -463,9 +480,13 @@ export async function resolveFeatureConfigs(): Promise<AllGenerationConfigs> {
   const hit = cacheHost.__s2eGenConfigCache;
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.value;
   try {
-    const rows = await q<{ feature: GenerationFeatureKey; config_json: unknown }>(
-      `select feature, config_json from ai_generation_configs`,
+    const rows = await withFastDbTimeout(
+      q<{ feature: GenerationFeatureKey; config_json: unknown }>(
+        `select feature, config_json from ai_generation_configs`,
+      ),
+      [],
     );
+    if (!rows.length) return DEFAULT_GENERATION_CONFIGS;
     const byFeature = new Map(rows.map((r) => [r.feature, r.config_json]));
     const rawNotes = (byFeature.get("notes") ?? {}) as Partial<SmartNotesConfig>;
     const merged: AllGenerationConfigs = {

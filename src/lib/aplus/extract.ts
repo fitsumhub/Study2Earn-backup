@@ -343,15 +343,28 @@ async function extractPdf(
     warnings.push(`Only the first ${HARD_PAGE_LIMIT} of ${total} pages were read.`);
   const pages = Math.min(total, HARD_PAGE_LIMIT);
 
-  const texts: string[] = [];
+  const texts: string[] = Array.from({ length: pages }, () => "");
   const scanned: number[] = [];
-  for (let i = 1; i <= pages; i++) {
-    onProgress?.(`Reading page ${i} of ${pages}`, (i / pages) * 0.3);
-    const page = await pdf.getPage(i);
-    const content = await page.getTextContent();
-    const text = linesFromItems(content.items as PdfItem[]);
-    texts.push(text);
-    if (allowOcr && text.replace(/\s+/g, "").length < 40) scanned.push(i);
+  let readDone = 0;
+  let nextPage = 1;
+  const pageWorkers = Math.min(6, pages);
+  await Promise.all(
+    Array.from({ length: pageWorkers }, async () => {
+      while (nextPage <= pages) {
+        const i = nextPage++;
+        const page = await pdf.getPage(i);
+        const content = await page.getTextContent();
+        const text = linesFromItems(content.items as PdfItem[]);
+        texts[i - 1] = text;
+        readDone++;
+        onProgress?.(`Reading page ${readDone} of ${pages}`, (readDone / pages) * 0.3);
+      }
+    }),
+  );
+  if (allowOcr) {
+    for (let i = 1; i <= pages; i++) {
+      if (texts[i - 1].replace(/\s+/g, "").length < 40) scanned.push(i);
+    }
   }
 
   let ocrPages = 0;

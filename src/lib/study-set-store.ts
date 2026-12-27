@@ -7500,11 +7500,11 @@ export function deleteFlashcardFromSet(setId: string, cardId: string): void {
 /* ── Quiz Actions ── */
 export function recordQuizAttempt(
   setId: string,
-  params: { scorePct: number; weakTopics: string[] },
+  params: { scorePct: number; weakTopics: string[]; verifiedOnly?: boolean },
 ): void {
   const set = getStudySetById(setId);
   if (!set) return;
-  logActivity(5);
+  if (params.verifiedOnly) logActivity(5);
 
   // Merge weak topics without duplicates
   const allWeak = Array.from(new Set([...set.weakTopics, ...params.weakTopics])).slice(0, 8);

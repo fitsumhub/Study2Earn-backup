@@ -88,26 +88,29 @@ export async function readAiUsageFromDb(days: number, now = Date.now()): Promise
   return summary;
 }
 
-/** Latest unresolved quota errors per (provider, model) so cold instances skip exhausted quotas. */
+/** Latest unresolved quota/auth errors per (provider, model) so cold instances skip exhausted or rejected keys. */
 export async function readRecentQuotaCooldownsFromDb(
   windowMs = 3_600_000,
   now = Date.now(),
-): Promise<Array<{ provider: string; model: string; at: number; message: string }>> {
+): Promise<
+  Array<{ provider: string; model: string; at: number; message: string; kind?: "quota" | "auth" }>
+> {
   const since = new Date(now - windowMs).toISOString();
   const rows = await q<{
     provider: string;
     model: string;
+    kind: string;
     at: string | Date;
     message: string | null;
   }>(
-    `with latest_quota as (
-       select distinct on (provider, model) provider, model, at, message
+    `with latest_block as (
+       select distinct on (provider, model, kind) provider, model, kind, at, message
        from ai_usage_events
-       where not ok and kind = 'quota' and at >= $1::timestamptz
-       order by provider, model, at desc
+       where not ok and kind in ('quota', 'auth') and at >= $1::timestamptz
+       order by provider, model, kind, at desc
      )
-     select l.provider, l.model, l.at, l.message
-     from latest_quota l
+     select l.provider, l.model, l.kind, l.at, l.message
+     from latest_block l
      where not exists (
        select 1 from ai_usage_events ok_ev
        where ok_ev.ok
@@ -120,7 +123,8 @@ export async function readRecentQuotaCooldownsFromDb(
   return rows.map((r) => ({
     provider: r.provider,
     model: r.model,
+    kind: r.kind === "auth" ? "auth" : "quota",
     at: new Date(r.at).getTime(),
-    message: r.message ?? "daily or billing quota exhausted",
+    message: r.message ?? (r.kind === "auth" ? "auth rejected" : "daily or billing quota exhausted"),
   }));
 }

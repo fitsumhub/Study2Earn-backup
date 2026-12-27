@@ -173,7 +173,7 @@ export async function generateValidated<T>(input: {
   await syncQuotaBlocksFromDb(input.routes);
 
   routes: for (const [index, route] of input.routes.entries()) {
-    const models = pin ? [route.model] : modelCandidates(route, input.task);
+    const models = pin ? [route.model] : modelCandidates(route);
     const tried = new Set<string>();
     // Keep one attempt for each later provider that could answer now, so an overloaded first
     // provider cannot spend them all on its own model names.

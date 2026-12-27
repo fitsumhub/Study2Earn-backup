@@ -1,6 +1,12 @@
 // .server.ts: keeps the AI SDKs and API keys out of the client bundle. Only
 // import from createServerFn handlers (see src/lib/api/aplus.functions.ts).
-import { AiCallError, callModel, emptyReply } from "../ai-call.server";
+import {
+  AiCallError,
+  callModel,
+  emptyReply,
+  streamModel,
+  type JsonSchemaSpec,
+} from "../ai-call.server";
 import { AI_PROVIDERS_META, type AiProviderId } from "../ai-providers";
 import {
   blockFor,
@@ -16,6 +22,8 @@ import {
   type AiRoute,
 } from "../ai-router.server";
 import { safeParseJson } from "../ai-study-generation.server";
+import { hashText } from "./analyze";
+import { readChunkCache, writeChunkCache } from "./cache.server";
 
 export interface AiCreds {
   provider: string;
@@ -56,10 +64,12 @@ function routesOf(target: AiTarget): AiRoute[] {
 }
 
 /** Fit all 3 providers (Gemini -> Groq -> OpenRouter) inside a 60s Vercel function limit. */
-export const PER_MODEL_TIMEOUT_MS = 14_000;
-export const TOTAL_BUDGET_MS = 50_000;
+export const PER_MODEL_TIMEOUT_MS = 15_000;
+export const TOTAL_BUDGET_MS = 45_000;
 /** Minimum time held back for each later open provider so provider #1 cannot starve failover. */
 export const PROVIDER_RESERVE_MS = 10_000;
+/** Max attempts per request path before failing fast or switching provider. */
+export const MAX_PIPELINE_ATTEMPTS = 2;
 /** A short per-minute wait is better spent here than on another round trip from the browser. */
 const MAX_SLOT_WAIT_MS = 4_000;
 /** An attempt shorter than this cannot finish, so it is not sent. */
@@ -121,7 +131,143 @@ interface JsonShape {
   arrayKeys?: string[];
   /** …or with plain Markdown instead of {"key":"…"}. */
   textKey?: string;
+  /** Strict JSON schema enforced when supported by provider. */
+  schema?: JsonSchemaSpec;
 }
+
+const CARD_ITEM_SCHEMA = {
+  type: "object",
+  properties: {
+    front: { type: "string" },
+    back: { type: "string" },
+    kind: {
+      type: "string",
+      enum: [
+        "definition",
+        "concept",
+        "term",
+        "formula",
+        "difference",
+        "cause-effect",
+        "conceptual",
+        "exam-fact",
+      ],
+    },
+    sourceRef: { type: "string" },
+  },
+  required: ["front", "back", "kind", "sourceRef"],
+  additionalProperties: false,
+};
+
+const QUESTION_ITEM_SCHEMA = {
+  type: "object",
+  properties: {
+    type: {
+      type: "string",
+      enum: [
+        "mcq",
+        "true-false",
+        "fill-blank",
+        "short-answer",
+        "matching",
+        "scenario",
+        "calculation",
+      ],
+    },
+    difficulty: { type: "string", enum: ["easy", "medium", "hard"] },
+    question: { type: "string" },
+    options: { type: "array", items: { type: "string" } },
+    correctIndex: { type: "number" },
+    answer: { type: "string" },
+    acceptable: { type: "array", items: { type: "string" } },
+    pairs: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { left: { type: "string" }, right: { type: "string" } },
+        required: ["left", "right"],
+        additionalProperties: false,
+      },
+    },
+    explanation: { type: "string" },
+    sourceRef: { type: "string" },
+  },
+  required: ["type", "difficulty", "question", "explanation", "sourceRef"],
+  additionalProperties: false,
+};
+
+export const NOTES_JSON_SCHEMA: JsonSchemaSpec = {
+  name: "smart_notes",
+  strict: true,
+  schema: {
+    type: "object",
+    properties: { markdown: { type: "string" } },
+    required: ["markdown"],
+    additionalProperties: false,
+  },
+};
+
+export const CARDS_JSON_SCHEMA: JsonSchemaSpec = {
+  name: "flashcards",
+  strict: true,
+  schema: {
+    type: "object",
+    properties: { cards: { type: "array", items: CARD_ITEM_SCHEMA } },
+    required: ["cards"],
+    additionalProperties: false,
+  },
+};
+
+export const EXAM_JSON_SCHEMA: JsonSchemaSpec = {
+  name: "exam_questions",
+  strict: true,
+  schema: {
+    type: "object",
+    properties: { questions: { type: "array", items: QUESTION_ITEM_SCHEMA } },
+    required: ["questions"],
+    additionalProperties: false,
+  },
+};
+
+export const STUDY_ITEMS_JSON_SCHEMA: JsonSchemaSpec = {
+  name: "study_items",
+  strict: true,
+  schema: {
+    type: "object",
+    properties: {
+      cards: { type: "array", items: CARD_ITEM_SCHEMA },
+      questions: { type: "array", items: QUESTION_ITEM_SCHEMA },
+    },
+    required: ["cards", "questions"],
+    additionalProperties: false,
+  },
+};
+
+export const VERIFY_JSON_SCHEMA: JsonSchemaSpec = {
+  name: "answer_verification",
+  strict: true,
+  schema: {
+    type: "object",
+    properties: {
+      results: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            id: { type: "string" },
+            answerIndex: { type: "number" },
+            supported: { type: "boolean" },
+            ambiguous: { type: "boolean" },
+          },
+          required: ["id", "answerIndex", "supported", "ambiguous"],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ["results"],
+    additionalProperties: false,
+  },
+};
 
 /** Complete top-level `{…}` items of a (possibly truncated) array — string- and nesting-aware. */
 export function salvageArray(text: string): unknown[] {
@@ -186,8 +332,8 @@ function salvageStringField(text: string, key: string): string | null {
       continue;
     }
     if (ch === '"') {
-      const after = text.slice(i + 1).trim();
-      if (!after || after.startsWith("}") || after.startsWith(",")) break;
+      const tail = text.slice(i + 1);
+      if (/^\s*(?:\}\s*(?:```)?\s*$|,\s*"[A-Za-z0-9_]+"\s*:)/.test(tail)) break;
       out += ch;
       i++;
       continue;
@@ -203,8 +349,13 @@ function salvageStringField(text: string, key: string): string | null {
 export function parseModelJson<T>(raw: string, shape: JsonShape = {}): T | null {
   if (!raw || typeof raw !== "string") return null;
   let text = raw.trim();
-  const fence = text.match(/```(?:json|markdown|md)?\s*([\s\S]*?)\s*```/);
-  if (fence) text = fence[1].trim();
+  if (text.startsWith("```")) {
+    const outer = text.match(/^```(?:json|markdown|md)?\s*(?:\r?\n)?([\s\S]*)\s*```\s*$/);
+    if (outer) text = outer[1].trim();
+  } else if (!text.startsWith("{") && !text.startsWith("[")) {
+    const fence = text.match(/```(?:json|markdown|md)?\s*([\s\S]*)\s*```/);
+    if (fence) text = fence[1].trim();
+  }
 
   // 1. The whole answer is valid JSON — an object, or a bare array.
   try {
@@ -277,6 +428,8 @@ export interface CompleteJsonOpts {
   /** Absolute time (Date.now() based) by which every attempt must be over. Caps `totalBudgetMs`. */
   deadlineAt?: number;
   reservePerProviderMs?: number;
+  minimalThinking?: boolean;
+  maxModelAttempts?: number;
   userId?: string;
   promptSlug?: string;
   promptVersion?: number;
@@ -317,7 +470,7 @@ export async function completeJson<T>(
   const callFn = opts.callImpl ?? callModel;
 
   // Every provider is waiting for its per-minute window: sit it out if it is short.
-  while (!openAttempts(routes, Date.now(), task).length) {
+  while (!openAttempts(routes).length) {
     const wait = msUntilOpen(routes);
     if (
       wait === null ||
@@ -346,7 +499,7 @@ export async function completeJson<T>(
   }
 
   // Group open attempts by provider so we can guarantee time for Groq and OpenRouter.
-  const allOpen = openAttempts(routes, Date.now(), task);
+  const allOpen = openAttempts(routes);
   const grouped: Array<{ route: AiRoute; models: string[] }> = [];
   for (const entry of allOpen) {
     const existing = grouped.find((g) => g.route === entry.route);
@@ -363,10 +516,11 @@ export async function completeJson<T>(
     const laterOpen = grouped.length - 1 - pIdx;
     const reserveMs =
       laterOpen > 0 ? Math.min(laterOpen * reservePerProvider, totalBudget * 0.65) : 0;
-    const maxModelsHere = laterOpen > 0 ? Math.min(models.length, 2) : models.length;
+    const maxModelsHere =
+      laterOpen > 0 ? 1 : Math.min(models.length, opts.maxModelAttempts ?? MAX_PIPELINE_ATTEMPTS);
     // Allow 1 fast retry on malformed JSON while inside this provider's reserved time budget;
     // HTTP/timeout errors break immediately to hand off to the next model or provider.
-    const maxSamples = 2;
+    const maxSamples = shape.schema && task !== "notes" ? 1 : 2;
     const providerDeadline = started + totalBudget - reserveMs;
 
     for (let mIdx = 0; mIdx < maxModelsHere; mIdx++) {
@@ -387,6 +541,8 @@ export async function completeJson<T>(
           let parsed: T | null = null;
           const reply = await callFn(route, model, prompt, {
             timeoutMs: attemptTimeout,
+            ...(shape.schema ? { jsonSchema: shape.schema } : {}),
+            minimalThinking: opts.minimalThinking ?? true,
             ...(opts.maxTokens ? { maxTokens: opts.maxTokens } : {}),
             ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}),
             task,
@@ -579,17 +735,26 @@ function orderRoutesForPrompt(target: AiTarget, preferredProvider?: string | nul
 export async function genNotes(
   c: AiTarget,
   chunk: ChunkInput,
-  ctx: { courseTitle: string; previousSummary?: string; userId?: string; deadlineAt?: number },
+  ctx: {
+    courseTitle: string;
+    previousSummary?: string;
+    userId?: string;
+    deadlineAt?: number;
+    skipCache?: boolean;
+  },
 ): Promise<{
   markdown: string;
   via: string;
+  model: string;
   promptVersion: number;
+  contentHash: string;
+  cacheHit?: boolean;
   fallbackReason?: string;
   attempts?: AttemptLog[];
 }> {
   const { resolveActivePrompt, resolveFeatureConfigs } = await promptSvc();
   const cfgs = await resolveFeatureConfigs();
-  const resolved = await resolveActivePrompt("smart_notes", {
+  const finalPromptObj = await resolveActivePrompt("smart_notes", {
     document_title: ctx.courseTitle,
     course_name: ctx.courseTitle,
     chapter_title: chunk.chapterTitle,
@@ -601,31 +766,72 @@ export async function genNotes(
     previously_generated_content: ctx.previousSummary ?? "None (first section)",
     output_format: "JSON",
   });
-  const prompt = `${resolved.rendered}\n\n${formatNotesDirectives(cfgs.notes)}`;
+
+  const contentHash = hashText(chunk.text);
+  const orderedRoutes = orderRoutesForPrompt(c, finalPromptObj.provider);
+  const primaryModel =
+    (Array.isArray(orderedRoutes) ? orderedRoutes[0]?.model : orderedRoutes.model) ||
+    "gemini-3.5-flash-lite";
+  if (ctx.userId && !ctx.skipCache) {
+    const cached = await readChunkCache<{ markdown: string }>({
+      userId: ctx.userId,
+      task: "notes",
+      contentHash,
+      promptVersion: finalPromptObj.version,
+      model: primaryModel,
+    });
+    if (cached?.payload?.markdown && cached.payload.markdown.length >= 200) {
+      return {
+        markdown: cached.payload.markdown,
+        via: `${cached.provider || "cache"} · ${cached.model} (cached)`,
+        model: cached.model,
+        promptVersion: cached.promptVersion,
+        contentHash,
+        cacheHit: true,
+      };
+    }
+  }
+
+  const prompt = `${finalPromptObj.rendered}\n\n${formatNotesDirectives(cfgs.notes)}`;
   const t0 = Date.now();
   try {
     const { data, via, meta } = await completeJson<{ markdown?: string }>(
-      orderRoutesForPrompt(c, resolved.provider),
+      orderedRoutes,
       "notes",
       prompt,
-      { textKey: "markdown" },
+      { textKey: "markdown", schema: NOTES_JSON_SCHEMA },
       {
-        temperature: resolved.temperature,
-        maxTokens: Math.max(resolved.maxOutputTokens, 2048),
-        timeoutMs: Math.min(cfgs.shared.requestTimeoutMs, PER_MODEL_TIMEOUT_MS),
+        temperature: finalPromptObj.temperature,
+        maxTokens: Math.max(finalPromptObj.maxOutputTokens, 2048),
+        timeoutMs: Math.min(
+          cfgs.shared.requestTimeoutMs || PER_MODEL_TIMEOUT_MS,
+          PER_MODEL_TIMEOUT_MS,
+        ),
+        minimalThinking: true,
         userId: ctx.userId,
         promptSlug: "smart_notes",
-        promptVersion: resolved.version,
+        promptVersion: finalPromptObj.version,
         sourceChars: chunk.text.length,
         deadlineAt: ctx.deadlineAt,
       },
     );
     if (!data.markdown || data.markdown.length < 200) throw new Error("Notes too short");
+    if (ctx.userId) {
+      void writeChunkCache({
+        userId: ctx.userId,
+        task: "notes",
+        contentHash,
+        promptVersion: finalPromptObj.version,
+        model: meta.model,
+        provider: meta.provider,
+        payload: { markdown: data.markdown },
+      });
+    }
     await safeRecordMetric({
       userId: ctx.userId,
       feature: "notes",
       promptSlug: "smart_notes",
-      promptVersion: resolved.version,
+      promptVersion: finalPromptObj.version,
       provider: meta.provider,
       model: meta.model,
       ok: true,
@@ -638,7 +844,10 @@ export async function genNotes(
     return {
       markdown: data.markdown,
       via,
-      promptVersion: resolved.version,
+      model: meta.model,
+      promptVersion: finalPromptObj.version,
+      contentHash,
+      cacheHit: false,
       fallbackReason: meta.fallbackReason,
       attempts: meta.attempts,
     };
@@ -648,7 +857,7 @@ export async function genNotes(
         userId: ctx.userId,
         feature: "notes",
         promptSlug: "smart_notes",
-        promptVersion: resolved.version,
+        promptVersion: finalPromptObj.version,
         ok: false,
         latencyMs: Date.now() - t0,
         sourceChars: chunk.text.length,
@@ -657,6 +866,49 @@ export async function genNotes(
     }
     throw err;
   }
+}
+
+/** Stream raw markdown/JSON tokens immediately so UI displays the first chunk as it arrives. */
+export async function* genNotesStream(
+  c: AiTarget,
+  chunk: ChunkInput,
+  ctx: { courseTitle: string; previousSummary?: string; signal?: AbortSignal },
+): AsyncGenerator<string, { model: string; provider: string }, void> {
+  const routes = routesOf(c);
+  if (!routes.length) throw new Error("NO_AI_KEY");
+  const { resolveActivePrompt, resolveFeatureConfigs } = await promptSvc();
+  const [cfgs, resolved] = await Promise.all([
+    resolveFeatureConfigs(),
+    resolveActivePrompt("smart_notes", {
+      document_title: ctx.courseTitle,
+      course_name: ctx.courseTitle,
+      chapter_title: chunk.chapterTitle,
+      chapter_content: chunk.text,
+      source_pages: chunk.range,
+      learning_objectives: "",
+      academic_level: "Ethiopian University Undergraduate",
+      language: "same language as the SOURCE",
+      previously_generated_content: ctx.previousSummary ?? "None (first section)",
+      output_format: "Markdown",
+    }),
+  ]);
+  const prompt = `${resolved.rendered}\n\n${formatNotesDirectives(cfgs.notes)}\n\nStream clean Markdown directly without wrapping in JSON.`;
+  const ordered = orderRoutesForPrompt(routes, resolved.provider) as AiRoute[];
+  const route = ordered[0];
+  const model = route.model;
+  for await (const delta of streamModel(route, model, {
+    messages: [{ role: "user", content: prompt }],
+    temperature: resolved.temperature,
+    maxTokens: Math.max(resolved.maxOutputTokens, 2048),
+    firstTokenMs: PER_MODEL_TIMEOUT_MS,
+    idleMs: PER_MODEL_TIMEOUT_MS,
+    minimalThinking: true,
+    signal: ctx.signal,
+    task: "notes_stream",
+  })) {
+    yield delta;
+  }
+  return { model, provider: route.provider };
 }
 
 type RawCard = { front: string; back: string; kind?: string; sourceRef?: string };
@@ -675,11 +927,14 @@ export async function genCards(
   c: AiTarget,
   chunk: ChunkInput,
   count: number,
-  opts: { userId?: string; courseTitle?: string } = {},
+  opts: { userId?: string; courseTitle?: string; deadlineAt?: number; skipCache?: boolean } = {},
 ): Promise<{
   cards: RawCard[];
   via: string;
+  model: string;
   promptVersion: number;
+  contentHash: string;
+  cacheHit?: boolean;
   fallbackReason?: string;
   attempts?: AttemptLog[];
 }> {
@@ -696,25 +951,65 @@ export async function genCards(
     language: langLabel(cfgs.flashcards.language),
     output_format: "JSON",
   });
+  const contentHash = hashText(chunk.text);
+  const orderedRoutes = orderRoutesForPrompt(c, resolved.provider);
+  const primaryModel =
+    (Array.isArray(orderedRoutes) ? orderedRoutes[0]?.model : orderedRoutes.model) ||
+    "gemini-3.5-flash-lite";
+  if (opts.userId && !opts.skipCache) {
+    const cached = await readChunkCache<{ cards: RawCard[] }>({
+      userId: opts.userId,
+      task: "cards",
+      contentHash,
+      promptVersion: resolved.version,
+      model: primaryModel,
+    });
+    if (cached?.payload?.cards?.length) {
+      return {
+        cards: validCards(cached.payload.cards),
+        via: `${cached.provider || "cache"} · ${cached.model} (cached)`,
+        model: cached.model,
+        promptVersion: cached.promptVersion,
+        contentHash,
+        cacheHit: true,
+      };
+    }
+  }
   const prompt = `${resolved.rendered}\n\n${formatFlashcardDirectives(cfgs.flashcards)}`;
   const t0 = Date.now();
   try {
     const { data, via, meta } = await completeJson<unknown>(
-      orderRoutesForPrompt(c, resolved.provider),
+      orderedRoutes,
       "flashcards",
       prompt,
-      { arrayKey: "cards" },
+      { arrayKey: "cards", schema: CARDS_JSON_SCHEMA },
       {
         temperature: resolved.temperature,
         maxTokens: resolved.maxOutputTokens,
-        timeoutMs: Math.min(cfgs.shared.requestTimeoutMs, PER_MODEL_TIMEOUT_MS),
+        timeoutMs: Math.min(
+          cfgs.shared.requestTimeoutMs || PER_MODEL_TIMEOUT_MS,
+          PER_MODEL_TIMEOUT_MS,
+        ),
+        minimalThinking: true,
         userId: opts.userId,
         promptSlug: "flashcards",
         promptVersion: resolved.version,
         sourceChars: chunk.text.length,
+        deadlineAt: opts.deadlineAt,
       },
     );
     const cards = validCards(pickArray<RawCard>(data, ["cards", "flashcards"]));
+    if (opts.userId && cards.length) {
+      void writeChunkCache({
+        userId: opts.userId,
+        task: "cards",
+        contentHash,
+        promptVersion: resolved.version,
+        model: meta.model,
+        provider: meta.provider,
+        payload: { cards },
+      });
+    }
     await safeRecordMetric({
       userId: opts.userId,
       feature: "flashcards",
@@ -732,7 +1027,10 @@ export async function genCards(
     return {
       cards,
       via,
+      model: meta.model,
       promptVersion: resolved.version,
+      contentHash,
+      cacheHit: false,
       fallbackReason: meta.fallbackReason,
       attempts: meta.attempts,
     };
@@ -757,11 +1055,14 @@ export async function genExam(
   c: AiTarget,
   chunk: ChunkInput,
   count: number,
-  opts: { userId?: string; courseTitle?: string } = {},
+  opts: { userId?: string; courseTitle?: string; deadlineAt?: number; skipCache?: boolean } = {},
 ): Promise<{
   questions: RawQuestion[];
   via: string;
+  model: string;
   promptVersion: number;
+  contentHash: string;
+  cacheHit?: boolean;
   fallbackReason?: string;
   attempts?: AttemptLog[];
 }> {
@@ -779,25 +1080,65 @@ export async function genExam(
     language: langLabel(cfgs.exam.language),
     output_format: "JSON",
   });
+  const contentHash = hashText(chunk.text);
+  const orderedRoutes = orderRoutesForPrompt(c, resolved.provider);
+  const primaryModel =
+    (Array.isArray(orderedRoutes) ? orderedRoutes[0]?.model : orderedRoutes.model) ||
+    "gemini-3.5-flash-lite";
+  if (opts.userId && !opts.skipCache) {
+    const cached = await readChunkCache<{ questions: RawQuestion[] }>({
+      userId: opts.userId,
+      task: "exam",
+      contentHash,
+      promptVersion: resolved.version,
+      model: primaryModel,
+    });
+    if (cached?.payload?.questions?.length) {
+      return {
+        questions: cached.payload.questions,
+        via: `${cached.provider || "cache"} · ${cached.model} (cached)`,
+        model: cached.model,
+        promptVersion: cached.promptVersion,
+        contentHash,
+        cacheHit: true,
+      };
+    }
+  }
   const prompt = `${resolved.rendered}\n\n${formatExamDirectives(cfgs.exam, count)}`;
   const t0 = Date.now();
   try {
     const { data, via, meta } = await completeJson<unknown>(
-      orderRoutesForPrompt(c, resolved.provider),
+      orderedRoutes,
       "exam",
       prompt,
-      { arrayKey: "questions" },
+      { arrayKey: "questions", schema: EXAM_JSON_SCHEMA },
       {
         temperature: resolved.temperature,
         maxTokens: resolved.maxOutputTokens,
-        timeoutMs: Math.min(cfgs.shared.requestTimeoutMs, PER_MODEL_TIMEOUT_MS),
+        timeoutMs: Math.min(
+          cfgs.shared.requestTimeoutMs || PER_MODEL_TIMEOUT_MS,
+          PER_MODEL_TIMEOUT_MS,
+        ),
+        minimalThinking: true,
         userId: opts.userId,
         promptSlug: "exam_mcq",
         promptVersion: resolved.version,
         sourceChars: chunk.text.length,
+        deadlineAt: opts.deadlineAt,
       },
     );
     const questions = pickArray<RawQuestion>(data, ["questions", "exam", "items"]);
+    if (opts.userId && questions.length) {
+      void writeChunkCache({
+        userId: opts.userId,
+        task: "exam",
+        contentHash,
+        promptVersion: resolved.version,
+        model: meta.model,
+        provider: meta.provider,
+        payload: { questions },
+      });
+    }
     await safeRecordMetric({
       userId: opts.userId,
       feature: "exam",
@@ -815,7 +1156,10 @@ export async function genExam(
     return {
       questions,
       via,
+      model: meta.model,
       promptVersion: resolved.version,
+      contentHash,
+      cacheHit: false,
       fallbackReason: meta.fallbackReason,
       attempts: meta.attempts,
     };
@@ -845,12 +1189,15 @@ export async function genStudyItems(
   chunk: ChunkInput,
   cardCount: number,
   questionCount: number,
-  opts: { userId?: string; courseTitle?: string; deadlineAt?: number } = {},
+  opts: { userId?: string; courseTitle?: string; deadlineAt?: number; skipCache?: boolean } = {},
 ): Promise<{
   cards: RawCard[];
   questions: RawQuestion[];
   via: string;
+  model: string;
   promptVersions: { flashcards: number; exam: number };
+  contentHash: string;
+  cacheHit?: boolean;
   fallbackReason?: string;
   attempts?: AttemptLog[];
 }> {
@@ -881,6 +1228,32 @@ export async function genStudyItems(
       output_format: "JSON",
     }),
   ]);
+  const contentHash = hashText(chunk.text);
+  const combinedPromptVersion = cardPrompt.version * 1000 + examPrompt.version;
+  const orderedRoutes = orderRoutesForPrompt(c, examPrompt.provider ?? cardPrompt.provider);
+  const primaryModel =
+    (Array.isArray(orderedRoutes) ? orderedRoutes[0]?.model : orderedRoutes.model) ||
+    "gemini-3.5-flash-lite";
+  if (opts.userId && !opts.skipCache) {
+    const cached = await readChunkCache<{ cards: RawCard[]; questions: RawQuestion[] }>({
+      userId: opts.userId,
+      task: "cards+exam",
+      contentHash,
+      promptVersion: combinedPromptVersion,
+      model: primaryModel,
+    });
+    if (cached?.payload?.cards?.length && cached?.payload?.questions?.length) {
+      return {
+        cards: validCards(cached.payload.cards),
+        questions: cached.payload.questions,
+        via: `${cached.provider || "cache"} · ${cached.model} (cached)`,
+        model: cached.model,
+        promptVersions: { flashcards: cardPrompt.version, exam: examPrompt.version },
+        contentHash,
+        cacheHit: true,
+      };
+    }
+  }
   const prompt = `Produce BOTH flashcards and exam questions for this single lecture excerpt in one combined JSON response.
 
 PART 1 — FLASHCARDS (follow strictly)
@@ -898,14 +1271,18 @@ Respond with ONLY JSON: {${CARD_JSON},${QUESTION_JSON}}`;
       cards?: RawCard[];
       questions?: RawQuestion[];
     }>(
-      orderRoutesForPrompt(c, examPrompt.provider ?? cardPrompt.provider),
+      orderedRoutes,
       "cards+exam",
       prompt,
-      { arrayKeys: ["cards", "questions"] },
+      { arrayKeys: ["cards", "questions"], schema: STUDY_ITEMS_JSON_SCHEMA },
       {
         temperature: Math.min(cardPrompt.temperature, examPrompt.temperature),
         maxTokens: Math.max(cardPrompt.maxOutputTokens, examPrompt.maxOutputTokens),
-        timeoutMs: Math.min(cfgs.shared.requestTimeoutMs, PER_MODEL_TIMEOUT_MS),
+        timeoutMs: Math.min(
+          cfgs.shared.requestTimeoutMs || PER_MODEL_TIMEOUT_MS,
+          PER_MODEL_TIMEOUT_MS,
+        ),
+        minimalThinking: true,
         userId: opts.userId,
         promptSlug: "exam_mcq",
         promptVersion: examPrompt.version,
@@ -915,6 +1292,17 @@ Respond with ONLY JSON: {${CARD_JSON},${QUESTION_JSON}}`;
     );
     const cards = Array.isArray(data.cards) ? validCards(data.cards) : [];
     const questions = Array.isArray(data.questions) ? data.questions : [];
+    if (opts.userId && (cards.length || questions.length)) {
+      void writeChunkCache({
+        userId: opts.userId,
+        task: "cards+exam",
+        contentHash,
+        promptVersion: combinedPromptVersion,
+        model: meta.model,
+        provider: meta.provider,
+        payload: { cards, questions },
+      });
+    }
     await Promise.all([
       safeRecordMetric({
         userId: opts.userId,
@@ -949,7 +1337,10 @@ Respond with ONLY JSON: {${CARD_JSON},${QUESTION_JSON}}`;
       cards,
       questions,
       via,
+      model: meta.model,
       promptVersions: { flashcards: cardPrompt.version, exam: examPrompt.version },
+      contentHash,
+      cacheHit: false,
       fallbackReason: meta.fallbackReason,
       attempts: meta.attempts,
     };
@@ -1009,10 +1400,14 @@ Respond with ONLY JSON containing the replacement ${rejected.length} item(s): ${
     c,
     `regen_${kind}`,
     prompt,
-    { arrayKey: kind },
+    {
+      arrayKey: kind,
+      schema: kind === "cards" ? CARDS_JSON_SCHEMA : EXAM_JSON_SCHEMA,
+    },
     {
       temperature: 0.25,
       timeoutMs: PER_MODEL_TIMEOUT_MS,
+      minimalThinking: true,
       userId: opts.userId,
       promptSlug: slug,
       sourceChars: chunk.text.length,
@@ -1065,11 +1460,15 @@ export async function verifyExam(
       orderRoutesForPrompt(c, resolved.provider),
       "verify",
       resolved.rendered,
-      { arrayKey: "results" },
+      { arrayKey: "results", schema: VERIFY_JSON_SCHEMA },
       {
         temperature: resolved.temperature,
         maxTokens: resolved.maxOutputTokens,
-        timeoutMs: Math.min(cfgs.shared.requestTimeoutMs, PER_MODEL_TIMEOUT_MS),
+        timeoutMs: Math.min(
+          cfgs.shared.requestTimeoutMs || PER_MODEL_TIMEOUT_MS,
+          PER_MODEL_TIMEOUT_MS,
+        ),
+        minimalThinking: true,
         userId: opts.userId,
         promptSlug: "answer_verification",
         promptVersion: resolved.version,

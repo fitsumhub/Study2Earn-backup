@@ -103,9 +103,9 @@ function statusOf(row: Row): { text: string; tone: string } {
 
 const ROUTING_NOTES: Partial<Record<AiProviderId, string>> = {
   gemini:
-    "Uses gemini-3.8-flash first for smart_notes & exam_mcq; gemini-3.5-flash-lite otherwise.",
-  groq: "Auto-falls back openai/gpt-oss-120b ↔ openai/gpt-oss-20b (reasoning_effort: low).",
-  openrouter: "Tier 3 free fallback via openrouter/free (add OPENROUTER_API_KEY to activate).",
+    "Uses gemini-3.5-flash-lite first with automatic fallback to gemini-flash-lite-latest and gemini-flash-latest.",
+  groq: "Auto-falls back openai/gpt-oss-120b ↔ openai/gpt-oss-20b (reasoning_effort: low). Skipped automatically on 401.",
+  openrouter: "Tier 3 free fallback via openrouter/free (12s timeout; add OPENROUTER_API_KEY to activate).",
 };
 
 function ResultLine({ result }: { result: TestResult }) {
