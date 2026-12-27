@@ -132,6 +132,7 @@ export const libraryBooks: LibraryBook[] = [
     pages: 201,
     rating: 4.9,
     pdfUrl: "/pdfs/General Physics Phys 1011 Module.pdf",
+    coverUrl: "/covers/books/bk-physics.webp",
     description:
       "Ministry of Science and Higher Education (MoSHE) module covering measurement, kinematics, fluid mechanics, thermodynamics, waves, electromagnetism, and applied physics.",
   },
@@ -149,6 +150,7 @@ export const libraryBooks: LibraryBook[] = [
     pages: 367,
     rating: 4.8,
     pdfUrl: "/pdfs/General_Chemistry_Module_web.pdf",
+    coverUrl: "/covers/books/bk-chemistry.webp",
     description:
       "Complete official Ethiopian MoSHE General Chemistry module — atomic structure, stoichiometry, chemical bonding, molecular geometry, equilibrium, acid-base theory, and organic chemistry.",
   },
@@ -168,6 +170,7 @@ export const libraryBooks: LibraryBook[] = [
     pages: 172,
     rating: 4.8,
     pdfUrl: "/pdfs/Mathematics for Natural Science.pdf",
+    coverUrl: "/covers/books/bk-maths.webp",
     description:
       "MoSHE Freshman Mathematics textbook for Natural Sciences — propositional logic, set theory, real & complex numbers, functions, and analytic geometry.",
   },
@@ -186,6 +189,7 @@ export const libraryBooks: LibraryBook[] = [
     pages: 88,
     rating: 4.9,
     pdfUrl: "/pdfs/Maths exercise answer for cha 1-4-1.pdf",
+    coverUrl: "/covers/books/bk-maths-guide.webp",
     description:
       "Complete step-by-step worked solutions and instructor guide for Chapters 1–4 of the MoSHE Mathematics for Natural Sciences module.",
   },
@@ -204,6 +208,7 @@ export const libraryBooks: LibraryBook[] = [
     pages: 245,
     rating: 4.8,
     pdfUrl: "/pdfs/biology.pdf",
+    coverUrl: "/covers/books/bk-biology.webp",
     description:
       "MoSHE General Biology module covering biomolecules, cell structure, metabolism, genetics, infectious diseases, taxonomy, ecology, botany, zoology, and applied biology.",
   },
@@ -223,6 +228,7 @@ export const libraryBooks: LibraryBook[] = [
     pages: 254,
     rating: 4.9,
     pdfUrl: "/pdfs/Logic and Critical Thinking (Final) (1)  FINAL.pdf",
+    coverUrl: "/covers/books/bk-logic.webp",
     description:
       "MoSHE module on philosophy, deductive and inductive argument evaluation, language & definitions, critical thinking standards, informal fallacies, and categorical propositions.",
   },
@@ -278,6 +284,7 @@ export const libraryBooks: LibraryBook[] = [
     pages: 78,
     rating: 4.7,
     pdfUrl: "/pdfs/Communicative English Language Skills I.pdf",
+    coverUrl: "/covers/books/bk-english.webp",
     description:
       "MoSHE first-semester freshman English module integrating academic reading, note-taking, grammar essentials, vocabulary, and speaking skills.",
   },
@@ -296,6 +303,7 @@ export const libraryBooks: LibraryBook[] = [
     pages: 92,
     rating: 4.7,
     pdfUrl: "/pdfs/Communicative English Language Skills II FINAL-converted(3).pdf",
+    coverUrl: "/covers/books/bk-english-ii.webp",
     description:
       "Second-semester freshman English module covering life skills, scientific speculation, environmental protection, indigenous knowledge, cultural heritage, and active/passive grammar.",
   },
@@ -313,6 +321,7 @@ export const libraryBooks: LibraryBook[] = [
     pages: 117,
     rating: 4.6,
     pdfUrl: "/pdfs/Physical Fitness Module final - FINAL.pdf",
+    coverUrl: "/covers/books/bk-fitness.webp",
     description:
       "Freshman Physical Fitness course module — concepts of fitness, health benefits of physical activity, nutrition choices, exercise prescription, and fitness assessment.",
   },
@@ -350,6 +359,7 @@ export const libraryBooks: LibraryBook[] = [
     pages: 4,
     rating: 4.9,
     pdfUrl: "/pdfs/CivicMidExam–WolaitaSodoUniversity.pdf",
+    coverUrl: "/covers/books/bk-civics-midexam.webp",
     description:
       "Authentic past university midterm assessment paper from Wolaita Sodo University for Moral & Citizenship Education — ideal for timed self-testing before midterms.",
   },

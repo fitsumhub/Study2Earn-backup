@@ -52,17 +52,13 @@ export function BookCover({
           loading="lazy"
         />
 
-        {/* 3D Physical Hardcover Lighting Overlay */}
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-tr from-black/45 via-transparent to-white/20" />
+        {/* Subtle Physical Hardcover Lighting Overlay (keeps full-bleed cover art & titles crisp) */}
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-tr from-black/18 via-transparent to-white/10" />
 
-        {/* Embossed spine wrap on left */}
-        <div className="pointer-events-none absolute bottom-0 left-0 top-0 w-[11.5%] bg-gradient-to-r from-black/75 via-white/10 to-black/70 shadow-[inset_-2px_0_6px_rgba(0,0,0,0.6)]" />
-        <div className="pointer-events-none absolute bottom-0 left-[11.5%] top-0 w-[2px] bg-gradient-to-b from-white/30 via-white/10 to-white/30" />
-        <div className="pointer-events-none absolute bottom-0 left-[12%] top-0 w-[4px] bg-gradient-to-r from-black/70 via-black/30 to-transparent" />
-
-        {/* Ethiopian Tri-color Headband trim on top & bottom spine */}
-        <div className="pointer-events-none absolute left-0 top-0 h-[2px] w-[11.5%] bg-gradient-to-r from-emerald-500 via-amber-400 to-rose-500" />
-        <div className="pointer-events-none absolute bottom-0 left-0 h-[2px] w-[11.5%] bg-gradient-to-r from-emerald-500 via-amber-400 to-rose-500" />
+        {/* Slim 3D bookbinding spine crease along left edge (does not obscure corner ribbons or titles) */}
+        <div className="pointer-events-none absolute bottom-0 left-0 top-0 w-[3.5%] bg-gradient-to-r from-black/55 via-black/20 to-white/10" />
+        <div className="pointer-events-none absolute bottom-0 left-[3.5%] top-0 w-[1px] bg-white/25" />
+        <div className="pointer-events-none absolute bottom-0 left-[calc(3.5%+1px)] top-0 w-[4px] bg-gradient-to-r from-black/35 to-transparent" />
 
         {/* Right 3D Paper Page Edge Block */}
         <div
@@ -75,13 +71,8 @@ export function BookCover({
         {/* Bottom Page Edge */}
         <div className="pointer-events-none absolute bottom-0 left-2 right-1 h-[2px] rounded-b-xs bg-[#d8ceb0] shadow-[inset_0_1px_1px_rgba(0,0,0,0.35)]" />
 
-        {/* Satin Ribbon Marker (tucked along spine hinge so it never covers titles/codes) */}
-        {size !== "sm" && (
-          <div className="pointer-events-none absolute -top-0.5 left-[11.5%] z-10 h-6 w-2 bg-gradient-to-b from-amber-400 via-amber-300 to-amber-500 shadow-md [clip-path:polygon(0_0,100%_0,100%_100%,50%_80%,0_100%)] sm:h-7 sm:w-2.5" />
-        )}
-
         {/* Gloss sheen sweep */}
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-white/15 via-transparent to-transparent opacity-80 transition-opacity duration-300 group-hover/cover:opacity-100" />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-white/10 via-transparent to-transparent opacity-70 transition-opacity duration-300 group-hover/cover:opacity-100" />
         <div className="pointer-events-none absolute -left-full top-0 h-full w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-white/15 to-transparent transition-all duration-700 group-hover/cover:left-full" />
       </div>
     );

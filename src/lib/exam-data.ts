@@ -63,6 +63,7 @@ export const examCourses: ExamCourse[] = [
     category: "Natural Science",
     durationMinutes: 25,
     questionsPerExam: 10,
+    coverUrl: "/covers/exams/general-physics.webp",
     chapters: [
       { id: "ch-1", title: "Units & Measurement" },
       { id: "ch-2", title: "Kinematics" },
@@ -97,6 +98,7 @@ export const examCourses: ExamCourse[] = [
     category: "Natural Science",
     durationMinutes: 25,
     questionsPerExam: 10,
+    coverUrl: "/covers/exams/general-biology.webp",
     chapters: [
       { id: "ch-1", title: "Introduction to Biology" },
       { id: "ch-2", title: "Cell Structure & Function" },
@@ -117,6 +119,7 @@ export const examCourses: ExamCourse[] = [
     category: "Natural Science",
     durationMinutes: 30,
     questionsPerExam: 10,
+    coverUrl: "/covers/exams/math-natural.webp",
     chapters: [
       { id: "ch-1", title: "Functions & Graphs" },
       { id: "ch-2", title: "Limits & Continuity" },
@@ -135,6 +138,7 @@ export const examCourses: ExamCourse[] = [
     category: "Social Science",
     durationMinutes: 25,
     questionsPerExam: 8,
+    coverUrl: "/covers/exams/math-social.webp",
     chapters: [
       { id: "ch-1", title: "Algebra Review" },
       { id: "ch-2", title: "Linear Equations & Inequalities" },
@@ -151,6 +155,7 @@ export const examCourses: ExamCourse[] = [
     category: "Common",
     durationMinutes: 20,
     questionsPerExam: 8,
+    coverUrl: "/covers/exams/english-i.webp",
     chapters: [
       { id: "ch-1", title: "Academic Reading Strategies" },
       { id: "ch-2", title: "Paragraph & Essay Structure" },
@@ -166,6 +171,7 @@ export const examCourses: ExamCourse[] = [
     category: "Common",
     durationMinutes: 20,
     questionsPerExam: 8,
+    coverUrl: "/covers/exams/english-ii.webp",
     chapters: [
       { id: "ch-1", title: "Advanced Reading Comprehension" },
       { id: "ch-2", title: "Academic Writing" },
@@ -181,6 +187,7 @@ export const examCourses: ExamCourse[] = [
     category: "Common",
     durationMinutes: 15,
     questionsPerExam: 8,
+    coverUrl: "/covers/exams/physical-fitness.webp",
     chapters: [
       { id: "ch-1", title: "Health & Wellness Foundations" },
       { id: "ch-2", title: "Cardiovascular Fitness" },
@@ -196,6 +203,7 @@ export const examCourses: ExamCourse[] = [
     category: "Social Science",
     durationMinutes: 20,
     questionsPerExam: 8,
+    coverUrl: "/covers/exams/moral-citizenship.webp",
     chapters: [
       { id: "ch-1", title: "Citizenship & the State" },
       { id: "ch-2", title: "Constitutional Framework" },
