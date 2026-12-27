@@ -17,6 +17,7 @@ import { useState, type CSSProperties, type PointerEvent } from "react";
 import { BankLogo } from "@/components/bank-logo";
 import { UsdtLogo } from "@/components/usdt-logo";
 import { useLiveRates } from "@/hooks/use-live-rates";
+import { RULES } from "@/lib/business-rules";
 import { getBankById } from "@/lib/ethiopian-banks";
 import { cn } from "@/lib/utils";
 
@@ -315,7 +316,7 @@ export function EarningsSimulatorCard({
                 <p className="mt-0.5 flex items-center justify-between gap-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
                   <span className="inline-flex items-center gap-1 truncate">
                     <TrendingUp className="size-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                    <span className="truncate">80%+ Pass Score</span>
+                    <span className="truncate">{RULES.examPassPercent}%+ Pass Score</span>
                   </span>
                   <ChevronRight className="size-3 shrink-0 text-slate-400 dark:text-slate-400" />
                 </p>

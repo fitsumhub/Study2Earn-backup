@@ -2,6 +2,7 @@ import { Building2, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 
 import { findUniversity } from "@/lib/ethiopian-universities";
+import { DB_UNIVERSITY_COUNT } from "@/lib/platform-stats";
 import { cn } from "@/lib/utils";
 
 export type TrustCohort = {
@@ -295,7 +296,7 @@ export function UniversityTrustStats({
                     <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
                     <span className="relative inline-flex size-1.5 rounded-full bg-emerald-500" />
                   </span>
-                  52 Unis
+                  {DB_UNIVERSITY_COUNT} Unis
                 </span>
               </div>
             </div>
