@@ -445,7 +445,7 @@ export const examCourses: ExamCourse[] = [
   },
 ];
 
-const questionTemplates = [
+export const questionTemplates = [
   {
     stem: 'Which statement best describes the main focus of "{chapter}" in {course}?',
     options: [

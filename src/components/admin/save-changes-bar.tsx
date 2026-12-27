@@ -1,11 +1,12 @@
 /** One "Save changes" button for every admin edit that lives in this browser until published. */
-import { Loader2, Save, Undo2 } from "lucide-react";
-import { useEffect } from "react";
+import { AlertTriangle, Loader2, Save, Undo2, X } from "lucide-react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { usePlatformSession } from "@/hooks/use-platform-session";
-import { errorMessage } from "@/lib/api/client";
+import { ApiError, errorMessage } from "@/lib/api/client";
+import { parseBlockedExams, type BlockedExam } from "@/lib/exam-quality";
 import {
   canDiscard,
   discard,
@@ -19,6 +20,7 @@ import { PUBLISH_SLICES } from "@/lib/publish-keys";
 export function SaveChangesBar() {
   const { loading, can } = usePlatformSession();
   const { changed, saving } = usePublishState();
+  const [blockedExams, setBlockedExams] = useState<BlockedExam[]>([]);
 
   // The stores write straight to browser storage, so look for edits rather than waiting to be told.
   useEffect(() => {
@@ -35,7 +37,7 @@ export function SaveChangesBar() {
     return () => window.removeEventListener("beforeunload", warn);
   }, [changed.length]);
 
-  if (loading || !changed.length) return null;
+  if (loading || (!changed.length && blockedExams.length === 0)) return null;
   const names = [
     ...new Set(PUBLISH_SLICES.filter((s) => changed.includes(s.id)).map((s) => s.label)),
   ];
@@ -57,9 +59,21 @@ export function SaveChangesBar() {
 
   const save = async () => {
     try {
+      setBlockedExams([]);
       await saveChanges();
       toast.success("Saved. Everyone now sees these changes.");
     } catch (e) {
+      if (e instanceof ApiError && e.code === "exam_quality_blocked") {
+        const list = parseBlockedExams(e);
+        setBlockedExams(list);
+        toast.error("Some exams could not be published", {
+          description:
+            list.length > 0
+              ? `${list.length} exam${list.length !== 1 ? "s" : ""} reverted to Draft. Your other edits were kept.`
+              : errorMessage(e),
+        });
+        return;
+      }
       toast.error("Not saved", { description: errorMessage(e) });
     }
   };
@@ -68,32 +82,70 @@ export function SaveChangesBar() {
     <div
       role="region"
       aria-label="Unsaved changes"
-      className="fixed inset-x-3 bottom-3 z-50 mx-auto flex max-w-3xl flex-wrap items-center gap-3 rounded-2xl border border-amber-300 bg-white px-4 py-3 shadow-xl dark:border-amber-700 dark:bg-slate-900"
+      className="fixed inset-x-3 bottom-3 z-50 mx-auto max-w-3xl space-y-2.5 rounded-2xl border border-amber-300 bg-white px-4 py-3 shadow-xl dark:border-amber-700 dark:bg-slate-900"
     >
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-bold">
-          {allowed ? "You have unsaved changes" : "Sign in as admin to save these changes"}
-        </p>
-        <p className="truncate text-xs text-slate-500" title={names.join(", ")}>
-          {names.join(", ")}
-        </p>
-      </div>
-      {canDiscard() && (
-        <Button
-          variant="outline"
-          disabled={saving}
-          className="gap-1.5"
-          onClick={() => {
-            if (window.confirm("Throw away your unsaved changes?")) discard();
-          }}
+      {blockedExams.length > 0 && (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-500/35 bg-rose-500/8 px-3 py-2.5 text-xs text-rose-900 dark:text-rose-200"
         >
-          <Undo2 className="size-4" /> Discard
-        </Button>
+          <div className="flex items-start justify-between gap-2">
+            <p className="flex items-center gap-1.5 font-semibold">
+              <AlertTriangle className="size-3.5 shrink-0 text-rose-600 dark:text-rose-400" />
+              Publish blocked — reverted to Draft (your other edits were kept)
+            </p>
+            <button
+              type="button"
+              aria-label="Dismiss publish errors"
+              onClick={() => setBlockedExams([])}
+              className="rounded p-0.5 text-rose-700/80 hover:text-rose-900 dark:text-rose-300 cursor-pointer"
+            >
+              <X className="size-3.5" />
+            </button>
+          </div>
+          <ul className="mt-1.5 max-h-40 space-y-1 overflow-y-auto pr-1">
+            {blockedExams.map((item) => (
+              <li key={item.id} className="leading-snug">
+                <span className="font-mono font-semibold">{item.id}</span>{" "}
+                <span className="font-medium">{item.title}</span>:{" "}
+                <span className="opacity-90">{item.reasons.join(" · ")}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
-      <Button disabled={saving || !allowed} className="gap-1.5" onClick={() => void save()}>
-        {saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
-        {saving ? "Saving…" : "Save changes"}
-      </Button>
+
+      {changed.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-bold">
+              {allowed ? "You have unsaved changes" : "Sign in as admin to save these changes"}
+            </p>
+            <p className="truncate text-xs text-slate-500" title={names.join(", ")}>
+              {names.join(", ")}
+            </p>
+          </div>
+          {canDiscard() && (
+            <Button
+              variant="outline"
+              disabled={saving}
+              className="gap-1.5"
+              onClick={() => {
+                if (window.confirm("Throw away your unsaved changes?")) {
+                  setBlockedExams([]);
+                  discard();
+                }
+              }}
+            >
+              <Undo2 className="size-4" /> Discard
+            </Button>
+          )}
+          <Button disabled={saving || !allowed} className="gap-1.5" onClick={() => void save()}>
+            {saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
+            {saving ? "Saving…" : "Save changes"}
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

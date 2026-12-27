@@ -2,6 +2,8 @@
 import { randomUUID } from "node:crypto";
 
 import { ethiopianBanks } from "../../lib/ethiopian-banks";
+import { examCourses } from "../../lib/exam-data";
+import { findNewlyPublishedBlockedExams, type QualityExamInput } from "../../lib/exam-quality";
 import { LIBRARY_EXTENSIONS, LIBRARY_MAX_BYTES, mimeOfExt } from "../../lib/library-upload";
 import { ApiError, roleCan } from "../../lib/platform/constants";
 import { SHARED_FILE_PREFIX, SLICE_IDS } from "../../lib/publish-keys";
@@ -125,6 +127,80 @@ function scopePaymentSlice(
 }
 
 /**
+ * Default baseline matching `buildDefaultAdminExams()` (first 12 chapters live).
+ * Used only when `published_state['admin.exams']` is missing or empty so existing live default
+ * exams are not flagged as newly published on an admin's first save.
+ */
+function defaultPublishedExamBaseline(): Map<string, { published: boolean }> {
+  const map = new Map<string, { published: boolean }>();
+  let index = 0;
+  for (const course of examCourses) {
+    for (const _chapter of course.chapters) {
+      map.set(`EX-${1000 + index}`, { published: index < 12 });
+      index += 1;
+    }
+  }
+  return map;
+}
+
+/**
+ * Validate newly-published exams against shared quality rules before writing `admin.exams`.
+ * Compares by stable exam `id`. Already-live exams are never blocked or unpublished.
+ */
+async function assertNewPublishedExamsValid(db: Db, rawIncoming: string): Promise<void> {
+  let incoming: unknown;
+  try {
+    incoming = JSON.parse(rawIncoming);
+  } catch {
+    throw new ApiError(400, "bad_section", "Invalid JSON for admin.exams.");
+  }
+  if (!Array.isArray(incoming)) {
+    throw new ApiError(400, "bad_section", "Expected an array for admin.exams.");
+  }
+
+  const cur = await db.query<{ value: { json: string } }>(
+    `select value from published_state where key = 'admin.exams'`,
+  );
+
+  let baselineById: Map<string, { published?: boolean }>;
+  const prevRaw = cur.rows[0]?.value?.json;
+  let prevList: unknown = null;
+  if (typeof prevRaw === "string" && prevRaw.trim().length > 0) {
+    try {
+      prevList = JSON.parse(prevRaw);
+    } catch {
+      prevList = null;
+    }
+  }
+
+  if (Array.isArray(prevList) && prevList.length > 0) {
+    baselineById = new Map();
+    for (const item of prevList) {
+      if (item && typeof item === "object" && typeof (item as { id?: unknown }).id === "string") {
+        baselineById.set((item as { id: string }).id, {
+          published: (item as { published?: unknown }).published === true,
+        });
+      }
+    }
+  } else {
+    baselineById = defaultPublishedExamBaseline();
+  }
+
+  const blocked = findNewlyPublishedBlockedExams(incoming as QualityExamInput[], baselineById);
+  if (blocked.length > 0) {
+    const first = blocked[0];
+    const summary =
+      blocked.length === 1
+        ? `Cannot publish "${first.title}" (${first.id}): ${first.reasons.join(" ")}`
+        : `Cannot publish ${blocked.length} exams until quality issues are fixed.`;
+    throw new ApiError(400, "exam_quality_blocked", summary, {
+      count: blocked.length,
+      blockedExamsJson: JSON.stringify(blocked),
+    });
+  }
+}
+
+/**
  * The USDT rate is changed only by its own service (usdt-rate.server.ts), so "Save changes" from
  * a browser holding an older copy cannot put an old rate back.
  */
@@ -163,7 +239,10 @@ function sanitizePublicExams(rawJson: string): string {
     const parsed = JSON.parse(rawJson);
     if (!Array.isArray(parsed)) return "[]";
     const safe = parsed
-      .filter((item) => item && typeof item === "object" && (item as { published?: boolean }).published === true)
+      .filter(
+        (item) =>
+          item && typeof item === "object" && (item as { published?: boolean }).published === true,
+      )
       .map((item) => {
         const src = item as Record<string, unknown>;
         const out: Record<string, unknown> = {};
@@ -257,6 +336,7 @@ export async function publish(ctx: Ctx, changes: Change[]): Promise<Record<strin
         valueToSave = JSON.stringify(scopePaymentSlice(c.id, prev, incoming));
       }
       if (c.id === "rewards-control") valueToSave = await keepUsdtRate(db, valueToSave);
+      if (c.id === "admin.exams") await assertNewPublishedExamsValid(db, valueToSave);
       // Refused when someone else published since this editor last loaded it.
       const saved = await db.query<{ revision: number }>(
         `insert into published_state (key, value, updated_by)

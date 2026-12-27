@@ -12,9 +12,10 @@ import {
   publishFn,
   startSharedUploadFn,
 } from "@/lib/api/published.functions";
-import { unwrap } from "@/lib/api/client";
+import { ApiError, unwrap } from "@/lib/api/client";
 import { untouchedAdminData } from "@/lib/admin-store";
 import { CERTIFICATE_TEMPLATES } from "@/lib/certificate-data";
+import { parseBlockedExams } from "@/lib/exam-quality";
 import { mediaReady, resolveMediaUrl } from "@/lib/media-store";
 import { sniffExtension, type LibraryFormat } from "@/lib/library-upload";
 import { PUBLISH_SLICES, type SliceId } from "@/lib/publish-keys";
@@ -246,6 +247,34 @@ export function discard() {
   refresh();
 }
 
+/** Revert only the `published` flag to false for rejected exam IDs, preserving all other edits. */
+function revertExamPublishFlags(blockedIds: ReadonlySet<string>): number {
+  if (blockedIds.size === 0) return 0;
+  const all = readJson<Record<string, unknown>>(ADMIN_DATA_STORAGE_KEY, {});
+  const exams = all.exams;
+  if (!Array.isArray(exams)) return 0;
+  let reverted = 0;
+  const next = exams.map((item) => {
+    if (
+      item &&
+      typeof item === "object" &&
+      typeof (item as { id?: unknown }).id === "string" &&
+      blockedIds.has((item as { id: string }).id) &&
+      (item as { published?: unknown }).published === true
+    ) {
+      reverted += 1;
+      return { ...(item as Record<string, unknown>), published: false };
+    }
+    return item;
+  });
+  if (reverted > 0) {
+    localStorage.setItem(ADMIN_DATA_STORAGE_KEY, JSON.stringify({ ...all, exams: next }));
+    announce();
+    refresh();
+  }
+  return reverted;
+}
+
 /**
  * The USDT rate was saved on its own, outside "Save changes". Show it here straight away, keeping
  * any other unsaved payout edits.
@@ -383,6 +412,13 @@ export async function saveChanges() {
       localStorage.setItem(SYNC_KEY, JSON.stringify(synced));
       announce();
     } catch (e) {
+      // Server blocked newly-published exams with quality issues: revert only their publish flag
+      // so the admin keeps every other unsaved edit intact.
+      if (e instanceof ApiError && e.code === "exam_quality_blocked") {
+        const blocked = parseBlockedExams(e);
+        revertExamPublishFlags(new Set(blocked.map((b) => b.id)));
+        throw e;
+      }
       // After a clash, remember the newer version so a second save replaces it on purpose.
       remote = await unwrap(getAdminPublishedFn());
       for (const c of changes)
