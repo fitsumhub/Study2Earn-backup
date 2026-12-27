@@ -106,7 +106,6 @@ export function IntegritySection({ admin }: IntegritySectionProps) {
   const {
     rules,
     events,
-    activeRuleCount,
     updateRule,
     toggleRule,
     resetRules,
@@ -117,6 +116,9 @@ export function IntegritySection({ admin }: IntegritySectionProps) {
     recordEvent,
     exportCsv,
   } = useIntegrity();
+  const enforcedRuleCount = INTEGRITY_RULE_META.filter(
+    (m) => m.live && rules[m.id]?.enabled,
+  ).length;
 
   const [activeTab, setActiveTab] = useState<
     "shields" | "incidents" | "sandbox" | "offenders" | "moderation"
@@ -268,7 +270,7 @@ export function IntegritySection({ admin }: IntegritySectionProps) {
           <>
             <Badge className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 gap-1.5 font-semibold text-xs">
               <span className="size-2 rounded-full bg-emerald-500" />
-              Anti-Cheat Shields Armed ({activeRuleCount}/12 Active)
+              Server-Enforced Shields ({enforcedRuleCount}/{INTEGRITY_RULE_META.length} Active)
             </Badge>
             {emergencyLockdown && (
               <Badge className="bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30 gap-1 font-bold text-xs">
@@ -332,9 +334,9 @@ export function IntegritySection({ admin }: IntegritySectionProps) {
       {/* ── Key Financial & Integrity Telemetry KPIs ── */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <AdminKpiCard
-          label="Armed Shields"
-          value={`${activeRuleCount} / ${INTEGRITY_RULE_META.length}`}
-          sub="Active guards"
+          label="Server-Enforced Shields"
+          value={`${enforcedRuleCount} / ${INTEGRITY_RULE_META.length}`}
+          sub="Backed by server checks"
           icon={ShieldCheck}
           accent="emerald"
         />
@@ -510,7 +512,7 @@ export function IntegritySection({ admin }: IntegritySectionProps) {
                                 : "bg-muted text-slate-600 dark:text-slate-400",
                             )}
                           >
-                            {meta.live ? "Live Shield" : "Policy Enforcement"}
+                            {meta.live ? "Server-Enforced" : "Not Server-Enforced"}
                           </Badge>
                           <Badge
                             variant="outline"
