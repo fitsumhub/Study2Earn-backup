@@ -322,6 +322,8 @@ async function sendOnce(
   // openrouter/free can hang for ~2 minutes when free endpoints queue; cap it short.
   const effectiveTimeoutMs =
     route.provider === "openrouter" ? Math.min(timeoutMs, 12_000) : timeoutMs;
+  const deadline = Date.now() + effectiveTimeoutMs;
+  const nextSignal = () => AbortSignal.timeout(Math.max(1, deadline - Date.now()));
   let body: string | undefined;
   let retryAfter: string | null = null;
   const capture: typeof fetch = async (input, init) => {
@@ -344,13 +346,17 @@ async function sendOnce(
         maxRetries: 0,
         fetch: capture,
       });
-      const res = await client.messages.create({
-        model,
-        max_tokens: maxTokens,
-        temperature,
-        ...(opts.system ? { system: opts.system } : {}),
-        messages: [{ role: "user", content: prompt }],
-      });
+      const res = await client.messages.create(
+        {
+          model,
+          max_tokens: maxTokens,
+          temperature,
+          ...(opts.system ? { system: opts.system } : {}),
+          messages: [{ role: "user", content: prompt }],
+        },
+        // Request-level deadline: the SDK timeout alone only covers the wait for the first byte.
+        { signal: nextSignal() },
+      );
       return {
         text: res.content[0]?.type === "text" ? res.content[0].text : "",
         finish: res.stop_reason ?? undefined,
@@ -368,30 +374,34 @@ async function sendOnce(
       fetch: capture,
     });
     const send = (mode: "schema" | "object" | "none", useMinimal = Boolean(opts.minimalThinking)) =>
-      client.chat.completions.create({
-        model,
-        temperature,
-        max_tokens: maxTokens,
-        ...reasoningOptions(route, model, useMinimal),
-        ...(mode === "schema" && opts.jsonSchema
-          ? {
-              response_format: {
-                type: "json_schema" as const,
-                json_schema: {
-                  name: opts.jsonSchema.name,
-                  strict: opts.jsonSchema.strict ?? true,
-                  schema: opts.jsonSchema.schema,
+      client.chat.completions.create(
+        {
+          model,
+          temperature,
+          max_tokens: maxTokens,
+          ...reasoningOptions(route, model, useMinimal),
+          ...(mode === "schema" && opts.jsonSchema
+            ? {
+                response_format: {
+                  type: "json_schema" as const,
+                  json_schema: {
+                    name: opts.jsonSchema.name,
+                    strict: opts.jsonSchema.strict ?? true,
+                    schema: opts.jsonSchema.schema,
+                  },
                 },
-              },
-            }
-          : mode !== "none"
-            ? { response_format: { type: "json_object" as const } }
-            : {}),
-        messages: [
-          ...(opts.system ? [{ role: "system" as const, content: opts.system }] : []),
-          { role: "user" as const, content: prompt },
-        ],
-      });
+              }
+            : mode !== "none"
+              ? { response_format: { type: "json_object" as const } }
+              : {}),
+          messages: [
+            ...(opts.system ? [{ role: "system" as const, content: opts.system }] : []),
+            { role: "user" as const, content: prompt },
+          ],
+        },
+        // Request-level deadline: the SDK timeout alone only covers the wait for the first byte.
+        { signal: nextSignal() },
+      );
     const initialMode = !json ? "none" : opts.jsonSchema ? "schema" : "object";
     let res;
     try {
@@ -434,12 +444,20 @@ async function sendOnce(
       outTokens: res.usage?.completion_tokens,
     };
   } catch (err) {
-    const e = err as { status?: number; message?: string };
+    const e = err as { status?: number; name?: string; message?: string };
+    const timedOut =
+      !e.status &&
+      (e.name === "TimeoutError" ||
+        e.name === "AbortError" ||
+        /aborted due to timeout|operation was aborted/i.test(e.message ?? "") ||
+        Date.now() >= deadline - 50);
     throw new AiCallError(
       classifyAiFailure({
         status: e.status,
         body,
-        message: e.message ?? String(err),
+        message: timedOut
+          ? `timed out waiting for ${route.provider} response body (${effectiveTimeoutMs}ms)`
+          : (e.message ?? String(err)),
         retryAfter,
         apiKey: route.apiKey,
       }),
