@@ -64,7 +64,7 @@ function routesOf(target: AiTarget): AiRoute[] {
   ];
 }
 
-/** Fit all 3 providers (Gemini -> Groq -> OpenRouter) inside a 60s Vercel function limit. */
+/** Fit all 3 providers (Gemini -> Groq -> OpenRouter) under the 75s server AI budget & 90s client wait (Vercel maxDuration=300s). */
 export const PER_MODEL_TIMEOUT_MS = 15_000;
 export const TOTAL_BUDGET_MS = 45_000;
 /** Minimum time held back for each later open provider so provider #1 cannot starve failover. */

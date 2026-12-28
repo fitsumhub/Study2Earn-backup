@@ -25,7 +25,7 @@ if (!process.env.VITE_SITE_URL && process.env.VERCEL_PROJECT_PRODUCTION_URL)
 // run in Frankfurt (fra1), next to the database. The wrapper passes every Nitro option through,
 // although its type lists only a few.
 const nitro: Record<string, unknown> = {
-  vercel: { functions: { regions: ["fra1"], maxDuration: 60 } },
+  vercel: { functions: { regions: ["fra1"], maxDuration: 300 } },
 };
 
 export default defineConfig({
