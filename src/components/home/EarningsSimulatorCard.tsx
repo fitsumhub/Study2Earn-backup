@@ -89,7 +89,7 @@ export function EarningsSimulatorCard({
   };
 
   const trackBg = isEtb
-    ? `linear-gradient(90deg, #0284c7 0%, #38bdf8 ${clampedPct}%, rgba(148,163,184,0.22) ${clampedPct}%, rgba(148,163,184,0.22) 100%)`
+    ? `linear-gradient(90deg, #0369a1 0%, #38bdf8 ${clampedPct}%, rgba(148,163,184,0.22) ${clampedPct}%, rgba(148,163,184,0.22) 100%)`
     : `linear-gradient(90deg, #d97706 0%, #fbbf24 ${clampedPct}%, rgba(148,163,184,0.22) ${clampedPct}%, rgba(148,163,184,0.22) 100%)`;
 
   const miniBanks = MINI_BANK_IDS.map((id) => getBankById(id)).filter((b) => Boolean(b));
