@@ -84,6 +84,10 @@ export type AdminExam = {
   attempts: number;
   /** Optional ISO timestamp stamped when edited in the CMS (no DB migration required). */
   updatedAt?: string;
+  /** Optional archive flag stored inside the published JSON slice (never deletes data). */
+  archived?: boolean;
+  /** Optional ISO timestamp stamped when archived in the CMS. */
+  archivedAt?: string;
 };
 
 export type AdminReward = {

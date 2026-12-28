@@ -6,12 +6,14 @@
  */
 import {
   AlertTriangle,
+  Archive,
   BookOpenCheck,
   CheckCircle2,
   ClipboardList,
   GraduationCap,
   Layers,
   Library,
+  Loader2,
   PenLine,
   Plus,
   SlidersHorizontal,
@@ -21,11 +23,19 @@ import { useMemo, useState } from "react";
 import { AdminEmptyState, AdminKpiCard, AdminSectionBanner } from "@/components/admin/admin-ui";
 import { ExitBlueprintGuide } from "@/components/admin/exit-blueprint-card";
 import { ExitProgramsDirectory } from "@/components/admin/exit-programs-directory";
-import { CmsTableSkeleton, useUrlParamState } from "@/components/admin/exams/cms-shell";
+import {
+  CmsErrorState,
+  CmsTableSkeleton,
+  ExamWorkspaceSwitcher,
+  useUrlParamState,
+} from "@/components/admin/exams/cms-shell";
 import {
   ExamDataTable,
+  formatUpdatedLabel,
+  matchesUpdatedDateFilter,
   type ExamTableRow,
   type ExamTableSortKey,
+  type UpdatedDateFilter,
 } from "@/components/admin/exams/exam-data-table";
 import { ModelExamsTab } from "@/components/admin/exams/model-exams-tab";
 import { Button } from "@/components/ui/button";
@@ -46,14 +56,16 @@ import { EXAM_DIFFICULTIES } from "@/lib/admin-exam-data";
 import { examCourses, getCourseById } from "@/lib/exam-data";
 import { getExamThumbnail } from "@/lib/exam-thumbnails";
 import { ETHIOPIA_EXIT_EXAM_CATALOG } from "@/lib/exit-exam-blueprints";
+import { cn } from "@/lib/utils";
 
 type ExitTab = "sittings" | "programs" | "models" | "blueprint";
-type StatusFilter = "all" | "published" | "draft" | "attention";
+type StatusFilter = "all" | "published" | "draft" | "archived" | "attention";
 
 const STATUS_LABELS: Record<StatusFilter, string> = {
   all: "All sittings",
   published: "Live sittings",
   draft: "Drafts",
+  archived: "Archived sittings",
   attention: "Needs attention",
 };
 
@@ -65,21 +77,32 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
   const {
     exams: allExams,
     storeReady,
+    setSection,
     openExamManager,
     duplicateExam,
     toggleExamPublished,
+    archiveExam,
+    restoreExam,
     deleteExam,
     bulkPublishExams,
     bulkUnpublishExams,
+    bulkArchiveExams,
+    bulkRestoreExams,
     bulkDeleteExams,
   } = admin;
 
-  const { data: serverBankReports, isLoading: bankReportsLoading } = useAdminExamBankReports();
-  const checkingBanks = bankReportsLoading && !serverBankReports;
+  const bankReportsQuery = useAdminExamBankReports();
+  const serverBankReports = bankReportsQuery.data;
+  const checkingBanks = bankReportsQuery.isLoading && !serverBankReports;
 
   const [tabRaw, setTab] = useUrlParamState("tab", "sittings");
+  // Accept typo `tab=modelsn` gracefully so shared/bookmarked links still open Model Exams.
   const activeTab: ExitTab =
-    tabRaw === "programs" || tabRaw === "models" || tabRaw === "blueprint" ? tabRaw : "sittings";
+    tabRaw === "programs" || tabRaw === "blueprint"
+      ? tabRaw
+      : tabRaw === "models" || tabRaw === "modelsn"
+        ? "models"
+        : "sittings";
 
   const [search, setSearch] = useUrlParamState("q", "");
   const [programFilter, setProgramFilter] = useUrlParamState("program", "all");
@@ -87,10 +110,16 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
   const [yearFilter, setYearFilter] = useUrlParamState("year", "all");
   const [statusRaw, setStatusFilter] = useUrlParamState("status", "all");
   const statusFilter: StatusFilter =
-    statusRaw === "published" || statusRaw === "draft" || statusRaw === "attention"
+    statusRaw === "published" ||
+    statusRaw === "draft" ||
+    statusRaw === "archived" ||
+    statusRaw === "attention"
       ? statusRaw
       : "all";
   const [levelFilter, setLevelFilter] = useUrlParamState("level", "all");
+  const [dateRaw, setDateFilter] = useUrlParamState("date", "all");
+  const dateFilter: UpdatedDateFilter =
+    dateRaw === "today" || dateRaw === "7d" || dateRaw === "30d" ? dateRaw : "all";
   const [sortRaw, setSortRaw] = useUrlParamState("sort", "year:desc");
   const [pageRaw, setPageRaw] = useUrlParamState("page", "1");
   const [pageSizeRaw, setPageSizeRaw] = useUrlParamState("pageSize", "15");
@@ -142,6 +171,14 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
     [exitCourses],
   );
 
+  const mockDraftCount = useMemo(
+    () =>
+      allExams.filter(
+        (e) => !e.published && !e.archived && getCourseById(e.courseId)?.level !== "exit",
+      ).length,
+    [allExams],
+  );
+
   // Build rows with real server-backed quality reports when using curated server banks
   const allRows = useMemo<ExamTableRow[]>(() => {
     return exitExams.map((exam) => {
@@ -162,18 +199,27 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
         report: effective.report,
         bankCount: effective.bankCount,
         bankSource: effective.source,
+        updatedLabel: formatUpdatedLabel(exam.updatedAt),
       };
     });
   }, [exitExams, serverBankReports]);
 
   const stats = useMemo(() => {
-    const published = allRows.filter((r) => r.exam.published).length;
-    const drafts = allRows.length - published;
+    const published = allRows.filter((r) => r.exam.published && !r.exam.archived).length;
+    const archived = allRows.filter((r) => r.exam.archived).length;
+    const drafts = allRows.filter((r) => !r.exam.published && !r.exam.archived).length;
     const needsAttention = allRows.filter(
-      (r) => !r.report.canPublish || r.report.warnings.length > 0,
+      (r) => !r.exam.archived && (!r.report.canPublish || r.report.warnings.length > 0),
     ).length;
-    const blockingCount = allRows.filter((r) => !r.report.canPublish).length;
-    return { total: allRows.length, published, drafts, needsAttention, blockingCount };
+    const blockingCount = allRows.filter((r) => !r.exam.archived && !r.report.canPublish).length;
+    return {
+      total: allRows.length,
+      published,
+      drafts,
+      archived,
+      needsAttention,
+      blockingCount,
+    };
   }, [allRows]);
 
   const liveCountsByCourseId = useMemo(
@@ -202,15 +248,16 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
       if (fieldFilter !== "all" && (course?.department ?? "Other") !== fieldFilter) return false;
       if (yearFilter !== "all" && String(row.yearEc ?? "") !== yearFilter) return false;
       if (levelFilter !== "all" && row.exam.difficulty !== levelFilter) return false;
-      if (statusFilter === "published" && !row.exam.published) return false;
-      if (statusFilter === "draft" && row.exam.published) return false;
+      if (statusFilter === "published" && (!row.exam.published || row.exam.archived)) return false;
+      if (statusFilter === "draft" && (row.exam.published || row.exam.archived)) return false;
+      if (statusFilter === "archived" && !row.exam.archived) return false;
       if (
         statusFilter === "attention" &&
-        row.report.canPublish &&
-        row.report.warnings.length === 0
+        (row.exam.archived || (row.report.canPublish && row.report.warnings.length === 0))
       ) {
         return false;
       }
+      if (!matchesUpdatedDateFilter(row.exam.updatedAt, dateFilter)) return false;
       if (tokens.length === 0) return true;
       const haystack = [
         row.title,
@@ -225,7 +272,16 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
         .toLowerCase();
       return tokens.every((t) => haystack.includes(t));
     });
-  }, [allRows, debouncedSearch, programFilter, fieldFilter, yearFilter, levelFilter, statusFilter]);
+  }, [
+    allRows,
+    debouncedSearch,
+    programFilter,
+    fieldFilter,
+    yearFilter,
+    levelFilter,
+    statusFilter,
+    dateFilter,
+  ]);
 
   const sorted = useMemo(() => {
     const dir = sortDir === "asc" ? 1 : -1;
@@ -271,10 +327,14 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
     [sorted, safePage, pageSize],
   );
 
-  // Program, field, year and level sit behind the Filters button; status comes from the KPI cards.
-  const advancedFilterCount = [programFilter, fieldFilter, yearFilter, levelFilter].filter(
-    (v) => v !== "all",
-  ).length;
+  // Program, field, year, level and date sit behind the Filters button; status comes from the KPI cards.
+  const advancedFilterCount = [
+    programFilter,
+    fieldFilter,
+    yearFilter,
+    levelFilter,
+    dateFilter,
+  ].filter((v) => v !== "all").length;
   const hasFilters = search.trim().length > 0 || statusFilter !== "all" || advancedFilterCount > 0;
   const filtersVisible = showFilters || advancedFilterCount > 0;
 
@@ -285,6 +345,7 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
     setYearFilter("all");
     setStatusFilter("all");
     setLevelFilter("all");
+    setDateFilter("all");
     setPageRaw("1");
   };
 
@@ -343,20 +404,37 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
         title="Exit Exams"
         description="Degree exit sittings, MoE programs, model papers and blueprints. A sitting goes live only after its questions pass the checks."
         badges={
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-400/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-200">
-            <span className="size-1.5 rounded-full bg-emerald-400" />
-            {stats.published} live
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {checkingBanks ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-[11px] font-medium text-white/90">
+                <Loader2 className="size-3 animate-spin" />
+                Checking banks…
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-400/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-200">
+                <span className="size-1.5 rounded-full bg-emerald-400" />
+                {stats.published} live
+              </span>
+            )}
+          </div>
         }
         actions={
-          <Button
-            size="sm"
-            onClick={openNewSitting}
-            className="h-9 gap-1.5 rounded-lg bg-sky-600 px-3.5 text-xs font-semibold text-white hover:bg-sky-700 cursor-pointer"
-          >
-            <Plus className="size-3.5" />
-            New sitting
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <ExamWorkspaceSwitcher
+              active="exitExams"
+              mockDrafts={mockDraftCount}
+              exitDrafts={stats.drafts}
+              onSwitch={(section) => setSection(section)}
+            />
+            <Button
+              size="sm"
+              onClick={openNewSitting}
+              className="h-9 gap-1.5 rounded-lg bg-sky-600 px-3.5 text-xs font-semibold text-white hover:bg-sky-700 cursor-pointer"
+            >
+              <Plus className="size-3.5" />
+              New sitting
+            </Button>
+          </div>
         }
       />
 
@@ -389,17 +467,13 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
           onClick={() => applyStatFilter("draft")}
         />
         <AdminKpiCard
-          label="Needs attention"
-          value={stats.needsAttention}
-          sub={
-            stats.blockingCount > 0
-              ? `${stats.blockingCount} with blocking issues`
-              : "Warnings only"
-          }
-          icon={AlertTriangle}
-          accent="rose"
-          active={isSittings && statusFilter === "attention"}
-          onClick={() => applyStatFilter("attention")}
+          label="Archived"
+          value={stats.archived}
+          sub="Hidden safely without deleting"
+          icon={Archive}
+          accent="slate"
+          active={isSittings && statusFilter === "archived"}
+          onClick={() => applyStatFilter("archived")}
         />
       </div>
 
@@ -428,7 +502,14 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
         </TabsList>
 
         {/* ── Sittings ── */}
-        <TabsContent value="sittings" className="mt-0">
+        <TabsContent value="sittings" className="mt-0 space-y-4">
+          {bankReportsQuery.isError && (
+            <CmsErrorState
+              title="Could not fetch live server bank reports"
+              message="Displaying local draft metadata until server question bank reports load."
+              onRetry={() => void bankReportsQuery.refetch()}
+            />
+          )}
           <Card className="admin-3d-card bg-card rounded-2xl">
             <CardHeader className="gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
@@ -439,16 +520,34 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
                   Showing {sorted.length} of {allRows.length} sittings
                 </CardDescription>
               </div>
-              {hasFilters && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={clearFilters}
-                  className="h-8 self-start text-xs cursor-pointer sm:self-auto"
-                >
-                  Clear filters
-                </Button>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {stats.needsAttention > 0 && !checkingBanks && (
+                  <button
+                    type="button"
+                    aria-pressed={statusFilter === "attention"}
+                    onClick={() => applyStatFilter("attention")}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition cursor-pointer",
+                      statusFilter === "attention"
+                        ? "border-amber-500 bg-amber-500/15 text-amber-800 dark:text-amber-200"
+                        : "border-amber-500/30 bg-amber-500/8 text-amber-800 hover:bg-amber-500/15 dark:text-amber-300",
+                    )}
+                  >
+                    <AlertTriangle className="size-3.5" />
+                    {stats.needsAttention} needs attention
+                  </button>
+                )}
+                {hasFilters && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={clearFilters}
+                    className="h-8 text-xs cursor-pointer"
+                  >
+                    Clear filters
+                  </Button>
+                )}
+              </div>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -483,7 +582,7 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
               </div>
 
               {filtersVisible && (
-                <div className="grid grid-cols-2 gap-2 rounded-xl border border-border bg-muted/30 p-3 sm:grid-cols-4">
+                <div className="grid grid-cols-2 gap-2 rounded-xl border border-border bg-muted/30 p-3 sm:grid-cols-5">
                   <Select
                     value={programFilter}
                     onValueChange={(v) => {
@@ -575,6 +674,27 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
                       ))}
                     </SelectContent>
                   </Select>
+
+                  <Select
+                    value={dateFilter}
+                    onValueChange={(v) => {
+                      setDateFilter(v);
+                      setPageRaw("1");
+                    }}
+                  >
+                    <SelectTrigger
+                      aria-label="Filter by updated date"
+                      className="h-9 rounded-lg bg-card text-xs"
+                    >
+                      <SelectValue placeholder="Updated" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Any date</SelectItem>
+                      <SelectItem value="today">Last 24 hours</SelectItem>
+                      <SelectItem value="7d">Last 7 days</SelectItem>
+                      <SelectItem value="30d">Last 30 days</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </div>
               )}
 
@@ -607,6 +727,14 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
                     bulkUnpublishExams(ids);
                     setSelected(new Set());
                   }}
+                  onBulkArchive={(ids) => {
+                    bulkArchiveExams(ids);
+                    setSelected(new Set());
+                  }}
+                  onBulkRestore={(ids) => {
+                    bulkRestoreExams(ids);
+                    setSelected(new Set());
+                  }}
                   onBulkDelete={(ids) => {
                     bulkDeleteExams(ids);
                     setSelected(new Set());
@@ -616,6 +744,8 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
                   onPreview={(exam) => openExamManager(exam, undefined, "preview")}
                   onDuplicate={(exam) => duplicateExam(exam.id)}
                   onTogglePublish={(exam) => toggleExamPublished(exam.id)}
+                  onArchive={(exam) => archiveExam(exam.id)}
+                  onRestore={(exam) => restoreExam(exam.id)}
                   onDelete={(exam) => deleteExam(exam.id)}
                   emptyState={
                     <AdminEmptyState

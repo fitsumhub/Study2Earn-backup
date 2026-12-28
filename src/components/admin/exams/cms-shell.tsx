@@ -2,7 +2,15 @@
  * Shared calm, CMS-style layout primitives reused across Mock Exams and Exit Exams.
  * Uses only existing UI primitives and Tailwind tokens (light + dark mode).
  */
-import { AlertTriangle, ChevronLeft, ChevronRight, Search, X } from "lucide-react";
+import {
+  AlertTriangle,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardList,
+  GraduationCap,
+  Search,
+  X,
+} from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -353,6 +361,73 @@ export function CmsErrorState({
           Try again
         </Button>
       )}
+    </div>
+  );
+}
+
+// ── Cross-workspace Switcher (Mock Exams ⇄ Exit Exams) ────────────────────────
+
+export function ExamWorkspaceSwitcher({
+  active,
+  mockDrafts,
+  exitDrafts,
+  onSwitch,
+}: {
+  active: "exams" | "exitExams";
+  mockDrafts: number;
+  exitDrafts: number;
+  onSwitch: (section: "exams" | "exitExams") => void;
+}) {
+  return (
+    <div
+      role="navigation"
+      aria-label="Switch exam workspace"
+      className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-white/10 p-1 backdrop-blur-sm"
+    >
+      <button
+        type="button"
+        aria-current={active === "exams" ? "page" : undefined}
+        onClick={() => onSwitch("exams")}
+        className={cn(
+          "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer",
+          active === "exams"
+            ? "bg-white text-slate-900 shadow-xs"
+            : "text-white/80 hover:bg-white/10 hover:text-white",
+        )}
+      >
+        <ClipboardList className="size-3.5" />
+        <span>Mock Exams</span>
+        <span
+          className={cn(
+            "rounded-full px-1.5 py-px font-mono text-[10px] tabular-nums",
+            active === "exams" ? "bg-slate-900/10 text-slate-700" : "bg-white/15 text-white/90",
+          )}
+        >
+          {mockDrafts}
+        </span>
+      </button>
+      <button
+        type="button"
+        aria-current={active === "exitExams" ? "page" : undefined}
+        onClick={() => onSwitch("exitExams")}
+        className={cn(
+          "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer",
+          active === "exitExams"
+            ? "bg-white text-slate-900 shadow-xs"
+            : "text-white/80 hover:bg-white/10 hover:text-white",
+        )}
+      >
+        <GraduationCap className="size-3.5" />
+        <span>Exit Exams</span>
+        <span
+          className={cn(
+            "rounded-full px-1.5 py-px font-mono text-[10px] tabular-nums",
+            active === "exitExams" ? "bg-slate-900/10 text-slate-700" : "bg-white/15 text-white/90",
+          )}
+        >
+          {exitDrafts}
+        </span>
+      </button>
     </div>
   );
 }

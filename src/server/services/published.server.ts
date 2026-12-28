@@ -266,7 +266,10 @@ function sanitizePublicExams(rawJson: string): string {
     const safe = parsed
       .filter(
         (item) =>
-          item && typeof item === "object" && (item as { published?: boolean }).published === true,
+          item &&
+          typeof item === "object" &&
+          (item as { published?: boolean }).published === true &&
+          (item as { archived?: boolean }).archived !== true,
       )
       .map((item) => {
         const src = item as Record<string, unknown>;

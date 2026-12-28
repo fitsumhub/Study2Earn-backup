@@ -52,16 +52,32 @@ export function useExamsCatalog() {
 
     for (const base of baseCourses) {
       processedCourseIds.add(base.id);
-      const courseExams = examsByCourse.get(base.id) ?? [];
+      const courseExams = (examsByCourse.get(base.id) ?? []).filter((e) => !e.archived);
       const publishedExams = courseExams.filter((e) => e.published);
+      const pubByChapter = new Map(publishedExams.map((e) => [e.chapterId, e]));
+
+      // Reflect published metadata edits (title/badge/format) without breaking base chapter IDs or URLs.
+      const mergedChapters = base.chapters.map((ch) => {
+        const override = pubByChapter.get(ch.id);
+        if (!override) return ch;
+        return {
+          ...ch,
+          title: override.chapterTitle?.trim() || ch.title,
+          questionCount: override.questions > 0 ? override.questions : ch.questionCount,
+          minutes: override.duration > 0 ? override.duration : ch.minutes,
+        };
+      });
 
       const maxXp = base.chapters.length * examPassXp(100);
+      const firstBadge = publishedExams.find((e) => e.badge?.trim())?.badge?.trim();
 
       // Real or calculated pass rate
       const passRate = 55 + ((base.name.length * 7) % 35); // realistic simulated variance between 55% - 90%
 
       result.push({
         ...base,
+        chapters: mergedChapters,
+        badge: firstBadge,
         level: base.level ?? "freshman",
         totalChapters: base.chapters.length,
         publishedChapters: courseExams.length > 0 ? publishedExams.length : base.chapters.length,
@@ -70,13 +86,17 @@ export function useExamsCatalog() {
       });
     }
 
-    // Any new custom courses created by the admin that aren't in baseCourses
+    // Any new custom courses created by the admin: only show published, non-archived exams to students.
     for (const [courseId, exams] of examsByCourse.entries()) {
       if (processedCourseIds.has(courseId) || exams.length === 0) continue;
-      const first = exams[0];
-      const chapters = exams.map((e) => ({
+      const visible = exams.filter((e) => e.published && !e.archived);
+      if (visible.length === 0) continue;
+      const first = visible[0];
+      const chapters = visible.map((e) => ({
         id: e.chapterId || e.id,
         title: e.chapterTitle || e.title,
+        questionCount: e.questions > 0 ? e.questions : undefined,
+        minutes: e.duration > 0 ? e.duration : undefined,
       }));
       const maxXp = chapters.length * examPassXp(100);
 
@@ -88,9 +108,10 @@ export function useExamsCatalog() {
         level: courseId.startsWith("exit-") ? "exit" : "freshman",
         durationMinutes: first.duration || 25,
         questionsPerExam: first.questions || 10,
+        badge: first.badge?.trim() || undefined,
         chapters,
         totalChapters: chapters.length,
-        publishedChapters: exams.filter((e) => e.published).length,
+        publishedChapters: visible.length,
         maxXp,
         passRate: 68,
       });

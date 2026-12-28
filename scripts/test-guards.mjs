@@ -378,6 +378,7 @@ const EXPECT = {
     adminListXpAdjustmentsFn: "staff",
     adminExamBankReportsFn: "staff",
     adminCuratedBankFn: "staff",
+    modelCatalogFn: "public",
     referralBoardFn: "user",
   },
   published: {

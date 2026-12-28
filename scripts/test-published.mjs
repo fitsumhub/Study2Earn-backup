@@ -172,6 +172,38 @@ await check(
     assert(!pub["admin.exams"].value.includes("correctIndex"), "correctIndex never leaked");
     assert(!pub["admin.exams"].value.includes("Hidden Unpublished Mock"), "unpublished hidden");
 
+    // Archived exam marked published:true must STILL be excluded from the public student payload
+    await P.publish(ctx(admin), [
+      {
+        id: "admin.exams",
+        baseRevision: (await P.getAdminPublished(ctx(admin)))["admin.exams"].revision,
+        value: JSON.stringify([
+          {
+            id: "EX-PUB",
+            title: "Published Mock",
+            published: true,
+            courseId: "general-physics",
+            chapterId: "ch-1",
+            questions: 2,
+            questionBank: validBank,
+          },
+          {
+            id: "EX-ARCH",
+            title: "Archived Mock",
+            published: true,
+            archived: true,
+            courseId: "general-physics",
+            chapterId: "ch-3",
+            questions: 2,
+            questionBank: validBank,
+          },
+        ]),
+      },
+    ]);
+    const pubAfterArchive = JSON.parse((await P.getPublished())["admin.exams"].value);
+    eq(pubAfterArchive.length, 1, "archived exam must never be exposed to students");
+    eq(pubAfterArchive[0].id, "EX-PUB");
+
     await rejects(() => P.getAdminPublished(ctx(null)), undefined, 401);
     await rejects(() => P.getAdminPublished(ctx(student)), "forbidden", 403);
     const full = await P.getAdminPublished(ctx(admin));

@@ -171,17 +171,13 @@ export function useAdminDashboard() {
   const [storeReady, setStoreReady] = useState(false);
   // Review queues come from the server; skip polling when the role has no CMS/admin queues.
   const hasCmsQueues =
-    canAccess("blog") ||
-    canAccess("pastExams") ||
-    canAccess("inquiries") ||
-    canAccess("roles");
+    canAccess("blog") || canAccess("pastExams") || canAccess("inquiries") || canAccess("roles");
   const queues = useCmsBadges(accessReady && hasCmsQueues);
   const counts = queues.data?.access ? queues.data : null;
   const pendingPastExams = counts && "pendingExams" in counts ? Number(counts.pendingExams) : 0;
   const pendingBlogPosts =
     counts && "pendingArticles" in counts ? Number(counts.pendingArticles) : 0;
-  const newInquiries =
-    counts && "newInquiries" in counts ? Number(counts.newInquiries ?? 0) : 0;
+  const newInquiries = counts && "newInquiries" in counts ? Number(counts.newInquiries ?? 0) : 0;
   const pendingRoleRequests =
     counts && "pendingRoleRequests" in counts ? Number(counts.pendingRoleRequests ?? 0) : 0;
 
@@ -284,12 +280,16 @@ export function useAdminDashboard() {
   const unsyncedContent = useMemo(() => content.filter((c) => !c.synced).length, [content]);
   const draftExams = useMemo(
     () =>
-      exams.filter((e) => !e.published && getCourseById(e.courseId)?.level !== "exit").length,
+      exams.filter(
+        (e) => !e.published && !e.archived && getCourseById(e.courseId)?.level !== "exit",
+      ).length,
     [exams],
   );
   const draftExitExams = useMemo(
     () =>
-      exams.filter((e) => !e.published && getCourseById(e.courseId)?.level === "exit").length,
+      exams.filter(
+        (e) => !e.published && !e.archived && getCourseById(e.courseId)?.level === "exit",
+      ).length,
     [exams],
   );
   // Referrals are credited automatically now, so there is no approval queue.
@@ -839,6 +839,8 @@ export function useAdminDashboard() {
         id: nextId("EX", exams),
         title: `${exam.title} (copy)`,
         published: false,
+        archived: false,
+        archivedAt: undefined,
         attempts: 0,
         updatedAt: new Date().toISOString(),
         questionBank: exam.questionBank.map((q) => ({
@@ -855,9 +857,14 @@ export function useAdminDashboard() {
   const bulkPublishExams = useCallback(
     (ids: string[]) => {
       const idSet = new Set(ids);
-      const targets = exams.filter((e) => idSet.has(e.id) && !e.published);
+      const targets = exams.filter((e) => idSet.has(e.id) && !e.published && !e.archived);
       if (targets.length === 0) {
-        toast.info("No draft exams in your selection");
+        const hasArchived = exams.some((e) => idSet.has(e.id) && e.archived);
+        toast.info(
+          hasArchived
+            ? "Restore archived exams to Draft before publishing"
+            : "No draft exams in your selection",
+        );
         return { published: 0, skipped: [] as { id: string; title: string; reasons: string[] }[] };
       }
       const serverReports = queryClient.getQueryData<ServerBankReportsMap>([
@@ -894,10 +901,10 @@ export function useAdminDashboard() {
           `Published ${publishable.length} exam${publishable.length !== 1 ? "s" : ""}`,
           skipped.length > 0
             ? {
-                description: `Skipped ${skipped.length}: ${skipped
-                  .map((s) => `${s.id} (${s.reasons[0] ?? "issues"})`)
-                  .join(" · ")}`,
-              }
+              description: `Skipped ${skipped.length}: ${skipped
+                .map((s) => `${s.id} (${s.reasons[0] ?? "issues"})`)
+                .join(" · ")}`,
+            }
             : undefined,
         );
       } else {
@@ -923,7 +930,9 @@ export function useAdminDashboard() {
       if (count === 0) return;
       const nowIso = new Date().toISOString();
       setExams((prev) =>
-        prev.map((e) => (idSet.has(e.id) && e.published ? { ...e, published: false, updatedAt: nowIso } : e)),
+        prev.map((e) =>
+          idSet.has(e.id) && e.published ? { ...e, published: false, updatedAt: nowIso } : e,
+        ),
       );
       pushActivity({
         time: "Just now",
@@ -953,10 +962,104 @@ export function useAdminDashboard() {
     [exams, pushActivity],
   );
 
+  const bulkArchiveExams = useCallback(
+    (ids: string[]) => {
+      const idSet = new Set(ids);
+      const count = exams.filter((e) => idSet.has(e.id) && !e.archived).length;
+      if (count === 0) return;
+      const nowIso = new Date().toISOString();
+      setExams((prev) =>
+        prev.map((e) =>
+          idSet.has(e.id) && !e.archived
+            ? { ...e, published: false, archived: true, archivedAt: nowIso, updatedAt: nowIso }
+            : e,
+        ),
+      );
+      pushActivity({
+        time: "Just now",
+        action: "Bulk archive",
+        detail: `${count} exam(s) archived`,
+        type: "exam",
+      });
+      toast.success(`Archived ${count} exam${count !== 1 ? "s" : ""}`);
+    },
+    [exams, pushActivity],
+  );
+
+  const bulkRestoreExams = useCallback(
+    (ids: string[]) => {
+      const idSet = new Set(ids);
+      const count = exams.filter((e) => idSet.has(e.id) && e.archived).length;
+      if (count === 0) return;
+      const nowIso = new Date().toISOString();
+      setExams((prev) =>
+        prev.map((e) =>
+          idSet.has(e.id) && e.archived
+            ? { ...e, archived: false, archivedAt: undefined, published: false, updatedAt: nowIso }
+            : e,
+        ),
+      );
+      pushActivity({
+        time: "Just now",
+        action: "Bulk restore",
+        detail: `${count} exam(s) restored to Draft`,
+        type: "exam",
+      });
+      toast.success(`Restored ${count} exam${count !== 1 ? "s" : ""} to Draft`);
+    },
+    [exams, pushActivity],
+  );
+
+  const archiveExam = useCallback(
+    (examId: string) => {
+      const exam = exams.find((e) => e.id === examId);
+      if (!exam || exam.archived) return;
+      const nowIso = new Date().toISOString();
+      setExams((prev) =>
+        prev.map((e) =>
+          e.id === examId
+            ? { ...e, published: false, archived: true, archivedAt: nowIso, updatedAt: nowIso }
+            : e,
+        ),
+      );
+      pushActivity({
+        time: "Just now",
+        action: "Exam archived",
+        detail: `${exam.chapterTitle || exam.title} (${exam.id})`,
+        type: "exam",
+      });
+      toast.success(`"${exam.chapterTitle || exam.title}" archived`);
+    },
+    [exams, pushActivity],
+  );
+
+  const restoreExam = useCallback(
+    (examId: string) => {
+      const exam = exams.find((e) => e.id === examId);
+      if (!exam || !exam.archived) return;
+      const nowIso = new Date().toISOString();
+      setExams((prev) =>
+        prev.map((e) =>
+          e.id === examId
+            ? { ...e, archived: false, archivedAt: undefined, published: false, updatedAt: nowIso }
+            : e,
+        ),
+      );
+      pushActivity({
+        time: "Just now",
+        action: "Exam restored",
+        detail: `${exam.chapterTitle || exam.title} (${exam.id})`,
+        type: "exam",
+      });
+      toast.success(`"${exam.chapterTitle || exam.title}" restored as Draft`);
+    },
+    [exams, pushActivity],
+  );
+
   const publishCourseExams = useCallback(
     (courseId: string) => {
       const draftIds = exams
-        .filter((e) => e.courseId === courseId && !e.published)
+        .filter((e) => e.courseId === courseId && !e.published && !e.archived)
         .map((e) => e.id);
       if (draftIds.length > 0) bulkPublishExams(draftIds);
     },
@@ -1377,6 +1480,10 @@ export function useAdminDashboard() {
     (examId: string) => {
       const exam = exams.find((e) => e.id === examId);
       if (!exam) return;
+      if (exam.archived) {
+        toast.error("Restore this exam from archive before publishing.");
+        return;
+      }
       const published = !exam.published;
       if (published) {
         const serverReports = queryClient.getQueryData<ServerBankReportsMap>([
@@ -1806,6 +1913,10 @@ export function useAdminDashboard() {
     publishCourseExams,
     bulkPublishExams,
     bulkUnpublishExams,
+    bulkArchiveExams,
+    bulkRestoreExams,
+    archiveExam,
+    restoreExam,
     bulkDeleteExams,
     approveReferral,
     markReferralSignedUp,

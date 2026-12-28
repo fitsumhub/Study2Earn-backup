@@ -5,6 +5,8 @@
  */
 import {
   AlertTriangle,
+  Archive,
+  ArchiveRestore,
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
@@ -124,7 +126,15 @@ function SortHead({
   );
 }
 
-function StatusBadge({ published }: { published: boolean }) {
+function StatusBadge({ published, archived }: { published: boolean; archived?: boolean }) {
+  if (archived) {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-md border border-slate-400/35 bg-slate-500/10 px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-slate-700 dark:text-slate-300">
+        <Archive className="size-3 shrink-0 opacity-80" aria-hidden="true" />
+        Archived
+      </span>
+    );
+  }
   return (
     <span
       className={cn(
@@ -239,6 +249,8 @@ function RowMenu({
   onPreview,
   onDuplicate,
   onTogglePublish,
+  onArchive,
+  onRestore,
   onRequestDelete,
 }: {
   exam: AdminExam;
@@ -246,6 +258,8 @@ function RowMenu({
   onPreview: () => void;
   onDuplicate: () => void;
   onTogglePublish: () => void;
+  onArchive?: () => void;
+  onRestore?: () => void;
   onRequestDelete: () => void;
 }) {
   return (
@@ -274,19 +288,33 @@ function RowMenu({
           <Copy className="mr-2 size-3.5" />
           Duplicate (as Draft)
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={onTogglePublish}>
-          {exam.published ? (
-            <>
-              <X className="mr-2 size-3.5" />
-              Unpublish
-            </>
-          ) : (
-            <>
-              <Check className="mr-2 size-3.5 text-emerald-600" />
-              Publish
-            </>
-          )}
-        </DropdownMenuItem>
+        {!exam.archived && (
+          <DropdownMenuItem onClick={onTogglePublish}>
+            {exam.published ? (
+              <>
+                <X className="mr-2 size-3.5" />
+                Unpublish
+              </>
+            ) : (
+              <>
+                <Check className="mr-2 size-3.5 text-emerald-600" />
+                Publish
+              </>
+            )}
+          </DropdownMenuItem>
+        )}
+        {exam.archived && onRestore && (
+          <DropdownMenuItem onClick={onRestore}>
+            <ArchiveRestore className="mr-2 size-3.5 text-sky-600" />
+            Restore to Draft
+          </DropdownMenuItem>
+        )}
+        {!exam.archived && onArchive && (
+          <DropdownMenuItem onClick={onArchive}>
+            <Archive className="mr-2 size-3.5 text-muted-foreground" />
+            Archive
+          </DropdownMenuItem>
+        )}
         <DropdownMenuSeparator />
         <DropdownMenuItem
           onClick={onRequestDelete}
@@ -316,12 +344,16 @@ export function ExamDataTable({
   onClearSelection,
   onBulkPublish,
   onBulkUnpublish,
+  onBulkArchive,
+  onBulkRestore,
   onBulkDelete,
   onEdit,
   onFixQuestions,
   onPreview,
   onDuplicate,
   onTogglePublish,
+  onArchive,
+  onRestore,
   onDelete,
   variant,
   emptyState,
@@ -341,18 +373,23 @@ export function ExamDataTable({
   onClearSelection: () => void;
   onBulkPublish: (ids: string[]) => void;
   onBulkUnpublish: (ids: string[]) => void;
+  onBulkArchive?: (ids: string[]) => void;
+  onBulkRestore?: (ids: string[]) => void;
   onBulkDelete: (ids: string[]) => void;
   onEdit: (exam: AdminExam) => void;
   onFixQuestions: (exam: AdminExam) => void;
   onPreview: (exam: AdminExam) => void;
   onDuplicate: (exam: AdminExam) => void;
   onTogglePublish: (exam: AdminExam) => void;
+  onArchive?: (exam: AdminExam) => void;
+  onRestore?: (exam: AdminExam) => void;
   onDelete: (exam: AdminExam) => void;
   variant: "mock" | "exit";
   emptyState: React.ReactNode;
 }) {
   const [confirmDelete, setConfirmDelete] = useState<AdminExam | null>(null);
   const [confirmBulkUnpublish, setConfirmBulkUnpublish] = useState(false);
+  const [confirmBulkArchive, setConfirmBulkArchive] = useState(false);
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
 
   const serverMaxXp = getMaxChapterXp();
@@ -360,6 +397,8 @@ export function ExamDataTable({
   const allOnPageSelected = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
   const someOnPageSelected = pageIds.some((id) => selected.has(id)) && !allOnPageSelected;
   const selectedIds = [...selected];
+  const anyArchivedSelected = rows.some((r) => selected.has(r.exam.id) && r.exam.archived);
+  const anyActiveSelected = rows.some((r) => selected.has(r.exam.id) && !r.exam.archived);
 
   if (rows.length === 0) return <>{emptyState}</>;
 
@@ -376,26 +415,54 @@ export function ExamDataTable({
             {selected.size} selected
           </span>
           <div className="ml-auto flex flex-wrap items-center gap-1.5">
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="h-8 gap-1 bg-card text-xs"
-              onClick={() => onBulkPublish(selectedIds)}
-            >
-              <Check className="size-3.5 text-emerald-600" />
-              Publish valid
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="h-8 gap-1 bg-card text-xs"
-              onClick={() => setConfirmBulkUnpublish(true)}
-            >
-              <X className="size-3.5" />
-              Unpublish
-            </Button>
+            {anyActiveSelected && (
+              <>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-8 gap-1 bg-card text-xs"
+                  onClick={() => onBulkPublish(selectedIds)}
+                >
+                  <Check className="size-3.5 text-emerald-600" />
+                  Publish valid
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-8 gap-1 bg-card text-xs"
+                  onClick={() => setConfirmBulkUnpublish(true)}
+                >
+                  <X className="size-3.5" />
+                  Unpublish
+                </Button>
+              </>
+            )}
+            {onBulkArchive && anyActiveSelected && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-8 gap-1 bg-card text-xs"
+                onClick={() => setConfirmBulkArchive(true)}
+              >
+                <Archive className="size-3.5" />
+                Archive
+              </Button>
+            )}
+            {onBulkRestore && anyArchivedSelected && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-8 gap-1 bg-card text-xs text-sky-700 dark:text-sky-400"
+                onClick={() => onBulkRestore(selectedIds)}
+              >
+                <ArchiveRestore className="size-3.5" />
+                Restore
+              </Button>
+            )}
             <Button
               type="button"
               size="sm"
@@ -574,7 +641,7 @@ export function ExamDataTable({
                       </TableCell>
                     )}
                     <TableCell>
-                      <StatusBadge published={exam.published} />
+                      <StatusBadge published={exam.published} archived={exam.archived} />
                     </TableCell>
                     <TableCell className="text-center font-mono text-xs tabular-nums">
                       <div>
@@ -633,6 +700,8 @@ export function ExamDataTable({
                         onPreview={() => onPreview(exam)}
                         onDuplicate={() => onDuplicate(exam)}
                         onTogglePublish={() => onTogglePublish(exam)}
+                        onArchive={onArchive ? () => onArchive(exam) : undefined}
+                        onRestore={onRestore ? () => onRestore(exam) : undefined}
                         onRequestDelete={() => setConfirmDelete(exam)}
                       />
                     </TableCell>
@@ -692,12 +761,14 @@ export function ExamDataTable({
                   onPreview={() => onPreview(exam)}
                   onDuplicate={() => onDuplicate(exam)}
                   onTogglePublish={() => onTogglePublish(exam)}
+                  onArchive={onArchive ? () => onArchive(exam) : undefined}
+                  onRestore={onRestore ? () => onRestore(exam) : undefined}
                   onRequestDelete={() => setConfirmDelete(exam)}
                 />
               </div>
 
               <div className="flex flex-wrap items-center gap-2 pl-6">
-                <StatusBadge published={exam.published} />
+                <StatusBadge published={exam.published} archived={exam.archived} />
                 <IssuesCell report={report} onFixQuestions={() => onFixQuestions(exam)} />
               </div>
 
@@ -784,6 +855,32 @@ export function ExamDataTable({
         </AlertDialogContent>
       </AlertDialog>
 
+      {/* Confirm Bulk Archive */}
+      <AlertDialog open={confirmBulkArchive} onOpenChange={setConfirmBulkArchive}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Archive {selected.size} selected exam{selected.size !== 1 ? "s" : ""}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Archived exams are unpublished and hidden from students, without deleting any records
+              or questions. You can restore them as drafts at any time.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                onBulkArchive?.(selectedIds);
+                setConfirmBulkArchive(false);
+              }}
+            >
+              Archive selected
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       {/* Confirm Bulk Delete */}
       <AlertDialog open={confirmBulkDelete} onOpenChange={setConfirmBulkDelete}>
         <AlertDialogContent>
@@ -824,4 +921,37 @@ export function buildExamQualityReport(exam: AdminExam): ExamQualityReport {
     xpReward: exam.xpReward,
     questionBank: exam.questionBank ?? [],
   });
+}
+
+export type UpdatedDateFilter = "all" | "today" | "7d" | "30d";
+
+/** Short human-readable timestamp for CMS tables. */
+export function formatUpdatedLabel(iso?: string): string {
+  if (!iso) return "—";
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return "—";
+  const diffMin = Math.max(0, Math.round((Date.now() - ms) / 60_000));
+  if (diffMin < 1) return "Just now";
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.round(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDay = Math.round(diffHr / 24);
+  if (diffDay < 7) return `${diffDay}d ago`;
+  return new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+/** Matches an optional `updatedAt` ISO string against a quick CMS date range filter. */
+export function matchesUpdatedDateFilter(
+  iso: string | undefined,
+  range: UpdatedDateFilter,
+): boolean {
+  if (range === "all") return true;
+  if (!iso) return false;
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return false;
+  const ageMs = Date.now() - ms;
+  if (range === "today") return ageMs <= 24 * 60 * 60 * 1000;
+  if (range === "7d") return ageMs <= 7 * 24 * 60 * 60 * 1000;
+  if (range === "30d") return ageMs <= 30 * 24 * 60 * 60 * 1000;
+  return true;
 }
