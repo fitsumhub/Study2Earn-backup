@@ -1218,6 +1218,16 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
     const data = { ...creds, chunk, skipCache: Boolean(ctx.skipCache) };
     const cardCount = clamp(Math.round(words / 55), 4, 20);
     const questionCount = clamp(Math.round(words / 70), 5, 16);
+    const onOffline = () => {
+      emit({
+        message:
+          "Connection lost — finished sections are saved. Waiting to reconnect so work can continue…",
+      });
+      log(`Connection paused during ${request} · ${chunk.chapterTitle} — waiting for internet`);
+    };
+    const onOnline = () => {
+      emit({ message: "Back online — continuing where we stopped" });
+    };
     const retry = <T>(fn: () => Promise<T>) =>
       withRetry(fn, {
         signal,
@@ -1225,6 +1235,8 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
         tries: Math.min(2, tries),
         timeoutMs: CLIENT_AI_TIMEOUT_MS,
         stopIf: (message) => /^AI request failed\b/.test(message),
+        onOffline,
+        onOnline,
         onFail: (attempt, message) => {
           noteFailure(message);
           log(`AI ${request} · ${chunk.chapterTitle} · attempt ${attempt}: ${message}`);
@@ -1316,7 +1328,7 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
                   cacheHit: false,
                 };
               },
-              { signal, tries: 1, timeoutMs: 15_000 },
+              { signal, tries: 1, timeoutMs: 15_000, onOffline, onOnline },
             );
             answered(resp.via, resp.cacheHit);
             emit({ streamingPreview: null });
@@ -1413,6 +1425,16 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
         {
           signal,
           tries: 2,
+          onOffline: () => {
+            emit({
+              message:
+                "Connection lost — finished sections are saved. Waiting to reconnect so work can continue…",
+            });
+            log(`Connection paused during verify · ${chunk.chapterTitle} — waiting for internet`);
+          },
+          onOnline: () => {
+            emit({ message: "Back online — continuing where we stopped" });
+          },
           onFail: (attempt, message) => {
             noteFailure(message);
             log(`AI verify · ${chunk.chapterTitle} · attempt ${attempt}: ${message}`);

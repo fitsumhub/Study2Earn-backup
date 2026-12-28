@@ -30,6 +30,54 @@ export function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 
 export const RATE_LIMITED = /429|rate.?limit|quota|resource.?exhausted|overloaded|503/i;
 
+/** Network errors where pausing for the browser's `online` event beats burning AI retries. */
+export const NETWORK_OFFLINE =
+  /failed to fetch|networkerror|load failed|network request failed|err_internet_disconnected|internet disconnected/i;
+
+export function isNetworkOfflineError(message: string): boolean {
+  if (NETWORK_OFFLINE.test(message)) return true;
+  return typeof navigator !== "undefined" && navigator.onLine === false;
+}
+
+/**
+ * Wait until the browser reports it is back online (or `signal` aborts / `maxWaitMs` elapses).
+ * Returns `true` when it is safe to resume, `false` when cancelled or timed out.
+ */
+export function waitForOnline(signal?: AbortSignal, maxWaitMs = 5 * 60_000): Promise<boolean> {
+  if (signal?.aborted) return Promise.resolve(false);
+  const hasWindow = typeof window !== "undefined" && typeof window.addEventListener === "function";
+  if (!hasWindow) return Promise.resolve(false);
+
+  const alreadyOnline = typeof navigator === "undefined" || navigator.onLine !== false;
+  return new Promise<boolean>((resolve) => {
+    let done = false;
+    let pollTimer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (ok: boolean) => {
+      if (done) return;
+      done = true;
+      clearTimeout(capTimer);
+      if (pollTimer) clearTimeout(pollTimer);
+      window.removeEventListener("online", onOnline);
+      signal?.removeEventListener("abort", onAbort);
+      resolve(ok);
+    };
+    const onOnline = () => finish(true);
+    const onAbort = () => finish(false);
+    const capTimer = setTimeout(() => finish(false), maxWaitMs);
+
+    window.addEventListener("online", onOnline, { once: true });
+    signal?.addEventListener("abort", onAbort, { once: true });
+
+    // Some browsers emit "Failed to fetch" while navigator.onLine still reads true.
+    // Give a brief grace window for the offline/online events; if still online, retry promptly.
+    if (alreadyOnline) {
+      pollTimer = setTimeout(() => {
+        if (typeof navigator === "undefined" || navigator.onLine !== false) finish(true);
+      }, 2500);
+    }
+  });
+}
+
 /** The server's word that no provider can serve a request (used-up quota, rejected keys). */
 const UNAVAILABLE = /AI_UNAVAILABLE(?:\([a-z-]+\))?:?\s*/;
 
@@ -54,6 +102,14 @@ export interface RetryOptions {
   timeoutMs?: number;
   /** Called after every failed attempt. */
   onFail?: (attempt: number, message: string) => void;
+  /** Called when a network drop pauses retries until connectivity returns. */
+  onOffline?: (message: string) => void;
+  /** Called when connectivity returns and the paused attempt resumes. */
+  onOnline?: () => void;
+  /** Test seam replacing `waitForOnline`. */
+  waitForOnlineFn?: (signal?: AbortSignal) => Promise<boolean>;
+  /** Max number of offline pauses per call without consuming `tries`. */
+  maxOfflinePauses?: number;
   /** Backoff base; throttling errors wait longer (6× base per attempt). Tests shrink it. */
   baseDelayMs?: number;
   /** Optional predicate to abort retries early without converting the error to AI_UNAVAILABLE. */
@@ -66,10 +122,15 @@ export async function withRetry<T>(fn: () => Promise<T>, opts: RetryOptions = {}
     tries = 2,
     timeoutMs = CALL_TIMEOUT_MS,
     onFail,
+    onOffline,
+    onOnline,
+    waitForOnlineFn = waitForOnline,
+    maxOfflinePauses = 3,
     baseDelayMs = 1200,
     stopIf,
   } = opts;
   let err: unknown;
+  let offlinePauses = 0;
   for (let i = 0; i < tries; i++) {
     if (signal?.aborted) throw new Error("cancelled");
     try {
@@ -78,6 +139,17 @@ export async function withRetry<T>(fn: () => Promise<T>, opts: RetryOptions = {}
       err = e;
       const message = String((e as Error)?.message ?? e);
       if (/NO_AI_KEY/.test(message) || UNAVAILABLE.test(message) || stopIf?.(message)) throw e; // retrying can't help
+      if (isNetworkOfflineError(message) && offlinePauses < maxOfflinePauses) {
+        offlinePauses++;
+        onOffline?.(message);
+        const resumed = await waitForOnlineFn(signal);
+        if (signal?.aborted) throw new Error("cancelled");
+        if (resumed) {
+          onOnline?.();
+          i -= 1; // Do not waste a retry attempt on a dropped connection.
+          continue;
+        }
+      }
       onFail?.(i + 1, message);
       if (i < tries - 1) {
         // Back off harder when the provider is throttling us; add jitter so parallel workers spread out.
