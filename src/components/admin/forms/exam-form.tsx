@@ -22,6 +22,7 @@ import {
 } from "@/lib/admin-exam-data";
 import { RULES, examPassXp } from "@/lib/business-rules";
 import { getCourseById } from "@/lib/exam-data";
+import { getExamPlacementError } from "@/lib/exam-quality";
 
 export type ExamFormData = {
   title: string;
@@ -81,6 +82,7 @@ export function ExamForm({
 }) {
   const [form, setForm] = useState<ExamFormData>({ ...emptyExam, ...initial });
   const [showAdvancedRewards, setShowAdvancedRewards] = useState(false);
+  const [missingPlacementError, setMissingPlacementError] = useState<string | null>(null);
   const courses = getCourseOptions();
   const chapters = getChapterOptions(form.courseId);
 
@@ -103,27 +105,45 @@ export function ExamForm({
   const onCourseChange = (courseId: string) => {
     const course = getCourseById(courseId);
     const firstChapter = course?.chapters[0];
-    apply((prev) => ({
-      ...prev,
-      courseId,
-      chapterId: firstChapter?.id ?? "",
-      chapterTitle: firstChapter?.title ?? "",
-      subject: course?.category ?? prev.subject,
-      duration: String(course?.durationMinutes ?? prev.duration),
-      questions: String(course?.questionsPerExam ?? prev.questions),
-      title: firstChapter ? `${course?.short} — ${firstChapter.title}` : prev.title,
-    }));
+    setMissingPlacementError(null);
+    apply((prev) => {
+      const prevCourse = prev.courseId ? getCourseById(prev.courseId) : undefined;
+      const prevChapter = prevCourse?.chapters.find((c) => c.id === prev.chapterId);
+      const isAutoTitle =
+        !prev.title.trim() ||
+        Boolean(prevCourse && prevChapter && prev.title === `${prevCourse.short} — ${prevChapter.title}`);
+      return {
+        ...prev,
+        courseId,
+        chapterId: firstChapter?.id ?? "",
+        chapterTitle: firstChapter?.title ?? "",
+        subject: course?.category ?? prev.subject,
+        duration: String(course?.durationMinutes ?? prev.duration),
+        questions: String(course?.questionsPerExam ?? prev.questions),
+        title:
+          isAutoTitle && firstChapter && course
+            ? `${course.short} — ${firstChapter.title}`
+            : prev.title,
+      };
+    });
   };
 
   const onChapterChange = (chapterId: string) => {
     const chapter = chapters.find((c) => c.id === chapterId);
     const course = getCourseById(form.courseId);
-    apply((prev) => ({
-      ...prev,
-      chapterId,
-      chapterTitle: chapter?.title ?? "",
-      title: chapter && course ? `${course.short} — ${chapter.title}` : prev.title,
-    }));
+    setMissingPlacementError(null);
+    apply((prev) => {
+      const prevChapter = course?.chapters.find((c) => c.id === prev.chapterId);
+      const isAutoTitle =
+        !prev.title.trim() ||
+        Boolean(course && prevChapter && prev.title === `${course.short} — ${prevChapter.title}`);
+      return {
+        ...prev,
+        chapterId,
+        chapterTitle: chapter?.title ?? "",
+        title: isAutoTitle && chapter && course ? `${course.short} — ${chapter.title}` : prev.title,
+      };
+    });
   };
 
   return (
@@ -131,6 +151,12 @@ export function ExamForm({
       id={formId}
       onSubmit={(e: FormEvent) => {
         e.preventDefault();
+        const placementError = getExamPlacementError(form.courseId, form.chapterId);
+        if (placementError) {
+          setMissingPlacementError(placementError);
+          return;
+        }
+        setMissingPlacementError(null);
         onSubmit(form);
       }}
       className="space-y-4"
@@ -140,6 +166,15 @@ export function ExamForm({
         <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
           Exam Details
         </h3>
+
+        {missingPlacementError && (
+          <p
+            role="alert"
+            className="rounded-lg border border-rose-500/35 bg-rose-500/8 px-3 py-2 text-xs font-medium text-rose-700 dark:text-rose-300"
+          >
+            {missingPlacementError}
+          </p>
+        )}
 
         <div className="grid gap-3.5 sm:grid-cols-2">
           <div className="grid gap-1.5">

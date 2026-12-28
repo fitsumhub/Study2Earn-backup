@@ -360,4 +360,87 @@ await check(
   },
 );
 
+await check(
+  "all 142 default exams (incl. 12 live) and placeholder drafts validate against real server banks (Bug 2)",
+  async () => {
+    const { run } = await import("@/server/db/client.server");
+    const { invalidateCache } = await import("@/server/services/cache.server");
+    const { buildDefaultAdminExams } = await import("@/lib/admin-exam-data");
+
+    const all = buildDefaultAdminExams();
+    eq(all.filter((e) => e.published).length, 12, "expected 12 default live exams");
+
+    // 1. From empty published_state: saving all 142 default exams succeeds
+    await run(`delete from published_state where key = 'admin.exams'`);
+    invalidateCache("published:");
+    const rev1 = await P.publish(ctx(admin), [
+      { id: "admin.exams", baseRevision: 0, value: JSON.stringify(all) },
+    ]);
+    assert(rev1["admin.exams"] >= 1);
+
+    // 2. Flip freshman draft EX-1012 and exit draft EX-1111 (placeholder banks) to published
+    const withDraftsLive = all.map((e) =>
+      e.id === "EX-1012" || e.id === "EX-1111" ? { ...e, published: true } : e,
+    );
+    const rev2 = await P.publish(ctx(admin), [
+      {
+        id: "admin.exams",
+        baseRevision: rev1["admin.exams"],
+        value: JSON.stringify(withDraftsLive),
+      },
+    ]);
+    assert(rev2["admin.exams"] > rev1["admin.exams"]);
+
+    // 3. Even from a partial baseline missing EX-1000..EX-1011, all 12 live exams pass via real server banks
+    const partialBaseline = [all.find((e) => e.id === "EX-1111")].filter(Boolean);
+    const rev3 = await P.publish(ctx(admin), [
+      {
+        id: "admin.exams",
+        baseRevision: rev2["admin.exams"],
+        value: JSON.stringify(partialBaseline),
+      },
+    ]);
+    const rev4 = await P.publish(ctx(admin), [
+      { id: "admin.exams", baseRevision: rev3["admin.exams"], value: JSON.stringify(all) },
+    ]);
+    const saved = JSON.parse((await P.getAdminPublished(ctx(admin)))["admin.exams"].value);
+    eq(
+      saved.filter((e) => e.published).length,
+      12,
+      "all 12 default live exams must stay published",
+    );
+
+    // 4. Custom non-template broken bank on a newly-published draft is STILL blocked
+    const brokenCustom = all.map((e) =>
+      e.id === "EX-1012"
+        ? {
+            ...e,
+            published: true,
+            questionBank: [
+              {
+                id: "custom-1",
+                question: "Custom broken question?",
+                options: ["Only option", ""],
+                correctIndex: 0,
+                explanation: "",
+              },
+            ],
+          }
+        : e,
+    );
+    await rejects(
+      () =>
+        P.publish(ctx(admin), [
+          {
+            id: "admin.exams",
+            baseRevision: rev4["admin.exams"],
+            value: JSON.stringify(brokenCustom),
+          },
+        ]),
+      "exam_quality_blocked",
+      400,
+    );
+  },
+);
+
 finish(t0);

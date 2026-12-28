@@ -41,11 +41,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  getBankHealth,
-  getQuestionIssues,
-  rebalanceQuestionOptions,
-} from "@/lib/admin-exam-data";
+import { getBankHealth, getQuestionIssues, rebalanceQuestionOptions } from "@/lib/admin-exam-data";
 import type { AdminExamQuestion } from "@/lib/admin-types";
 import { cn } from "@/lib/utils";
 
@@ -131,6 +127,7 @@ export function ExamQuestionEditor({
   maxQuestions,
   examSlug = "exam",
   onLoadTemplates,
+  serverBankActive,
 }: {
   questions: AdminExamQuestion[];
   onChange: (questions: AdminExamQuestion[]) => void;
@@ -138,6 +135,8 @@ export function ExamQuestionEditor({
   examSlug?: string;
   /** Optional handler to load MoE chapter starter template bank. */
   onLoadTemplates?: () => void;
+  /** Present when the real curated server bank is active and local cards are legacy placeholders. */
+  serverBankActive?: { count: number; warnings?: string[] };
 }) {
   const [search, setSearch] = useState("");
   const [issuesOnly, setIssuesOnly] = useState(false);
@@ -280,9 +279,7 @@ export function ExamQuestionEditor({
       const options = r.options.map((o) => String(o));
       if (options.length < MIN_OPTIONS) return;
       const correctIndex =
-        typeof r.correctIndex === "number" &&
-          r.correctIndex >= 0 &&
-          r.correctIndex < options.length
+        typeof r.correctIndex === "number" && r.correctIndex >= 0 && r.correctIndex < options.length
           ? r.correctIndex
           : 0;
       imported.push({
@@ -389,7 +386,7 @@ export function ExamQuestionEditor({
             )}
           </div>
 
-          {brokenCount > 0 && (
+          {!serverBankActive && brokenCount > 0 && (
             <button
               type="button"
               onClick={() => setIssuesOnly((v) => !v)}
@@ -432,7 +429,12 @@ export function ExamQuestionEditor({
 
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button type="button" size="sm" variant="outline" className="h-8.5 gap-1 px-2.5 text-xs">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-8.5 gap-1 px-2.5 text-xs"
+              >
                 <MoreHorizontal className="size-3.5" />
                 <span>Tools</span>
               </Button>
@@ -477,10 +479,24 @@ export function ExamQuestionEditor({
         </div>
       </div>
 
-      {/* ── Honest Bank Health Banner (Blocking Issues vs. Quality Warnings) ── */}
+      {/* ── Bank Health Banner (Neutral note when real server bank supersedes placeholders) ── */}
       {questions.length > 0 && (
         <div className="space-y-2">
-          {!bankHealth.ok ? (
+          {serverBankActive ? (
+            <div className="rounded-lg border border-border bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground">
+              <p className="font-medium text-foreground">
+                Showing legacy starter placeholders ({questions.length} cards). Students receive the{" "}
+                {serverBankActive.count} curated questions stored on the server.
+              </p>
+              {serverBankActive.warnings && serverBankActive.warnings.length > 0 && (
+                <ul className="mt-1 list-inside list-disc space-y-0.5 text-[11px] text-amber-800 dark:text-amber-300">
+                  {serverBankActive.warnings.map((w) => (
+                    <li key={w}>{w}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          ) : !bankHealth.ok ? (
             <div className="rounded-lg border border-rose-500/30 bg-rose-500/8 px-3 py-2 text-xs text-rose-800 dark:text-rose-200">
               <p className="flex items-center gap-1.5 font-semibold">
                 <AlertTriangle className="size-3.5 shrink-0" />
@@ -563,7 +579,7 @@ export function ExamQuestionEditor({
         /* ── Compact Collapsible Question List ── */
         <div className="space-y-2">
           {visible.map((q) => {
-            const issues = getQuestionIssues(q);
+            const issues = serverBankActive ? [] : getQuestionIssues(q);
             const index = questions.findIndex((item) => item.id === q.id);
             const number = index + 1;
             const isExpanded = expandedIds.has(q.id);

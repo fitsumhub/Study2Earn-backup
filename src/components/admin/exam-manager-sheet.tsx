@@ -44,7 +44,7 @@ import { adminCuratedBankFn } from "@/lib/api/money.functions";
 import { getBankHealth } from "@/lib/admin-exam-data";
 import { examPassXp } from "@/lib/business-rules";
 import { getCourseById } from "@/lib/exam-data";
-import { isTemplateQuestion } from "@/lib/exam-quality";
+import { getExamPlacementError, isTemplateQuestion } from "@/lib/exam-quality";
 import type { AdminExam } from "@/lib/admin-types";
 import { cn } from "@/lib/utils";
 
@@ -93,6 +93,7 @@ export function ExamManagerSheet({
   const [form, setForm] = useState<ExamFormData>(emptyForm);
   const [showAnswersInPreview, setShowAnswersInPreview] = useState(true);
   const [loadingServerBank, setLoadingServerBank] = useState(false);
+  const [placementError, setPlacementError] = useState<string | null>(null);
   const savedSnapshotRef = useRef<string>(JSON.stringify(emptyForm));
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const { data: serverBankReports } = useAdminExamBankReports(open);
@@ -102,6 +103,7 @@ export function ExamManagerSheet({
       setTab(initialTab);
       const loaded = exam ? examToForm(exam) : { ...emptyForm, ...preset };
       setForm(loaded);
+      setPlacementError(null);
       savedSnapshotRef.current = JSON.stringify(loaded);
       setShowAnswersInPreview(true);
     }
@@ -152,16 +154,19 @@ export function ExamManagerSheet({
   };
 
   const commitSave = (data: ExamFormData) => {
+    const placementMsg = getExamPlacementError(data.courseId, data.chapterId);
+    if (placementMsg) {
+      setPlacementError(placementMsg);
+      setTab("details");
+      toast.error("Course and chapter required", { description: placementMsg });
+      return;
+    }
     if (!data.title.trim()) {
       setTab("details");
       toast.error("Please add an exam title before saving");
       return;
     }
-    if (data.published && !effectiveCanPublish) {
-      toast.warning(`Saved "${data.chapterTitle || data.title}" with bank issues`, {
-        description: bankHealth.issues.join(" · "),
-      });
-    }
+    setPlacementError(null);
     savedSnapshotRef.current = JSON.stringify(data);
     onSave(data);
   };
@@ -298,14 +303,27 @@ export function ExamManagerSheet({
         {/* ── Scrollable Tab Content ── */}
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
           {tab === "details" && (
-            <ExamForm
-              key={exam?.id ?? "new"}
-              formId={FORM_ID}
-              hideActions
-              initial={form}
-              onChange={(next) => setForm({ ...next, questionBank: form.questionBank })}
-              onSubmit={(data) => commitSave({ ...data, questionBank: form.questionBank })}
-            />
+            <div className="space-y-3">
+              {placementError && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-rose-500/35 bg-rose-500/8 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:text-rose-300"
+                >
+                  {placementError}
+                </div>
+              )}
+              <ExamForm
+                key={exam?.id ?? "new"}
+                formId={FORM_ID}
+                hideActions
+                initial={form}
+                onChange={(next) => {
+                  if (next.courseId && next.chapterId) setPlacementError(null);
+                  setForm({ ...next, questionBank: form.questionBank });
+                }}
+                onSubmit={(data) => commitSave({ ...data, questionBank: form.questionBank })}
+              />
+            </div>
           )}
 
           {tab === "questions" && (
@@ -347,6 +365,14 @@ export function ExamManagerSheet({
                 maxQuestions={parseInt(form.questions, 10) || undefined}
                 examSlug={form.title || exam?.id || "exam"}
                 onLoadTemplates={loadTemplates}
+                serverBankActive={
+                  isLocalPlaceholderOnly && serverBankEntry && serverBankEntry.count > 0
+                    ? {
+                        count: serverBankEntry.count,
+                        warnings: serverBankEntry.report.warnings.map((w) => w.message),
+                      }
+                    : undefined
+                }
                 onChange={(questionBank) => setForm((prev) => ({ ...prev, questionBank }))}
               />
             </div>
@@ -456,12 +482,20 @@ export function ExamManagerSheet({
             <span
               className={cn(
                 "size-2 rounded-full",
-                hasUnsavedChanges ? "bg-amber-500" : "bg-emerald-500",
+                hasUnsavedChanges
+                  ? "bg-amber-500"
+                  : mode === "create"
+                    ? "bg-muted-foreground/60"
+                    : "bg-emerald-500",
               )}
               aria-hidden="true"
             />
             <span className="text-muted-foreground">
-              {hasUnsavedChanges ? "Unsaved changes" : "All changes saved"}
+              {hasUnsavedChanges
+                ? "Unsaved changes"
+                : mode === "create"
+                  ? "Not saved yet"
+                  : "All changes saved"}
             </span>
           </div>
 

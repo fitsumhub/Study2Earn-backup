@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import type { ContentFormData } from "@/components/admin/forms/content-form";
@@ -31,11 +31,8 @@ import {
 import { cloneLocalFile, deleteLocalFile, isLocalFileUrl } from "@/lib/media-store";
 import { libraryBooks, type LibraryBook } from "@/lib/mock-data";
 import { getCourseById } from "@/lib/exam-data";
-import {
-  evaluateExamQuality,
-  partitionBulkPublish,
-  summarizeBlockingReasons,
-} from "@/lib/exam-quality";
+import { ADMIN_DATA_REPLACED_EVENT } from "@/lib/publish-client";
+import { getExamPlacementError, summarizeBlockingReasons } from "@/lib/exam-quality";
 import {
   resolveEffectiveExamQuality,
   type ServerBankReportsMap,
@@ -248,10 +245,33 @@ export function useAdminDashboard() {
     }
   }, [storeReady, accessReady, role, section, canAccess]);
 
+  const skipNextPersistRef = useRef(false);
+
   useEffect(() => {
     if (!storeReady) return;
+    if (skipNextPersistRef.current) {
+      skipNextPersistRef.current = false;
+      return;
+    }
     writeAdminData({ exams, rewards, referrals, content, flags, settings, activity });
   }, [storeReady, exams, rewards, referrals, content, flags, settings, activity]);
+
+  // Reload in-memory dashboard state when discard()/pull()/server-revert replaces localStorage.
+  useEffect(() => {
+    const reloadFromStorage = () => {
+      const stored = readAdminData();
+      skipNextPersistRef.current = true;
+      setActivity(stored.activity);
+      setExams(stored.exams);
+      setRewards(stored.rewards);
+      setReferrals(stored.referrals);
+      setContent(stored.content);
+      setFlags(stored.flags);
+      setSettings(stored.settings);
+    };
+    window.addEventListener(ADMIN_DATA_REPLACED_EVENT, reloadFromStorage);
+    return () => window.removeEventListener(ADMIN_DATA_REPLACED_EVENT, reloadFromStorage);
+  }, []);
 
   const openIntegrityEvents = useMemo(
     () => integrityEvents.filter((e) => e.status === "auto").length,
@@ -468,14 +488,6 @@ export function useAdminDashboard() {
     );
   }, [users, searchQuery]);
 
-  const filteredExams = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return exams;
-    return exams.filter(
-      (e) => e.title.toLowerCase().includes(q) || e.subject.toLowerCase().includes(q),
-    );
-  }, [exams, searchQuery]);
-
   const filteredContent = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return content;
@@ -682,14 +694,23 @@ export function useAdminDashboard() {
 
   const publishExam = useCallback(
     (data: ExamFormData) => {
+      const placementError = getExamPlacementError(data.courseId, data.chapterId);
+      if (placementError) {
+        toast.error(placementError);
+        return;
+      }
       const candidate: AdminExam = {
         ...(formToExam(data) as AdminExam),
         id: nextId("EX", exams),
         attempts: 0,
         updatedAt: new Date().toISOString(),
       };
+      const serverReports = queryClient.getQueryData<ServerBankReportsMap>([
+        "admin",
+        "exam-bank-reports",
+      ]);
       if (candidate.published) {
-        const report = evaluateExamQuality(candidate);
+        const { report } = resolveEffectiveExamQuality(candidate, serverReports);
         if (!report.canPublish) {
           const reasons = summarizeBlockingReasons(report);
           toast.error(`Saved "${data.title}" as Draft — publish blocked`, {
@@ -708,7 +729,7 @@ export function useAdminDashboard() {
       });
       if (candidate.published) toast.success(`"${data.title}" published`);
     },
-    [exams, pushActivity],
+    [exams, pushActivity, queryClient],
   );
 
   const openExamManager = useCallback(
@@ -740,7 +761,16 @@ export function useAdminDashboard() {
 
   const saveExamManager = useCallback(
     (data: ExamFormData) => {
+      const placementError = getExamPlacementError(data.courseId, data.chapterId);
+      if (placementError) {
+        toast.error(placementError);
+        return;
+      }
       const nowIso = new Date().toISOString();
+      const serverReports = queryClient.getQueryData<ServerBankReportsMap>([
+        "admin",
+        "exam-bank-reports",
+      ]);
       if (examManagerMode === "create") {
         const exam: AdminExam = {
           ...(formToExam(data) as AdminExam),
@@ -749,7 +779,7 @@ export function useAdminDashboard() {
           updatedAt: nowIso,
         };
         if (exam.published) {
-          const report = evaluateExamQuality(exam);
+          const { report } = resolveEffectiveExamQuality(exam, serverReports);
           if (!report.canPublish) {
             toast.error(`Saved "${data.title}" as Draft — cannot publish yet`, {
               description: summarizeBlockingReasons(report).join(" · "),
@@ -772,10 +802,6 @@ export function useAdminDashboard() {
           attempts: managingExam.attempts,
           updatedAt: nowIso,
         } as AdminExam;
-        const serverReports = queryClient.getQueryData<ServerBankReportsMap>([
-          "admin",
-          "exam-bank-reports",
-        ]);
         const { report } = resolveEffectiveExamQuality(nextExam, serverReports);
         if (!managingExam.published && nextExam.published && !report.canPublish) {
           nextExam.published = false;
@@ -786,6 +812,8 @@ export function useAdminDashboard() {
           toast.warning(`Saved live exam "${data.title}" with blocking issues`, {
             description: summarizeBlockingReasons(report).join(" · "),
           });
+        } else if (!managingExam.published && nextExam.published) {
+          toast.success(`"${data.title}" published`);
         } else {
           toast.success(`"${data.title}" saved`);
         }
@@ -830,9 +858,26 @@ export function useAdminDashboard() {
       const targets = exams.filter((e) => idSet.has(e.id) && !e.published);
       if (targets.length === 0) {
         toast.info("No draft exams in your selection");
-        return { published: 0, skipped: [] as ReturnType<typeof partitionBulkPublish>["skipped"] };
+        return { published: 0, skipped: [] as { id: string; title: string; reasons: string[] }[] };
       }
-      const { publishable, skipped } = partitionBulkPublish(targets);
+      const serverReports = queryClient.getQueryData<ServerBankReportsMap>([
+        "admin",
+        "exam-bank-reports",
+      ]);
+      const publishable: AdminExam[] = [];
+      const skipped: { id: string; title: string; reasons: string[] }[] = [];
+      for (const exam of targets) {
+        const { report } = resolveEffectiveExamQuality(exam, serverReports);
+        if (report.canPublish) {
+          publishable.push(exam);
+        } else {
+          skipped.push({
+            id: exam.id,
+            title: (exam.chapterTitle || exam.title || exam.id).trim(),
+            reasons: summarizeBlockingReasons(report),
+          });
+        }
+      }
       if (publishable.length > 0) {
         const okIds = new Set(publishable.map((e) => e.id));
         const nowIso = new Date().toISOString();
@@ -849,23 +894,26 @@ export function useAdminDashboard() {
           `Published ${publishable.length} exam${publishable.length !== 1 ? "s" : ""}`,
           skipped.length > 0
             ? {
-              description: `Skipped ${skipped.length}: ${skipped
-                .map((s) => `${s.id} (${s.reasons[0] ?? "issues"})`)
-                .join(" · ")}`,
-            }
+                description: `Skipped ${skipped.length}: ${skipped
+                  .map((s) => `${s.id} (${s.reasons[0] ?? "issues"})`)
+                  .join(" · ")}`,
+              }
             : undefined,
         );
       } else {
-        toast.error(`Cannot publish — all ${skipped.length} selected draft(s) have blocking issues`, {
-          description: skipped
-            .slice(0, 3)
-            .map((s) => `${s.id} ${s.title}: ${s.reasons[0] ?? "issues"}`)
-            .join(" · "),
-        });
+        toast.error(
+          `Cannot publish — all ${skipped.length} selected draft(s) have blocking issues`,
+          {
+            description: skipped
+              .slice(0, 3)
+              .map((s) => `${s.id} ${s.title}: ${s.reasons[0] ?? "issues"}`)
+              .join(" · "),
+          },
+        );
       }
       return { published: publishable.length, skipped };
     },
-    [exams, pushActivity],
+    [exams, pushActivity, queryClient],
   );
 
   const bulkUnpublishExams = useCallback(
@@ -1331,7 +1379,11 @@ export function useAdminDashboard() {
       if (!exam) return;
       const published = !exam.published;
       if (published) {
-        const report = evaluateExamQuality(exam);
+        const serverReports = queryClient.getQueryData<ServerBankReportsMap>([
+          "admin",
+          "exam-bank-reports",
+        ]);
+        const { report } = resolveEffectiveExamQuality(exam, serverReports);
         if (!report.canPublish) {
           toast.error(`Cannot publish "${exam.chapterTitle || exam.title}"`, {
             description: summarizeBlockingReasons(report).join(" · "),
@@ -1350,7 +1402,7 @@ export function useAdminDashboard() {
           : `"${exam.chapterTitle || exam.title}" moved to Draft`,
       );
     },
-    [exams],
+    [exams, queryClient],
   );
 
   const toggleRewardActive = useCallback(
@@ -1680,7 +1732,7 @@ export function useAdminDashboard() {
     notificationsOpen,
     setNotificationsOpen,
     storeReady,
-    exams: filteredExams,
+    exams,
     totalExamsCount: exams.length,
     rewards,
     referrals,

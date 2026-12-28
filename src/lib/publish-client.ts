@@ -107,8 +107,10 @@ function hash(raw: string) {
   return `${value.length}:${h}`;
 }
 
+export const ADMIN_DATA_REPLACED_EVENT = "admin-data-replaced";
+
 /** Tell the open screens that stored data changed underneath them. */
-function announce() {
+function announce(adminDataReplaced = false) {
   for (const name of [
     ...EVENTS,
     "category-change",
@@ -121,6 +123,7 @@ function announce() {
     "frames-catalog-change",
   ])
     window.dispatchEvent(new Event(name));
+  if (adminDataReplaced) window.dispatchEvent(new Event(ADMIN_DATA_REPLACED_EVENT));
 }
 
 /** Load what is published. `keepDrafts` protects an admin's unsaved edits. */
@@ -129,6 +132,7 @@ export async function pull(admin: boolean) {
   remote = await unwrap(admin ? getAdminPublishedFn() : getPublishedFn());
   const synced = readJson<Synced>(SYNC_KEY, {});
   let touched = false;
+  let adminDataReplaced = false;
   // Clear legacy study2earn-admin-data from non-editor browsers so old question dumps are removed.
   if (!keepDrafts && localStorage.getItem(ADMIN_DATA_STORAGE_KEY) !== null) {
     try {
@@ -137,6 +141,7 @@ export async function pull(admin: boolean) {
         if (slice.key === ADMIN_DATA_STORAGE_KEY) delete synced[slice.id];
       }
       touched = true;
+      adminDataReplaced = true;
     } catch {
       // ignore storage errors
     }
@@ -169,9 +174,10 @@ export async function pull(admin: boolean) {
     write(slice, server.value);
     synced[slice.id] = { hash: hash(read(slice) ?? server.value), revision: server.revision };
     touched = true;
+    if (slice.key === ADMIN_DATA_STORAGE_KEY) adminDataReplaced = true;
   }
   localStorage.setItem(SYNC_KEY, JSON.stringify(synced));
-  if (touched) announce();
+  if (touched) announce(adminDataReplaced);
   refresh();
 }
 
@@ -236,14 +242,16 @@ export const canDiscard = () => changed.length > 0 && changed.every((id) => !!re
 
 export function discard() {
   const synced = readJson<Synced>(SYNC_KEY, {});
+  let adminDataReplaced = false;
   for (const slice of PUBLISH_SLICES) {
     const server = remote[slice.id];
     if (!server || !changed.includes(slice.id)) continue;
     write(slice, server.value);
     synced[slice.id] = { hash: hash(read(slice) ?? server.value), revision: server.revision };
+    if (slice.key === ADMIN_DATA_STORAGE_KEY) adminDataReplaced = true;
   }
   localStorage.setItem(SYNC_KEY, JSON.stringify(synced));
-  announce();
+  announce(adminDataReplaced);
   refresh();
 }
 
@@ -269,7 +277,7 @@ function revertExamPublishFlags(blockedIds: ReadonlySet<string>): number {
   });
   if (reverted > 0) {
     localStorage.setItem(ADMIN_DATA_STORAGE_KEY, JSON.stringify({ ...all, exams: next }));
-    announce();
+    announce(true);
     refresh();
   }
   return reverted;

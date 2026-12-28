@@ -12,7 +12,6 @@ import {
   Copy,
   Eye,
   FileQuestion,
-  GraduationCap,
   LayoutList,
   Loader2,
   MoreHorizontal,
@@ -25,7 +24,6 @@ import {
   Zap,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { toast } from "sonner";
 
 import {
   AlertDialog,
@@ -38,6 +36,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { AdminEmptyState } from "@/components/admin/admin-ui";
+import { CmsTableSkeleton } from "@/components/admin/exams/cms-shell";
 import { ExitBlueprintGuide } from "@/components/admin/exit-blueprint-card";
 import { ExitProgramsDirectory } from "@/components/admin/exit-programs-directory";
 import { ModelExamsCard } from "@/components/admin/model-exams-card";
@@ -72,13 +71,16 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { AdminDashboardState } from "@/hooks/use-admin-dashboard";
+import {
+  resolveEffectiveExamQuality,
+  useAdminExamBankReports,
+  type EffectiveExamQuality,
+} from "@/hooks/use-admin-exam-banks";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import {
   buildRealExamStats,
   EXAM_DIFFICULTIES,
-  getBankHealth,
   realStatsKey,
-  type BankHealth,
   type ExamRealStats,
 } from "@/lib/admin-exam-data";
 import { RULES, examPassXp } from "@/lib/business-rules";
@@ -86,6 +88,8 @@ import type { AdminExam } from "@/lib/admin-types";
 import type { ExamFormData } from "@/components/admin/forms/exam-form";
 import { examToForm } from "@/components/admin/forms/exam-form";
 import { examCourses, getCourseById } from "@/lib/exam-data";
+import { summarizeBlockingReasons } from "@/lib/exam-quality";
+import { getExamThumbnail } from "@/lib/exam-thumbnails";
 import { cn } from "@/lib/utils";
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
@@ -161,16 +165,22 @@ export function ExamsSection({
 }) {
   const {
     exams: allExams,
+    storeReady,
     searchQuery,
     setSearchQuery,
-    setSection,
     toggleExamPublished,
     openExamManager,
     duplicateExam,
     publishCourseExams,
+    bulkPublishExams,
+    bulkUnpublishExams,
+    bulkDeleteExams,
     deleteExam,
     updateExam,
   } = admin;
+
+  const { data: serverBankReports, isLoading: bankReportsLoading } = useAdminExamBankReports();
+  const checkingBanks = bankReportsLoading && !serverBankReports;
 
   const isExitMode = mode === "exit";
   const coursePool = useMemo(
@@ -258,15 +268,18 @@ export function ExamsSection({
   // ── derived ────────────────────────────────────────────────────────────────
   const [realStats] = useState(() => buildRealExamStats());
 
-  const healthById = useMemo(() => {
-    const map = new Map<string, BankHealth>();
-    for (const e of exams) map.set(e.id, getBankHealth(e.questionBank ?? [], e.questions));
+  const qualityById = useMemo(() => {
+    const map = new Map<string, EffectiveExamQuality>();
+    for (const e of exams) map.set(e.id, resolveEffectiveExamQuality(e, serverBankReports));
     return map;
-  }, [exams]);
+  }, [exams, serverBankReports]);
 
   const stats = useMemo(() => {
     const published = exams.filter((e) => e.published).length;
-    const totalQuestions = exams.reduce((sum, e) => sum + (e.questionBank?.length ?? 0), 0);
+    const totalQuestions = exams.reduce(
+      (sum, e) => sum + (qualityById.get(e.id)?.bankCount ?? 0),
+      0,
+    );
     let totalAttempts = 0;
     let totalPassed = 0;
     for (const e of exams) {
@@ -275,10 +288,12 @@ export function ExamsSection({
       totalAttempts += s.attempts;
       totalPassed += Math.round((s.passRate / 100) * s.attempts);
     }
-    const withIssues = exams.filter((e) => !healthById.get(e.id)?.ok).length;
+    const withIssues = exams.filter(
+      (e) => qualityById.get(e.id)?.report.canPublish === false,
+    ).length;
     const withWarnings = exams.filter((e) => {
-      const h = healthById.get(e.id);
-      return h?.ok && h.warnings.length > 0;
+      const r = qualityById.get(e.id)?.report;
+      return r?.canPublish && r.warnings.length > 0;
     }).length;
     return {
       total: exams.length,
@@ -291,7 +306,7 @@ export function ExamsSection({
       withIssues,
       withWarnings,
     };
-  }, [exams, realStats, healthById, coursePool.length]);
+  }, [exams, realStats, qualityById, coursePool.length]);
 
   const filtered = useMemo(() => {
     const q = debouncedSearch.trim().toLowerCase();
@@ -311,13 +326,16 @@ export function ExamsSection({
         if (yearStr !== yearFilter && !e.chapterTitle.includes(yearFilter)) return false;
       }
       if (tokens.length === 0) return true;
+      const displayCode =
+        course?.courseCode ?? (course ? getExamThumbnail(e.courseId).courseCode : "");
       const haystack = [
+        e.id,
         e.title,
         e.chapterTitle,
         e.courseId,
         e.subject,
         course?.department ?? "",
-        course?.courseCode ?? "",
+        displayCode,
         course?.name ?? "",
       ]
         .join(" ")
@@ -403,14 +421,18 @@ export function ExamsSection({
         case "xp":
           return dir * (a.xpReward - b.xpReward);
         case "bank":
-          return dir * ((a.questionBank?.length ?? 0) - (b.questionBank?.length ?? 0));
+          return (
+            dir *
+            ((qualityById.get(a.id)?.bankCount ?? a.questionBank?.length ?? 0) -
+              (qualityById.get(b.id)?.bankCount ?? b.questionBank?.length ?? 0))
+          );
         case "status":
           return dir * (Number(a.published) - Number(b.published));
         default:
           return 0;
       }
     });
-  }, [filtered, sortKey, sortDir, realStats]);
+  }, [filtered, sortKey, sortDir, realStats, qualityById]);
 
   // ── selection helpers ──────────────────────────────────────────────────────
   const allFilteredIds = filtered.map((e) => e.id);
@@ -429,53 +451,26 @@ export function ExamsSection({
   const clearSelection = () => setSelected(new Set());
 
   const publishToggleWithCheck = (exam: AdminExam) => {
-    if (!exam.published) {
-      const health = getBankHealth(exam.questionBank ?? [], exam.questions);
-      if (!health.ok) {
-        toast.warning(`Published "${exam.chapterTitle || exam.title}" with issues`, {
-          description: health.issues.join(" · "),
-        });
-      }
-    }
     toggleExamPublished(exam.id);
   };
 
   const unpublishCourseExams = (courseId: string) => {
-    const targets = exams.filter((e) => e.courseId === courseId && e.published);
-    for (const e of targets) toggleExamPublished(e.id);
-    if (targets.length > 0) {
-      toast.info(`Moved ${targets.length} exam${targets.length !== 1 ? "s" : ""} to draft`);
-    }
+    const ids = exams.filter((e) => e.courseId === courseId && e.published).map((e) => e.id);
+    if (ids.length > 0) bulkUnpublishExams(ids);
   };
 
   const bulkPublish = () => {
-    let flagged = 0;
-    for (const id of selected) {
-      const exam = exams.find((e) => e.id === id);
-      if (exam && !exam.published) {
-        if (!healthById.get(exam.id)?.ok) flagged += 1;
-        toggleExamPublished(id);
-      }
-    }
-    if (flagged > 0) {
-      toast.warning(
-        `${flagged} published exam${flagged !== 1 ? "s have" : " has"} question-bank issues`,
-        { description: "Open Questions on flagged items to fix them." },
-      );
-    }
+    bulkPublishExams([...selected]);
     clearSelection();
   };
 
   const bulkUnpublish = () => {
-    for (const id of selected) {
-      const exam = exams.find((e) => e.id === id);
-      if (exam && exam.published) toggleExamPublished(id);
-    }
+    bulkUnpublishExams([...selected]);
     clearSelection();
   };
 
   const bulkDeleteConfirmed = () => {
-    for (const id of [...selected]) deleteExam(id);
+    bulkDeleteExams([...selected]);
     clearSelection();
     setConfirmBulkDelete(false);
   };
@@ -519,17 +514,26 @@ export function ExamsSection({
             <h2 className="font-serif text-2xl font-bold tracking-tight text-foreground">
               {isExitMode ? "National Exit Exams" : "Freshman Mock Exams"}
             </h2>
-            {stats.withIssues > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-md border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300">
-                <AlertTriangle className="size-3" />
-                {stats.withIssues} broken
+            {checkingBanks ? (
+              <span className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/60 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                <Loader2 className="size-3 animate-spin" />
+                Checking banks…
               </span>
-            )}
-            {stats.withWarnings > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
-                <AlertTriangle className="size-3" />
-                {stats.withWarnings} template review
-              </span>
+            ) : (
+              <>
+                {stats.withIssues > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded-md border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300">
+                    <AlertTriangle className="size-3" />
+                    {stats.withIssues} broken
+                  </span>
+                )}
+                {stats.withWarnings > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                    <AlertTriangle className="size-3" />
+                    {stats.withWarnings} warning{stats.withWarnings !== 1 ? "s" : ""}
+                  </span>
+                )}
+              </>
             )}
           </div>
           <p className="text-xs sm:text-sm text-muted-foreground">
@@ -576,14 +580,16 @@ export function ExamsSection({
         <div className="px-4 py-3.5">
           <p className="text-[11px] font-medium text-muted-foreground">Question bank</p>
           <p className="mt-0.5 text-xl font-semibold tracking-tight tabular-nums text-foreground">
-            {stats.totalQuestions.toLocaleString()}
+            {checkingBanks ? "—" : stats.totalQuestions.toLocaleString()}
           </p>
           <p className="text-[11px] text-muted-foreground">
-            {stats.withIssues > 0
-              ? `${stats.withIssues} incomplete`
-              : stats.withWarnings > 0
-                ? `${stats.withWarnings} using templates`
-                : "All banks verified"}
+            {checkingBanks
+              ? "Loading server banks…"
+              : stats.withIssues > 0
+                ? `${stats.withIssues} incomplete`
+                : stats.withWarnings > 0
+                  ? `${stats.withWarnings} with warnings`
+                  : "All banks verified"}
           </p>
         </div>
         <div className="px-4 py-3.5">
@@ -851,7 +857,9 @@ export function ExamsSection({
 
       {/* ══ TABLE VIEW ══ */}
       {viewMode === "table" &&
-        (filtered.length === 0 ? (
+        (!storeReady || checkingBanks ? (
+          <CmsTableSkeleton rows={6} />
+        ) : filtered.length === 0 ? (
           <AdminEmptyState
             icon={ClipboardList}
             title="No exams match your filters"
@@ -926,8 +934,8 @@ export function ExamsSection({
                   {sortedForTable.map((exam) => {
                     const course = getCourseById(exam.courseId);
                     const real = realStats.get(realStatsKey(exam));
-                    const health = healthById.get(exam.id);
-                    const bankSize = exam.questionBank?.length ?? 0;
+                    const quality = qualityById.get(exam.id);
+                    const bankSize = quality?.bankCount ?? exam.questionBank?.length ?? 0;
                     return (
                       <TableRow
                         key={exam.id}
@@ -952,7 +960,7 @@ export function ExamsSection({
                             <span className="font-mono text-[10px] text-muted-foreground">
                               {exam.id}
                             </span>
-                            {health && <HealthIndicator health={health} />}
+                            {quality && <HealthIndicator quality={quality} />}
                           </div>
                         </TableCell>
                         <TableCell className="text-xs text-muted-foreground">
@@ -961,6 +969,11 @@ export function ExamsSection({
                         <TableCell className="text-center">
                           <button
                             type="button"
+                            title={
+                              quality?.source === "server"
+                                ? "Curated server question bank"
+                                : "Custom local question bank"
+                            }
                             onClick={() => openExamManager(exam, undefined, "questions")}
                             className="rounded-md bg-muted/60 px-2 py-0.5 font-mono text-[11px] font-medium text-foreground hover:bg-muted cursor-pointer"
                           >
@@ -1010,6 +1023,8 @@ export function ExamsSection({
                         <TableCell>
                           <RowActions
                             exam={exam}
+                            bankSize={bankSize}
+                            bankSource={quality?.source}
                             onEdit={() => openExamManager(exam)}
                             onQuestions={() => openExamManager(exam, undefined, "questions")}
                             onPreview={() => openExamManager(exam, undefined, "preview")}
@@ -1030,7 +1045,9 @@ export function ExamsSection({
 
       {/* ══ GROUPED BY COURSE VIEW ══ */}
       {viewMode === "grouped" &&
-        (groupedByCategory.length === 0 ? (
+        (!storeReady || checkingBanks ? (
+          <CmsTableSkeleton rows={6} />
+        ) : groupedByCategory.length === 0 ? (
           <AdminEmptyState
             icon={ClipboardList}
             title="No exams match your filters"
@@ -1054,6 +1071,8 @@ export function ExamsSection({
                 <div className="space-y-2">
                   {group.courses.map(([courseId, courseExams]) => {
                     const course = getCourseById(courseId);
+                    const displayCode =
+                      course?.courseCode ?? (course ? getExamThumbnail(courseId).courseCode : "");
                     const expanded = expandedCourses.has(courseId);
                     const publishedCount = courseExams.filter((e) => e.published).length;
                     const publishPct =
@@ -1061,7 +1080,8 @@ export function ExamsSection({
                         ? Math.round((publishedCount / courseExams.length) * 100)
                         : 0;
                     const bankTotal = courseExams.reduce(
-                      (sum, e) => sum + (e.questionBank?.length ?? 0),
+                      (sum, e) =>
+                        sum + (qualityById.get(e.id)?.bankCount ?? e.questionBank?.length ?? 0),
                       0,
                     );
                     const courseSelCount = courseExams.filter((e) => selected.has(e.id)).length;
@@ -1106,9 +1126,9 @@ export function ExamsSection({
                                   <span className="text-sm font-semibold text-foreground">
                                     {course?.name ?? "Other"}
                                   </span>
-                                  {course?.courseCode && (
+                                  {displayCode && (
                                     <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground">
-                                      {course.courseCode}
+                                      {displayCode}
                                     </span>
                                   )}
                                   {courseSelCount > 0 && (
@@ -1229,7 +1249,7 @@ export function ExamsSection({
                                   chapterIndex={idx + 1}
                                   yearEc={chapterMeta?.yearEc}
                                   real={realStats.get(realStatsKey(exam))}
-                                  health={healthById.get(exam.id)}
+                                  quality={qualityById.get(exam.id)}
                                   selected={selected.has(exam.id)}
                                   onSelect={() => toggleSelect(exam.id)}
                                   onEdit={() => openExamManager(exam)}
@@ -1354,7 +1374,7 @@ function ExamRow({
   chapterIndex,
   yearEc,
   real,
-  health,
+  quality,
   selected,
   onSelect,
   onEdit,
@@ -1369,7 +1389,7 @@ function ExamRow({
   chapterIndex: number;
   yearEc?: number;
   real?: ExamRealStats;
-  health?: BankHealth;
+  quality?: EffectiveExamQuality;
   selected: boolean;
   onSelect: () => void;
   onEdit: () => void;
@@ -1380,6 +1400,7 @@ function ExamRow({
   onDelete: () => void;
   onQuickSave: (patch: Partial<Pick<AdminExam, "xpReward" | "passScore" | "duration">>) => void;
 }) {
+  const bankSize = quality?.bankCount ?? exam.questionBank?.length ?? 0;
   return (
     <div
       className={cn(
@@ -1417,7 +1438,7 @@ function ExamRow({
             <span className="rounded bg-muted/60 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
               {exam.difficulty}
             </span>
-            {health && <HealthIndicator health={health} />}
+            {quality && <HealthIndicator quality={quality} />}
           </div>
 
           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11.5px] text-muted-foreground">
@@ -1461,6 +1482,8 @@ function ExamRow({
 
       <RowActions
         exam={exam}
+        bankSize={bankSize}
+        bankSource={quality?.source}
         onEdit={onEdit}
         onQuestions={onQuestions}
         onPreview={onPreview}
@@ -1476,6 +1499,8 @@ function ExamRow({
 
 function RowActions({
   exam,
+  bankSize: bankSizeProp,
+  bankSource,
   onEdit,
   onQuestions,
   onPreview,
@@ -1485,6 +1510,8 @@ function RowActions({
   compact = false,
 }: {
   exam: AdminExam;
+  bankSize?: number;
+  bankSource?: "server" | "custom";
   onEdit: () => void;
   onQuestions: () => void;
   onPreview: () => void;
@@ -1493,7 +1520,9 @@ function RowActions({
   onDelete: () => void;
   compact?: boolean;
 }) {
-  const bankSize = exam.questionBank?.length ?? 0;
+  const bankSize = bankSizeProp ?? exam.questionBank?.length ?? 0;
+  const bankTitle =
+    bankSource === "server" ? "Curated server question bank" : "Custom local question bank";
   return (
     <div
       className={cn(
@@ -1505,6 +1534,7 @@ function RowActions({
         <Button
           size="sm"
           variant="outline"
+          title={bankTitle}
           className="h-7.5 gap-1 rounded-lg px-2.5 text-xs"
           onClick={onQuestions}
         >
@@ -1603,28 +1633,37 @@ function StatusPill({ published, onClick }: { published: boolean; onClick: () =>
 
 // ─── HealthIndicator ──────────────────────────────────────────────────────────
 
-function HealthIndicator({ health }: { health: BankHealth }) {
-  if (!health.ok) {
+function HealthIndicator({ quality }: { quality: EffectiveExamQuality }) {
+  const { report } = quality;
+  if (!report.canPublish) {
+    const reasons = summarizeBlockingReasons(report);
     return (
       <Badge
         variant="outline"
-        title={health.issues.join("\n")}
+        title={reasons.join("\n")}
         className="h-4.5 gap-1 border-rose-500/30 bg-rose-500/10 px-1.5 text-[10px] font-medium text-rose-700 dark:text-rose-300"
       >
         <AlertTriangle className="size-2.5" />
-        {health.issues.length} issue{health.issues.length !== 1 ? "s" : ""}
+        {report.blocking.length} issue{report.blocking.length !== 1 ? "s" : ""}
       </Badge>
     );
   }
-  if (health.warnings.length > 0) {
+  if (report.warnings.length > 0) {
+    const onlyXp = report.warnings.every((w) => w.code === "xp_above_server_max");
+    const label =
+      report.templateCount > 0
+        ? "Template"
+        : onlyXp
+          ? "XP note"
+          : `${report.warnings.length} warning${report.warnings.length !== 1 ? "s" : ""}`;
     return (
       <Badge
         variant="outline"
-        title={health.warnings.join("\n")}
+        title={report.warnings.map((w) => w.message).join("\n")}
         className="h-4.5 gap-1 border-amber-500/30 bg-amber-500/10 px-1.5 text-[10px] font-medium text-amber-700 dark:text-amber-300"
       >
         <AlertTriangle className="size-2.5" />
-        Template
+        {label}
       </Badge>
     );
   }

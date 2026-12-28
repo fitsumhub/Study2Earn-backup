@@ -37,9 +37,8 @@ import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { EXAM_DIFFICULTIES } from "@/lib/admin-exam-data";
 import { RULES, examPassXp } from "@/lib/business-rules";
 import { examCourses, getCourseById } from "@/lib/exam-data";
-import { summarizeBlockingReasons } from "@/lib/exam-quality";
+import { getExamThumbnail } from "@/lib/exam-thumbnails";
 import { ETHIOPIA_EXIT_EXAM_CATALOG } from "@/lib/exit-exam-blueprints";
-import { toast } from "sonner";
 
 type ExitTab = "sittings" | "programs" | "models" | "blueprint";
 type StatusFilter = "all" | "published" | "draft" | "attention";
@@ -59,10 +58,10 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
     bulkPublishExams,
     bulkUnpublishExams,
     bulkDeleteExams,
-    updateExam,
   } = admin;
 
-  const { data: serverBankReports } = useAdminExamBankReports();
+  const { data: serverBankReports, isLoading: bankReportsLoading } = useAdminExamBankReports();
+  const checkingBanks = bankReportsLoading && !serverBankReports;
 
   const [tabRaw, setTab] = useUrlParamState("tab", "sittings");
   const activeTab: ExitTab =
@@ -202,7 +201,7 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
         row.title,
         row.exam.id,
         row.groupLabel,
-        row.groupCode ?? "",
+        row.groupCode ?? getExamThumbnail(row.exam.courseId).courseCode,
         course?.department ?? "",
         row.yearEc ? String(row.yearEc) : "",
         row.subtitle ?? "",
@@ -542,7 +541,7 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
             </Select>
           </CmsStickyToolbar>
 
-          {!storeReady ? (
+          {!storeReady || checkingBanks ? (
             <CmsTableSkeleton rows={6} />
           ) : (
             <ExamDataTable
@@ -564,53 +563,7 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
               onToggleSelectAll={toggleSelectAll}
               onClearSelection={() => setSelected(new Set())}
               onBulkPublish={(ids) => {
-                const idSet = new Set(ids);
-                const publishable: string[] = [];
-                const skipped: string[] = [];
-                for (const row of allRows) {
-                  if (!idSet.has(row.exam.id) || row.exam.published) continue;
-                  if (row.report.canPublish) publishable.push(row.exam.id);
-                  else
-                    skipped.push(
-                      `${row.exam.id} (${summarizeBlockingReasons(row.report)[0] ?? "issues"})`,
-                    );
-                }
-                if (publishable.length > 0) {
-                  for (const id of publishable) {
-                    const row = allRows.find((r) => r.exam.id === id);
-                    if (row) {
-                      updateExam(id, {
-                        title: row.exam.title,
-                        subject: row.exam.subject,
-                        questions: String(row.exam.questions),
-                        duration: String(row.exam.duration),
-                        difficulty: row.exam.difficulty,
-                        published: true,
-                        courseId: row.exam.courseId,
-                        chapterId: row.exam.chapterId,
-                        chapterTitle: row.exam.chapterTitle,
-                        description: row.exam.description,
-                        passScore: String(row.exam.passScore),
-                        xpReward: String(row.exam.xpReward),
-                        etbReward: String(row.exam.etbReward ?? 25),
-                        badge: row.exam.badge ?? "",
-                        questionBank: row.exam.questionBank,
-                      });
-                    }
-                  }
-                  toast.success(
-                    `Published ${publishable.length} sitting${publishable.length !== 1 ? "s" : ""}`,
-                    skipped.length > 0
-                      ? { description: `Skipped: ${skipped.join(" · ")}` }
-                      : undefined,
-                  );
-                } else if (skipped.length > 0) {
-                  toast.error("No sittings published — all selected have blocking issues", {
-                    description: skipped.slice(0, 3).join(" · "),
-                  });
-                } else {
-                  bulkPublishExams(ids);
-                }
+                bulkPublishExams(ids);
                 setSelected(new Set());
               }}
               onBulkUnpublish={(ids) => {
@@ -625,30 +578,7 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
               onFixQuestions={(exam) => openExamManager(exam, undefined, "questions")}
               onPreview={(exam) => openExamManager(exam, undefined, "preview")}
               onDuplicate={(exam) => duplicateExam(exam.id)}
-              onTogglePublish={(exam) => {
-                const row = allRows.find((r) => r.exam.id === exam.id);
-                if (!exam.published && row?.bankSource === "server" && row.report.canPublish) {
-                  updateExam(exam.id, {
-                    title: exam.title,
-                    subject: exam.subject,
-                    questions: String(exam.questions),
-                    duration: String(exam.duration),
-                    difficulty: exam.difficulty,
-                    published: true,
-                    courseId: exam.courseId,
-                    chapterId: exam.chapterId,
-                    chapterTitle: exam.chapterTitle,
-                    description: exam.description,
-                    passScore: String(exam.passScore),
-                    xpReward: String(exam.xpReward),
-                    etbReward: String(exam.etbReward ?? 25),
-                    badge: exam.badge ?? "",
-                    questionBank: exam.questionBank,
-                  });
-                  return;
-                }
-                toggleExamPublished(exam.id);
-              }}
+              onTogglePublish={(exam) => toggleExamPublished(exam.id)}
               onDelete={(exam) => deleteExam(exam.id)}
               emptyState={
                 <AdminEmptyState

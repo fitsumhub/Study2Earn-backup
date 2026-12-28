@@ -627,3 +627,11 @@ export function shuffleQuestionOptions<T extends QualityQuestionInput>(
 
   return { questions: nextQuestions, shuffledCount, skipped };
 }
+
+/** Reject saving an exam with no course or chapter so planned programs cannot become orphans. */
+export function getExamPlacementError(courseId: string, chapterId: string): string | null {
+  if (!courseId.trim() || !chapterId.trim()) {
+    return "Please select both a course and a chapter before saving so this exam lands in the right section.";
+  }
+  return null;
+}

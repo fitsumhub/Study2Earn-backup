@@ -294,4 +294,49 @@ await check(
   },
 );
 
+await check(
+  "search haystack matches course name, freshman course code, partial name, and exam ID (Bug 3)",
+  async () => {
+    const { buildDefaultAdminExams } = await import("@/lib/admin-exam-data");
+    const { getCourseById } = await import("@/lib/exam-data");
+    const { getExamThumbnail } = await import("@/lib/exam-thumbnails");
+
+    const allExams = buildDefaultAdminExams();
+    const matchCount = (query) => {
+      const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      return allExams.filter((e) => {
+        const course = getCourseById(e.courseId);
+        const displayCode =
+          course?.courseCode ?? (course ? getExamThumbnail(e.courseId).courseCode : "");
+        const haystack = [
+          e.id,
+          e.title,
+          e.chapterTitle,
+          e.courseId,
+          e.subject,
+          course?.department ?? "",
+          displayCode,
+          course?.name ?? "",
+        ]
+          .join(" ")
+          .toLowerCase();
+        return tokens.every((t) => haystack.includes(t));
+      }).length;
+    };
+
+    assert(matchCount("General Physics") > 0, "expected General Physics matches");
+    assert(matchCount("Phys 1011") > 0, "expected Phys 1011 matches via thumbnail courseCode");
+    assert(matchCount("emerging technologies") > 0, "expected emerging technologies matches");
+    eq(matchCount("EX-1012"), 1, "expected exact EX-1012 match by exam ID");
+  },
+);
+
+await check("placement validation blocks empty courseId or chapterId (Bug 5)", async () => {
+  assert(Q.getExamPlacementError("", "ch-1") !== null, "empty courseId must fail");
+  assert(Q.getExamPlacementError("exit-se", "") !== null, "empty chapterId must fail");
+  assert(Q.getExamPlacementError("   ", "ch-1") !== null, "whitespace courseId must fail");
+  assert(Q.getExamPlacementError("exit-se", "   ") !== null, "whitespace chapterId must fail");
+  eq(Q.getExamPlacementError("exit-se", "ch-1"), null, "valid placement must pass");
+});
+
 finish(t0);
