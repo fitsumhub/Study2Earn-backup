@@ -32,7 +32,11 @@ import { cloneLocalFile, deleteLocalFile, isLocalFileUrl } from "@/lib/media-sto
 import { libraryBooks, type LibraryBook } from "@/lib/mock-data";
 import { getCourseById } from "@/lib/exam-data";
 import { ADMIN_DATA_REPLACED_EVENT } from "@/lib/publish-client";
-import { getExamPlacementError, summarizeBlockingReasons } from "@/lib/exam-quality";
+import {
+  getExamPlacementError,
+  getMaxChapterXp,
+  summarizeBlockingReasons,
+} from "@/lib/exam-quality";
 import {
   resolveEffectiveExamQuality,
   type ServerBankReportsMap,
@@ -901,10 +905,10 @@ export function useAdminDashboard() {
           `Published ${publishable.length} exam${publishable.length !== 1 ? "s" : ""}`,
           skipped.length > 0
             ? {
-              description: `Skipped ${skipped.length}: ${skipped
-                .map((s) => `${s.id} (${s.reasons[0] ?? "issues"})`)
-                .join(" · ")}`,
-            }
+                description: `Skipped ${skipped.length}: ${skipped
+                  .map((s) => `${s.id} (${s.reasons[0] ?? "issues"})`)
+                  .join(" · ")}`,
+              }
             : undefined,
         );
       } else {
@@ -958,6 +962,33 @@ export function useAdminDashboard() {
         type: "exam",
       });
       toast.success(`Deleted ${count} exam${count !== 1 ? "s" : ""}`);
+    },
+    [exams, pushActivity],
+  );
+
+  const normalizeExamsXp = useCallback(
+    (ids: string[]) => {
+      const maxXp = getMaxChapterXp();
+      const idSet = new Set(ids);
+      const count = exams.filter((e) => idSet.has(e.id) && e.xpReward > maxXp).length;
+      if (count === 0) {
+        toast.info(`All selected exams are already at or below ${maxXp} XP`);
+        return 0;
+      }
+      const nowIso = new Date().toISOString();
+      setExams((prev) =>
+        prev.map((e) =>
+          idSet.has(e.id) && e.xpReward > maxXp ? { ...e, xpReward: maxXp, updatedAt: nowIso } : e,
+        ),
+      );
+      pushActivity({
+        time: "Just now",
+        action: "Exam XP normalized",
+        detail: `${count} exam(s) capped to ${maxXp} XP`,
+        type: "exam",
+      });
+      toast.success(`Set ${count} exam${count !== 1 ? "s" : ""} to ${maxXp} XP (server maximum)`);
+      return count;
     },
     [exams, pushActivity],
   );
@@ -1072,11 +1103,11 @@ export function useAdminDashboard() {
         prev.map((e) =>
           e.id === id
             ? ({
-              ...e,
-              ...formToExam(data, id),
-              attempts: e.attempts,
-              updatedAt: new Date().toISOString(),
-            } as AdminExam)
+                ...e,
+                ...formToExam(data, id),
+                attempts: e.attempts,
+                updatedAt: new Date().toISOString(),
+              } as AdminExam)
             : e,
         ),
       );
@@ -1917,6 +1948,7 @@ export function useAdminDashboard() {
     bulkRestoreExams,
     archiveExam,
     restoreExam,
+    normalizeExamsXp,
     bulkDeleteExams,
     approveReferral,
     markReferralSignedUp,

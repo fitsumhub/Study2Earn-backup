@@ -13,12 +13,15 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Database,
   Eye,
   MoreHorizontal,
   Pencil,
+  Send,
   Trash2,
   Wrench,
   X,
+  Zap,
 } from "lucide-react";
 import { useState } from "react";
 
@@ -76,14 +79,82 @@ export type ExamTableRow = {
   exam: AdminExam;
   title: string;
   subtitle?: string;
+  sittingType?: "Mock" | "Regular" | "Re-exam";
   groupLabel: string;
   groupCode?: string;
+  groupCoverUrl?: string;
   yearEc?: number | null;
   report: ExamQualityReport;
   bankCount?: number;
   bankSource?: "server" | "custom";
   updatedLabel?: string;
 };
+
+const SITTING_TYPE_STYLE: Record<
+  "Mock" | "Regular" | "Re-exam",
+  { label: string; className: string }
+> = {
+  Mock: {
+    label: "Model",
+    className:
+      "border-sky-500/25 bg-sky-500/10 text-sky-700 dark:border-sky-400/25 dark:bg-sky-400/10 dark:text-sky-300",
+  },
+  Regular: {
+    label: "Regular",
+    className:
+      "border-slate-400/25 bg-slate-500/8 text-slate-600 dark:border-slate-600 dark:bg-slate-800/70 dark:text-slate-300",
+  },
+  "Re-exam": {
+    label: "Re-exam",
+    className:
+      "border-violet-500/25 bg-violet-500/10 text-violet-700 dark:border-violet-400/25 dark:bg-violet-400/10 dark:text-violet-300",
+  },
+};
+
+function SittingTypePill({ type }: { type?: "Mock" | "Regular" | "Re-exam" }) {
+  if (!type) return null;
+  const style = SITTING_TYPE_STYLE[type];
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center rounded border px-1.5 py-px text-[10px] font-semibold leading-tight whitespace-nowrap",
+        style.className,
+      )}
+    >
+      {style.label}
+    </span>
+  );
+}
+
+function GroupThumbnail({
+  coverUrl,
+  label,
+  code,
+}: {
+  coverUrl?: string;
+  label: string;
+  code?: string;
+}) {
+  if (!coverUrl) return null;
+  const initials = (code ?? label)
+    .replace(/-EXIT$/i, "")
+    .slice(0, 3)
+    .toUpperCase();
+  return (
+    <span className="relative grid size-8 shrink-0 place-items-center overflow-hidden rounded-lg border border-border/80 bg-muted text-[9px] font-bold tracking-tight text-muted-foreground shadow-2xs">
+      <span>{initials}</span>
+      <img
+        src={coverUrl}
+        alt=""
+        loading="lazy"
+        className="absolute inset-0 size-full object-cover"
+        onError={(e) => {
+          e.currentTarget.style.display = "none";
+        }}
+      />
+    </span>
+  );
+}
 
 function SortHead({
   label,
@@ -126,10 +197,18 @@ function SortHead({
   );
 }
 
-function StatusBadge({ published, archived }: { published: boolean; archived?: boolean }) {
+function StatusBadge({
+  published,
+  archived,
+  liveLabel = "Published",
+}: {
+  published: boolean;
+  archived?: boolean;
+  liveLabel?: string;
+}) {
   if (archived) {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-md border border-slate-400/35 bg-slate-500/10 px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-slate-700 dark:text-slate-300">
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-400/35 bg-slate-500/10 px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap text-slate-700 dark:text-slate-300">
         <Archive className="size-3 shrink-0 opacity-80" aria-hidden="true" />
         Archived
       </span>
@@ -138,43 +217,74 @@ function StatusBadge({ published, archived }: { published: boolean; archived?: b
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap",
+        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap",
         published
           ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-          : "border-border bg-muted/60 text-muted-foreground",
+          : "border-slate-300/80 bg-slate-100/90 text-slate-600 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300",
       )}
     >
       <span
         className={cn(
           "size-1.5 rounded-full",
-          published ? "bg-emerald-500" : "bg-muted-foreground/60",
+          published ? "bg-emerald-500" : "bg-slate-400 dark:bg-slate-500",
         )}
         aria-hidden="true"
       />
-      {published ? "Published" : "Draft"}
+      {published ? liveLabel : "Draft"}
     </span>
   );
 }
 
+function summarizeIssuePill(report: ExamQualityReport): {
+  label: string;
+  tone: "blocking" | "skew" | "xp" | "warning";
+} {
+  if (report.blocking.length > 0) {
+    return { label: `${report.blocking.length} blocking`, tone: "blocking" };
+  }
+  const codes = new Set(report.warnings.map((w) => w.code));
+  const hasXp = codes.has("xp_above_server_max");
+  const hasSkew = codes.has("answer_skew_warn");
+  const onlyXp = codes.size === 1 && hasXp;
+  const onlySkew = codes.size === 1 && hasSkew;
+  const skewAndXp = codes.size === 2 && hasSkew && hasXp;
+
+  if (onlyXp) return { label: "XP cap", tone: "xp" };
+  if (onlySkew) return { label: "Answer skew", tone: "skew" };
+  if (skewAndXp) return { label: "Skew · XP cap", tone: "skew" };
+  return {
+    label: `${report.warnings.length} warning${report.warnings.length === 1 ? "" : "s"}`,
+    tone: "warning",
+  };
+}
+
 function IssuesCell({
   report,
+  serverMaxXp,
   onFixQuestions,
+  onFixXp,
 }: {
   report: ExamQualityReport;
+  serverMaxXp: number;
   onFixQuestions: () => void;
+  onFixXp?: () => void;
 }) {
   const blockingCount = report.blocking.length;
   const warningCount = report.warnings.length;
   const blockingReasons = summarizeBlockingReasons(report);
+  const xpWarnings = report.warnings.filter((w) => w.code === "xp_above_server_max");
+  const contentWarnings = report.warnings.filter((w) => w.code !== "xp_above_server_max");
 
   if (blockingCount === 0 && warningCount === 0) {
     return (
-      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-        <CheckCircle2 className="size-3" />
-        Clean
+      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap text-emerald-700 dark:text-emerald-300">
+        <CheckCircle2 className="size-3 shrink-0" />
+        Ready
       </span>
     );
   }
+
+  const pill = summarizeIssuePill(report);
 
   return (
     <Popover>
@@ -182,27 +292,30 @@ function IssuesCell({
         <button
           type="button"
           className={cn(
-            "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/50",
-            blockingCount > 0
-              ? "border-rose-500/35 bg-rose-500/10 text-rose-700 hover:bg-rose-500/18 dark:text-rose-300"
-              : "border-amber-500/35 bg-amber-500/10 text-amber-800 hover:bg-amber-500/18 dark:text-amber-300",
+            "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/50",
+            pill.tone === "blocking" &&
+              "border-rose-500/35 bg-rose-500/10 text-rose-700 hover:bg-rose-500/18 dark:text-rose-300",
+            (pill.tone === "skew" || pill.tone === "warning") &&
+              "border-amber-500/35 bg-amber-500/10 text-amber-800 hover:bg-amber-500/18 dark:text-amber-300",
+            pill.tone === "xp" &&
+              "border-amber-400/30 bg-amber-500/[0.06] text-amber-800/90 hover:bg-amber-500/14 dark:border-amber-500/25 dark:text-amber-300",
           )}
         >
-          <AlertTriangle className="size-3 shrink-0" />
-          <span>
-            {blockingCount > 0
-              ? `${blockingCount} blocking`
-              : `${warningCount} warning${warningCount === 1 ? "" : "s"}`}
-          </span>
+          {pill.tone === "xp" ? (
+            <Zap className="size-3 shrink-0 opacity-80" />
+          ) : (
+            <AlertTriangle className="size-3 shrink-0" />
+          )}
+          <span>{pill.label}</span>
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-80 space-y-3 p-3.5 text-xs">
-        <div className="space-y-1">
+      <PopoverContent align="end" className="w-80 space-y-3 rounded-xl p-3.5 text-xs">
+        <div className="space-y-2">
           <p className="font-semibold text-foreground">
-            {blockingCount > 0 ? "Blocking publish issues" : "Quality warnings"}
+            {blockingCount > 0 ? "Blocking publish issues" : "Readiness notes"}
           </p>
           {blockingReasons.length > 0 && (
-            <ul className="space-y-1 text-rose-700 dark:text-rose-300">
+            <ul className="space-y-1 rounded-lg bg-rose-500/8 p-2.5 text-rose-700 dark:text-rose-300">
               {blockingReasons.map((reason) => (
                 <li key={reason} className="leading-snug">
                   • {reason}
@@ -210,34 +323,53 @@ function IssuesCell({
               ))}
             </ul>
           )}
-          {warningCount > 0 && (
-            <ul
-              className={cn(
-                "space-y-1 text-amber-800 dark:text-amber-300",
-                blockingReasons.length > 0 && "border-t border-border pt-2",
-              )}
-            >
-              {report.warnings.slice(0, 4).map((w, i) => (
+          {contentWarnings.length > 0 && (
+            <ul className="space-y-1 rounded-lg bg-amber-500/8 p-2.5 text-amber-800 dark:text-amber-300">
+              {contentWarnings.slice(0, 4).map((w, i) => (
                 <li key={`${w.code}-${i}`} className="leading-snug">
                   • {w.message}
                 </li>
               ))}
-              {warningCount > 4 && (
-                <li className="text-muted-foreground">+{warningCount - 4} more warning(s)</li>
+              {contentWarnings.length > 4 && (
+                <li className="text-muted-foreground">
+                  +{contentWarnings.length - 4} more note(s)
+                </li>
               )}
             </ul>
           )}
+          {xpWarnings.length > 0 && (
+            <div className="rounded-lg border border-amber-500/25 bg-amber-500/[0.06] p-2.5 text-amber-900 dark:text-amber-200">
+              <p className="leading-snug">{xpWarnings[0].message}</p>
+            </div>
+          )}
+          {blockingCount === 0 && (
+            <p className="text-[11px] text-emerald-700 dark:text-emerald-400">
+              No blocking errors — this sitting can still be published now.
+            </p>
+          )}
         </div>
 
-        <Button
-          size="sm"
-          variant="outline"
-          className="h-8 w-full gap-1.5 text-xs"
-          onClick={onFixQuestions}
-        >
-          <Wrench className="size-3.5" />
-          Open question editor to fix
-        </Button>
+        <div className="flex flex-col gap-1.5">
+          {xpWarnings.length > 0 && onFixXp && (
+            <Button
+              size="sm"
+              className="h-8 w-full gap-1.5 bg-sky-600 text-xs text-white hover:bg-sky-700"
+              onClick={onFixXp}
+            >
+              <Zap className="size-3.5" />
+              Cap displayed XP to {serverMaxXp}
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-8 w-full gap-1.5 text-xs"
+            onClick={onFixQuestions}
+          >
+            <Wrench className="size-3.5" />
+            Open question editor
+          </Button>
+        </div>
       </PopoverContent>
     </Popover>
   );
@@ -346,9 +478,11 @@ export function ExamDataTable({
   onBulkUnpublish,
   onBulkArchive,
   onBulkRestore,
+  onBulkFixXp,
   onBulkDelete,
   onEdit,
   onFixQuestions,
+  onFixXp,
   onPreview,
   onDuplicate,
   onTogglePublish,
@@ -375,9 +509,11 @@ export function ExamDataTable({
   onBulkUnpublish: (ids: string[]) => void;
   onBulkArchive?: (ids: string[]) => void;
   onBulkRestore?: (ids: string[]) => void;
+  onBulkFixXp?: (ids: string[]) => void;
   onBulkDelete: (ids: string[]) => void;
   onEdit: (exam: AdminExam) => void;
   onFixQuestions: (exam: AdminExam) => void;
+  onFixXp?: (exam: AdminExam) => void;
   onPreview: (exam: AdminExam) => void;
   onDuplicate: (exam: AdminExam) => void;
   onTogglePublish: (exam: AdminExam) => void;
@@ -399,6 +535,10 @@ export function ExamDataTable({
   const selectedIds = [...selected];
   const anyArchivedSelected = rows.some((r) => selected.has(r.exam.id) && r.exam.archived);
   const anyActiveSelected = rows.some((r) => selected.has(r.exam.id) && !r.exam.archived);
+  const anyOverXpSelected = rows.some(
+    (r) => selected.has(r.exam.id) && r.exam.xpReward > serverMaxXp,
+  );
+  const liveLabel = variant === "exit" ? "Live" : "Published";
 
   if (rows.length === 0) return <>{emptyState}</>;
 
@@ -409,10 +549,13 @@ export function ExamDataTable({
         <div
           role="region"
           aria-label="Bulk actions"
-          className="flex flex-wrap items-center gap-2 rounded-xl border border-sky-500/35 bg-sky-500/[0.06] px-3.5 py-2.5"
+          className="sticky bottom-3 z-30 flex flex-wrap items-center gap-2 rounded-xl border border-sky-500/40 bg-card/95 px-4 py-2.5 shadow-lg backdrop-blur-md"
         >
-          <span className="text-xs font-semibold tabular-nums text-foreground">
-            {selected.size} selected
+          <span className="inline-flex items-center gap-1.5 text-xs font-semibold tabular-nums text-foreground">
+            <span className="grid size-5 place-items-center rounded-md bg-sky-600 text-[10px] font-bold text-white">
+              {selected.size}
+            </span>
+            selected
           </span>
           <div className="ml-auto flex flex-wrap items-center gap-1.5">
             {anyActiveSelected && (
@@ -420,31 +563,42 @@ export function ExamDataTable({
                 <Button
                   type="button"
                   size="sm"
-                  variant="outline"
-                  className="h-8 gap-1 bg-card text-xs"
+                  className="h-8 gap-1 bg-emerald-600 text-xs text-white hover:bg-emerald-700 cursor-pointer"
                   onClick={() => onBulkPublish(selectedIds)}
                 >
-                  <Check className="size-3.5 text-emerald-600" />
+                  <Send className="size-3.5" />
                   Publish valid
                 </Button>
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="h-8 gap-1 bg-card text-xs"
+                  className="h-8 gap-1 bg-card text-xs cursor-pointer"
                   onClick={() => setConfirmBulkUnpublish(true)}
                 >
                   <X className="size-3.5" />
-                  Unpublish
+                  Move to draft
                 </Button>
               </>
+            )}
+            {onBulkFixXp && anyOverXpSelected && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-8 gap-1 border-amber-500/35 bg-amber-500/10 text-xs text-amber-800 hover:bg-amber-500/20 dark:text-amber-300 cursor-pointer"
+                onClick={() => onBulkFixXp(selectedIds)}
+              >
+                <Zap className="size-3.5" />
+                Cap XP to {serverMaxXp}
+              </Button>
             )}
             {onBulkArchive && anyActiveSelected && (
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                className="h-8 gap-1 bg-card text-xs"
+                className="h-8 gap-1 bg-card text-xs cursor-pointer"
                 onClick={() => setConfirmBulkArchive(true)}
               >
                 <Archive className="size-3.5" />
@@ -456,7 +610,7 @@ export function ExamDataTable({
                 type="button"
                 size="sm"
                 variant="outline"
-                className="h-8 gap-1 bg-card text-xs text-sky-700 dark:text-sky-400"
+                className="h-8 gap-1 bg-card text-xs text-sky-700 dark:text-sky-400 cursor-pointer"
                 onClick={() => onBulkRestore(selectedIds)}
               >
                 <ArchiveRestore className="size-3.5" />
@@ -467,7 +621,7 @@ export function ExamDataTable({
               type="button"
               size="sm"
               variant="outline"
-              className="h-8 gap-1 border-rose-500/35 bg-card text-xs text-rose-600 hover:bg-rose-600 hover:text-white dark:text-rose-400"
+              className="h-8 gap-1 border-rose-500/35 bg-card text-xs text-rose-600 hover:bg-rose-600 hover:text-white dark:text-rose-400 cursor-pointer"
               onClick={() => setConfirmBulkDelete(true)}
             >
               <Trash2 className="size-3.5" />
@@ -477,7 +631,7 @@ export function ExamDataTable({
               type="button"
               size="sm"
               variant="ghost"
-              className="h-8 text-xs"
+              className="h-8 text-xs cursor-pointer"
               onClick={onClearSelection}
             >
               Clear
@@ -489,10 +643,10 @@ export function ExamDataTable({
       {/* Desktop Dense Table */}
       <div className="hidden overflow-hidden rounded-xl border border-border bg-card md:block">
         <div className="overflow-x-auto">
-          <Table className="min-w-[900px]">
-            <TableHeader>
-              <TableRow className="bg-muted/35 hover:bg-muted/35">
-                <TableHead className="w-10">
+          <Table className="min-w-[880px]">
+            <TableHeader className="sticky top-0 z-10 bg-muted/60 backdrop-blur-sm">
+              <TableRow className="border-b border-border hover:bg-transparent">
+                <TableHead className="w-10 pl-4">
                   <Checkbox
                     checked={allOnPageSelected || (someOnPageSelected && "indeterminate")}
                     onCheckedChange={(checked) => onToggleSelectAll(pageIds, checked === true)}
@@ -515,12 +669,12 @@ export function ExamDataTable({
                 />
                 {variant === "exit" && (
                   <SortHead
-                    label="E.C. Year"
+                    label="Year"
                     sortKey="year"
                     activeKey={sortKey}
                     dir={sortDir}
                     onSort={onSort}
-                    className="text-center"
+                    className="w-20 text-center"
                   />
                 )}
                 <SortHead
@@ -529,30 +683,23 @@ export function ExamDataTable({
                   activeKey={sortKey}
                   dir={sortDir}
                   onSort={onSort}
+                  className="w-24"
                 />
                 <SortHead
-                  label="Questions"
+                  label="Bank / Draw"
                   sortKey="bank"
                   activeKey={sortKey}
                   dir={sortDir}
                   onSort={onSort}
-                  className="text-center"
+                  className="w-28 text-center"
                 />
                 <SortHead
-                  label="Time"
+                  label="Specs"
                   sortKey="duration"
                   activeKey={sortKey}
                   dir={sortDir}
                   onSort={onSort}
-                  className="text-center"
-                />
-                <SortHead
-                  label="Pass %"
-                  sortKey="passScore"
-                  activeKey={sortKey}
-                  dir={sortDir}
-                  onSort={onSort}
-                  className="text-center"
+                  className="w-24 text-center"
                 />
                 <SortHead
                   label="XP"
@@ -560,14 +707,15 @@ export function ExamDataTable({
                   activeKey={sortKey}
                   dir={sortDir}
                   onSort={onSort}
-                  className="text-center"
+                  className="w-24 text-center"
                 />
                 <SortHead
-                  label="Issues"
+                  label="Readiness"
                   sortKey="issues"
                   activeKey={sortKey}
                   dir={sortDir}
                   onSort={onSort}
+                  className="w-32"
                 />
                 {variant === "mock" && (
                   <SortHead
@@ -578,7 +726,9 @@ export function ExamDataTable({
                     onSort={onSort}
                   />
                 )}
-                <TableHead className="w-12 text-right text-[11px] font-semibold">Actions</TableHead>
+                <TableHead className="w-28 pr-4 text-right text-[11px] font-semibold">
+                  Actions
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -587,12 +737,13 @@ export function ExamDataTable({
                 const bankCount = row.bankCount ?? exam.questionBank?.length ?? 0;
                 const xpTooHigh = exam.xpReward > serverMaxXp;
                 const isSelected = selected.has(exam.id);
+                const bankShort = bankCount < exam.questions;
                 return (
                   <TableRow
                     key={exam.id}
                     className={cn(
-                      "cursor-pointer transition-colors hover:bg-muted/30",
-                      isSelected && "bg-sky-500/[0.06]",
+                      "group cursor-pointer border-b border-border/60 transition-colors hover:bg-sky-500/[0.03]",
+                      isSelected && "bg-sky-500/[0.07] hover:bg-sky-500/[0.09]",
                     )}
                     onClick={(e) => {
                       // Ignore clicks coming from interactive controls inside the row
@@ -605,105 +756,193 @@ export function ExamDataTable({
                       onEdit(exam);
                     }}
                   >
-                    <TableCell>
+                    <TableCell className="pl-4">
                       <Checkbox
                         checked={isSelected}
                         onCheckedChange={() => onToggleSelect(exam.id)}
                         aria-label={`Select ${row.title}`}
                       />
                     </TableCell>
-                    <TableCell className="max-w-[260px]">
-                      <button
-                        type="button"
-                        onClick={() => onEdit(exam)}
-                        className="block truncate text-left text-xs font-semibold text-foreground hover:text-sky-600 hover:underline dark:hover:text-sky-400 cursor-pointer"
-                      >
-                        {row.title}
-                      </button>
-                      <span className="font-mono text-[10px] text-muted-foreground">
-                        {exam.id}
-                        {row.subtitle ? ` · ${row.subtitle}` : ""}
-                      </span>
+                    <TableCell className="max-w-[270px] py-3">
+                      <div className="space-y-1">
+                        <button
+                          type="button"
+                          onClick={() => onEdit(exam)}
+                          className="block max-w-full truncate text-left text-[13px] font-semibold leading-tight text-foreground hover:text-sky-600 hover:underline dark:hover:text-sky-400 cursor-pointer"
+                        >
+                          {row.title}
+                        </button>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-mono text-[10px] text-muted-foreground">
+                            {exam.id}
+                          </span>
+                          {row.sittingType ? (
+                            <SittingTypePill type={row.sittingType} />
+                          ) : row.subtitle ? (
+                            <span className="text-[10.5px] text-muted-foreground">
+                              · {row.subtitle}
+                            </span>
+                          ) : null}
+                        </div>
+                      </div>
                     </TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      <span className="block text-xs font-medium text-foreground">
-                        {row.groupLabel}
-                      </span>
-                      {row.groupCode && (
-                        <span className="font-mono text-[10px] text-muted-foreground">
-                          {row.groupCode}
-                        </span>
-                      )}
+                    <TableCell className="py-3 whitespace-nowrap">
+                      <div className="flex items-center gap-2.5">
+                        <GroupThumbnail
+                          coverUrl={row.groupCoverUrl}
+                          label={row.groupLabel}
+                          code={row.groupCode}
+                        />
+                        <div className="min-w-0">
+                          <span className="block truncate text-xs font-medium text-foreground">
+                            {row.groupLabel}
+                          </span>
+                          {row.groupCode && (
+                            <span className="font-mono text-[10px] text-muted-foreground">
+                              {row.groupCode}
+                            </span>
+                          )}
+                        </div>
+                      </div>
                     </TableCell>
                     {variant === "exit" && (
-                      <TableCell className="text-center font-mono text-xs tabular-nums text-foreground">
-                        {row.yearEc ?? "—"}
+                      <TableCell className="py-3 text-center">
+                        {row.yearEc ? (
+                          <span className="inline-flex items-center rounded-md border border-border bg-muted/45 px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-foreground">
+                            {row.yearEc}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">—</span>
+                        )}
                       </TableCell>
                     )}
-                    <TableCell>
-                      <StatusBadge published={exam.published} archived={exam.archived} />
+                    <TableCell className="py-3">
+                      <StatusBadge
+                        published={exam.published}
+                        archived={exam.archived}
+                        liveLabel={liveLabel}
+                      />
                     </TableCell>
-                    <TableCell className="text-center font-mono text-xs tabular-nums">
-                      <div>
-                        <span
-                          className={cn(
-                            bankCount < exam.questions
-                              ? "font-semibold text-rose-600 dark:text-rose-400"
-                              : "text-foreground",
-                          )}
-                        >
-                          {bankCount}
-                        </span>
-                        <span className="text-muted-foreground"> / {exam.questions}</span>
+                    <TableCell className="py-3 text-center">
+                      <div
+                        className="inline-flex flex-col items-center gap-0.5"
+                        title={`${bankCount} questions in ${row.bankSource === "server" ? "curated server bank" : "local bank"} · ${exam.questions} drawn per sitting`}
+                      >
+                        <div className="inline-flex items-baseline gap-1 font-mono text-xs tabular-nums">
+                          <span
+                            className={cn(
+                              "font-semibold",
+                              bankShort ? "text-rose-600 dark:text-rose-400" : "text-foreground",
+                            )}
+                          >
+                            {bankCount}
+                          </span>
+                          <span className="font-sans text-[10px] text-muted-foreground">
+                            → {exam.questions}
+                          </span>
+                        </div>
+                        {row.bankSource === "server" ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-medium text-sky-700 dark:text-sky-400">
+                            <Database className="size-2.5" aria-hidden="true" />
+                            Server
+                          </span>
+                        ) : (
+                          <span className="text-[10px] text-muted-foreground">Custom</span>
+                        )}
                       </div>
-                      {row.bankSource === "server" && (
-                        <span className="block text-[9.5px] font-sans font-medium text-sky-700 dark:text-sky-400">
-                          Server bank
+                    </TableCell>
+                    <TableCell className="py-3 text-center">
+                      <div className="inline-flex flex-col items-center leading-tight tabular-nums">
+                        <span className="text-xs font-medium text-foreground">
+                          {exam.duration}m
+                        </span>
+                        <span className="text-[10px] text-muted-foreground">
+                          {exam.passScore}% pass
+                        </span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="py-3 text-center">
+                      {xpTooHigh ? (
+                        <div
+                          className="inline-flex flex-col items-center leading-tight"
+                          title={`Stored XP (${exam.xpReward}) is above the ${serverMaxXp} XP rule cap; payouts use the rule, not this value`}
+                        >
+                          <span className="font-mono text-xs font-semibold tabular-nums text-amber-700 dark:text-amber-400">
+                            {serverMaxXp}
+                          </span>
+                          <span className="text-[10px] font-medium tabular-nums text-muted-foreground">
+                            stored {exam.xpReward}
+                          </span>
+                        </div>
+                      ) : (
+                        <span className="font-mono text-xs font-medium tabular-nums text-foreground">
+                          {serverMaxXp}
                         </span>
                       )}
                     </TableCell>
-                    <TableCell className="text-center text-xs tabular-nums text-muted-foreground">
-                      {exam.duration}m
-                    </TableCell>
-                    <TableCell className="text-center text-xs tabular-nums text-foreground">
-                      {exam.passScore}%
-                    </TableCell>
-                    <TableCell className="text-center">
-                      <span
-                        className={cn(
-                          "font-mono text-xs tabular-nums",
-                          xpTooHigh
-                            ? "font-semibold text-amber-700 dark:text-amber-400"
-                            : "text-foreground",
-                        )}
-                        title={
-                          xpTooHigh
-                            ? `Above server maximum (${serverMaxXp} XP per chapter)`
-                            : undefined
-                        }
-                      >
-                        {exam.xpReward}
-                      </span>
-                    </TableCell>
-                    <TableCell>
-                      <IssuesCell report={report} onFixQuestions={() => onFixQuestions(exam)} />
+                    <TableCell className="py-3">
+                      <IssuesCell
+                        report={report}
+                        serverMaxXp={serverMaxXp}
+                        onFixQuestions={() => onFixQuestions(exam)}
+                        onFixXp={onFixXp ? () => onFixXp(exam) : undefined}
+                      />
                     </TableCell>
                     {variant === "mock" && (
-                      <TableCell className="whitespace-nowrap text-[11px] text-muted-foreground tabular-nums">
+                      <TableCell className="py-3 whitespace-nowrap text-[11px] text-muted-foreground tabular-nums">
                         {row.updatedLabel ?? "—"}
                       </TableCell>
                     )}
-                    <TableCell className="text-right">
-                      <RowMenu
-                        exam={exam}
-                        onEdit={() => onEdit(exam)}
-                        onPreview={() => onPreview(exam)}
-                        onDuplicate={() => onDuplicate(exam)}
-                        onTogglePublish={() => onTogglePublish(exam)}
-                        onArchive={onArchive ? () => onArchive(exam) : undefined}
-                        onRestore={onRestore ? () => onRestore(exam) : undefined}
-                        onRequestDelete={() => setConfirmDelete(exam)}
-                      />
+                    <TableCell className="py-3 pr-4 text-right">
+                      <div className="inline-flex items-center justify-end gap-0.5">
+                        <div className="inline-flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                          {!exam.archived && !exam.published && report.canPublish && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              title="Publish"
+                              aria-label={`Publish ${row.title}`}
+                              className="size-7 rounded-lg p-0 text-emerald-600 hover:bg-emerald-500/12 hover:text-emerald-700 dark:text-emerald-400 cursor-pointer"
+                              onClick={() => onTogglePublish(exam)}
+                            >
+                              <Send className="size-3.5" />
+                            </Button>
+                          )}
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            title="Preview as student"
+                            aria-label={`Preview ${row.title}`}
+                            className="size-7 rounded-lg p-0 text-muted-foreground hover:text-foreground cursor-pointer"
+                            onClick={() => onPreview(exam)}
+                          >
+                            <Eye className="size-3.5" />
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            title="Edit"
+                            aria-label={`Edit ${row.title}`}
+                            className="size-7 rounded-lg p-0 text-muted-foreground hover:text-sky-600 dark:hover:text-sky-400 cursor-pointer"
+                            onClick={() => onEdit(exam)}
+                          >
+                            <Pencil className="size-3.5" />
+                          </Button>
+                        </div>
+                        <RowMenu
+                          exam={exam}
+                          onEdit={() => onEdit(exam)}
+                          onPreview={() => onPreview(exam)}
+                          onDuplicate={() => onDuplicate(exam)}
+                          onTogglePublish={() => onTogglePublish(exam)}
+                          onArchive={onArchive ? () => onArchive(exam) : undefined}
+                          onRestore={onRestore ? () => onRestore(exam) : undefined}
+                          onRequestDelete={() => setConfirmDelete(exam)}
+                        />
+                      </div>
                     </TableCell>
                   </TableRow>
                 );
@@ -726,12 +965,13 @@ export function ExamDataTable({
         {rows.map((row) => {
           const { exam, report } = row;
           const bankCount = row.bankCount ?? exam.questionBank?.length ?? 0;
+          const xpTooHigh = exam.xpReward > serverMaxXp;
           const isSelected = selected.has(exam.id);
           return (
             <div
               key={exam.id}
               className={cn(
-                "rounded-xl border border-border bg-card p-3.5 space-y-2.5",
+                "rounded-xl border border-border bg-card p-3.5 space-y-2.5 transition-colors",
                 isSelected && "border-sky-500 bg-sky-500/[0.05]",
               )}
             >
@@ -740,20 +980,28 @@ export function ExamDataTable({
                   checked={isSelected}
                   onCheckedChange={() => onToggleSelect(exam.id)}
                   aria-label={`Select ${row.title}`}
-                  className="mt-0.5 shrink-0"
+                  className="mt-1 shrink-0"
+                />
+                <GroupThumbnail
+                  coverUrl={row.groupCoverUrl}
+                  label={row.groupLabel}
+                  code={row.groupCode}
                 />
                 <div className="min-w-0 flex-1">
                   <button
                     type="button"
                     onClick={() => onEdit(exam)}
-                    className="text-left text-sm font-semibold text-foreground hover:text-sky-600 cursor-pointer"
+                    className="text-left text-sm font-semibold leading-snug text-foreground hover:text-sky-600 cursor-pointer"
                   >
                     {row.title}
                   </button>
-                  <p className="text-xs text-muted-foreground">
-                    {row.groupLabel}
-                    {variant === "exit" && row.yearEc ? ` · ${row.yearEc} E.C.` : ""}
-                  </p>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                    <span>{row.groupLabel}</span>
+                    {variant === "exit" && row.yearEc && (
+                      <span className="font-mono text-[11px]">· {row.yearEc} E.C.</span>
+                    )}
+                    <SittingTypePill type={row.sittingType} />
+                  </div>
                 </div>
                 <RowMenu
                   exam={exam}
@@ -768,24 +1016,31 @@ export function ExamDataTable({
               </div>
 
               <div className="flex flex-wrap items-center gap-2 pl-6">
-                <StatusBadge published={exam.published} archived={exam.archived} />
-                <IssuesCell report={report} onFixQuestions={() => onFixQuestions(exam)} />
+                <StatusBadge
+                  published={exam.published}
+                  archived={exam.archived}
+                  liveLabel={liveLabel}
+                />
+                <IssuesCell
+                  report={report}
+                  serverMaxXp={serverMaxXp}
+                  onFixQuestions={() => onFixQuestions(exam)}
+                  onFixXp={onFixXp ? () => onFixXp(exam) : undefined}
+                />
               </div>
 
-              <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-border pt-2 pl-6 text-xs text-muted-foreground tabular-nums">
+              <div className="flex flex-wrap gap-x-3.5 gap-y-1 border-t border-border/70 pt-2 pl-6 text-xs text-muted-foreground tabular-nums">
                 <span>
-                  {bankCount} / {exam.questions} Qs
+                  <strong className="font-semibold text-foreground">{bankCount}</strong> →{" "}
+                  {exam.questions} Qs
                   {row.bankSource === "server" ? " (server)" : ""}
                 </span>
                 <span>{exam.duration}m</span>
                 <span>Pass {exam.passScore}%</span>
                 <span
-                  className={cn(
-                    exam.xpReward > serverMaxXp &&
-                      "font-semibold text-amber-700 dark:text-amber-400",
-                  )}
+                  className={cn(xpTooHigh && "font-semibold text-amber-700 dark:text-amber-400")}
                 >
-                  {exam.xpReward} XP
+                  {serverMaxXp} XP{xpTooHigh ? ` (stored ${exam.xpReward})` : ""}
                 </span>
               </div>
             </div>
