@@ -31,7 +31,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { ComingSoonGate } from "@/components/coming-soon-gate";
 import { CourseCover } from "@/components/course-cover";
@@ -41,8 +41,14 @@ import { useExamProgress } from "@/hooks/use-exam-progress";
 import { useWallet } from "@/hooks/use-wallet";
 import { useExamsCatalog, type EnrichedExamCourse } from "@/hooks/use-exams-catalog";
 import { useMistakes } from "@/hooks/use-mistakes";
-import { useModelExams } from "@/hooks/use-model-exams";
-import { MODEL_CATEGORIES, MODEL_COURSE_ID } from "@/lib/model-exams";
+import { useModelCatalog } from "@/hooks/use-model-catalog";
+import {
+  getModelCategory,
+  modelCourseFor,
+  modelPassRate,
+  type ModelCatalogCategory,
+  type ModelCategoryId,
+} from "@/lib/model-exams";
 import { STUDY_TRACK_LABELS } from "@/lib/auth-data";
 import { buildBreadcrumbSchema, buildSeoHead, JsonLd } from "@/lib/seo-metadata";
 import { cn } from "@/lib/utils";
@@ -193,6 +199,127 @@ function formatRelativeAttempt(iso: string): string {
 
 const searching = (q: string) => q.trim().length > 0;
 
+/**
+ * A catalog card: an exam course, or a model category (`model` set) whose chapters are its papers.
+ * Both kinds use the same card and row components.
+ */
+type CatalogCard = EnrichedExamCourse & { model?: ModelCardInfo };
+type ModelCardInfo = {
+  categoryId: ModelCategoryId;
+  label: string;
+  code: string;
+  /** First and last Ethiopian year of its papers, or null when the banks carry no year. */
+  years: [number, number] | null;
+};
+type CardKind = "freshman" | "exit" | "model";
+
+const kindOf = (course: CatalogCard): CardKind =>
+  course.model ? "model" : course.level === "exit" ? "exit" : "freshman";
+
+/** The tabs and sorts that mean something for model papers: no speed, national, mistakes or XP. */
+const MODEL_MODES: readonly GameMode[] = ["all", "in-progress", "mastered"];
+const MODEL_SORTS: readonly SortOption[] = ["recommended", "duration", "progress"];
+
+/** A model category as a catalog card, with its papers as the chapters. */
+function modelCardFor(cat: ModelCatalogCategory): CatalogCard | null {
+  const meta = getModelCategory(cat.id);
+  if (!meta) return null;
+  const course = modelCourseFor(meta, cat.papers, {
+    questions: cat.questions,
+    minutes: cat.minutes,
+  });
+  const years = cat.papers.map((p) => p.year).filter((y): y is number => y !== null);
+  return {
+    ...course,
+    id: `model:${cat.id}`,
+    totalChapters: course.chapters.length,
+    publishedChapters: course.chapters.length,
+    maxXp: 0,
+    passRate: modelPassRate(cat.papers),
+    model: {
+      categoryId: cat.id,
+      label: cat.name,
+      code: cat.code,
+      years: years.length ? [Math.min(...years), Math.max(...years)] : null,
+    },
+  };
+}
+
+function modelYearText({ years }: ModelCardInfo, papers: number) {
+  if (!years) return `${papers} Paper${papers === 1 ? "" : "s"}`;
+  return years[0] === years[1] ? `${years[0]} E.C.` : `${years[0]}–${years[1]} E.C.`;
+}
+
+/** Links a card to its course page, or to the model category page for a model card. */
+function CourseDetailLink({
+  course,
+  className,
+  ariaLabel,
+  children,
+}: {
+  course: CatalogCard;
+  className?: string;
+  ariaLabel?: string;
+  children: ReactNode;
+}) {
+  if (course.model) {
+    return (
+      <Link
+        to="/exams/model/$category"
+        params={{ category: course.model.categoryId }}
+        className={className}
+        aria-label={ariaLabel}
+      >
+        {children}
+      </Link>
+    );
+  }
+  return (
+    <Link
+      to="/exams/$courseId"
+      params={{ courseId: course.id }}
+      className={className}
+      aria-label={ariaLabel}
+    >
+      {children}
+    </Link>
+  );
+}
+
+/** Links a card to its next exam chapter, or to the next paper of a model category. */
+function CourseStartLink({
+  course,
+  chapterId,
+  className,
+  children,
+}: {
+  course: CatalogCard;
+  chapterId: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  if (course.model) {
+    return (
+      <Link
+        to="/exams/model/$category/$paperId"
+        params={{ category: course.model.categoryId, paperId: chapterId }}
+        className={className}
+      >
+        {children}
+      </Link>
+    );
+  }
+  return (
+    <Link
+      to="/exams/$courseId/$chapterId"
+      params={{ courseId: course.id, chapterId }}
+      className={className}
+    >
+      {children}
+    </Link>
+  );
+}
+
 function ExamsPage() {
   const rates = useLiveRates();
   const { user } = useAuth();
@@ -200,15 +327,37 @@ function ExamsPage() {
   const { getCourseStats, getOverallStats, getRecentAttempts, getNextChapter, isChapterCompleted } =
     useExamProgress();
   const { unresolvedCount, mistakes } = useMistakes();
-  const { config: modelExams } = useModelExams();
-  const modelCategories = modelExams.enabled
-    ? MODEL_CATEGORIES.filter((c) => modelExams.categories[c.id].enabled)
-    : [];
+  const modelCatalog = useModelCatalog();
+  // Open categories with papers, in catalog order. Papers are server data, never this browser's.
+  const modelCategories = useMemo(
+    () => (modelCatalog.data?.categories ?? []).filter((c) => c.open && c.papers.length > 0),
+    [modelCatalog.data],
+  );
+  const modelCards = useMemo(
+    () => modelCategories.map(modelCardFor).filter((card): card is CatalogCard => card !== null),
+    [modelCategories],
+  );
+  const modelPaperCount = useMemo(
+    () => modelCategories.reduce((sum, c) => sum + c.papers.length, 0),
+    [modelCategories],
+  );
+  const showModelTab = modelCatalog.isPending || modelCatalog.isError || modelCategories.length > 0;
+  // A paper is done once the server has it as passed for this student (never from local progress).
+  const modelPassedIds = useMemo(
+    () =>
+      new Set(
+        modelCategories.flatMap((c) => c.papers.filter((p) => p.you?.passed).map((p) => p.id)),
+      ),
+    [modelCategories],
+  );
+  const isModelPaperDone = (_courseId: string, chapterId: string) => modelPassedIds.has(chapterId);
+  const allCards = useMemo<CatalogCard[]>(() => [...courses, ...modelCards], [courses, modelCards]);
 
   const [query, setQuery] = useState("");
   const [level, setLevel] = useState<ExamLevelFilter>("freshman");
   const [category, setCategory] = useState<(typeof CATEGORIES)[number]>("All");
   const [exitDepartment, setExitDepartment] = useState<(typeof EXIT_DEPARTMENTS)[number]>("All");
+  const [modelCategory, setModelCategory] = useState<ModelCategoryId | "all">("all");
   const [gameMode, setGameMode] = useState<GameMode>("all");
   const [sortBy, setSortBy] = useState<SortOption>("recommended");
   const [displayMode, setDisplayMode] = useState<"grid" | "list">("grid");
@@ -254,11 +403,22 @@ function ExamsPage() {
 
   const statsByCourse = useMemo(() => {
     const map = new Map<string, { completed: number; total: number; percent: number }>();
-    for (const c of courses) {
-      map.set(c.id, getCourseStats(c.id, c.chapters.length));
+    for (const c of allCards) {
+      if (c.model) {
+        // Model papers are not chapters of a course: progress is the server's passed papers.
+        const completed = c.chapters.filter((ch) => modelPassedIds.has(ch.id)).length;
+        const total = c.chapters.length;
+        map.set(c.id, {
+          completed,
+          total,
+          percent: total ? Math.round((completed / total) * 100) : 0,
+        });
+      } else {
+        map.set(c.id, getCourseStats(c.id, c.chapters.length));
+      }
     }
     return map;
-  }, [courses, getCourseStats]);
+  }, [allCards, getCourseStats, modelPassedIds]);
 
   const activeCourse = useMemo(() => {
     const started = courses.find((c) => {
@@ -327,6 +487,31 @@ function ExamsPage() {
     }));
   }, [level, exitDeptCounts, exitDepartment, categoryCounts, category, trackCategory]);
 
+  // Model categories as chips, counted in papers, with "All" first.
+  const modelChips = useMemo(
+    () => [
+      {
+        key: "all",
+        label: "All",
+        count: modelPaperCount,
+        active: modelCategory === "all",
+        icon: Layers,
+        isUserTrack: false,
+        onClick: () => setModelCategory("all"),
+      },
+      ...modelCategories.map((cat) => ({
+        key: cat.id,
+        label: cat.name,
+        count: cat.papers.length,
+        active: modelCategory === cat.id,
+        icon: (cat.level === "exit" ? EXIT_DEPT_META : CATEGORY_META)[cat.name]?.icon ?? Layers,
+        isUserTrack: false,
+        onClick: () => setModelCategory(cat.id),
+      })),
+    ],
+    [modelCategories, modelPaperCount, modelCategory],
+  );
+
   const modeCounts = useMemo(() => {
     let speed = 0;
     let national = 0;
@@ -334,9 +519,7 @@ function ExamsPage() {
     let mastered = 0;
     let mistakeCourses = 0;
     // Count the same courses the grid below is showing.
-    const pool = searching(query)
-      ? courses
-      : courses.filter((c) => (c.level === "exit") === (level === "exit"));
+    const pool = searching(query) ? allCards : allCards.filter((c) => kindOf(c) === level);
     for (const c of pool) {
       const s = statsByCourse.get(c.id);
       if (c.durationMinutes <= 20) speed++;
@@ -360,22 +543,24 @@ function ExamsPage() {
       mastered,
       mistakes: mistakeCourses,
     };
-  }, [courses, statsByCourse, mistakeCourseIds, level, query]);
+  }, [allCards, statsByCourse, mistakeCourseIds, level, query]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const matches = courses.filter((course) => {
+    const matches = allCards.filter((course) => {
       const stats = statsByCourse.get(course.id);
       const isExit = course.level === "exit";
       // A search looks through every course, whatever level is selected.
-      const matchesLevel = q !== "" || (level === "exit" ? isExit : !isExit);
+      const matchesLevel = q !== "" || kindOf(course) === level;
       if (!matchesLevel) return false;
 
       const matchesCategory =
         q !== "" ||
-        (level === "exit"
-          ? exitDepartment === "All" || course.department === exitDepartment
-          : category === "All" || course.category === category);
+        (level === "model"
+          ? modelCategory === "all" || course.model?.categoryId === modelCategory
+          : level === "exit"
+            ? exitDepartment === "All" || course.department === exitDepartment
+            : category === "All" || course.category === category);
 
       const matchesQuery =
         !q ||
@@ -424,7 +609,7 @@ function ExamsPage() {
       sorted.sort(
         (a, b) => (statsByCourse.get(b.id)?.percent ?? 0) - (statsByCourse.get(a.id)?.percent ?? 0),
       );
-    } else if (trackCategory) {
+    } else if (trackCategory && level !== "model") {
       const rank = (course: EnrichedExamCourse) =>
         course.category === trackCategory ? 0 : course.category === "Common" ? 1 : 2;
       sorted.sort((a, b) => rank(a) - rank(b));
@@ -432,11 +617,12 @@ function ExamsPage() {
 
     return sorted;
   }, [
-    courses,
+    allCards,
     query,
     level,
     category,
     exitDepartment,
+    modelCategory,
     gameMode,
     sortBy,
     trackCategory,
@@ -449,6 +635,7 @@ function ExamsPage() {
     level !== "freshman" ||
     category !== "All" ||
     exitDepartment !== "All" ||
+    modelCategory !== "all" ||
     gameMode !== "all";
 
   const scrollToCatalog = () => {
@@ -461,6 +648,12 @@ function ExamsPage() {
     setQuery("");
     if (next !== "freshman") setCategory("All");
     if (next !== "exit") setExitDepartment("All");
+    if (next !== "model") setModelCategory("all");
+    if (next === "model") {
+      // A tab or sort that only suits exam courses falls back to the plain view.
+      if (!MODEL_MODES.includes(gameMode)) setGameMode("all");
+      if (!MODEL_SORTS.includes(sortBy)) setSortBy("recommended");
+    }
   };
 
   const handleHeroSearchSubmit = (e: React.FormEvent<HTMLFormElement>) => {
@@ -473,6 +666,7 @@ function ExamsPage() {
     setLevel("freshman");
     setCategory("All");
     setExitDepartment("All");
+    setModelCategory("all");
     setGameMode("all");
   };
 
@@ -536,7 +730,9 @@ function ExamsPage() {
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-300/80 dark:border-sky-400/35 bg-white/90 dark:bg-sky-400/12 px-2.5 py-0.5 text-[11px] font-bold text-sky-700 dark:text-sky-300 shadow-2xs backdrop-blur-sm">
                       <Sparkles className="size-3 text-sky-500 dark:text-sky-300" />
-                      Exit Exam Practice • {courses.length} Courses
+                      {level === "model"
+                        ? `Model Exam Practice • ${modelPaperCount} Papers`
+                        : `Exit Exam Practice • ${courses.length} Courses`}
                     </span>
                   </div>
 
@@ -577,8 +773,14 @@ function ExamsPage() {
                           type="search"
                           value={query}
                           onChange={(e) => setQuery(e.target.value)}
-                          placeholder="Search courses or codes…"
-                          aria-label="Search courses, codes, or chapter topics"
+                          placeholder={
+                            level === "model" ? "Search model exams…" : "Search courses or codes…"
+                          }
+                          aria-label={
+                            level === "model"
+                              ? "Search model exams, codes, or years"
+                              : "Search courses, codes, or chapter topics"
+                          }
                           className={cn(
                             "w-full bg-transparent py-2.5 pl-9 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none",
                             query ? "pr-8" : "pr-2",
@@ -631,12 +833,16 @@ function ExamsPage() {
                         {
                           id: "model",
                           label: "Model Exams",
-                          hint: `${modelCategories.length} full papers`,
+                          hint: modelCatalog.isError
+                            ? "Unavailable"
+                            : modelCatalog.isPending
+                              ? "Loading…"
+                              : `${modelPaperCount} papers`,
                           icon: ClipboardList,
                         },
                       ] as const
                     )
-                      .filter((item) => item.id !== "model" || modelCategories.length > 0)
+                      .filter((item) => item.id !== "model" || showModelTab)
                       .map((item) => {
                         const active = level === item.id && !searching(query);
                         const Icon = item.icon;
@@ -666,67 +872,41 @@ function ExamsPage() {
                   <p className="pt-1 text-xs font-bold text-slate-700 dark:text-slate-200">
                     2. Pick your category
                   </p>
-                  {level === "model" ? (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                      {modelCategories.map((cat) => {
-                        const settings = modelExams.categories[cat.id];
-                        const Icon =
-                          (cat.level === "exit" ? EXIT_DEPT_META : CATEGORY_META)[cat.name]?.icon ??
-                          Layers;
-                        return (
-                          <Link
-                            key={cat.id}
-                            to="/exams/$courseId/$chapterId"
-                            params={{ courseId: MODEL_COURSE_ID, chapterId: cat.id }}
-                            className="group rounded-2xl border border-sky-200/90 dark:border-white/15 bg-white dark:bg-slate-900/80 p-3 transition hover:-translate-y-0.5 hover:border-sky-500 hover:shadow-md"
-                          >
-                            <Icon className="size-4 text-sky-600 dark:text-sky-300" />
-                            <span className="mt-1.5 block text-sm font-bold">{cat.name}</span>
-                            <span className="block text-[11px] text-slate-500 dark:text-slate-400">
-                              {settings.questions} questions · {settings.minutes} min
-                            </span>
-                            <span className="mt-1.5 inline-flex items-center gap-1 text-xs font-black text-sky-600 dark:text-sky-300">
-                              Start <ArrowRight className="size-3 group-hover:translate-x-0.5" />
-                            </span>
-                          </Link>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <div role="group" aria-label="Category" className="flex flex-wrap gap-2">
-                      {visibleChips.map((chip) => {
-                        const Icon = chip.icon;
-                        const active = chip.active && !searching(query);
-                        return (
-                          <button
-                            key={chip.key}
-                            type="button"
-                            aria-pressed={active}
-                            onClick={() => {
-                              setQuery("");
-                              chip.onClick();
-                              scrollToCatalog();
-                            }}
-                            className={cn(
-                              "inline-flex items-center gap-2 rounded-2xl border px-4 py-2.5 text-sm font-bold transition cursor-pointer",
-                              active
-                                ? "border-sky-500 bg-gradient-to-r from-sky-500 to-blue-600 text-white shadow-xs"
-                                : "border-sky-200/90 dark:border-white/15 bg-white/90 dark:bg-white/[0.06] text-slate-700 dark:text-slate-200 hover:border-sky-400",
-                            )}
-                          >
-                            <Icon className="size-4 shrink-0" />
-                            <span>{chip.label}</span>
-                            {chip.isUserTrack && (
-                              <GraduationCap className="size-3.5" aria-label="Your track" />
-                            )}
-                            <span className="text-[11px] tabular-nums opacity-70">
-                              {chip.count}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
+                  <div
+                    role="group"
+                    aria-label={level === "model" ? "Model category" : "Category"}
+                    className="flex flex-wrap gap-2"
+                  >
+                    {(level === "model" ? modelChips : visibleChips).map((chip) => {
+                      const Icon = chip.icon;
+                      const active = chip.active && !searching(query);
+                      return (
+                        <button
+                          key={chip.key}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => {
+                            setQuery("");
+                            chip.onClick();
+                            scrollToCatalog();
+                          }}
+                          className={cn(
+                            "inline-flex items-center gap-2 rounded-2xl border px-4 py-2.5 text-sm font-bold transition cursor-pointer",
+                            active
+                              ? "border-sky-500 bg-gradient-to-r from-sky-500 to-blue-600 text-white shadow-xs"
+                              : "border-sky-200/90 dark:border-white/15 bg-white/90 dark:bg-white/[0.06] text-slate-700 dark:text-slate-200 hover:border-sky-400",
+                          )}
+                        >
+                          <Icon className="size-4 shrink-0" />
+                          <span>{chip.label}</span>
+                          {chip.isUserTrack && (
+                            <GraduationCap className="size-3.5" aria-label="Your track" />
+                          )}
+                          <span className="text-[11px] tabular-nums opacity-70">{chip.count}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
 
                   {/* Shortcuts */}
                   <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs font-bold">
@@ -1009,17 +1189,14 @@ function ExamsPage() {
             )}
 
             {/* ── Unified Command Filter Bar ── */}
-            <section
-              id="courses-catalog"
-              className={cn("space-y-4", level === "model" && !searching(query) && "hidden")}
-            >
+            <section id="courses-catalog" className="space-y-4">
               <div className="rounded-2xl border border-sky-200/70 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-4 shadow-xs space-y-4">
                 {/* Mode Switcher Tabs */}
                 <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-3.5">
                   {[
                     {
                       id: "all",
-                      label: "All Courses",
+                      label: level === "model" ? "All categories" : "All Courses",
                       count: modeCounts.all,
                       icon: Target,
                     },
@@ -1053,41 +1230,43 @@ function ExamsPage() {
                       count: unresolvedCount > 0 ? modeCounts.mistakes : 0,
                       icon: Brain,
                     },
-                  ].map((tab) => {
-                    const Icon = tab.icon;
-                    const active = gameMode === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        onClick={() => setGameMode(tab.id as GameMode)}
-                        className={cn(
-                          "inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-all cursor-pointer border",
-                          active
-                            ? "bg-gradient-to-r from-sky-500 to-blue-600 text-white border-sky-500 shadow-xs"
-                            : "bg-sky-50/50 dark:bg-slate-800/60 border-slate-200/80 dark:border-slate-700/70 text-slate-600 dark:text-slate-300 hover:border-sky-300 dark:hover:border-slate-600 hover:text-sky-900 dark:hover:text-white",
-                        )}
-                      >
-                        <Icon
+                  ]
+                    .filter((tab) => level !== "model" || MODEL_MODES.includes(tab.id as GameMode))
+                    .map((tab) => {
+                      const Icon = tab.icon;
+                      const active = gameMode === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setGameMode(tab.id as GameMode)}
                           className={cn(
-                            "size-3.5",
-                            active ? "text-white" : "text-sky-500 dark:text-slate-400",
-                          )}
-                        />
-                        <span>{tab.label}</span>
-                        <span
-                          className={cn(
-                            "rounded-full px-1.5 py-px text-[10px] font-bold tabular-nums",
+                            "inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-all cursor-pointer border",
                             active
-                              ? "bg-white/25 text-white"
-                              : "bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200/60 dark:border-transparent",
+                              ? "bg-gradient-to-r from-sky-500 to-blue-600 text-white border-sky-500 shadow-xs"
+                              : "bg-sky-50/50 dark:bg-slate-800/60 border-slate-200/80 dark:border-slate-700/70 text-slate-600 dark:text-slate-300 hover:border-sky-300 dark:hover:border-slate-600 hover:text-sky-900 dark:hover:text-white",
                           )}
                         >
-                          {tab.count}
-                        </span>
-                      </button>
-                    );
-                  })}
+                          <Icon
+                            className={cn(
+                              "size-3.5",
+                              active ? "text-white" : "text-sky-500 dark:text-slate-400",
+                            )}
+                          />
+                          <span>{tab.label}</span>
+                          <span
+                            className={cn(
+                              "rounded-full px-1.5 py-px text-[10px] font-bold tabular-nums",
+                              active
+                                ? "bg-white/25 text-white"
+                                : "bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200/60 dark:border-transparent",
+                            )}
+                          >
+                            {tab.count}
+                          </span>
+                        </button>
+                      );
+                    })}
                 </div>
 
                 <div className="flex justify-end">
@@ -1102,9 +1281,9 @@ function ExamsPage() {
                         className="rounded-lg border border-slate-200 dark:border-slate-700 bg-sky-50/50 dark:bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 focus:border-sky-500 focus:outline-none cursor-pointer"
                       >
                         <option value="recommended">Recommended</option>
-                        <option value="etb">Highest Cash (ETB)</option>
+                        {level !== "model" && <option value="etb">Highest Cash (ETB)</option>}
                         <option value="duration">Shortest Time</option>
-                        <option value="pass-rate">Highest Pass Rate</option>
+                        {level !== "model" && <option value="pass-rate">Highest Pass Rate</option>}
                         <option value="progress">Most Completed</option>
                       </select>
                     </div>
@@ -1161,13 +1340,42 @@ function ExamsPage() {
               </div>
 
               {/* ── Courses Grid ── */}
-              {filtered.length === 0 ? (
+              {level === "model" && modelCatalog.isPending ? (
+                <div
+                  aria-busy="true"
+                  aria-label="Loading model exams"
+                  className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+                >
+                  {[0, 1, 2, 3].map((i) => (
+                    <div
+                      key={i}
+                      className="h-72 animate-pulse rounded-3xl bg-slate-200 dark:bg-slate-800"
+                    />
+                  ))}
+                </div>
+              ) : level === "model" && modelCatalog.isError ? (
+                <div
+                  role="alert"
+                  className="rounded-3xl border border-red-200 dark:border-red-900/60 bg-white dark:bg-slate-900 py-12 text-center"
+                >
+                  <p className="font-bold text-slate-900 dark:text-white">
+                    Could not load the model exams.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void modelCatalog.refetch()}
+                    className="mt-4 inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:opacity-95 cursor-pointer"
+                  >
+                    <RotateCcw className="size-3.5" /> Try again
+                  </button>
+                </div>
+              ) : filtered.length === 0 ? (
                 <div className="rounded-3xl border-2 border-dashed border-sky-200 dark:border-slate-800 bg-white dark:bg-slate-900 py-16 text-center">
                   <div className="mx-auto mb-4 flex size-14 items-center justify-center rounded-2xl bg-sky-50 dark:bg-slate-800 text-sky-500">
                     <Search className="size-6" />
                   </div>
                   <h3 className="font-serif text-xl font-bold text-slate-900 dark:text-white">
-                    No matching exam courses
+                    {level === "model" ? "No matching model exams" : "No matching exam courses"}
                   </h3>
                   <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
                     Try another search term or switch filters to see all available mock exams.
@@ -1193,8 +1401,10 @@ function ExamsPage() {
                           percent: 0,
                         }
                       }
-                      isChapterCompleted={isChapterCompleted}
-                      recommended={trackCategory !== null && course.category === trackCategory}
+                      isChapterCompleted={course.model ? isModelPaperDone : isChapterCompleted}
+                      recommended={
+                        !course.model && trackCategory !== null && course.category === trackCategory
+                      }
                     />
                   ))}
                 </div>
@@ -1211,8 +1421,10 @@ function ExamsPage() {
                           percent: 0,
                         }
                       }
-                      isChapterCompleted={isChapterCompleted}
-                      recommended={trackCategory !== null && course.category === trackCategory}
+                      isChapterCompleted={course.model ? isModelPaperDone : isChapterCompleted}
+                      recommended={
+                        !course.model && trackCategory !== null && course.category === trackCategory
+                      }
                     />
                   ))}
                 </div>
@@ -1386,7 +1598,7 @@ function CourseCard({
   isChapterCompleted,
   recommended = false,
 }: {
-  course: EnrichedExamCourse;
+  course: CatalogCard;
   stats: { completed: number; total: number; percent: number };
   isChapterCompleted: (courseId: string, chapterId: string) => boolean;
   recommended?: boolean;
@@ -1425,11 +1637,12 @@ function CourseCard({
       )}
     >
       {/* Course Cover Header */}
-      <Link to="/exams/$courseId" params={{ courseId: course.id }} className="block">
+      <CourseDetailLink course={course} className="block">
         <CourseCover
           courseId={course.id}
           name={course.name}
           coverUrl={course.coverUrl}
+          code={course.model?.code}
           className="h-40 sm:h-44"
         >
           {/* Status Accent Bar */}
@@ -1446,7 +1659,12 @@ function CourseCard({
 
           {/* Overlay Metadata Row */}
           <div className="absolute inset-x-0 bottom-0 flex flex-wrap items-center gap-1.5 p-3 z-10">
-            {course.level === "exit" && (
+            {course.model && (
+              <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-violet-600 text-white shadow-xs">
+                <ClipboardList className="size-2.5" /> Model Exam
+              </span>
+            )}
+            {course.level === "exit" && !course.model && (
               <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 shadow-xs">
                 <GraduationCap className="size-2.5" /> Exit Exam
               </span>
@@ -1470,29 +1688,37 @@ function CourseCard({
 
             <span className="ml-auto inline-flex items-center gap-1 text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full bg-black/60 text-white border border-white/15 backdrop-blur-md">
               <ClipboardList className="size-2.5 text-white/80" />
-              {course.level === "exit"
-                ? (() => {
-                    const yrs = course.chapters
-                      .map((c) => c.yearEc)
-                      .filter((y): y is number => typeof y === "number");
-                    return yrs.length > 1
-                      ? `${Math.min(...yrs)}–${Math.max(...yrs)} E.C.`
-                      : `${course.chapters.length} Years`;
-                  })()
-                : `${course.chapters.length} Exams`}
+              {course.model
+                ? modelYearText(course.model, course.chapters.length)
+                : course.level === "exit"
+                  ? (() => {
+                      const yrs = course.chapters
+                        .map((c) => c.yearEc)
+                        .filter((y): y is number => typeof y === "number");
+                      return yrs.length > 1
+                        ? `${Math.min(...yrs)}–${Math.max(...yrs)} E.C.`
+                        : `${course.chapters.length} Years`;
+                    })()
+                  : `${course.chapters.length} Exams`}
             </span>
           </div>
         </CourseCover>
-      </Link>
+      </CourseDetailLink>
 
       {/* Card Body */}
       <div className="flex flex-col flex-1 p-5">
         {/* Bounty + Status Row */}
         <div className="flex items-center justify-between gap-2 mb-2.5">
-          <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/80 dark:border-emerald-800 px-2 py-0.5 text-[11px] font-black text-emerald-700 dark:text-emerald-300">
-            <Coins className="size-3 text-emerald-600 dark:text-emerald-400" />
-            Up to {rates.toEtb(course.maxXp)} ETB
-          </span>
+          {course.model ? (
+            <span className="inline-flex items-center gap-1 rounded-lg bg-violet-50 dark:bg-violet-950/60 border border-violet-200/80 dark:border-violet-800 px-2 py-0.5 text-[11px] font-black text-violet-700 dark:text-violet-300">
+              Practice · No XP
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/80 dark:border-emerald-800 px-2 py-0.5 text-[11px] font-black text-emerald-700 dark:text-emerald-300">
+              <Coins className="size-3 text-emerald-600 dark:text-emerald-400" />
+              Up to {rates.toEtb(course.maxXp)} ETB
+            </span>
+          )}
 
           <span className={cn("text-[10px] font-bold px-2 py-0.5 rounded-md border", statusStyle)}>
             {statusLabel}
@@ -1500,11 +1726,11 @@ function CourseCard({
         </div>
 
         {/* Title */}
-        <Link to="/exams/$courseId" params={{ courseId: course.id }} className="block">
+        <CourseDetailLink course={course} className="block">
           <h3 className="font-serif text-base font-bold leading-snug text-slate-900 dark:text-white group-hover:text-sky-600 dark:group-hover:text-sky-400 transition-colors line-clamp-2 min-h-[2.75rem]">
             {course.name}
           </h3>
-        </Link>
+        </CourseDetailLink>
 
         {/* Metrics Pills */}
         <div className="mt-3 flex flex-wrap items-center gap-1.5 text-slate-600 dark:text-slate-300">
@@ -1512,13 +1738,17 @@ function CourseCard({
             <Clock className="size-3 text-sky-500" />
             {course.durationMinutes}m · {course.questionsPerExam} Qs
           </span>
-          <span className="inline-flex items-center gap-1 rounded-lg bg-sky-50/60 dark:bg-slate-800/80 border border-sky-100 dark:border-slate-700/70 px-2 py-1 text-[11px] font-medium">
-            <TrendingUp className="size-3 text-sky-500" />
-            {course.passRate}% Pass
-          </span>
-          <span className="inline-flex items-center gap-1 rounded-lg bg-amber-50 dark:bg-amber-950/60 border border-amber-200/70 dark:border-amber-800 px-2 py-1 text-[11px] font-bold text-amber-800 dark:text-amber-300">
-            <Zap className="size-3 text-amber-600 dark:text-amber-400" />+{course.maxXp} XP
-          </span>
+          {course.passRate !== undefined && (
+            <span className="inline-flex items-center gap-1 rounded-lg bg-sky-50/60 dark:bg-slate-800/80 border border-sky-100 dark:border-slate-700/70 px-2 py-1 text-[11px] font-medium">
+              <TrendingUp className="size-3 text-sky-500" />
+              {course.passRate}% {course.model ? "Pass in Practice" : "Pass"}
+            </span>
+          )}
+          {!course.model && (
+            <span className="inline-flex items-center gap-1 rounded-lg bg-amber-50 dark:bg-amber-950/60 border border-amber-200/70 dark:border-amber-800 px-2 py-1 text-[11px] font-bold text-amber-800 dark:text-amber-300">
+              <Zap className="size-3 text-amber-600 dark:text-amber-400" />+{course.maxXp} XP
+            </span>
+          )}
         </div>
 
         {/* Course Exam Progress Track */}
@@ -1527,10 +1757,12 @@ function CourseCard({
             <span className="text-slate-500 dark:text-slate-400 font-medium truncate pr-2">
               {nextChapter
                 ? isComplete
-                  ? course.level === "exit"
-                    ? "All year papers passed"
-                    : "All exams passed"
-                  : course.level === "exit"
+                  ? course.model
+                    ? "All papers passed"
+                    : course.level === "exit"
+                      ? "All year papers passed"
+                      : "All exams passed"
+                  : course.model || course.level === "exit"
                     ? `Next: ${nextChapter.title}`
                     : `Next: Exam ${resolvedIndex + 1} · ${nextChapter.title}`
                 : "Exam Progress"}
@@ -1551,12 +1783,12 @@ function CourseCard({
           </div>
         </div>
 
-        {/* Actions: Take Exam Only */}
-        <div className="mt-4 flex items-center gap-1.5">
+        {/* Actions: Take Exam, and the list of every exam or paper in the course */}
+        <div className={cn("mt-4 flex items-center gap-1.5", course.model && "flex-wrap")}>
           {nextChapter && (
-            <Link
-              to="/exams/$courseId/$chapterId"
-              params={{ courseId: course.id, chapterId: nextChapter.id }}
+            <CourseStartLink
+              course={course}
+              chapterId={nextChapter.id}
               className={cn(
                 "flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-bold shadow-xs transition cursor-pointer",
                 isComplete
@@ -1565,18 +1797,30 @@ function CourseCard({
               )}
             >
               <Play className="size-3.5 fill-current" />
-              <span>{isComplete ? "Retake Exam" : isStarted ? "Continue" : "Take Exam"}</span>
-            </Link>
+              <span>
+                {isComplete ? "Retake Exam" : isStarted && !course.model ? "Continue" : "Take Exam"}
+              </span>
+            </CourseStartLink>
           )}
 
-          <Link
-            to="/exams/$courseId"
-            params={{ courseId: course.id }}
-            aria-label={`All ${course.short} exams`}
-            className="inline-flex items-center justify-center rounded-xl border border-sky-200/80 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2.5 text-xs font-semibold text-sky-800 dark:text-slate-200 hover:bg-sky-50 dark:hover:border-slate-600 transition"
-          >
-            <ChevronRight className="size-3.5" />
-          </Link>
+          {course.model ? (
+            <CourseDetailLink
+              course={course}
+              ariaLabel={`All ${course.model.label} model exams`}
+              className="basis-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-200/80 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2.5 text-xs font-semibold text-sky-800 dark:text-slate-200 hover:bg-sky-50 dark:hover:border-slate-600 transition"
+            >
+              All {course.model.label} model exams
+              <ChevronRight className="size-3.5" />
+            </CourseDetailLink>
+          ) : (
+            <CourseDetailLink
+              course={course}
+              ariaLabel={`All ${course.short} exams`}
+              className="inline-flex items-center justify-center rounded-xl border border-sky-200/80 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2.5 text-xs font-semibold text-sky-800 dark:text-slate-200 hover:bg-sky-50 dark:hover:border-slate-600 transition"
+            >
+              <ChevronRight className="size-3.5" />
+            </CourseDetailLink>
+          )}
         </div>
       </div>
     </article>
@@ -1591,7 +1835,7 @@ function CourseListRow({
   isChapterCompleted,
   recommended = false,
 }: {
-  course: EnrichedExamCourse;
+  course: CatalogCard;
   stats: { completed: number; total: number; percent: number };
   isChapterCompleted: (courseId: string, chapterId: string) => boolean;
   recommended?: boolean;
@@ -1611,7 +1855,7 @@ function CourseListRow({
   return (
     <article className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-4 sm:p-5 shadow-xs hover:border-sky-300 dark:hover:border-slate-700 transition">
       <div className="flex items-start gap-4 min-w-0 flex-1">
-        <Link to="/exams/$courseId" params={{ courseId: course.id }} className="shrink-0">
+        <CourseDetailLink course={course} className="shrink-0">
           <CourseCover
             courseId={course.id}
             name={course.name}
@@ -1619,11 +1863,16 @@ function CourseListRow({
             showCourseCode={false}
             className="size-20 sm:size-24 rounded-xl"
           />
-        </Link>
+        </CourseDetailLink>
 
         <div className="min-w-0 flex-1 space-y-2">
           <div className="flex flex-wrap items-center gap-1.5">
-            {course.level === "exit" && (
+            {course.model && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-violet-600 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-white">
+                <ClipboardList className="size-2.5" /> Model Exam
+              </span>
+            )}
+            {course.level === "exit" && !course.model && (
               <span className="inline-flex items-center gap-1 rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-slate-950">
                 <GraduationCap className="size-2.5" /> Exit Exam
               </span>
@@ -1643,24 +1892,35 @@ function CourseListRow({
                 <Sparkles className="size-2.5" /> Track Match
               </span>
             )}
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-              <Coins className="size-2.5" /> Up to {rates.toEtb(course.maxXp)} ETB · +{course.maxXp}{" "}
-              XP
-            </span>
+            {course.model ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-violet-50 dark:bg-violet-950/60 border border-violet-200 dark:border-violet-800 px-2 py-0.5 text-[10px] font-bold text-violet-700 dark:text-violet-300">
+                Practice · No XP
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                <Coins className="size-2.5" /> Up to {rates.toEtb(course.maxXp)} ETB · +
+                {course.maxXp} XP
+              </span>
+            )}
           </div>
 
-          <Link to="/exams/$courseId" params={{ courseId: course.id }} className="block">
+          <CourseDetailLink course={course} className="block">
             <h3 className="font-serif text-base sm:text-lg font-bold text-slate-900 dark:text-white hover:text-sky-600 dark:hover:text-sky-400 transition-colors">
               {course.name}
             </h3>
-          </Link>
+          </CourseDetailLink>
 
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
             <span>
-              {course.chapters.length} {course.level === "exit" ? "Yearly Papers" : "Exams"} ·{" "}
+              {course.chapters.length}{" "}
+              {course.model ? "Papers" : course.level === "exit" ? "Yearly Papers" : "Exams"} ·{" "}
               {course.questionsPerExam} Qs · {course.durationMinutes}m
             </span>
-            <span>{course.passRate}% Avg Pass</span>
+            {course.passRate !== undefined && (
+              <span>
+                {course.passRate}% {course.model ? "Pass in Practice" : "Avg Pass"}
+              </span>
+            )}
             <span className="font-mono font-bold text-slate-700 dark:text-slate-200">
               {stats.completed}/{stats.total} Done ({stats.percent}%)
             </span>
@@ -1670,9 +1930,9 @@ function CourseListRow({
 
       <div className="flex items-center gap-2 shrink-0 lg:self-center">
         {nextChapter && (
-          <Link
-            to="/exams/$courseId/$chapterId"
-            params={{ courseId: course.id, chapterId: nextChapter.id }}
+          <CourseStartLink
+            course={course}
+            chapterId={nextChapter.id}
             className={cn(
               "inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold shadow-xs transition",
               isComplete
@@ -1684,20 +1944,21 @@ function CourseListRow({
             <span>
               {isComplete
                 ? "Retake Paper"
-                : course.level === "exit"
-                  ? `Start ${nextChapter.yearEc ? `${nextChapter.yearEc} E.C.` : "Paper"}`
-                  : `Take Exam ${resolvedIndex + 1}`}
+                : course.model
+                  ? "Take Exam"
+                  : course.level === "exit"
+                    ? `Start ${nextChapter.yearEc ? `${nextChapter.yearEc} E.C.` : "Paper"}`
+                    : `Take Exam ${resolvedIndex + 1}`}
             </span>
-          </Link>
+          </CourseStartLink>
         )}
-        <Link
-          to="/exams/$courseId"
-          params={{ courseId: course.id }}
+        <CourseDetailLink
+          course={course}
           className="inline-flex items-center gap-1 rounded-xl border border-sky-200 dark:border-slate-700 bg-sky-50/70 dark:bg-slate-800 px-3 py-2.5 text-xs font-semibold text-sky-800 dark:text-slate-200 hover:bg-sky-100 transition"
         >
-          All Exams
+          {course.model ? `All ${course.model.label} model exams` : "All Exams"}
           <ChevronRight className="size-3.5" />
-        </Link>
+        </CourseDetailLink>
       </div>
     </article>
   );

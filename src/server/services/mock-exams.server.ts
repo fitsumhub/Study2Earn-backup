@@ -23,12 +23,19 @@ import {
   type PaperQuestion,
 } from "../../lib/exam-paper";
 import {
+  buildModelPapers,
   coursesInModelCategory,
-  drawModelPaper,
   getModelCategory,
+  MODEL_CATEGORIES,
   MODEL_COURSE_ID,
   modelExamsConfig,
+  parseModelPaperId,
+  type ModelCatalog,
+  type ModelCatalogCategory,
+  type ModelExamsConfig,
+  type ModelSource,
 } from "../../lib/model-exams";
+import { shuffleOptions } from "../../lib/question-gen/select";
 import { ApiError } from "../../lib/platform/constants";
 import {
   combineQuestionPool,
@@ -190,40 +197,68 @@ export async function listServerExamCatalog() {
   return out;
 }
 
-/** A model exam's category, the admin's settings for it, and its pool: one list per course. */
-async function modelExam(categoryId: string) {
+/**
+ * A model category: its settings, its papers, and the hand-written banks behind them. Built from
+ * the banks each time, so a paper always matches the current settings and banks.
+ */
+async function modelBuild(categoryId: string, config?: ModelExamsConfig) {
   const category = getModelCategory(String(categoryId));
   if (!category) throw new ApiError(404, "not_found", "That exam does not exist.");
-  const config = modelExamsConfig(await publishedJson<unknown>("model-exams", {}));
-  const settings = config.categories[category.id];
-  const pools: MCQuestion[][] = [];
-  // Hand-written banks only: they are the reviewed questions and cheap to load across courses.
+  const saved = config ?? modelExamsConfig(await publishedJson<unknown>("model-exams", {}));
+  const settings = saved.categories[category.id];
+  const sources: ModelSource[] = [];
+  // Hand-written banks only: they are the reviewed questions.
   for (const course of coursesInModelCategory(category)) {
     await loadCourseExamBank(course.id);
-    pools.push(course.chapters.flatMap((ch) => getCachedChapterQuestions(course.id, ch.id) ?? []));
+    for (const ch of course.chapters) {
+      const questions = getCachedChapterQuestions(course.id, ch.id) ?? [];
+      if (questions.length)
+        sources.push({ courseId: course.id, chapterId: ch.id, yearEc: ch.yearEc, questions });
+    }
   }
-  const size = pools.reduce((n, pool) => n + pool.length, 0);
   return {
-    open: config.enabled && settings.enabled,
+    category,
     settings,
-    pools,
-    size,
-    count: Math.min(settings.questions, size),
+    open: saved.enabled && settings.enabled,
+    papers: buildModelPapers(category, sources, settings),
+    sources,
   };
+}
+
+/** A paper's details, and whether its category is open. A closed category is not an error here. */
+async function modelPaperInfo(paperId: string) {
+  const parsed = parseModelPaperId(String(paperId));
+  if (!parsed) throw new ApiError(404, "not_found", "That exam does not exist.");
+  const build = await modelBuild(parsed.categoryId);
+  const paper = build.papers.find((p) => p.id === paperId);
+  if (!paper) throw new ApiError(404, "not_found", "That exam does not exist.");
+  return { build, paper, open: build.open };
+}
+
+/** A paper with its questions in paper order, ready to start. Refused while its category is closed. */
+async function modelPaper(paperId: string) {
+  const { build, paper, open } = await modelPaperInfo(paperId);
+  if (!open) throw new ApiError(409, "not_available", "This model exam is not open right now.");
+  const byId = new Map<string, MCQuestion>();
+  for (const s of build.sources) for (const q of s.questions) byId.set(q.id, q);
+  const questions = paper.questionIds.map((id) => byId.get(id));
+  if (questions.some((q) => !q))
+    throw new ApiError(409, "not_available", "This paper is out of date. Try again later.");
+  return { paper, questions: questions as MCQuestion[] };
 }
 
 /** Numbers for the intro screen. No question text. */
 export async function examInfo(ctx: Ctx, courseId: string, chapterId: string) {
   if (courseId === MODEL_COURSE_ID) {
-    const exam = await modelExam(chapterId);
-    const size = exam.open ? exam.size : 0;
+    const { paper, open } = await modelPaperInfo(chapterId);
+    const size = open ? paper.questionCount : 0;
     return {
       poolSize: size,
       handWritten: size,
       generated: 0,
       checked: 0,
-      lengths: size ? [exam.count] : [],
-      minutes: exam.settings.minutes,
+      lengths: size ? [paper.questionCount] : [],
+      minutes: paper.minutes,
       minSeconds: (await integrityRules()).minExamSeconds,
       maxXp: 0,
       xpPaid: 0 as number | null,
@@ -345,7 +380,7 @@ export async function startAttempt(
 ): Promise<PublicAttempt> {
   const isModel = input.courseId === MODEL_COURSE_ID;
   const course = isModel ? null : courseAndChapter(input.courseId, input.chapterId).course;
-  const model = isModel ? await modelExam(input.chapterId) : null;
+  const model = isModel ? await modelPaper(input.chapterId) : null;
   if (!isModel) await assertExamPublished(input.courseId, input.chapterId);
   // Starting an exam needs a valid server session (theme previews aside), model exams included.
   const user = input.practice ? null : requireUser(ctx);
@@ -374,10 +409,19 @@ export async function startAttempt(
   let paper: PaperQuestion[];
   let seconds: number;
   if (model) {
-    if (!model.open)
-      throw new ApiError(409, "not_available", "This model exam is not open right now.");
-    paper = drawModelPaper(model.pools, model.count, seed);
-    seconds = model.settings.minutes * 60;
+    // The paper's questions in its fixed order; the options are shuffled for each attempt.
+    paper = model.questions.map((q, i) => {
+      const shuffled = shuffleOptions(q, seed + i * 997);
+      return {
+        id: shuffled.id,
+        question: shuffled.question,
+        options: shuffled.options,
+        correctIndex: shuffled.correctIndex,
+        explanation: shuffled.explanation,
+        origin: "hand-written" as const,
+      };
+    });
+    seconds = model.paper.minutes * 60;
   } else {
     const pool = await poolFor(input.courseId, input.chapterId);
     if (!pool.length) throw new ApiError(409, "no_questions", "This chapter has no questions yet.");
@@ -602,4 +646,64 @@ export async function countedAttempts(userId: string) {
       order by submitted_at desc limit 500`,
     [userId, MODEL_COURSE_ID],
   );
+}
+
+/**
+ * Every model category and its papers, for the browser. No question ids and no answers. Each paper
+ * carries every student's submitted results (community) and the signed-in student's own (you).
+ */
+export async function modelCatalog(ctx: Ctx): Promise<ModelCatalog> {
+  const config = modelExamsConfig(await publishedJson<unknown>("model-exams", {}));
+  const community = new Map(
+    (
+      await q<{ chapter_id: string; attempts: number; passed: number }>(
+        `select chapter_id, count(*)::int as attempts, count(*) filter (where passed)::int as passed
+           from mock_exam_attempts
+          where course_id = $1 and submitted_at is not null and score is not null
+          group by chapter_id`,
+        [MODEL_COURSE_ID],
+      )
+    ).map((r) => [r.chapter_id, r] as const),
+  );
+  const mine = new Map(
+    ctx.user
+      ? (
+          await q<{ chapter_id: string; attempts: number; best: number; passed: boolean }>(
+            `select chapter_id, count(*)::int as attempts, max(score)::int as best, bool_or(passed) as passed
+               from mock_exam_attempts
+              where user_id = $1 and course_id = $2 and submitted_at is not null and score is not null
+              group by chapter_id`,
+            [ctx.user.id, MODEL_COURSE_ID],
+          )
+        ).map((r) => [r.chapter_id, r] as const)
+      : [],
+  );
+  const categories: ModelCatalogCategory[] = [];
+  for (const category of MODEL_CATEGORIES) {
+    const build = await modelBuild(category.id, config);
+    categories.push({
+      id: category.id,
+      name: category.name,
+      level: category.level,
+      code: category.code,
+      open: build.open,
+      questions: build.settings.questions,
+      minutes: build.settings.minutes,
+      papers: build.papers.map((p) => {
+        const c = community.get(p.id);
+        const m = mine.get(p.id);
+        return {
+          id: p.id,
+          categoryId: p.categoryId,
+          year: p.year,
+          label: p.label,
+          questionCount: p.questionCount,
+          minutes: p.minutes,
+          community: { attempts: c?.attempts ?? 0, passed: c?.passed ?? 0 },
+          you: m ? { attempts: m.attempts, best: m.best, passed: m.passed === true } : null,
+        };
+      }),
+    });
+  }
+  return { enabled: config.enabled, categories };
 }

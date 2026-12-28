@@ -62,6 +62,7 @@ import { Route as BlogCategorySlugRouteImport } from './routes/blog.category.$sl
 import { Route as BlogTagSlugRouteImport } from './routes/blog.tag.$slug'
 import { Route as ExamsCourseIdIndexRouteImport } from './routes/exams.$courseId.index'
 import { Route as ExamsCourseIdChapterIdRouteImport } from './routes/exams.$courseId.$chapterId'
+import { Route as ExamsModelCategoryRouteImport } from './routes/exams.model.$category'
 import { Route as LibraryReadBookIdRouteImport } from './routes/library.read.$bookId'
 import { Route as PastExamsCourseSlugRouteImport } from './routes/past-exams.course.$slug'
 import { Route as PastExamsDepartmentSlugRouteImport } from './routes/past-exams.department.$slug'
@@ -69,6 +70,7 @@ import { Route as PastExamsUniversitySlugRouteImport } from './routes/past-exams
 import { Route as RewardsClaimRedemptionIdRouteImport } from './routes/rewards.claim.$redemptionId'
 import { Route as ApiAuthGoogleCallbackRouteImport } from './routes/api.auth.google_.callback'
 import { Route as ApiExamsSlugDownloadRouteImport } from './routes/api.exams.$slug.download'
+import { Route as ExamsModelCategoryPaperIdRouteImport } from './routes/exams.model.$category.$paperId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -335,6 +337,11 @@ const ExamsCourseIdChapterIdRoute = ExamsCourseIdChapterIdRouteImport.update({
   path: '/$chapterId',
   getParentRoute: () => ExamsCourseIdRoute,
 } as any)
+const ExamsModelCategoryRoute = ExamsModelCategoryRouteImport.update({
+  id: '/model/$category',
+  path: '/model/$category',
+  getParentRoute: () => ExamsRoute,
+} as any)
 const LibraryReadBookIdRoute = LibraryReadBookIdRouteImport.update({
   id: '/read/$bookId',
   path: '/read/$bookId',
@@ -371,6 +378,12 @@ const ApiExamsSlugDownloadRoute = ApiExamsSlugDownloadRouteImport.update({
   path: '/api/exams/$slug/download',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ExamsModelCategoryPaperIdRoute =
+  ExamsModelCategoryPaperIdRouteImport.update({
+    id: '/$paperId',
+    path: '/$paperId',
+    getParentRoute: () => ExamsModelCategoryRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -425,6 +438,7 @@ export interface FileRoutesByFullPath {
   '/blog/category/$slug': typeof BlogCategorySlugRoute
   '/blog/tag/$slug': typeof BlogTagSlugRoute
   '/exams/$courseId/$chapterId': typeof ExamsCourseIdChapterIdRoute
+  '/exams/model/$category': typeof ExamsModelCategoryRouteWithChildren
   '/library/read/$bookId': typeof LibraryReadBookIdRoute
   '/past-exams/course/$slug': typeof PastExamsCourseSlugRoute
   '/past-exams/department/$slug': typeof PastExamsDepartmentSlugRoute
@@ -433,6 +447,7 @@ export interface FileRoutesByFullPath {
   '/exams/$courseId/': typeof ExamsCourseIdIndexRoute
   '/api/auth/google/callback': typeof ApiAuthGoogleCallbackRoute
   '/api/exams/$slug/download': typeof ApiExamsSlugDownloadRoute
+  '/exams/model/$category/$paperId': typeof ExamsModelCategoryPaperIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -482,6 +497,7 @@ export interface FileRoutesByTo {
   '/blog/category/$slug': typeof BlogCategorySlugRoute
   '/blog/tag/$slug': typeof BlogTagSlugRoute
   '/exams/$courseId/$chapterId': typeof ExamsCourseIdChapterIdRoute
+  '/exams/model/$category': typeof ExamsModelCategoryRouteWithChildren
   '/library/read/$bookId': typeof LibraryReadBookIdRoute
   '/past-exams/course/$slug': typeof PastExamsCourseSlugRoute
   '/past-exams/department/$slug': typeof PastExamsDepartmentSlugRoute
@@ -490,6 +506,7 @@ export interface FileRoutesByTo {
   '/exams/$courseId': typeof ExamsCourseIdIndexRoute
   '/api/auth/google/callback': typeof ApiAuthGoogleCallbackRoute
   '/api/exams/$slug/download': typeof ApiExamsSlugDownloadRoute
+  '/exams/model/$category/$paperId': typeof ExamsModelCategoryPaperIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -545,6 +562,7 @@ export interface FileRoutesById {
   '/blog/category/$slug': typeof BlogCategorySlugRoute
   '/blog/tag/$slug': typeof BlogTagSlugRoute
   '/exams/$courseId/$chapterId': typeof ExamsCourseIdChapterIdRoute
+  '/exams/model/$category': typeof ExamsModelCategoryRouteWithChildren
   '/library/read/$bookId': typeof LibraryReadBookIdRoute
   '/past-exams/course/$slug': typeof PastExamsCourseSlugRoute
   '/past-exams/department/$slug': typeof PastExamsDepartmentSlugRoute
@@ -553,6 +571,7 @@ export interface FileRoutesById {
   '/exams/$courseId/': typeof ExamsCourseIdIndexRoute
   '/api/auth/google_/callback': typeof ApiAuthGoogleCallbackRoute
   '/api/exams/$slug/download': typeof ApiExamsSlugDownloadRoute
+  '/exams/model/$category/$paperId': typeof ExamsModelCategoryPaperIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -609,6 +628,7 @@ export interface FileRouteTypes {
     | '/blog/category/$slug'
     | '/blog/tag/$slug'
     | '/exams/$courseId/$chapterId'
+    | '/exams/model/$category'
     | '/library/read/$bookId'
     | '/past-exams/course/$slug'
     | '/past-exams/department/$slug'
@@ -617,6 +637,7 @@ export interface FileRouteTypes {
     | '/exams/$courseId/'
     | '/api/auth/google/callback'
     | '/api/exams/$slug/download'
+    | '/exams/model/$category/$paperId'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -666,6 +687,7 @@ export interface FileRouteTypes {
     | '/blog/category/$slug'
     | '/blog/tag/$slug'
     | '/exams/$courseId/$chapterId'
+    | '/exams/model/$category'
     | '/library/read/$bookId'
     | '/past-exams/course/$slug'
     | '/past-exams/department/$slug'
@@ -674,6 +696,7 @@ export interface FileRouteTypes {
     | '/exams/$courseId'
     | '/api/auth/google/callback'
     | '/api/exams/$slug/download'
+    | '/exams/model/$category/$paperId'
   id:
     | '__root__'
     | '/'
@@ -728,6 +751,7 @@ export interface FileRouteTypes {
     | '/blog/category/$slug'
     | '/blog/tag/$slug'
     | '/exams/$courseId/$chapterId'
+    | '/exams/model/$category'
     | '/library/read/$bookId'
     | '/past-exams/course/$slug'
     | '/past-exams/department/$slug'
@@ -736,6 +760,7 @@ export interface FileRouteTypes {
     | '/exams/$courseId/'
     | '/api/auth/google_/callback'
     | '/api/exams/$slug/download'
+    | '/exams/model/$category/$paperId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -1163,6 +1188,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ExamsCourseIdChapterIdRouteImport
       parentRoute: typeof ExamsCourseIdRoute
     }
+    '/exams/model/$category': {
+      id: '/exams/model/$category'
+      path: '/model/$category'
+      fullPath: '/exams/model/$category'
+      preLoaderRoute: typeof ExamsModelCategoryRouteImport
+      parentRoute: typeof ExamsRoute
+    }
     '/library/read/$bookId': {
       id: '/library/read/$bookId'
       path: '/read/$bookId'
@@ -1212,6 +1244,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiExamsSlugDownloadRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/exams/model/$category/$paperId': {
+      id: '/exams/model/$category/$paperId'
+      path: '/$paperId'
+      fullPath: '/exams/model/$category/$paperId'
+      preLoaderRoute: typeof ExamsModelCategoryPaperIdRouteImport
+      parentRoute: typeof ExamsModelCategoryRoute
+    }
   }
 }
 
@@ -1241,16 +1280,29 @@ const ExamsCourseIdRouteWithChildren = ExamsCourseIdRoute._addFileChildren(
   ExamsCourseIdRouteChildren,
 )
 
+interface ExamsModelCategoryRouteChildren {
+  ExamsModelCategoryPaperIdRoute: typeof ExamsModelCategoryPaperIdRoute
+}
+
+const ExamsModelCategoryRouteChildren: ExamsModelCategoryRouteChildren = {
+  ExamsModelCategoryPaperIdRoute: ExamsModelCategoryPaperIdRoute,
+}
+
+const ExamsModelCategoryRouteWithChildren =
+  ExamsModelCategoryRoute._addFileChildren(ExamsModelCategoryRouteChildren)
+
 interface ExamsRouteChildren {
   ExamsCourseIdRoute: typeof ExamsCourseIdRouteWithChildren
   ExamsMistakesRoute: typeof ExamsMistakesRoute
   ExamsIndexRoute: typeof ExamsIndexRoute
+  ExamsModelCategoryRoute: typeof ExamsModelCategoryRouteWithChildren
 }
 
 const ExamsRouteChildren: ExamsRouteChildren = {
   ExamsCourseIdRoute: ExamsCourseIdRouteWithChildren,
   ExamsMistakesRoute: ExamsMistakesRoute,
   ExamsIndexRoute: ExamsIndexRoute,
+  ExamsModelCategoryRoute: ExamsModelCategoryRouteWithChildren,
 }
 
 const ExamsRouteWithChildren = ExamsRoute._addFileChildren(ExamsRouteChildren)

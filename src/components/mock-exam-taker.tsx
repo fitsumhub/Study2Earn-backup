@@ -55,7 +55,7 @@ import {
 } from "@/lib/exam-data";
 import { getExamThumbnail } from "@/lib/exam-thumbnails";
 import { examMinutesFor, type PaperQuestion } from "@/lib/exam-paper";
-import { MODEL_COURSE_ID } from "@/lib/model-exams";
+import { MODEL_COURSE_ID, parseModelPaperId } from "@/lib/model-exams";
 import { useAuth } from "@/hooks/use-auth";
 import { useExamProgress } from "@/hooks/use-exam-progress";
 import { useRefreshWallet } from "@/hooks/use-server-account";
@@ -624,8 +624,10 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
     void submitExam();
   };
 
-  const backTo = isModel
-    ? ({ to: "/exams" } as const)
+  // A model paper's id names its category; its page is the category's detail page.
+  const modelCategory = isModel ? parseModelPaperId(chapter.id)?.categoryId : undefined;
+  const backTo = modelCategory
+    ? ({ to: "/exams/model/$category", params: { category: modelCategory } } as const)
     : ({ to: "/exams/$courseId", params: { courseId: course.id } } as const);
 
   const progressPct = questions.length ? (answeredCount / questions.length) * 100 : 0;
@@ -643,8 +645,8 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
         </p>
         <h1 className="mt-1 font-serif text-2xl sm:text-3xl font-bold">{chapter.title}</h1>
         <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-          A full-length practice paper mixed from this category's practice questions. It is not an
-          official exam, and every attempt draws a new mix.
+          A full-length practice paper with fixed questions. The answer options are shuffled on
+          every attempt. It is not an official Ministry of Education exam.
         </p>
         {info.isError ? (
           <p role="alert" className="mt-5 text-sm text-red-600 dark:text-red-400">
@@ -682,7 +684,12 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
             <Button asChild>
               <Link
                 to="/login"
-                search={{ redirect: `/exams/${course.id}/${chapter.id}`, ref: undefined }}
+                search={{
+                  redirect: modelCategory
+                    ? `/exams/model/${modelCategory}/${chapter.id}`
+                    : `/exams/${course.id}/${chapter.id}`,
+                  ref: undefined,
+                }}
               >
                 Sign in to start
               </Link>
@@ -1432,8 +1439,11 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
             {poolSize > 0 && (
               <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-3 py-1 text-xs text-emerald-700 dark:text-emerald-300 font-medium">
                 <Sparkles className="size-3.5 text-emerald-600 dark:text-emerald-400" />
-                Drawn from a {poolSize.toLocaleString()}-question {isModel ? "category" : "chapter"}{" "}
-                pool
+                {isModel ? (
+                  "Fixed paper, options shuffled per attempt"
+                ) : (
+                  <>Drawn from a {poolSize.toLocaleString()}-question chapter pool</>
+                )}
               </span>
             )}
           </div>
@@ -1495,12 +1505,12 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
               </Button>
             )}
             <Button variant="outline" asChild>
-              <Link {...backTo}>{isModel ? "All exams" : "All chapters"}</Link>
+              <Link {...backTo}>{isModel ? "All papers" : "All chapters"}</Link>
             </Button>
           </div>
 
           {/* Next chapter teaser when not passed */}
-          {nextChapter && !passed && (
+          {nextChapter && !passed && !isModel && (
             <p className="mt-4 text-xs text-slate-400">
               Pass this chapter first to unlock{" "}
               <span className="font-semibold text-slate-600 dark:text-slate-300">
@@ -1756,7 +1766,12 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
             <Button size="sm" asChild>
               <Link
                 to="/login"
-                search={{ redirect: `/exams/${course.id}/${chapter.id}`, ref: undefined }}
+                search={{
+                  redirect: modelCategory
+                    ? `/exams/model/${modelCategory}/${chapter.id}`
+                    : `/exams/${course.id}/${chapter.id}`,
+                  ref: undefined,
+                }}
               >
                 Sign in
               </Link>

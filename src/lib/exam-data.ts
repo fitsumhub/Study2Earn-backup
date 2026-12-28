@@ -7,6 +7,9 @@ export type ExamChapter = {
   yearEc?: number;
   /** Sitting label for National Exit Exam papers. */
   sitting?: "Regular" | "Re-exam" | "Mock";
+  /** Model papers only: the paper's own length and time, which can be shorter than the category's. */
+  questionCount?: number;
+  minutes?: number;
 };
 
 export type ExamLevel = "freshman" | "exit";
