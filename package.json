@@ -29,6 +29,7 @@
     "test:chat": "node --experimental-strip-types --import ./scripts/register-loader.mjs scripts/test-chat-stream.mjs",
     "test:quizzes": "node --experimental-strip-types --import ./scripts/register-loader.mjs scripts/test-quiz-count-options.mjs",
     "test:ai-full": "node --experimental-strip-types --import ./scripts/register-loader.mjs scripts/test-comprehensive-ai-study.mjs",
+    "test:stale-cache": "node --experimental-strip-types --import ./scripts/register-loader.mjs scripts/test-ai-study-stale-cache.mjs",
     "test:ai-backend": "node --experimental-strip-types --import ./scripts/register-loader.mjs scripts/test-ai-study-backend-db.mjs",
     "test:anti-cheat": "node --experimental-strip-types --import ./scripts/register-loader.mjs scripts/test-anti-cheating.mjs",
     "test:easy-api": "node --experimental-strip-types --import ./scripts/register-loader.mjs scripts/test-easy-api-integration.mjs",
