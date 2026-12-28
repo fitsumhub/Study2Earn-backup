@@ -164,11 +164,21 @@ export interface CoverageRow {
   questions: number;
 }
 
+export interface MissingChunkEntry {
+  key: string;
+  chapterId: string;
+  chapterTitle: string;
+  range: string;
+  fields: ChunkField[];
+}
+
 export interface APlusReport {
   sourcePct: number;
   unitsTotal: number;
   unitsCovered: number;
   coverage: CoverageRow[];
+  /** Per-chunk missing outputs so UI can report exact page/slide ranges and retry failed chunks only. */
+  missingChunks?: MissingChunkEntry[];
   warnings: string[];
   difficulty: { easy: number; medium: number; hard: number };
   removed: { cards: number; questions: number };
