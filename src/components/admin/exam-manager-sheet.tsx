@@ -5,10 +5,11 @@ import {
   Eye,
   FileQuestion,
   Loader2,
+  RotateCcw,
   Send,
   Settings2,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import {
@@ -41,10 +42,15 @@ import { Switch } from "@/components/ui/switch";
 import { useAdminExamBankReports } from "@/hooks/use-admin-exam-banks";
 import { errorMessage, unwrap } from "@/lib/api/client";
 import { adminCuratedBankFn } from "@/lib/api/money.functions";
-import { getBankHealth } from "@/lib/admin-exam-data";
 import { examPassXp } from "@/lib/business-rules";
-import { getCourseById } from "@/lib/exam-data";
-import { getExamPlacementError, isTemplateQuestion } from "@/lib/exam-quality";
+import { getChapter, getCourseById } from "@/lib/exam-data";
+import {
+  evaluateExamQuality,
+  getExamPlacementError,
+  isTemplateQuestion,
+  summarizeBlockingReasons,
+  validateExamSettings,
+} from "@/lib/exam-quality";
 import type { AdminExam } from "@/lib/admin-types";
 import { cn } from "@/lib/utils";
 
@@ -92,24 +98,76 @@ export function ExamManagerSheet({
   const [tab, setTab] = useState<Tab>("details");
   const [form, setForm] = useState<ExamFormData>(emptyForm);
   const [showAnswersInPreview, setShowAnswersInPreview] = useState(true);
-  const [loadingServerBank, setLoadingServerBank] = useState(false);
+  const [serverLoadState, setServerLoadState] = useState<"idle" | "loading" | "loaded" | "error">(
+    "idle",
+  );
+  const [serverLoadError, setServerLoadError] = useState<string | null>(null);
   const [placementError, setPlacementError] = useState<string | null>(null);
   const savedSnapshotRef = useRef<string>(JSON.stringify(emptyForm));
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const requestGenRef = useRef(0);
   const { data: serverBankReports } = useAdminExamBankReports(open);
 
+  const fetchServerBank = useCallback(
+    async (courseId: string, chapterId: string, syncSnapshotIfClean: boolean) => {
+      const gen = ++requestGenRef.current;
+      setServerLoadState("loading");
+      setServerLoadError(null);
+      try {
+        const qs = await unwrap(adminCuratedBankFn({ data: { courseId, chapterId } }));
+        if (requestGenRef.current !== gen) return;
+        if (qs.length === 0) {
+          setServerLoadState("idle");
+          return;
+        }
+        setForm((prev) => ({ ...prev, questionBank: qs }));
+        if (syncSnapshotIfClean) {
+          try {
+            const parsedSnap = JSON.parse(savedSnapshotRef.current) as ExamFormData;
+            savedSnapshotRef.current = JSON.stringify({ ...parsedSnap, questionBank: qs });
+          } catch {
+            // Leave existing snapshot intact if parsing somehow fails.
+          }
+        }
+        setServerLoadState("loaded");
+      } catch (e) {
+        if (requestGenRef.current !== gen) return;
+        setServerLoadError(errorMessage(e));
+        setServerLoadState("error");
+      }
+    },
+    [],
+  );
+
   useEffect(() => {
-    if (open) {
-      setTab(initialTab);
-      const loaded = exam ? examToForm(exam) : { ...emptyForm, ...preset };
-      setForm(loaded);
-      setPlacementError(null);
-      savedSnapshotRef.current = JSON.stringify(loaded);
-      setShowAnswersInPreview(true);
+    if (!open) {
+      requestGenRef.current += 1;
+      setServerLoadState("idle");
+      setServerLoadError(null);
+      return;
+    }
+    setTab(initialTab);
+    const loaded = exam ? examToForm(exam) : { ...emptyForm, ...preset };
+    setForm(loaded);
+    setPlacementError(null);
+    savedSnapshotRef.current = JSON.stringify(loaded);
+    setShowAnswersInPreview(true);
+    setServerLoadError(null);
+
+    const placeholderOnly =
+      loaded.questionBank.length === 0 || loaded.questionBank.every((q) => isTemplateQuestion(q));
+    const hasBuiltInChapter = Boolean(
+      loaded.courseId && loaded.chapterId && getChapter(loaded.courseId, loaded.chapterId),
+    );
+    if (placeholderOnly && hasBuiltInChapter) {
+      void fetchServerBank(loaded.courseId, loaded.chapterId, true);
+    } else {
+      requestGenRef.current += 1;
+      setServerLoadState("idle");
     }
     // initialTab is read once per open so re-renders never snap the user back to the first tab.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, exam, preset]);
+  }, [open, exam, preset, fetchServerBank]);
 
   const hasUnsavedChanges = useMemo(
     () => JSON.stringify(form) !== savedSnapshotRef.current,
@@ -120,40 +178,70 @@ export function ExamManagerSheet({
   const displayTitle =
     form.chapterTitle || form.title || (mode === "create" ? "New exam" : "Untitled exam");
 
-  const bankHealth = useMemo(
-    () => getBankHealth(form.questionBank, parseInt(form.questions, 10) || 0),
-    [form.questionBank, form.questions],
+  const bankReport = useMemo(
+    () =>
+      evaluateExamQuality({
+        id: exam?.id ?? "draft",
+        title: form.title,
+        chapterTitle: form.chapterTitle,
+        published: form.published,
+        questions: parseInt(form.questions, 10) || 0,
+        questionBank: form.questionBank,
+      }),
+    [exam?.id, form.title, form.chapterTitle, form.published, form.questions, form.questionBank],
   );
 
   const serverBankKey = form.courseId && form.chapterId ? `${form.courseId}:${form.chapterId}` : "";
   const serverBankEntry = serverBankKey ? serverBankReports?.[serverBankKey] : undefined;
   const isLocalPlaceholderOnly =
     form.questionBank.length === 0 || form.questionBank.every((q) => isTemplateQuestion(q));
+  const loadingServerBank = serverLoadState === "loading";
+  const serverBankFailed = serverLoadState === "error" && isLocalPlaceholderOnly;
+  const effectiveBankSize =
+    isLocalPlaceholderOnly && serverBankEntry?.count
+      ? serverBankEntry.count
+      : form.questionBank.length;
+  const settingsValidation = useMemo(
+    () =>
+      validateExamSettings({
+        questions: form.questions,
+        duration: form.duration,
+        passScore: form.passScore,
+        bankSize: effectiveBankSize,
+      }),
+    [form.questions, form.duration, form.passScore, effectiveBankSize],
+  );
+  const effectiveReport =
+    isLocalPlaceholderOnly && serverBankEntry?.report ? serverBankEntry.report : bankReport;
   const effectiveCanPublish =
-    bankHealth.ok || Boolean(isLocalPlaceholderOnly && serverBankEntry?.report.canPublish);
+    !loadingServerBank && !serverBankFailed && settingsValidation.ok && effectiveReport.canPublish;
+  const publishBlockReason = loadingServerBank
+    ? "Loading the real server question bank…"
+    : serverBankFailed
+      ? "Could not load the server question bank. Retry before saving or publishing."
+      : !settingsValidation.ok
+        ? (settingsValidation.summary[0] ?? "Fix invalid exam settings before publishing.")
+        : !effectiveReport.canPublish
+          ? (summarizeBlockingReasons(effectiveReport)[0] ??
+            "Fix blocking quality issues before publishing.")
+          : null;
+  const displayQuestionCount =
+    loadingServerBank || serverBankFailed
+      ? (serverBankEntry?.count ?? form.questionBank.length)
+      : form.questionBank.length;
 
   const handleLoadServerBank = async () => {
     if (!form.courseId || !form.chapterId) return;
-    setLoadingServerBank(true);
-    try {
-      const qs = await unwrap(
-        adminCuratedBankFn({ data: { courseId: form.courseId, chapterId: form.chapterId } }),
-      );
-      if (qs.length === 0) {
-        toast.info("No curated server bank found for this sitting.");
-        return;
-      }
-      setForm((prev) => ({ ...prev, questionBank: qs }));
-      toast.success(`Loaded ${qs.length} curated questions from the server bank`);
-      setTab("questions");
-    } catch (e) {
-      toast.error("Could not load server bank", { description: errorMessage(e) });
-    } finally {
-      setLoadingServerBank(false);
-    }
+    await fetchServerBank(form.courseId, form.chapterId, false);
   };
 
   const commitSave = (data: ExamFormData) => {
+    if (loadingServerBank || serverBankFailed) {
+      toast.error("Question bank not ready", {
+        description: publishBlockReason ?? "Wait for the real server bank to finish loading.",
+      });
+      return;
+    }
     const placementMsg = getExamPlacementError(data.courseId, data.chapterId);
     if (placementMsg) {
       setPlacementError(placementMsg);
@@ -166,9 +254,30 @@ export function ExamManagerSheet({
       toast.error("Please add an exam title before saving");
       return;
     }
+    if (!settingsValidation.ok) {
+      setTab("details");
+      toast.error("Fix invalid exam settings", {
+        description: settingsValidation.summary.join(" · "),
+      });
+      return;
+    }
+    const wantsPublish = data.published && !exam?.published;
+    if (wantsPublish && !effectiveCanPublish) {
+      toast.error("Cannot publish yet", {
+        description: publishBlockReason ?? "Fix blocking quality issues first.",
+      });
+      return;
+    }
+    // Never overwrite or mask a real server bank with untouched legacy placeholder templates.
+    const placeholderOnly =
+      data.questionBank.length === 0 || data.questionBank.every((q) => isTemplateQuestion(q));
+    const safeData =
+      placeholderOnly && serverBankEntry && serverBankEntry.count > 0
+        ? { ...data, questionBank: [] }
+        : data;
     setPlacementError(null);
     savedSnapshotRef.current = JSON.stringify(data);
-    onSave(data);
+    onSave(safeData);
   };
 
   const requestClose = () => {
@@ -239,13 +348,32 @@ export function ExamManagerSheet({
 
             <label
               htmlFor="sheet-published-quick-toggle"
-              className="flex shrink-0 items-center gap-2 rounded-lg border border-border bg-muted/30 px-2.5 py-1.5 text-xs font-medium text-foreground cursor-pointer"
+              title={
+                !form.published && !effectiveCanPublish
+                  ? (publishBlockReason ?? undefined)
+                  : undefined
+              }
+              className={cn(
+                "flex shrink-0 items-center gap-2 rounded-lg border border-border bg-muted/30 px-2.5 py-1.5 text-xs font-medium text-foreground",
+                !form.published && !effectiveCanPublish
+                  ? "cursor-not-allowed opacity-60"
+                  : "cursor-pointer",
+              )}
             >
               <span>{form.published ? "Live" : "Draft"}</span>
               <Switch
                 id="sheet-published-quick-toggle"
                 checked={form.published}
-                onCheckedChange={(published) => setForm((prev) => ({ ...prev, published }))}
+                disabled={!form.published && !effectiveCanPublish}
+                onCheckedChange={(published) => {
+                  if (published && !effectiveCanPublish) {
+                    toast.error("Cannot publish yet", {
+                      description: publishBlockReason ?? "Fix blocking quality issues first.",
+                    });
+                    return;
+                  }
+                  setForm((prev) => ({ ...prev, published }));
+                }}
               />
             </label>
           </div>
@@ -283,7 +411,7 @@ export function ExamManagerSheet({
                           : "bg-muted text-muted-foreground",
                       )}
                     >
-                      {form.questionBank.length}
+                      {loadingServerBank ? "…" : displayQuestionCount}
                     </span>
                   )}
                   {t.id === "questions" && !effectiveCanPublish && (
@@ -317,6 +445,7 @@ export function ExamManagerSheet({
                 formId={FORM_ID}
                 hideActions
                 initial={form}
+                effectiveBankSize={effectiveBankSize}
                 onChange={(next) => {
                   if (next.courseId && next.chapterId) setPlacementError(null);
                   setForm({ ...next, questionBank: form.questionBank });
@@ -328,53 +457,100 @@ export function ExamManagerSheet({
 
           {tab === "questions" && (
             <div className="space-y-3">
-              {isLocalPlaceholderOnly && serverBankEntry && serverBankEntry.count > 0 && (
-                <div className="flex flex-col gap-2.5 rounded-xl border border-sky-500/35 bg-sky-500/[0.06] px-3.5 py-3 text-xs text-foreground sm:flex-row sm:items-center sm:justify-between">
-                  <div className="flex items-start gap-2">
-                    <Database className="mt-0.5 size-4 shrink-0 text-sky-600 dark:text-sky-400" />
-                    <div className="space-y-0.5">
-                      <p className="font-semibold">
-                        Real server bank active: {serverBankEntry.count} curated questions
-                      </p>
-                      <p className="text-[11px] text-muted-foreground">
-                        Students already sit the {serverBankEntry.count} hand-written questions
-                        stored securely on the server (the {form.questionBank.length} cards below
-                        are legacy starter placeholders).
-                      </p>
-                    </div>
+              {loadingServerBank ? (
+                <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-border bg-muted/25 py-14 text-center">
+                  <Loader2 className="size-6 animate-spin text-sky-600 dark:text-sky-400" />
+                  <p className="text-sm font-semibold text-foreground">
+                    Loading real server question bank…
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Fetching the curated questions students actually receive.
+                  </p>
+                </div>
+              ) : serverBankFailed ? (
+                <div
+                  role="alert"
+                  className="flex flex-col items-center justify-center gap-3 rounded-xl border border-rose-500/35 bg-rose-500/8 px-5 py-12 text-center"
+                >
+                  <AlertTriangle className="size-6 text-rose-600 dark:text-rose-400" />
+                  <div className="space-y-1">
+                    <p className="text-sm font-semibold text-foreground">
+                      Could not load the real server question bank
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {serverLoadError ?? "Please retry before editing or saving this exam."}
+                    </p>
                   </div>
                   <Button
                     type="button"
                     size="sm"
-                    disabled={loadingServerBank}
+                    variant="outline"
                     onClick={() => void handleLoadServerBank()}
-                    className="h-8 shrink-0 gap-1.5 bg-sky-600 text-xs text-white hover:bg-sky-700"
+                    className="gap-1.5"
                   >
-                    {loadingServerBank ? (
-                      <Loader2 className="size-3.5 animate-spin" />
-                    ) : (
-                      <Database className="size-3.5" />
-                    )}
-                    Load {serverBankEntry.count} real Qs
+                    <RotateCcw className="size-3.5" />
+                    Retry loading bank
                   </Button>
                 </div>
-              )}
+              ) : (
+                <>
+                  {serverLoadState === "loaded" && form.questionBank.length > 0 && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-500/30 bg-sky-500/[0.06] px-3.5 py-2.5 text-xs text-foreground">
+                      <span className="inline-flex items-center gap-2">
+                        <Database className="size-4 shrink-0 text-sky-600 dark:text-sky-400" />
+                        <span>
+                          Loaded <strong>{form.questionBank.length}</strong> curated questions from
+                          the server bank.
+                        </span>
+                      </span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-7 gap-1 text-[11px]"
+                        onClick={() => void handleLoadServerBank()}
+                      >
+                        <RotateCcw className="size-3" />
+                        Reload
+                      </Button>
+                    </div>
+                  )}
 
-              <ExamQuestionEditor
-                questions={form.questionBank}
-                maxQuestions={parseInt(form.questions, 10) || undefined}
-                examSlug={form.title || exam?.id || "exam"}
-                onLoadTemplates={loadTemplates}
-                serverBankActive={
-                  isLocalPlaceholderOnly && serverBankEntry && serverBankEntry.count > 0
-                    ? {
-                        count: serverBankEntry.count,
-                        warnings: serverBankEntry.report.warnings.map((w) => w.message),
-                      }
-                    : undefined
-                }
-                onChange={(questionBank) => setForm((prev) => ({ ...prev, questionBank }))}
-              />
+                  {isLocalPlaceholderOnly && serverBankEntry && serverBankEntry.count > 0 ? (
+                    <div className="flex flex-col gap-2.5 rounded-xl border border-sky-500/35 bg-sky-500/[0.06] px-3.5 py-3 text-xs text-foreground sm:flex-row sm:items-center sm:justify-between">
+                      <div className="flex items-start gap-2">
+                        <Database className="mt-0.5 size-4 shrink-0 text-sky-600 dark:text-sky-400" />
+                        <div className="space-y-0.5">
+                          <p className="font-semibold">
+                            Real server bank active: {serverBankEntry.count} curated questions
+                          </p>
+                          <p className="text-[11px] text-muted-foreground">
+                            Load the curated server bank before editing so placeholders are never
+                            shown as exam content.
+                          </p>
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => void handleLoadServerBank()}
+                        className="h-8 shrink-0 gap-1.5 bg-sky-600 text-xs text-white hover:bg-sky-700"
+                      >
+                        <Database className="size-3.5" />
+                        Load {serverBankEntry.count} real Qs
+                      </Button>
+                    </div>
+                  ) : (
+                    <ExamQuestionEditor
+                      questions={form.questionBank}
+                      maxQuestions={parseInt(form.questions, 10) || undefined}
+                      examSlug={form.title || exam?.id || "exam"}
+                      onLoadTemplates={loadTemplates}
+                      onChange={(questionBank) => setForm((prev) => ({ ...prev, questionBank }))}
+                    />
+                  )}
+                </>
+              )}
             </div>
           )}
 
@@ -411,7 +587,33 @@ export function ExamManagerSheet({
                 </div>
               </div>
 
-              {form.questionBank.length === 0 ? (
+              {loadingServerBank ? (
+                <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-border bg-muted/25 py-12 text-center">
+                  <Loader2 className="size-5 animate-spin text-sky-600 dark:text-sky-400" />
+                  <p className="text-xs font-semibold text-foreground">
+                    Loading real server questions for preview…
+                  </p>
+                </div>
+              ) : serverBankFailed ? (
+                <div
+                  role="alert"
+                  className="flex flex-col items-center justify-center gap-2.5 rounded-xl border border-rose-500/35 bg-rose-500/8 px-4 py-10 text-center"
+                >
+                  <p className="text-sm font-semibold text-foreground">
+                    Could not load questions to preview
+                  </p>
+                  <p className="text-xs text-muted-foreground">{serverLoadError}</p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void handleLoadServerBank()}
+                  >
+                    <RotateCcw className="mr-1.5 size-3.5" />
+                    Retry
+                  </Button>
+                </div>
+              ) : form.questionBank.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-border py-10 text-center">
                   <p className="text-sm font-semibold text-foreground">Nothing to preview yet</p>
                   <p className="mt-1 text-xs text-muted-foreground">
@@ -477,63 +679,80 @@ export function ExamManagerSheet({
         </div>
 
         {/* ── Single Unified Sticky Footer ── */}
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-5 py-3">
-          <div className="flex items-center gap-2 text-xs">
-            <span
-              className={cn(
-                "size-2 rounded-full",
-                hasUnsavedChanges
-                  ? "bg-amber-500"
-                  : mode === "create"
-                    ? "bg-muted-foreground/60"
-                    : "bg-emerald-500",
-              )}
-              aria-hidden="true"
-            />
-            <span className="text-muted-foreground">
-              {hasUnsavedChanges
-                ? "Unsaved changes"
-                : mode === "create"
-                  ? "Not saved yet"
-                  : "All changes saved"}
-            </span>
-          </div>
+        <div className="shrink-0 space-y-2 border-t border-border bg-card px-5 py-3">
+          {!form.published && publishBlockReason && (
+            <p
+              role="status"
+              className="flex items-start gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] font-medium text-amber-900 dark:text-amber-200"
+            >
+              <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+              <span>Publish disabled: {publishBlockReason}</span>
+            </p>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-xs">
+              <span
+                className={cn(
+                  "size-2 rounded-full",
+                  hasUnsavedChanges
+                    ? "bg-amber-500"
+                    : mode === "create"
+                      ? "bg-muted-foreground/60"
+                      : "bg-emerald-500",
+                )}
+                aria-hidden="true"
+              />
+              <span className="text-muted-foreground">
+                {loadingServerBank
+                  ? "Loading bank…"
+                  : hasUnsavedChanges
+                    ? "Unsaved changes"
+                    : mode === "create"
+                      ? "Not saved yet"
+                      : "All changes saved"}
+              </span>
+            </div>
 
-          <div className="flex items-center gap-2">
-            <Button type="button" size="sm" variant="outline" onClick={requestClose}>
-              Cancel
-            </Button>
-            {!form.published && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="gap-1.5"
-                onClick={() => commitSave(form)}
-              >
-                {mode === "create" ? "Save draft" : "Save changes"}
+            <div className="flex items-center gap-2">
+              <Button type="button" size="sm" variant="outline" onClick={requestClose}>
+                Cancel
               </Button>
-            )}
-            {!form.published ? (
-              <Button
-                type="button"
-                size="sm"
-                className="gap-1.5 bg-sky-600 text-white hover:bg-sky-700"
-                onClick={() => commitSave({ ...form, published: true })}
-              >
-                <Send className="size-3.5" />
-                Save &amp; publish
-              </Button>
-            ) : (
-              <Button
-                type="button"
-                size="sm"
-                className="bg-slate-900 text-white hover:bg-slate-800 dark:bg-white dark:text-slate-950"
-                onClick={() => commitSave(form)}
-              >
-                {mode === "create" ? "Create exam" : "Save changes"}
-              </Button>
-            )}
+              {!form.published && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={loadingServerBank || serverBankFailed || !settingsValidation.ok}
+                  className="gap-1.5"
+                  onClick={() => commitSave(form)}
+                >
+                  {mode === "create" ? "Save draft" : "Save changes"}
+                </Button>
+              )}
+              {!form.published ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={!effectiveCanPublish}
+                  title={publishBlockReason ?? undefined}
+                  className="gap-1.5 bg-sky-600 text-white hover:bg-sky-700 disabled:opacity-50"
+                  onClick={() => commitSave({ ...form, published: true })}
+                >
+                  <Send className="size-3.5" />
+                  Save &amp; publish
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={loadingServerBank || serverBankFailed || !settingsValidation.ok}
+                  className="bg-slate-900 text-white hover:bg-slate-800 dark:bg-white dark:text-slate-950"
+                  onClick={() => commitSave(form)}
+                >
+                  {mode === "create" ? "Create exam" : "Save changes"}
+                </Button>
+              )}
+            </div>
           </div>
         </div>
       </SheetContent>

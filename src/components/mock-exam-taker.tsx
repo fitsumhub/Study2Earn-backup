@@ -57,7 +57,9 @@ import { getExamThumbnail } from "@/lib/exam-thumbnails";
 import { examMinutesFor, type PaperQuestion } from "@/lib/exam-paper";
 import { MODEL_COURSE_ID, parseModelPaperId } from "@/lib/model-exams";
 import { useAuth } from "@/hooks/use-auth";
+import { useExamAccess } from "@/hooks/use-exam-access";
 import { useExamProgress } from "@/hooks/use-exam-progress";
+import { usePlatformSession } from "@/hooks/use-platform-session";
 import { useRefreshWallet } from "@/hooks/use-server-account";
 import { ApiError, errorMessage, unwrap } from "@/lib/api/client";
 import {
@@ -69,6 +71,7 @@ import {
   submitExamFn,
 } from "@/lib/api/money.functions";
 import { RULES, examPassXp } from "@/lib/business-rules";
+import { roleCan } from "@/lib/platform/constants";
 import type {
   GradedAttempt,
   PublicAttempt,
@@ -140,6 +143,8 @@ function xpNote(result: GradedAttempt, minSeconds: number): string {
       return "No XP: sign in before you start an exam to earn XP.";
     case "abandoned":
       return "No XP: this attempt had already been closed.";
+    case "draft":
+      return "Practice only: this exam isn't live yet, so it pays no XP.";
     case "practice":
       return "Model exams are practice only: they earn no XP.";
     default:
@@ -151,7 +156,9 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
   const isModel = course.id === MODEL_COURSE_ID;
   const rates = useLiveRates();
   const { user } = useAuth();
+  const platformSession = usePlatformSession();
   const { recordAttempt, getChapterProgress } = useExamProgress();
+  const examAccess = useExamAccess();
   const refreshWallet = useRefreshWallet();
   const queryClient = useQueryClient();
   const chapterIndex = course.chapters.findIndex((ch) => ch.id === chapter.id);
@@ -186,6 +193,7 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
   const saveVersionRef = useRef(0);
   const questionRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const reviewRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const activeStartRef = useRef<HTMLDivElement | null>(null);
 
   const info = useQuery({
     queryKey: ["platform", "exam-info", course.id, chapter.id],
@@ -291,6 +299,17 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
   const generatedCount = info.data?.generated ?? 0;
   const checkedCount = info.data?.checked ?? 0;
   const poolReady = !!info.data;
+  // Only a live chapter pays XP. Drafts are locked ("Coming soon") for students unless admin preview.
+  const canAdminPreview = Boolean(
+    platformSession.user && roleCan(platformSession.user.role, "exam.manage"),
+  );
+  const publication = isModel ? "live" : (info.data?.publication ?? "loading");
+  const serverDraftBlocked = publication === "draft" && !examAccess.draftPractice;
+  const draftBlocked = serverDraftBlocked && !canAdminPreview;
+  const adminDraftPreview = serverDraftBlocked && canAdminPreview;
+  const draftPractice = publication === "draft" && examAccess.draftPractice;
+  const notPaying = publication === "draft" || publication === "unavailable";
+  const startBlocked = draftBlocked || publication === "unavailable";
   // Nothing to sit: the server could not be asked, or the chapter has no questions.
   const poolEmpty = info.isError || (poolReady && poolSize === 0);
   const minSeconds = info.data?.minSeconds ?? RULES.examMinSeconds;
@@ -361,6 +380,8 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
       graded.passed && !withheld,
       graded.attemptId,
       graded.xpAwarded,
+      // A draft attempt is practice: it never completes the chapter.
+      graded.xpReason === "draft",
     );
     if (recorded.duplicate) return; // another tab already handled this attempt
     recordExamMistakes(course, chapter, graded.questions, graded.answers);
@@ -475,11 +496,15 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
     setSecondsLeft(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
     setEndsAt(deadline);
     setPhase("active");
+    requestAnimationFrame(() => {
+      window.scrollTo({ top: 0, behavior: "auto" });
+      activeStartRef.current?.focus({ preventScroll: true });
+    });
   };
 
   /** Ask the server for a paper. `restart` closes an unfinished attempt instead of reopening it. */
   const beginAttempt = async (restart: boolean, forcePractice = false) => {
-    if (busy || !poolReady || poolSize === 0) return;
+    if (busy || !poolReady || poolSize === 0 || startBlocked) return;
     setBusy("starting");
     try {
       const fresh = await unwrap(
@@ -495,7 +520,17 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
       );
       enterAttempt(fresh, fresh.answers, [], Date.now());
     } catch (e) {
-      toast.error("Couldn't start the exam", { description: errorMessage(e) });
+      if (e instanceof ApiError && e.code === "unpublished_exam") {
+        toast.error("Not open yet", {
+          description: "This mock exam is not published yet. Nothing was started.",
+        });
+      } else if (e instanceof ApiError && e.code === "temporarily_unavailable") {
+        toast.error("Exams are temporarily unavailable", {
+          description: "Nothing was started. Try again in a few minutes.",
+        });
+      } else {
+        toast.error("Couldn't start the exam", { description: errorMessage(e) });
+      }
     } finally {
       setBusy(null);
     }
@@ -717,8 +752,10 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
     // A chapter pays once, and only to a signed-in student; the server says what it has paid.
     const xpPaid = info.data?.xpPaid ?? null;
     const alreadyPaid = (xpPaid ?? 0) > 0;
-    const maxXp = info.data?.maxXp ?? examPassXp(100);
-    const approxEtb = (maxXp / rates.rate).toFixed(maxXp % rates.rate === 0 ? 0 : 1);
+    // Null until the server answers: no XP figure is shown from a guess.
+    const maxXp = info.data?.maxXp ?? null;
+    const approxEtb =
+      maxXp === null ? "" : (maxXp / rates.rate).toFixed(maxXp % rates.rate === 0 ? 0 : 1);
     const unfinishedSecondsLeft = unfinished
       ? Math.max(
           0,
@@ -848,7 +885,22 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
 
             {/* An unfinished attempt, kept by the server */}
             {unfinished &&
-              (unfinishedSecondsLeft > 0 ? (
+              (draftBlocked ? (
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/90 dark:bg-slate-900/70 p-4 sm:p-5">
+                  <p className="text-sm font-bold text-slate-900 dark:text-white">
+                    Saved draft attempt is unavailable
+                  </p>
+                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                    This exam is now marked coming soon and cannot be resumed or submitted until it
+                    is published.
+                  </p>
+                  <div className="mt-3">
+                    <Button size="sm" variant="outline" onClick={() => void discardSavedSession()}>
+                      Dismiss saved draft
+                    </Button>
+                  </div>
+                </div>
+              ) : unfinishedSecondsLeft > 0 ? (
                 <div className="rounded-2xl border border-blue-200 dark:border-blue-800 bg-blue-50/80 dark:bg-blue-950/40 p-4 sm:p-5 animate-in fade-in-0 duration-300">
                   <p className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
                     <PlayCircle className="size-4 text-blue-600 dark:text-blue-400" />
@@ -982,7 +1034,9 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
                     </h3>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
                       {isExit
-                        ? `${poolSize} hand-written practice questions with explanations (not official exam questions)`
+                        ? generatedCount > 0
+                          ? `${poolSize.toLocaleString()} practice questions with explanations: ${handWrittenCount} hand-written and ${generatedCount.toLocaleString()} generated (not official exam questions)`
+                          : `${poolSize} hand-written practice questions with explanations (not official exam questions)`
                         : generatedCount > 0
                           ? `${poolSize.toLocaleString()} different practice questions with explanations: ${handWrittenCount} hand-written, ${generatedCount.toLocaleString()} generated from the chapter's key facts and calculations`
                           : `${poolSize} hand-written practice questions with explanations`}
@@ -1063,8 +1117,10 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
                         Exit Exam Practice Format
                       </h3>
                       <p className="text-xs text-slate-500 dark:text-slate-400">
-                        Hand-written practice questions in a computer-based test layout. Not
-                        official Ministry of Education exam questions.
+                        {generatedCount > 0
+                          ? `Practice questions in a computer-based test layout: ${handWrittenCount} hand-written and ${generatedCount.toLocaleString()} generated.`
+                          : "Hand-written practice questions in a computer-based test layout."}{" "}
+                        Not official Ministry of Education exam questions.
                       </p>
                     </div>
                   </div>
@@ -1189,7 +1245,13 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
             <div className="overflow-hidden rounded-3xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/95 shadow-md">
               <div className="border-b border-slate-100 dark:border-slate-800 bg-emerald-50/75 dark:bg-emerald-950/25 px-5 py-4">
                 <p className="text-[10px] font-bold uppercase tracking-widest text-emerald-700 dark:text-emerald-300">
-                  Ready to start
+                  {draftBlocked
+                    ? "Coming soon"
+                    : adminDraftPreview
+                      ? "Admin preview · Draft"
+                      : publication === "unavailable"
+                        ? "Temporarily unavailable"
+                        : "Ready to start"}
                 </p>
                 <p className="mt-1 font-serif text-lg font-bold text-slate-900 dark:text-white">
                   {paperSize} Questions · {minutesSelected} min
@@ -1209,11 +1271,27 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
                     </div>
                     <div>
                       <p className="text-[10px] font-bold uppercase tracking-wider text-amber-800/80 dark:text-amber-300/80">
-                        Pass reward
+                        {draftBlocked
+                          ? "Coming soon"
+                          : adminDraftPreview
+                            ? "Admin preview · No XP"
+                            : publication === "draft"
+                              ? "Practice · No XP"
+                              : "Pass reward"}
                       </p>
                       <p className="text-sm font-black text-amber-900 dark:text-amber-200">
-                        {alreadyPaid ? (
+                        {publication === "unavailable" ? (
+                          "Temporarily unavailable"
+                        ) : draftBlocked ? (
+                          "Coming soon"
+                        ) : adminDraftPreview ? (
+                          "Preview only · 0 XP"
+                        ) : notPaying ? (
+                          "Practice only · 0 XP"
+                        ) : alreadyPaid ? (
                           <>Earned: +{xpPaid} XP</>
+                        ) : maxXp === null ? (
+                          "Checking XP…"
                         ) : (
                           <>
                             Up to {maxXp} XP{" "}
@@ -1226,17 +1304,35 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
                     </div>
                   </div>
                   <p className="mt-2 text-[11px] font-medium text-amber-800/90 dark:text-amber-300/90">
-                    {alreadyPaid
-                      ? "A chapter pays XP once, so retakes are practice (0 XP)."
-                      : poolReady && xpPaid === null
-                        ? "Sign in before you start: signed-out attempts earn no XP."
-                        : `Your first pass pays ${RULES.examXpPerTenPercent} XP per 10% plus a ${RULES.firstPassBonusXp} XP bonus, once per chapter. Submissions under ${minSeconds} seconds pay nothing. ${rates.rate} XP = 1 ETB.`}
+                    {notPaying
+                      ? adminDraftPreview
+                        ? "This exam is still a draft and locked for students. Only staff with exam.manage can preview it here (0 XP)."
+                        : draftPractice
+                          ? "This exam isn't live yet. You can practise it, but it pays no XP and does not count toward your progress."
+                          : draftBlocked
+                            ? "This exam is coming soon and isn't open to students yet. Check back once it is published."
+                            : "Exams can't be started right now. Nothing is paid until the list loads again."
+                      : alreadyPaid
+                        ? "A chapter pays XP once, so retakes are practice (0 XP)."
+                        : poolReady && xpPaid === null
+                          ? "Sign in before you start: signed-out attempts earn no XP."
+                          : `Your first pass pays ${RULES.examXpPerTenPercent} XP per 10% plus a ${RULES.firstPassBonusXp} XP bonus, once per chapter. Submissions under ${minSeconds} seconds pay nothing. ${rates.rate} XP = 1 ETB.`}
                   </p>
                 </div>
 
                 {/* Primary & secondary CTAs */}
                 <div className="space-y-2.5">
-                  {poolReady && xpPaid === null && !isThemePreview() ? (
+                  {draftBlocked ? (
+                    <div
+                      role="status"
+                      className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-center text-xs font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300"
+                    >
+                      Coming soon — not open for attempts yet
+                    </div>
+                  ) : publication === "live" &&
+                    poolReady &&
+                    xpPaid === null &&
+                    !isThemePreview() ? (
                     <>
                       <Button
                         size="lg"
@@ -1266,21 +1362,31 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
                   ) : (
                     <Button
                       size="lg"
-                      onClick={startExam}
-                      disabled={!poolReady || poolSize === 0 || busy !== null}
+                      onClick={
+                        draftPractice || adminDraftPreview
+                          ? () => void beginAttempt(!!unfinished, true)
+                          : startExam
+                      }
+                      disabled={!poolReady || poolSize === 0 || busy !== null || startBlocked}
                       className="w-full gap-2 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 text-white font-bold shadow-md shadow-sky-500/20 transition-all cursor-pointer"
                     >
                       <Play className="size-4 fill-current" />
                       <span>
                         {busy === "starting"
                           ? "Starting…"
-                          : poolEmpty
-                            ? "No questions available"
-                            : !poolReady
-                              ? "Loading questions…"
-                              : unfinished
-                                ? "Start Fresh Exam"
-                                : "Start Mock Exam"}
+                          : publication === "unavailable"
+                            ? "Temporarily unavailable"
+                            : poolEmpty
+                              ? "No questions available"
+                              : !poolReady
+                                ? "Loading questions…"
+                                : adminDraftPreview
+                                  ? "Preview draft (no XP)"
+                                  : draftPractice
+                                    ? "Start practice (no XP)"
+                                    : unfinished
+                                      ? "Start Fresh Exam"
+                                      : "Start Mock Exam"}
                       </span>
                       <ArrowRight className="size-4" />
                     </Button>
@@ -1703,15 +1809,19 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
               <h2 className="font-serif text-base sm:text-lg font-bold text-slate-900 dark:text-white truncate">
                 {chapter.title}
               </h2>
-              {tabSwitches > 0 ? (
+              {tabSwitches > 0 && !isModel && !notPaying ? (
                 <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 dark:bg-amber-950/60 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-800 animate-pulse">
                   <EyeOff className="size-3" />
                   {tabSwitches} Tab Switch{tabSwitches > 1 ? "es" : ""}
                 </span>
-              ) : (
+              ) : !isModel && !notPaying && publication === "live" ? (
                 <span className="hidden md:inline-flex items-center gap-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
                   <ShieldCheck className="size-2.5 text-emerald-600 dark:text-emerald-400" />
                   Proctored CBT
+                </span>
+              ) : (
+                <span className="hidden md:inline-flex items-center gap-1 rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                  Practice · No XP
                 </span>
               )}
             </div>
@@ -1787,7 +1897,11 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
       {/* 2-Column CBT Cockpit */}
       <div className="grid gap-6 lg:grid-cols-12 lg:items-start">
         {/* Left Question Area (8 Cols) */}
-        <div className="lg:col-span-8 space-y-5">
+        <div
+          ref={activeStartRef}
+          tabIndex={-1}
+          className="lg:col-span-8 space-y-5 outline-none scroll-mt-24"
+        >
           {viewMode === "focus" && activeQuestion ? (
             <>
               <QuestionCard

@@ -7,6 +7,7 @@
 import { randomInt } from "node:crypto";
 
 import { RULES, examPassXp } from "../../lib/business-rules";
+import { examAccess, examKey, publishStateFromRow, xpPromise } from "../../lib/exam-access";
 import {
   examCourses,
   getChapter,
@@ -36,7 +37,7 @@ import {
   type ModelSource,
 } from "../../lib/model-exams";
 import { shuffleOptions } from "../../lib/question-gen/select";
-import { ApiError } from "../../lib/platform/constants";
+import { ApiError, roleCan } from "../../lib/platform/constants";
 import {
   combineQuestionPool,
   hasGeneratedCourse,
@@ -53,6 +54,7 @@ import { q, q1, run, tx } from "../db/client.server";
 import { enforceRate } from "../security/ratelimit.server";
 import { credit } from "./ledger.server";
 import { integrityRules, publishedJson } from "./money-settings.server";
+import { chapterAccess, draftsBlocked, examPublishState } from "./exam-access.server";
 
 export type XpReason =
   | "not_passed"
@@ -61,7 +63,9 @@ export type XpReason =
   | "already_paid"
   | "signed_out"
   | "abandoned"
-  | "practice";
+  | "practice"
+  /** Started while the chapter was a draft (or practice only): never pays. */
+  | "draft";
 
 type AttemptRow = {
   id: string;
@@ -77,6 +81,9 @@ type AttemptRow = {
   passed: boolean | null;
   xp_awarded: number | null;
   xp_reason: XpReason | null;
+  /** Decided when the attempt started. NULL: started before this column existed, so it keeps the
+   *  payout rules it started under. FALSE: a draft, which never pays. */
+  xp_eligible: boolean | null;
 };
 
 export type PublicQuestion = Pick<
@@ -107,6 +114,10 @@ export type GradedAttempt = {
   answers: Record<string, number>;
 };
 
+function canManageExams(ctx: Ctx): boolean {
+  return Boolean(ctx.user && roleCan(ctx.user.role, "exam.manage"));
+}
+
 function courseAndChapter(courseId: string, chapterId: string) {
   const course = getCourseById(String(courseId));
   const chapter = getChapter(String(courseId), String(chapterId));
@@ -130,41 +141,15 @@ async function poolFor(courseId: string, chapterId: string): Promise<MCQuestion[
   return pool;
 }
 
-type PublishedExamEntry = { courseId?: string; chapterId?: string; published?: boolean };
-
-/** Map of `${courseId}:${chapterId}` → published flag from `published_state['admin.exams']`. */
-export async function publishedExamMap(): Promise<Map<string, boolean>> {
-  const list = await publishedJson<PublishedExamEntry[]>("admin.exams", []);
-  const map = new Map<string, boolean>();
-  if (!Array.isArray(list)) return map;
-  for (const row of list) {
-    if (row?.courseId && row?.chapterId) {
-      map.set(`${row.courseId}:${row.chapterId}`, row.published === true);
-    }
-  }
-  return map;
-}
-
 /**
- * Check whether a mock exam chapter may be listed or started.
- * Stays opt-in (`ENFORCE_MOCK_EXAM_PUBLISHED=true`) until the admin explicitly approves hiding
- * the 130 chapters that default to unpublished.
+ * Map of `${courseId}:${chapterId}` → true for each chapter that is live now. Chapters that are not
+ * live are absent. The gate itself uses exam-access.server.ts; this is for the tests and the tools.
  */
-export function isExamPublished(
-  map: Map<string, boolean>,
-  courseId: string,
-  chapterId: string,
-  enforce = process.env.ENFORCE_MOCK_EXAM_PUBLISHED === "true",
-): boolean {
-  if (!enforce || map.size === 0) return true;
-  return map.get(`${courseId}:${chapterId}`) === true;
-}
-
-export async function assertExamPublished(courseId: string, chapterId: string): Promise<void> {
-  const map = await publishedExamMap();
-  if (!isExamPublished(map, courseId, chapterId)) {
-    throw new ApiError(404, "unpublished_exam", "This mock exam is not published yet.");
-  }
+export async function publishedExamMap(): Promise<Map<string, boolean>> {
+  const state = await examPublishState();
+  const map = new Map<string, boolean>();
+  if (state.status === "ok") for (const key of state.live) map.set(key, true);
+  return map;
 }
 
 /** Single server-backed catalog of all chapters with real pool sizes (no answer keys). */
@@ -190,7 +175,7 @@ export async function listServerExamCatalog() {
         chapterId: ch.id,
         chapterTitle: ch.title,
         poolSize: pool.length,
-        published: map.has(key) ? map.get(key) === true : true,
+        published: map.get(key) === true,
       });
     }
   }
@@ -265,7 +250,7 @@ export async function examInfo(ctx: Ctx, courseId: string, chapterId: string) {
     };
   }
   const { course } = courseAndChapter(courseId, chapterId);
-  await assertExamPublished(courseId, chapterId);
+  const access = await chapterAccess(courseId, chapterId); // The intro shows the state; only startAttempt refuses.
   const pool = await poolFor(courseId, chapterId);
   const handWritten = Math.min(
     getCachedChapterQuestions(courseId, chapterId)?.length ?? 0,
@@ -282,6 +267,7 @@ export async function examInfo(ctx: Ctx, courseId: string, chapterId: string) {
     );
     xpPaid = paid ? Number(paid.amount) : 0;
   }
+  const draftBlockedNow = access === "draft" && draftsBlocked() && !canManageExams(ctx);
   return {
     minutes: undefined as number | undefined,
     poolSize: pool.length,
@@ -290,7 +276,11 @@ export async function examInfo(ctx: Ctx, courseId: string, chapterId: string) {
     checked: pool.reduce((n, question) => n + (isIndependentlyChecked(question) ? 1 : 0), 0),
     lengths: paperLengths(course, pool.length),
     minSeconds: rules.minExamSeconds,
-    maxXp: examPassXp(100),
+    // Only a live chapter promises XP. A draft never promises XP.
+    maxXp: xpPromise(access),
+    publication: access,
+    practiceOnly: access !== "live" && !draftBlockedNow,
+    draftBlocked: draftBlockedNow,
     xpPaid,
   };
 }
@@ -381,9 +371,25 @@ export async function startAttempt(
   const isModel = input.courseId === MODEL_COURSE_ID;
   const course = isModel ? null : courseAndChapter(input.courseId, input.chapterId).course;
   const model = isModel ? await modelPaper(input.chapterId) : null;
-  if (!isModel) await assertExamPublished(input.courseId, input.chapterId);
-  // Starting an exam needs a valid server session (theme previews aside), model exams included.
-  const user = input.practice ? null : requireUser(ctx);
+  // Admin preview is allowed only for signed-in staff with `exam.manage`, never via raw practice flag.
+  const isAdminPreview = Boolean(input.practice && canManageExams(ctx));
+  let payable = false;
+  if (!isModel) {
+    const access = await chapterAccess(input.courseId, input.chapterId);
+    if (access === "unavailable") {
+      throw new ApiError(
+        503,
+        "temporarily_unavailable",
+        "Exams are temporarily unavailable. Please try again in a few minutes.",
+      );
+    }
+    if (access === "draft" && draftsBlocked() && !isAdminPreview) {
+      throw new ApiError(404, "unpublished_exam", "This exam is not published yet.");
+    }
+    payable = access === "live" && !input.practice;
+  }
+  // Starting an exam needs a valid server session (live preview/practice and admin preview aside).
+  const user = input.practice ? (isAdminPreview ? ctx.user : null) : requireUser(ctx);
   enforceRate(`exam-start:${user?.id ?? ctx.ipHash}`, user ? 40 : 20, 600_000, "new exam papers");
 
   if (user) {
@@ -435,11 +441,18 @@ export async function startAttempt(
   if (!paper.length) throw new ApiError(409, "no_questions", "This exam has no questions yet.");
 
   const inserted = await q1<AttemptRow & { now: Date }>(
-    `insert into mock_exam_attempts (user_id, course_id, chapter_id, paper, deadline_at)
-     values ($1, $2, $3, $4::jsonb, now() + ($5 || ' seconds')::interval)
+    `insert into mock_exam_attempts (user_id, course_id, chapter_id, paper, deadline_at, xp_eligible)
+     values ($1, $2, $3, $4::jsonb, now() + ($5 || ' seconds')::interval, $6)
      on conflict do nothing
      returning *, now() as now`,
-    [user?.id ?? null, input.courseId, input.chapterId, JSON.stringify(paper), String(seconds)],
+    [
+      user?.id ?? null,
+      input.courseId,
+      input.chapterId,
+      JSON.stringify(paper),
+      String(seconds),
+      payable,
+    ],
   );
   if (inserted) return publicAttempt(inserted, inserted.now);
   // A second tab started this chapter at the same moment: hand back that attempt.
@@ -470,7 +483,18 @@ export async function openAttempt(
       `${SELECT} where user_id = $1 and course_id = $2 and chapter_id = $3 and submitted_at is null`,
       [ctx.user.id, input.courseId, input.chapterId],
     );
-  return usable(row) ? publicAttempt(row!, row!.now) : null;
+  if (!usable(row)) return null;
+  // Never return draft question content on resume when drafts are locked for non-staff callers.
+  if (
+    row!.course_id !== MODEL_COURSE_ID &&
+    row!.xp_eligible === false &&
+    draftsBlocked() &&
+    !canManageExams(ctx)
+  ) {
+    const access = await chapterAccess(row!.course_id, row!.chapter_id);
+    if (access !== "live") return null;
+  }
+  return publicAttempt(row!, row!.now);
 }
 
 /** Give up an unfinished attempt: it is closed without a result and can never pay. */
@@ -521,6 +545,27 @@ export async function submitAttempt(
     assertOwner(row, ctx);
     if (row.submitted_at) return graded(row);
 
+    // Block submitting unpublished draft attempts when drafts are locked (live/legacy runs still honour grading).
+    if (
+      row.course_id !== MODEL_COURSE_ID &&
+      row.xp_eligible === false &&
+      draftsBlocked() &&
+      !canManageExams(ctx)
+    ) {
+      const pub = await db.query<{ value: { json?: unknown } | null }>(
+        `select value from published_state where key = 'admin.exams'`,
+      );
+      const state = publishStateFromRow(pub.rows[0] ? (pub.rows[0].value ?? {}) : null);
+      const access = examAccess(state, examKey(row.course_id, row.chapter_id));
+      if (access !== "live") {
+        throw new ApiError(
+          404,
+          "unpublished_exam",
+          "This exam is not published yet and cannot be submitted.",
+        );
+      }
+    }
+
     const late = secondsBetween(row.deadline_at, rows[0].now) > RULES.examGraceSeconds;
     const answers =
       late || !input.answers ? (row.answers ?? {}) : cleanAnswers(row.paper, input.answers);
@@ -533,6 +578,8 @@ export async function submitAttempt(
     let xp = 0;
     let reason: XpReason | null = null;
     if (row.course_id === MODEL_COURSE_ID) reason = "practice";
+    // Started as a draft: graded and shown, but it never pays. NULL (started earlier) pays as before.
+    else if (row.xp_eligible === false) reason = "draft";
     else if (!row.user_id) reason = "signed_out";
     else if (!passed) reason = "not_passed";
     else if (rushed) reason = "too_fast";
@@ -642,6 +689,7 @@ export async function countedAttempts(userId: string) {
        from mock_exam_attempts
       where user_id = $1 and submitted_at is not null and score is not null
         and course_id <> $2
+        and xp_eligible is not false
         and coalesce(xp_reason, '') not in ('too_fast', 'tab_switches')
       order by submitted_at desc limit 500`,
     [userId, MODEL_COURSE_ID],

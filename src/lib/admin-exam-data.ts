@@ -1,4 +1,5 @@
 import type { AdminExam, AdminExamQuestion } from "@/lib/admin-types";
+import { isDefaultLive } from "@/lib/exam-access";
 import {
   buildQuestionBank,
   examCourses,
@@ -134,7 +135,7 @@ export function buildExamFromChapter(
   return {
     id: `EX-${1000 + index}`,
     title: `${course.short} — ${chapter.title}`,
-    subject: course.category,
+    subject: course.level === "exit" && course.department ? course.department : course.category,
     difficulty: difficultyForCourse(course),
     duration: course.durationMinutes,
     questions: course.questionsPerExam,
@@ -142,7 +143,10 @@ export function buildExamFromChapter(
     courseId: course.id,
     chapterId: chapter.id,
     chapterTitle: chapter.title,
-    description: `Chapter mock exam for ${chapter.title} (${course.name}).`,
+    description:
+      course.level === "exit"
+        ? `National Exit Exam practice set for ${chapter.title} (${course.name}).`
+        : `Chapter mock exam for ${chapter.title} (${course.name}).`,
     passScore: PASSING_SCORE,
     xpReward: examPassXp(100),
     etbReward: course.durationMinutes >= 30 ? 50 : 25,
@@ -158,7 +162,9 @@ export function buildDefaultAdminExams(): AdminExam[] {
   let index = 0;
   for (const course of examCourses) {
     for (const chapter of course.chapters) {
-      exams.push(buildExamFromChapter(course, chapter, index, index < 12));
+      exams.push(
+        buildExamFromChapter(course, chapter, index, isDefaultLive(course.id, chapter.id)),
+      );
       index += 1;
     }
   }

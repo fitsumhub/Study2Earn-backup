@@ -86,7 +86,7 @@ export function computeAnalytics(
   const avg = (xs: ExamAttemptRecord[]) =>
     xs.length ? Math.round(xs.reduce((s, a) => s + a.score, 0) / xs.length) : null;
   const passRate = (xs: ExamAttemptRecord[]) =>
-    xs.length ? Math.round((xs.filter((a) => a.passed).length / xs.length) * 100) : null;
+    xs.length >= 20 ? Math.round((xs.filter((a) => a.passed).length / xs.length) * 100) : null;
 
   // Study streak: consecutive reading days ending today (or yesterday), averaged across readers.
   const streaks = readers

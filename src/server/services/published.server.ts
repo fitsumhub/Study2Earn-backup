@@ -3,10 +3,12 @@ import { randomUUID } from "node:crypto";
 
 import { ethiopianBanks } from "../../lib/ethiopian-banks";
 import { getCachedChapterQuestions, loadCourseExamBank } from "../../lib/exam-banks/loader";
+import { isDefaultLive } from "../../lib/exam-access";
 import { examCourses } from "../../lib/exam-data";
 import {
   findNewlyPublishedBlockedExams,
   isTemplateQuestion,
+  validateExamSettings,
   type QualityExamInput,
 } from "../../lib/exam-quality";
 import { LIBRARY_EXTENSIONS, LIBRARY_MAX_BYTES, mimeOfExt } from "../../lib/library-upload";
@@ -132,16 +134,16 @@ function scopePaymentSlice(
 }
 
 /**
- * Default baseline matching `buildDefaultAdminExams()` (first 12 chapters live).
- * Used only when `published_state['admin.exams']` is missing or empty so existing live default
- * exams are not flagged as newly published on an admin's first save.
+ * Default baseline matching `buildDefaultAdminExams()` (the built-in live chapters, by course and
+ * chapter). Used only when `published_state['admin.exams']` is missing or empty so existing live
+ * default exams are not flagged as newly published on an admin's first save.
  */
 function defaultPublishedExamBaseline(): Map<string, { published: boolean }> {
   const map = new Map<string, { published: boolean }>();
   let index = 0;
   for (const course of examCourses) {
-    for (const _chapter of course.chapters) {
-      map.set(`EX-${1000 + index}`, { published: index < 12 });
+    for (const chapter of course.chapters) {
+      map.set(`EX-${1000 + index}`, { published: isDefaultLive(course.id, chapter.id) });
       index += 1;
     }
   }
@@ -209,6 +211,47 @@ async function assertNewPublishedExamsValid(db: Db, rawIncoming: string): Promis
       }
     }
     effectiveIncoming.push(raw);
+  }
+
+  // Validate numeric rules (`questions`, `duration`, `passScore`) against effective bank size for newly-published exams.
+  const settingsBlocked: { id: string; title: string; reasons: string[] }[] = [];
+  for (const raw of effectiveIncoming as (QualityExamInput & {
+    duration?: unknown;
+    passScore?: unknown;
+  })[]) {
+    if (!raw || typeof raw !== "object" || typeof raw.id !== "string" || raw.published !== true) {
+      continue;
+    }
+    const prev = baselineById.get(raw.id);
+    if (prev?.published === true) continue;
+    const bankSize = Array.isArray(raw.questionBank) ? raw.questionBank.length : 0;
+    const check = validateExamSettings({
+      questions: raw.questions,
+      duration: raw.duration ?? 45,
+      passScore: raw.passScore ?? 60,
+      bankSize,
+    });
+    if (!check.ok) {
+      settingsBlocked.push({
+        id: raw.id,
+        title: String(raw.chapterTitle || raw.title || raw.id).trim(),
+        reasons: check.summary,
+      });
+    }
+  }
+  if (settingsBlocked.length > 0) {
+    const first = settingsBlocked[0];
+    throw new ApiError(
+      400,
+      "invalid_exam_settings",
+      settingsBlocked.length === 1
+        ? `Cannot publish "${first.title}" (${first.id}): ${first.reasons.join(" ")}`
+        : `Cannot publish ${settingsBlocked.length} exams with invalid settings.`,
+      {
+        count: settingsBlocked.length,
+        blockedExamsJson: JSON.stringify(settingsBlocked),
+      },
+    );
   }
 
   const blocked = findNewlyPublishedBlockedExams(effectiveIncoming, baselineById);

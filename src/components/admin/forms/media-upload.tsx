@@ -137,7 +137,7 @@ export function ImageUploadField({
               </Button>
             )}
           </div>
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             {isLocalFileUrl(value)
               ? `Uploaded · ${fileSizeLabel(localFileSize(value))} — stored in this browser`
               : (hint ?? "Paste an image URL or upload a file (auto-resized)")}
@@ -250,7 +250,7 @@ export function DocumentUploadField({
         {value && (
           <Badge
             variant="outline"
-            className={cn("text-[10px] px-1.5 py-0 h-4.5 font-semibold", badge.bg)}
+            className={cn("text-xs px-1.5 py-0 h-4.5 font-semibold", badge.bg)}
           >
             {badge.label}
           </Badge>
@@ -270,7 +270,7 @@ export function DocumentUploadField({
                 Uploaded {badge.label}
               </p>
             </div>
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               {fileSizeLabel(localFileSize(value))} — stored locally in browser
             </p>
           </div>
@@ -334,7 +334,7 @@ export function DocumentUploadField({
               </Button>
             )}
           </div>
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             Supports <strong>PDF</strong>, PowerPoint, Word, EPUB, spreadsheets (
             <strong>XLSX/CSV</strong>), text, images, audio and video. Programs, scripts and web
             pages are never accepted. Upload a file or paste a URL.

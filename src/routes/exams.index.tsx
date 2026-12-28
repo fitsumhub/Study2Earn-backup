@@ -39,6 +39,7 @@ import { BackToTop, SiteFooter, SiteHeader } from "@/components/site-chrome";
 import { useAuth } from "@/hooks/use-auth";
 import { useExamProgress } from "@/hooks/use-exam-progress";
 import { useWallet } from "@/hooks/use-wallet";
+import { useExamAccess, useIsLiveExam } from "@/hooks/use-exam-access";
 import { useExamsCatalog, type EnrichedExamCourse } from "@/hooks/use-exams-catalog";
 import { useMistakes } from "@/hooks/use-mistakes";
 import { useModelCatalog } from "@/hooks/use-model-catalog";
@@ -229,11 +230,16 @@ function modelCardFor(cat: ModelCatalogCategory): CatalogCard | null {
     minutes: cat.minutes,
   });
   const years = cat.papers.map((p) => p.year).filter((y): y is number => y !== null);
+  // Model papers are always live (they earn no XP); they are listed as the course's chapters.
+  const papers = course.chapters.map((ch) => ({ ...ch, access: "live" as const }));
   return {
     ...course,
     id: `model:${cat.id}`,
-    totalChapters: course.chapters.length,
-    publishedChapters: course.chapters.length,
+    chapters: papers,
+    shownChapters: papers,
+    catalogState: "ready" as const,
+    totalChapters: papers.length,
+    publishedChapters: papers.length,
     maxXp: 0,
     passRate: modelPassRate(cat.papers),
     model: {
@@ -324,8 +330,9 @@ function ExamsPage() {
   const rates = useLiveRates();
   const { user } = useAuth();
   const { courses } = useExamsCatalog();
-  const { getCourseStats, getOverallStats, getRecentAttempts, getNextChapter, isChapterCompleted } =
+  const { getOverallStats, getRecentAttempts, getNextChapter, isChapterCompleted } =
     useExamProgress();
+  const isLive = useIsLiveExam();
   const { unresolvedCount, mistakes } = useMistakes();
   const modelCatalog = useModelCatalog();
   // Open categories with papers, in catalog order. Papers are server data, never this browser's.
@@ -369,11 +376,11 @@ function ExamsPage() {
     return () => window.clearInterval(id);
   }, []);
 
-  const overall = getOverallStats();
+  const overall = getOverallStats(isLive);
   // Exam XP is what the server's ledger paid, not a count kept in this browser.
   const wallet = useWallet();
   const recentAttempts = getRecentAttempts(6);
-  const nextChapter = getNextChapter();
+  const nextChapter = getNextChapter(isLive);
   const trackCategory = user?.studyTrack ? STUDY_TRACK_LABELS[user.studyTrack] : null;
 
   const sprintTarget = useMemo(() => {
@@ -414,11 +421,18 @@ function ExamsPage() {
           percent: total ? Math.round((completed / total) * 100) : 0,
         });
       } else {
-        map.set(c.id, getCourseStats(c.id, c.chapters.length));
+        // Only live chapters count toward progress; a practice attempt never completes a chapter.
+        const completed = c.chapters.filter((ch) => isChapterCompleted(c.id, ch.id)).length;
+        const total = c.chapters.length;
+        map.set(c.id, {
+          completed,
+          total,
+          percent: total ? Math.round((completed / total) * 100) : 0,
+        });
       }
     }
     return map;
-  }, [allCards, getCourseStats, modelPassedIds]);
+  }, [allCards, isChapterCompleted, modelPassedIds]);
 
   const activeCourse = useMemo(() => {
     const started = courses.find((c) => {
@@ -1618,7 +1632,32 @@ function CourseCard({
   const isComplete = stats.completed === stats.total && stats.total > 0;
   const isStarted = stats.completed > 0 && !isComplete;
 
-  const statusLabel = isComplete ? "Mastered" : isStarted ? "In Progress" : "Ready";
+  // Live chapters only: a course with none is "Coming soon" (or practice-only when drafts are on).
+  const { draftPractice } = useExamAccess();
+  const catalogLoading = !course.model && course.catalogState === "loading";
+  const catalogDown = !course.model && course.catalogState === "unavailable";
+  const hasLive = course.chapters.length > 0;
+  const practiceChapter =
+    !course.model && !hasLive && draftPractice ? course.shownChapters[0] : undefined;
+  const statusLabel = course.model
+    ? isComplete
+      ? "Mastered"
+      : isStarted
+        ? "In Progress"
+        : "Ready"
+    : catalogLoading
+      ? "Loading"
+      : catalogDown
+        ? "Unavailable"
+        : !hasLive
+          ? practiceChapter
+            ? "Practice"
+            : "Coming soon"
+          : isComplete
+            ? "Mastered"
+            : isStarted
+              ? "In Progress"
+              : "Ready";
   const statusStyle = isComplete
     ? "text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800"
     : isStarted
@@ -1697,9 +1736,15 @@ function CourseCard({
                         .filter((y): y is number => typeof y === "number");
                       return yrs.length > 1
                         ? `${Math.min(...yrs)}–${Math.max(...yrs)} E.C.`
-                        : `${course.chapters.length} Years`;
+                        : hasLive
+                          ? `${course.chapters.length} Years`
+                          : "Coming soon";
                     })()
-                  : `${course.chapters.length} Exams`}
+                  : hasLive
+                    ? `${course.chapters.length} Exams`
+                    : catalogLoading
+                      ? "Loading…"
+                      : "Coming soon"}
             </span>
           </div>
         </CourseCover>
@@ -1716,7 +1761,13 @@ function CourseCard({
           ) : (
             <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/80 dark:border-emerald-800 px-2 py-0.5 text-[11px] font-black text-emerald-700 dark:text-emerald-300">
               <Coins className="size-3 text-emerald-600 dark:text-emerald-400" />
-              Up to {rates.toEtb(course.maxXp)} ETB
+              {hasLive
+                ? `Up to ${rates.toEtb(course.maxXp)} ETB`
+                : catalogLoading
+                  ? "Checking XP…"
+                  : catalogDown
+                    ? "XP unavailable"
+                    : "Coming soon"}
             </span>
           )}
 
@@ -1744,7 +1795,7 @@ function CourseCard({
               {course.passRate}% {course.model ? "Pass in Practice" : "Pass"}
             </span>
           )}
-          {!course.model && (
+          {!course.model && hasLive && (
             <span className="inline-flex items-center gap-1 rounded-lg bg-amber-50 dark:bg-amber-950/60 border border-amber-200/70 dark:border-amber-800 px-2 py-1 text-[11px] font-bold text-amber-800 dark:text-amber-300">
               <Zap className="size-3 text-amber-600 dark:text-amber-400" />+{course.maxXp} XP
             </span>
@@ -1803,6 +1854,25 @@ function CourseCard({
             </CourseStartLink>
           )}
 
+          {!nextChapter &&
+            !course.model &&
+            (practiceChapter ? (
+              <CourseStartLink
+                course={course}
+                chapterId={practiceChapter.id}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-700 hover:bg-slate-800 px-3 py-2.5 text-xs font-bold text-white shadow-xs transition"
+              >
+                <Play className="size-3.5 fill-current" />
+                <span>Practice (no XP)</span>
+              </CourseStartLink>
+            ) : (
+              <span
+                aria-disabled="true"
+                className="flex-1 inline-flex items-center justify-center rounded-xl bg-slate-200 dark:bg-slate-800 px-3 py-2.5 text-xs font-bold text-slate-500 dark:text-slate-400"
+              >
+                {catalogLoading ? "Checking…" : catalogDown ? "Unavailable" : "Coming soon"}
+              </span>
+            ))}
           {course.model ? (
             <CourseDetailLink
               course={course}
@@ -1845,6 +1915,12 @@ function CourseListRow({
   const resolvedIndex = nextIndex >= 0 ? nextIndex : 0;
   const nextChapter = course.chapters[resolvedIndex];
   const isComplete = stats.completed === stats.total && stats.total > 0;
+  const { draftPractice } = useExamAccess();
+  const catalogLoading = !course.model && course.catalogState === "loading";
+  const catalogDown = !course.model && course.catalogState === "unavailable";
+  const hasLive = course.chapters.length > 0;
+  const practiceChapter =
+    !course.model && !hasLive && draftPractice ? course.shownChapters[0] : undefined;
   const catMeta = CATEGORY_META[course.category] ?? {
     pill: "bg-sky-500 text-white",
     badge: "bg-sky-50 text-sky-700 border-sky-200",
@@ -1898,8 +1974,14 @@ function CourseListRow({
               </span>
             ) : (
               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-                <Coins className="size-2.5" /> Up to {rates.toEtb(course.maxXp)} ETB · +
-                {course.maxXp} XP
+                <Coins className="size-2.5" />{" "}
+                {hasLive
+                  ? `Up to ${rates.toEtb(course.maxXp)} ETB · +${course.maxXp} XP`
+                  : catalogLoading
+                    ? "Checking XP…"
+                    : catalogDown
+                      ? "XP unavailable"
+                      : "Coming soon"}
               </span>
             )}
           </div>
@@ -1929,6 +2011,25 @@ function CourseListRow({
       </div>
 
       <div className="flex items-center gap-2 shrink-0 lg:self-center">
+        {!nextChapter &&
+          !course.model &&
+          (practiceChapter ? (
+            <CourseStartLink
+              course={course}
+              chapterId={practiceChapter.id}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-700 hover:bg-slate-800 px-4 py-2.5 text-xs font-bold text-white shadow-xs transition"
+            >
+              <Play className="size-3.5 fill-current" />
+              <span>Practice (no XP)</span>
+            </CourseStartLink>
+          ) : (
+            <span
+              aria-disabled="true"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-200 dark:bg-slate-800 px-4 py-2.5 text-xs font-bold text-slate-500 dark:text-slate-400"
+            >
+              {catalogLoading ? "Checking…" : catalogDown ? "Unavailable" : "Coming soon"}
+            </span>
+          ))}
         {nextChapter && (
           <CourseStartLink
             course={course}

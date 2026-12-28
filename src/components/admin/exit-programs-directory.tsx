@@ -1,17 +1,24 @@
 import {
+  Archive,
+  ArchiveRestore,
   ArrowRight,
+  BookOpenCheck,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
+  Copy,
+  Download,
   Loader2,
+  Pencil,
   Plus,
   Search,
   X,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 
+import { exportExitProgramCatalogCsv } from "@/components/admin/exams/exit-quality-dialogs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
@@ -19,18 +26,29 @@ import { getCourseById } from "@/lib/exam-data";
 import {
   ETHIOPIA_EXIT_EXAM_CATALOG,
   EXIT_EXAM_CATEGORIES,
+  getExitBlueprint,
   type ExitProgramCatalogEntry,
 } from "@/lib/exit-exam-blueprints";
+import { customProgramToCatalogEntry, type CustomExitProgram } from "@/lib/exit-programs-store";
 import { cn } from "@/lib/utils";
 
 /**
- * Searchable catalog of all 69 Ethiopian MoE National Exit Exam undergraduate programs.
- * Clearly distinguishes programs with published sittings, programs with drafts only, and
- * planned programs ready to author (never calling draft-only programs "Live").
+ * Searchable catalog of all 69 Ethiopian MoE National Exit Exam undergraduate programs
+ * plus any custom programs staged by the admin. Clearly distinguishes programs with published
+ * sittings, drafts only, staged/added programs, and planned programs ready to add.
  */
 export function ExitProgramsDirectory({
   liveCountsByCourseId,
   publishedCountsByCourseId,
+  customPrograms = [],
+  archivedCustomPrograms = [],
+  onAddProgram,
+  onEditCustomProgram,
+  onDuplicateCustomProgram,
+  onArchiveCustomProgram,
+  onRestoreCustomProgram,
+  onViewBlueprint,
+  onPromoteProgram,
   onCreateProgramExam,
   onFocusLiveCourse,
 }: {
@@ -38,11 +56,31 @@ export function ExitProgramsDirectory({
   liveCountsByCourseId: Map<string, number>;
   /** Published sittings per liveCourseId (actually live to students). */
   publishedCountsByCourseId?: Map<string, number>;
+  /** Admin-added custom or promoted MoE programs staged in the database as drafts. */
+  customPrograms?: CustomExitProgram[];
+  /** Archived DB-backed custom programs (shown with restore controls). */
+  archivedCustomPrograms?: CustomExitProgram[];
+  /** Opens the Add Program modal from the catalog header. */
+  onAddProgram?: () => void;
+  /** Opens the Edit Program modal for a DB-backed custom program. */
+  onEditCustomProgram?: (program: CustomExitProgram) => void;
+  /** Opens the Duplicate Program modal for a DB-backed custom program. */
+  onDuplicateCustomProgram?: (program: CustomExitProgram) => void;
+  /** Archives a DB-backed draft program. */
+  onArchiveCustomProgram?: (program: CustomExitProgram) => void;
+  /** Restores an archived DB-backed program to draft. */
+  onRestoreCustomProgram?: (program: CustomExitProgram) => void;
+  /** Jumps to the MoE blueprint reference view. */
+  onViewBlueprint?: (courseId: string) => void;
+  /** Promotes a planned MoE catalog program into the Exit Exams dashboard. */
+  onPromoteProgram?: (program: ExitProgramCatalogEntry) => void;
   onCreateProgramExam: (program: ExitProgramCatalogEntry) => void;
   onFocusLiveCourse: (courseId: string) => void;
 }) {
   const [category, setCategory] = useState<string>("all");
-  const [status, setStatus] = useState<"all" | "with_sittings" | "published" | "planned">("all");
+  const [status, setStatus] = useState<
+    "all" | "with_sittings" | "published" | "db_draft" | "planned"
+  >("all");
   const [search, setSearch] = useState("");
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(
     () => new Set(["Computing", "Business", "Health", "Law"]),
@@ -51,19 +89,55 @@ export function ExitProgramsDirectory({
     immediateEmpty: true,
   });
 
-  const totalCatalog = ETHIOPIA_EXIT_EXAM_CATALOG.length;
+  const allDbPrograms = useMemo(
+    () => [...customPrograms, ...archivedCustomPrograms],
+    [customPrograms, archivedCustomPrograms],
+  );
+
+  const archivedIds = useMemo(
+    () => new Set(archivedCustomPrograms.map((p) => p.id)),
+    [archivedCustomPrograms],
+  );
+
+  const customByCode = useMemo(() => {
+    const map = new Map<string, CustomExitProgram>();
+    for (const p of allDbPrograms) {
+      map.set(p.code.toUpperCase(), p);
+      if (p.catalogCode) map.set(p.catalogCode.toUpperCase(), p);
+    }
+    return map;
+  }, [allDbPrograms]);
+
+  const customById = useMemo(() => new Map(allDbPrograms.map((p) => [p.id, p])), [allDbPrograms]);
+
+  const combinedCatalog = useMemo<ExitProgramCatalogEntry[]>(() => {
+    const builtInCodes = new Set(ETHIOPIA_EXIT_EXAM_CATALOG.map((p) => p.code.toUpperCase()));
+    const mergedBase = ETHIOPIA_EXIT_EXAM_CATALOG.map((entry) => {
+      const promoted = customByCode.get(entry.code.toUpperCase());
+      if (promoted && !entry.liveCourseId) {
+        return { ...entry, liveCourseId: promoted.id };
+      }
+      return entry;
+    });
+    const extras = allDbPrograms
+      .filter((p) => !builtInCodes.has(p.code.toUpperCase()) && !p.catalogCode)
+      .map(customProgramToCatalogEntry);
+    return [...extras, ...mergedBase];
+  }, [allDbPrograms, customByCode]);
+
+  const totalCatalog = combinedCatalog.length;
 
   const withSittingsTotal = useMemo(
-    () => ETHIOPIA_EXIT_EXAM_CATALOG.filter((p) => Boolean(p.liveCourseId)).length,
-    [],
+    () => combinedCatalog.filter((p) => Boolean(p.liveCourseId)).length,
+    [combinedCatalog],
   );
 
   const publishedProgramsTotal = useMemo(
     () =>
-      ETHIOPIA_EXIT_EXAM_CATALOG.filter(
+      combinedCatalog.filter(
         (p) => p.liveCourseId && (publishedCountsByCourseId?.get(p.liveCourseId) ?? 0) > 0,
       ).length,
-    [publishedCountsByCourseId],
+    [combinedCatalog, publishedCountsByCourseId],
   );
 
   const draftOnlyTotal = Math.max(0, withSittingsTotal - publishedProgramsTotal);
@@ -73,23 +147,27 @@ export function ExitProgramsDirectory({
 
   const categoryMeta = useMemo(() => {
     const map = new Map<string, { total: number; authored: number }>();
-    for (const p of ETHIOPIA_EXIT_EXAM_CATALOG) {
+    for (const p of combinedCatalog) {
       const prev = map.get(p.category) ?? { total: 0, authored: 0 };
       prev.total += 1;
       if (p.liveCourseId) prev.authored += 1;
       map.set(p.category, prev);
     }
     return map;
-  }, []);
+  }, [combinedCatalog]);
+
+  const dbDraftTotal = customPrograms.length;
 
   const filtered = useMemo(() => {
     const q = debouncedSearch.trim().toLowerCase();
     const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
-    return ETHIOPIA_EXIT_EXAM_CATALOG.filter((p) => {
+    return combinedCatalog.filter((p) => {
       const pubCount = p.liveCourseId ? (publishedCountsByCourseId?.get(p.liveCourseId) ?? 0) : 0;
+      const customObj = p.liveCourseId ? customById.get(p.liveCourseId) : undefined;
       if (category !== "all" && p.category !== category) return false;
       if (status === "with_sittings" && !p.liveCourseId) return false;
       if (status === "published" && pubCount === 0) return false;
+      if (status === "db_draft" && !customObj) return false;
       if (status === "planned" && p.liveCourseId) return false;
       if (tokens.length === 0) return true;
       const haystack = [p.code, p.name, p.degree, p.category, p.track, ...p.coreAreas]
@@ -97,7 +175,40 @@ export function ExitProgramsDirectory({
         .toLowerCase();
       return tokens.every((t) => haystack.includes(t));
     });
-  }, [category, status, debouncedSearch, publishedCountsByCourseId]);
+  }, [combinedCatalog, category, status, debouncedSearch, publishedCountsByCourseId, customById]);
+
+  const handleExportCatalogCsv = () => {
+    exportExitProgramCatalogCsv(
+      filtered.map((p) => {
+        const sittings = p.liveCourseId ? (liveCountsByCourseId.get(p.liveCourseId) ?? 0) : 0;
+        const publishedSittings = p.liveCourseId
+          ? (publishedCountsByCourseId?.get(p.liveCourseId) ?? 0)
+          : 0;
+        const customObj = p.liveCourseId ? customById.get(p.liveCourseId) : undefined;
+        const isArch = customObj ? archivedIds.has(customObj.id) : false;
+        const rowStatus = isArch
+          ? "Archived (DB)"
+          : customObj
+            ? "Draft (DB)"
+            : publishedSittings > 0
+              ? "Live"
+              : sittings > 0
+                ? "Built-in Draft"
+                : "Planned";
+        return {
+          code: p.code,
+          degree: p.degree,
+          name: p.name,
+          category: p.category,
+          track: p.track,
+          status: rowStatus,
+          sittings,
+          publishedSittings,
+          coreAreas: p.coreAreas,
+        };
+      }),
+    );
+  };
 
   const grouped = useMemo(() => {
     const map = new Map<string, ExitProgramCatalogEntry[]>();
@@ -138,19 +249,40 @@ export function ExitProgramsDirectory({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 text-[11px] tabular-nums">
+          <div className="flex flex-wrap items-center gap-3 text-xs tabular-nums">
             <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-300">
               <span className="size-2 rounded-full bg-emerald-500" />
               {publishedProgramsTotal} published
             </span>
             <span className="inline-flex items-center gap-1.5 font-medium text-amber-800 dark:text-amber-300">
               <span className="size-2 rounded-full bg-amber-400" />
-              {draftOnlyTotal} draft-only
+              {draftOnlyTotal} added/draft
             </span>
             <span className="inline-flex items-center gap-1.5 text-muted-foreground">
               <span className="size-2 rounded-full bg-slate-300 dark:bg-slate-600" />
               {plannedTotal} planned
             </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={handleExportCatalogCsv}
+              className="h-8 gap-1.5 rounded-xl px-3 text-xs font-semibold cursor-pointer"
+            >
+              <Download className="size-3.5" />
+              Export CSV ({filtered.length})
+            </Button>
+            {onAddProgram && (
+              <Button
+                type="button"
+                size="sm"
+                onClick={onAddProgram}
+                className="h-8 gap-1.5 rounded-xl bg-gradient-to-r from-sky-600 to-blue-600 px-3 text-xs font-semibold text-white hover:from-sky-700 hover:to-blue-700 cursor-pointer"
+              >
+                <Plus className="size-3.5" />
+                Add program
+              </Button>
+            )}
           </div>
         </div>
 
@@ -214,13 +346,21 @@ export function ExitProgramsDirectory({
             <div
               role="group"
               aria-label="Filter programs by readiness"
-              className="inline-flex h-9 items-center rounded-lg border border-border bg-muted/40 p-0.5 text-[11px]"
+              className="inline-flex h-9 items-center rounded-lg border border-border bg-muted/40 p-0.5 text-xs"
             >
               {(
                 [
                   ["all", "All"],
                   ["with_sittings", `Authored (${withSittingsTotal})`],
                   ["published", `Live (${publishedProgramsTotal})`],
+                  ...(allDbPrograms.length > 0
+                    ? [
+                        [
+                          "db_draft",
+                          `DB drafts (${dbDraftTotal}${archivedCustomPrograms.length > 0 ? ` + ${archivedCustomPrograms.length} arch.` : ""})`,
+                        ] as const,
+                      ]
+                    : []),
                   ["planned", `Planned (${plannedTotal})`],
                 ] as const
               ).map(([k, label]) => (
@@ -282,7 +422,7 @@ export function ExitProgramsDirectory({
             )}
           >
             All fields
-            <span className="font-mono text-[10px] opacity-75">{totalCatalog}</span>
+            <span className="font-mono text-xs opacity-75">{totalCatalog}</span>
           </button>
           {EXIT_EXAM_CATEGORIES.map((cat) => {
             const active = category === cat;
@@ -302,7 +442,7 @@ export function ExitProgramsDirectory({
                 )}
               >
                 <span>{cat}</span>
-                <span className="font-mono text-[10px] opacity-75 tabular-nums">
+                <span className="font-mono text-xs opacity-75 tabular-nums">
                   {meta.authored > 0 ? `${meta.authored}/${meta.total}` : meta.total}
                 </span>
               </button>
@@ -346,11 +486,11 @@ export function ExitProgramsDirectory({
                     <h4 className="text-xs font-semibold uppercase tracking-wider text-foreground">
                       {grp.category}
                     </h4>
-                    <span className="text-[11px] text-muted-foreground tabular-nums">
+                    <span className="text-xs text-muted-foreground tabular-nums">
                       {grp.programs.length} program{grp.programs.length !== 1 ? "s" : ""}
                     </span>
                     {authoredCount > 0 && (
-                      <span className="rounded-full border border-sky-500/25 bg-sky-500/10 px-2 py-px text-[10px] font-semibold text-sky-700 dark:text-sky-300">
+                      <span className="rounded-full border border-sky-500/25 bg-sky-500/10 px-2 py-px text-xs font-semibold text-sky-700 dark:text-sky-300">
                         {authoredCount} authored
                       </span>
                     )}
@@ -361,6 +501,13 @@ export function ExitProgramsDirectory({
                   <div className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-3">
                     {grp.programs.map((prog) => {
                       const hasCourse = Boolean(prog.liveCourseId);
+                      const customObj = prog.liveCourseId
+                        ? customById.get(prog.liveCourseId)
+                        : undefined;
+                      const isArchivedCustom = customObj ? archivedIds.has(customObj.id) : false;
+                      const hasBlueprint = Boolean(
+                        prog.liveCourseId && !customObj && getExitBlueprint(prog.liveCourseId),
+                      );
                       const course = prog.liveCourseId
                         ? getCourseById(prog.liveCourseId)
                         : undefined;
@@ -376,23 +523,25 @@ export function ExitProgramsDirectory({
                           key={prog.code}
                           className={cn(
                             "flex flex-col justify-between gap-3 rounded-xl border p-3.5 transition-all",
-                            hasCourse
-                              ? "border-sky-500/25 bg-background hover:border-sky-500/50 hover:shadow-sm"
-                              : "border-border bg-background/80 hover:border-border/90 hover:bg-background",
+                            isArchivedCustom
+                              ? "border-dashed border-slate-300 bg-muted/20 opacity-85 dark:border-slate-700"
+                              : hasCourse
+                                ? "border-sky-500/25 bg-background hover:border-sky-500/50 hover:shadow-sm"
+                                : "border-border bg-background/80 hover:border-border/90 hover:bg-background",
                           )}
                         >
                           <div className="space-y-2">
                             <div className="flex items-start justify-between gap-2.5">
                               <div className="flex min-w-0 items-start gap-2.5">
-                                {course?.coverUrl ? (
+                                {course?.coverUrl || customObj?.coverUrl ? (
                                   <img
-                                    src={course.coverUrl}
+                                    src={course?.coverUrl || customObj?.coverUrl}
                                     alt=""
                                     loading="lazy"
                                     className="size-10 shrink-0 rounded-lg border border-border object-cover shadow-2xs"
                                   />
                                 ) : (
-                                  <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-border bg-muted/60 font-mono text-[10px] font-bold text-muted-foreground">
+                                  <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-border bg-muted/60 font-mono text-xs font-bold text-muted-foreground">
                                     {prog.code.replace(/-EXIT$/i, "").slice(0, 4)}
                                   </span>
                                 )}
@@ -400,54 +549,162 @@ export function ExitProgramsDirectory({
                                   <p className="text-xs font-semibold leading-snug text-foreground">
                                     {prog.degree} {prog.name}
                                   </p>
-                                  <p className="mt-0.5 font-mono text-[10px] text-muted-foreground">
+                                  <p className="mt-0.5 font-mono text-xs text-muted-foreground">
                                     {prog.code} · {prog.track}
                                   </p>
                                 </div>
                               </div>
                               {!hasCourse ? (
-                                <span className="shrink-0 rounded-full border border-border bg-muted/60 px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                <span className="shrink-0 rounded-full border border-border bg-muted/60 px-2 py-0.5 text-xs font-medium text-muted-foreground">
                                   Planned
                                 </span>
+                              ) : isArchivedCustom ? (
+                                <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-300 bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                                  <Archive className="size-2.5" />
+                                  Archived
+                                </span>
                               ) : publishedCount > 0 ? (
-                                <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                                <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
                                   <CheckCircle2 className="size-2.5" />
                                   {publishedCount}/{sittingCount} live
                                 </span>
+                              ) : customObj ? (
+                                <span className="shrink-0 rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-xs font-semibold text-sky-700 dark:text-sky-300">
+                                  Draft (DB)
+                                </span>
+                              ) : sittingCount === 0 ? (
+                                <span className="shrink-0 rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-xs font-semibold text-sky-700 dark:text-sky-300">
+                                  Added
+                                </span>
                               ) : (
-                                <span className="shrink-0 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-300">
+                                <span className="shrink-0 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs font-semibold text-amber-800 dark:text-amber-300">
                                   {sittingCount} draft{sittingCount !== 1 ? "s" : ""}
                                 </span>
                               )}
                             </div>
-                            <p className="line-clamp-2 text-[11px] leading-relaxed text-muted-foreground">
+                            <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
                               {prog.coreAreas.join(" · ")}
                             </p>
                           </div>
 
-                          <div className="flex items-center justify-end border-t border-border/70 pt-2.5">
-                            {hasCourse && prog.liveCourseId ? (
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                className="h-7 gap-1 rounded-lg border-sky-500/30 bg-sky-500/[0.06] text-[11px] font-semibold text-sky-700 hover:bg-sky-500/15 dark:text-sky-300 cursor-pointer"
-                                onClick={() => onFocusLiveCourse(prog.liveCourseId!)}
-                              >
-                                Manage sittings
-                                <ArrowRight className="size-3" />
-                              </Button>
+                          <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-border/70 pt-2.5">
+                            {customObj ? (
+                              isArchivedCustom ? (
+                                <>
+                                  {onRestoreCustomProgram && (
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      className="h-7 gap-1 rounded-lg border-sky-500/30 bg-sky-500/[0.06] text-xs font-semibold text-sky-700 hover:bg-sky-500/15 dark:text-sky-300 cursor-pointer"
+                                      onClick={() => onRestoreCustomProgram(customObj)}
+                                    >
+                                      <ArchiveRestore className="size-3" />
+                                      Restore draft
+                                    </Button>
+                                  )}
+                                </>
+                              ) : (
+                                <>
+                                  {onEditCustomProgram && (
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      className="h-7 gap-1 rounded-lg text-xs cursor-pointer"
+                                      onClick={() => onEditCustomProgram(customObj)}
+                                    >
+                                      <Pencil className="size-3" />
+                                      Edit
+                                    </Button>
+                                  )}
+                                  {onDuplicateCustomProgram && (
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      title="Duplicate as draft"
+                                      className="h-7 gap-1 rounded-lg px-2 text-xs cursor-pointer"
+                                      onClick={() => onDuplicateCustomProgram(customObj)}
+                                    >
+                                      <Copy className="size-3" />
+                                      <span className="sr-only">Duplicate {prog.name}</span>
+                                    </Button>
+                                  )}
+                                  {onArchiveCustomProgram && (
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      title="Archive draft program"
+                                      className="h-7 gap-1 rounded-lg px-2 text-xs cursor-pointer"
+                                      onClick={() => onArchiveCustomProgram(customObj)}
+                                    >
+                                      <Archive className="size-3" />
+                                      <span className="sr-only">Archive {prog.name}</span>
+                                    </Button>
+                                  )}
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-7 gap-1 rounded-lg border-sky-500/30 bg-sky-500/[0.06] text-xs font-semibold text-sky-700 hover:bg-sky-500/15 dark:text-sky-300 cursor-pointer"
+                                    onClick={() => onFocusLiveCourse(customObj.id)}
+                                  >
+                                    Open
+                                    <ArrowRight className="size-3" />
+                                  </Button>
+                                </>
+                              )
+                            ) : hasCourse && prog.liveCourseId ? (
+                              <>
+                                {hasBlueprint && onViewBlueprint && (
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-7 gap-1 rounded-lg text-xs cursor-pointer"
+                                    onClick={() => onViewBlueprint(prog.liveCourseId!)}
+                                  >
+                                    <BookOpenCheck className="size-3" />
+                                    Blueprint
+                                  </Button>
+                                )}
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-7 gap-1 rounded-lg border-sky-500/30 bg-sky-500/[0.06] text-xs font-semibold text-sky-700 hover:bg-sky-500/15 dark:text-sky-300 cursor-pointer"
+                                  onClick={() => onFocusLiveCourse(prog.liveCourseId!)}
+                                >
+                                  Manage sittings
+                                  <ArrowRight className="size-3" />
+                                </Button>
+                              </>
                             ) : (
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                className="h-7 gap-1 rounded-lg text-[11px] cursor-pointer"
-                                onClick={() => onCreateProgramExam(prog)}
-                              >
-                                <Plus className="size-3" />
-                                Create exam
-                              </Button>
+                              <>
+                                {onPromoteProgram && (
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    onClick={() => onPromoteProgram(prog)}
+                                    className="h-7 gap-1 rounded-lg bg-sky-600 px-2.5 text-xs font-semibold text-white hover:bg-sky-700 cursor-pointer"
+                                  >
+                                    <Plus className="size-3" />
+                                    Add program
+                                  </Button>
+                                )}
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  title="Open sitting editor with this program's MoE metadata (assign to an existing course)"
+                                  className="h-7 gap-1 rounded-lg text-xs cursor-pointer"
+                                  onClick={() => onCreateProgramExam(prog)}
+                                >
+                                  Template draft
+                                </Button>
+                              </>
                             )}
                           </div>
                         </div>

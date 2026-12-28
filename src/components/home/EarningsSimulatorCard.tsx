@@ -18,7 +18,7 @@ import { BankLogo } from "@/components/bank-logo";
 import { UsdtLogo } from "@/components/usdt-logo";
 import { useLiveRates } from "@/hooks/use-live-rates";
 import { RULES } from "@/lib/business-rules";
-import { getBankById } from "@/lib/ethiopian-banks";
+import { ethiopianBanks, getBankById } from "@/lib/ethiopian-banks";
 import { cn } from "@/lib/utils";
 
 const MINI_BANK_IDS = ["cbe", "dashen", "awash", "abay"] as const;
@@ -93,6 +93,11 @@ export function EarningsSimulatorCard({
     : `linear-gradient(90deg, #d97706 0%, #fbbf24 ${clampedPct}%, rgba(148,163,184,0.22) ${clampedPct}%, rgba(148,163,184,0.22) 100%)`;
 
   const miniBanks = MINI_BANK_IDS.map((id) => getBankById(id)).filter((b) => Boolean(b));
+  // Real banks only: exclude the Telebirr mobile wallet from the count.
+  const otherBankCount = Math.max(
+    0,
+    ethiopianBanks.filter((b) => b.id !== "telebirr").length - miniBanks.length,
+  );
 
   return (
     <div className="relative overflow-hidden rounded-3xl border border-slate-200/90 bg-white/95 p-5 sm:p-6 shadow-[0_24px_60px_-14px_rgba(15,23,42,0.14)] backdrop-blur-xl dark:border-white/[0.08] dark:bg-[#18233B] dark:shadow-[0_28px_72px_-16px_rgba(0,0,0,0.72)]">
@@ -518,7 +523,7 @@ export function EarningsSimulatorCard({
                   </span>
                 </div>
                 <span className="truncate text-[10.5px] font-semibold text-sky-50">
-                  +10 Ethiopian banks
+                  +{otherBankCount} Ethiopian banks
                 </span>
               </div>
             ) : (

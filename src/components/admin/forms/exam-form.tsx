@@ -22,7 +22,15 @@ import {
 } from "@/lib/admin-exam-data";
 import { RULES, examPassXp } from "@/lib/business-rules";
 import { getCourseById } from "@/lib/exam-data";
-import { getExamPlacementError } from "@/lib/exam-quality";
+import {
+  EXAM_MAX_DURATION,
+  EXAM_MAX_PASS_SCORE,
+  EXAM_MAX_QUESTIONS,
+  EXAM_MIN_DURATION,
+  EXAM_MIN_PASS_SCORE,
+  getExamPlacementError,
+  validateExamSettings,
+} from "@/lib/exam-quality";
 
 export type ExamFormData = {
   title: string;
@@ -69,6 +77,7 @@ export function ExamForm({
   compact,
   formId,
   hideActions = false,
+  effectiveBankSize,
 }: {
   initial?: Partial<ExamFormData>;
   onSubmit: (data: ExamFormData) => void;
@@ -79,6 +88,8 @@ export function ExamForm({
   compact?: boolean;
   formId?: string;
   hideActions?: boolean;
+  /** Effective question pool size (real server bank or custom bank) for inline validation. */
+  effectiveBankSize?: number;
 }) {
   const [form, setForm] = useState<ExamFormData>({ ...emptyExam, ...initial });
   const [showAdvancedRewards, setShowAdvancedRewards] = useState(false);
@@ -111,13 +122,18 @@ export function ExamForm({
       const prevChapter = prevCourse?.chapters.find((c) => c.id === prev.chapterId);
       const isAutoTitle =
         !prev.title.trim() ||
-        Boolean(prevCourse && prevChapter && prev.title === `${prevCourse.short} — ${prevChapter.title}`);
+        Boolean(
+          prevCourse && prevChapter && prev.title === `${prevCourse.short} — ${prevChapter.title}`,
+        );
       return {
         ...prev,
         courseId,
         chapterId: firstChapter?.id ?? "",
         chapterTitle: firstChapter?.title ?? "",
-        subject: course?.category ?? prev.subject,
+        subject:
+          course?.level === "exit" && course.department
+            ? course.department
+            : (course?.category ?? prev.subject),
         duration: String(course?.durationMinutes ?? prev.duration),
         questions: String(course?.questionsPerExam ?? prev.questions),
         title:
@@ -146,6 +162,13 @@ export function ExamForm({
     });
   };
 
+  const settingsValidation = validateExamSettings({
+    questions: form.questions,
+    duration: form.duration,
+    passScore: form.passScore,
+    bankSize: effectiveBankSize ?? form.questionBank.length,
+  });
+
   return (
     <form
       id={formId}
@@ -154,6 +177,10 @@ export function ExamForm({
         const placementError = getExamPlacementError(form.courseId, form.chapterId);
         if (placementError) {
           setMissingPlacementError(placementError);
+          return;
+        }
+        if (!settingsValidation.ok) {
+          setMissingPlacementError(settingsValidation.summary[0] ?? "Check exam rules.");
           return;
         }
         setMissingPlacementError(null);
@@ -262,38 +289,62 @@ export function ExamForm({
             </Select>
           </div>
 
-          <FormField
-            label="Qs / attempt"
-            id="exam-questions"
-            type="number"
-            value={form.questions}
-            onChange={(v) => set("questions", v)}
-            required
-            min={1}
-            max={100}
-          />
+          <div className="space-y-1">
+            <FormField
+              label="Qs / attempt"
+              id="exam-questions"
+              type="number"
+              value={form.questions}
+              onChange={(v) => set("questions", v)}
+              required
+              min={1}
+              max={EXAM_MAX_QUESTIONS}
+            />
+            {settingsValidation.errors.questions && (
+              <p role="alert" className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                {settingsValidation.errors.questions}
+              </p>
+            )}
+          </div>
 
-          <FormField
-            label="Duration (min)"
-            id="exam-duration"
-            type="number"
-            value={form.duration}
-            onChange={(v) => set("duration", v)}
-            required
-            min={1}
-            max={300}
-          />
+          <div className="space-y-1">
+            <FormField
+              label="Duration (min)"
+              id="exam-duration"
+              type="number"
+              value={form.duration}
+              onChange={(v) => set("duration", v)}
+              required
+              min={EXAM_MIN_DURATION}
+              max={EXAM_MAX_DURATION}
+            />
+            {settingsValidation.errors.duration && (
+              <p role="alert" className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                {settingsValidation.errors.duration}
+              </p>
+            )}
+          </div>
 
           {!compact ? (
-            <FormField
-              label="Pass score (%)"
-              id="exam-pass"
-              type="number"
-              value={form.passScore}
-              onChange={(v) => set("passScore", v)}
-              min={1}
-              max={100}
-            />
+            <div className="space-y-1">
+              <FormField
+                label="Pass score (%)"
+                id="exam-pass"
+                type="number"
+                value={form.passScore}
+                onChange={(v) => set("passScore", v)}
+                min={EXAM_MIN_PASS_SCORE}
+                max={EXAM_MAX_PASS_SCORE}
+              />
+              {settingsValidation.errors.passScore && (
+                <p
+                  role="alert"
+                  className="text-[11px] font-medium text-rose-600 dark:text-rose-400"
+                >
+                  {settingsValidation.errors.passScore}
+                </p>
+              )}
+            </div>
           ) : (
             <FormField
               label="Subject track"
@@ -373,11 +424,11 @@ export function ExamForm({
               {showAdvancedRewards && (
                 <div className="mt-3 grid grid-cols-2 gap-3.5 rounded-lg bg-muted/35 p-3">
                   <FormField
-                    label="Display XP"
+                    label="Display XP (set by the rule)"
                     id="exam-xp"
                     type="number"
-                    value={form.xpReward}
-                    onChange={(v) => set("xpReward", v)}
+                    value={String(examPassXp(100))}
+                    onChange={() => undefined}
                     min={1}
                     max={5000}
                   />
@@ -413,9 +464,19 @@ export function ExamForm({
 }
 
 export function examToForm(exam: AdminExam): ExamFormData {
+  const course = exam.courseId ? getCourseById(exam.courseId) : undefined;
+  const isExit = course?.level === "exit";
+  const normalizedSubject =
+    isExit && course?.department && exam.subject === course.category
+      ? course.department
+      : exam.subject;
+  const normalizedDescription =
+    isExit && /^Chapter mock exam for /i.test(exam.description)
+      ? exam.description.replace(/^Chapter mock exam for /i, "National Exit Exam practice set for ")
+      : exam.description;
   return {
     title: exam.title,
-    subject: exam.subject,
+    subject: normalizedSubject,
     questions: String(exam.questions),
     duration: String(exam.duration),
     difficulty: exam.difficulty,
@@ -423,7 +484,7 @@ export function examToForm(exam: AdminExam): ExamFormData {
     courseId: exam.courseId,
     chapterId: exam.chapterId,
     chapterTitle: exam.chapterTitle,
-    description: exam.description,
+    description: normalizedDescription,
     passScore: String(exam.passScore),
     xpReward: String(exam.xpReward),
     etbReward: String(exam.etbReward ?? 25),
@@ -455,7 +516,8 @@ export function formToExam(
     chapterTitle: data.chapterTitle,
     description: data.description,
     passScore: parseBounded(data.passScore, 60, 1, 100),
-    xpReward: parseBounded(data.xpReward, examPassXp(100), 1, 5000),
+    // Display only: the rule sets it, and payouts never read it.
+    xpReward: examPassXp(100),
     etbReward: parseBounded(data.etbReward, 25, 0, 5000),
     badge: data.badge.trim() || undefined,
     questionBank: data.questionBank,

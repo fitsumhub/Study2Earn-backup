@@ -339,4 +339,115 @@ await check("placement validation blocks empty courseId or chapterId (Bug 5)", a
   eq(Q.getExamPlacementError("exit-se", "ch-1"), null, "valid placement must pass");
 });
 
+await check(
+  "cycle detection flags EX-1020 ABCD, EX-1103 CBDDACDD, near-exact cycles, and p=1 repeats",
+  async () => {
+    const seqToBank = (seq) =>
+      seq
+        .split("")
+        .map((ch, i) =>
+          realQuestion(`cyc-${i}`, `Unique cycle question ${i + 1}?`, ch.charCodeAt(0) - 65),
+        );
+
+    // Biology Ch. 1 (EX-1020) style: ABCD repeated 12.5 times (50 Qs)
+    const bio = Q.evaluateExamQuality({
+      id: "EX-1020",
+      questions: 10,
+      questionBank: seqToBank("ABCD".repeat(12) + "AB"),
+    });
+    eq(bio.canPublish, false);
+    eq(bio.cycle?.pattern, "ABCD");
+    eq(bio.cycle?.exact, true);
+    assert(bio.blocking.some((b) => b.code === "answer_cycle_block"));
+
+    // CS 2019 Model II (EX-1103) style: CBDDACDD repeated 6.25 times (50 Qs, D=48% < 50% skew warn)
+    const cs = Q.evaluateExamQuality({
+      id: "EX-1103",
+      questions: 20,
+      questionBank: seqToBank("CBDDACDD".repeat(6) + "CB"),
+    });
+    eq(cs.canPublish, false);
+    eq(cs.cycle?.pattern, "CBDDACDD");
+    eq(cs.cycle?.exact, true);
+    assert(!cs.warnings.some((w) => w.code === "answer_skew_warn"));
+    assert(cs.blocking.some((b) => b.code === "answer_cycle_block"));
+
+    // Near-exact cycle (46/50 = 92%)
+    const nearSeq = ("ACBD".repeat(12) + "AC").split("");
+    nearSeq[0] = "B";
+    nearSeq[1] = "B";
+    const near = Q.detectAnswerKeyCycle(seqToBank(nearSeq.join("")));
+    assert(Boolean(near));
+    eq(near?.exact, false);
+
+    // Single-letter repeat (6 Qs all C)
+    const single = Q.detectAnswerKeyCycle(seqToBank("CCCCCC"));
+    assert(Boolean(single));
+    eq(single?.period, 1);
+
+    // Non-cyclic random 50-question bank passes cleanly
+    let s = 202604;
+    const rand = () => {
+      s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+    const randomBank = Array.from({ length: 50 }, (_, i) =>
+      realQuestion(`rnd-${i}`, `Random question ${i + 1}?`, Math.floor(rand() * 4)),
+    );
+    eq(Q.detectAnswerKeyCycle(randomBank), null);
+  },
+);
+
+await check(
+  "validateExamSettings enforces whole numbers, bank size limit, duration, and passScore",
+  async () => {
+    const r999 = Q.validateExamSettings({
+      questions: 999,
+      duration: 45,
+      passScore: 60,
+      bankSize: 50,
+    });
+    eq(r999.ok, false);
+    assert(Boolean(r999.errors.questions));
+
+    const rOverBank = Q.validateExamSettings({
+      questions: 51,
+      duration: 45,
+      passScore: 60,
+      bankSize: 50,
+    });
+    eq(rOverBank.ok, false);
+    assert(rOverBank.errors.questions?.includes("50"));
+
+    const rFrac = Q.validateExamSettings({
+      questions: "10.5",
+      duration: 45,
+      passScore: 60,
+      bankSize: 50,
+    });
+    eq(rFrac.ok, false);
+    assert(Boolean(rFrac.errors.questions));
+
+    const rBadLimits = Q.validateExamSettings({
+      questions: 0,
+      duration: 2,
+      passScore: 10,
+      bankSize: 50,
+    });
+    eq(rBadLimits.ok, false);
+    assert(Boolean(rBadLimits.errors.questions));
+    assert(Boolean(rBadLimits.errors.duration));
+    assert(Boolean(rBadLimits.errors.passScore));
+
+    const rOk = Q.validateExamSettings({
+      questions: 20,
+      duration: 45,
+      passScore: 60,
+      bankSize: 50,
+    });
+    eq(rOk.ok, true);
+    eq(rOk.summary.length, 0);
+  },
+);
+
 finish(t0);

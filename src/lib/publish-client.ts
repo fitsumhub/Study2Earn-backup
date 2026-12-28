@@ -356,6 +356,11 @@ async function upload(pointer: string, done: Map<string, string>): Promise<strin
   return url;
 }
 
+/** Upload a single browser-local image/file pointer to shared storage and return its public path. */
+export async function uploadLocalFileToShared(pointer: string): Promise<string> {
+  return upload(pointer, new Map());
+}
+
 /** Upload every browser-only file a value points to and return the value with real addresses. */
 async function shareFiles(value: unknown, done: Map<string, string>): Promise<unknown> {
   if (typeof value === "string") {

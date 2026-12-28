@@ -208,6 +208,7 @@ async function openPostgres(url: string): Promise<{ db: Db; location: string }> 
       async tx(fn) {
         if (inTx) return fn(self);
         const client = await pool.connect();
+        let discard = false;
         try {
           await client.query("BEGIN");
           const out = await fn(wrap(client, true));
@@ -217,11 +218,11 @@ async function openPostgres(url: string): Promise<{ db: Db; location: string }> 
           try {
             await client.query("ROLLBACK");
           } catch {
-            /* connection already dead */
+            discard = true; // connection is broken/dead — destroy instead of reusing
           }
           throw e;
         } finally {
-          client.release();
+          client.release(discard);
         }
       },
       async close() {

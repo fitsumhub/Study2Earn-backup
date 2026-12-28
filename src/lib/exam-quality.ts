@@ -14,6 +14,17 @@ export const ANSWER_SKEW_BLOCK_RATIO = 0.75;
 /** Warn when one option letter is correct for 50% or more (up to <75%) of questions (banks of 5+). */
 export const ANSWER_SKEW_WARN_RATIO = 0.5;
 
+/** Minimum questions before single-letter repetition (period 1) is flagged as a cycle. */
+export const ANSWER_CYCLE_MIN_SAME = 6;
+/** Minimum questions before multi-letter repeating cycles (period 2..12) are flagged. */
+export const ANSWER_CYCLE_MIN_QUESTIONS = 12;
+/** Minimum full periods required to flag a multi-letter repeating answer cycle. */
+export const ANSWER_CYCLE_MIN_PERIODS = 3;
+/** Minimum match ratio (0..1) to flag a repeating answer cycle (catches near-exact cycles too). */
+export const ANSWER_CYCLE_MATCH_RATIO = 0.9;
+/** Longest repeating cycle period checked (covers ABCD, CDAB, CBDDACDD, 12-letter keys, etc.). */
+export const ANSWER_CYCLE_MAX_PERIOD = 12;
+
 export const MAX_CHAPTER_XP = examPassXp(100);
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -49,6 +60,7 @@ export type ExamIssue = {
     | "template_question"
     | "answer_skew_block"
     | "answer_skew_warn"
+    | "answer_cycle_block"
     | "duplicate_stem"
     | "missing_explanation"
     | "xp_above_server_max";
@@ -69,11 +81,21 @@ export type AnswerDistribution = {
   topRatio: number;
 };
 
+export type AnswerKeyCycle = {
+  pattern: string;
+  period: number;
+  matches: number;
+  total: number;
+  ratio: number;
+  exact: boolean;
+};
+
 export type ExamQualityReport = {
   canPublish: boolean;
   blocking: ExamIssue[];
   warnings: ExamIssue[];
   distribution: AnswerDistribution;
+  cycle: AnswerKeyCycle | null;
   templateCount: number;
   brokenCount: number;
   duplicateCount: number;
@@ -186,6 +208,68 @@ export function getAnswerDistribution(
     topCount,
     topRatio: total > 0 ? topCount / total : 0,
   };
+}
+
+/**
+ * Detect exact or near-exact repeating answer-key cycles (e.g. `ABCD` × 12.5 or `CBDDACDD` × 6.25).
+ * Returns the shortest repeating pattern found, or null if the answer sequence has no cycle.
+ */
+export function detectAnswerKeyCycle(
+  questions: readonly QualityQuestionInput[],
+): AnswerKeyCycle | null {
+  const letters: string[] = [];
+  for (const q of questions) {
+    if (
+      Array.isArray(q.options) &&
+      Number.isInteger(q.correctIndex) &&
+      q.correctIndex >= 0 &&
+      q.correctIndex < q.options.length
+    ) {
+      letters.push(String.fromCharCode(65 + q.correctIndex));
+    }
+  }
+  const n = letters.length;
+  if (n < ANSWER_CYCLE_MIN_SAME) return null;
+
+  const maxPeriod = Math.min(ANSWER_CYCLE_MAX_PERIOD, Math.floor(n / 2));
+  for (let p = 1; p <= maxPeriod; p++) {
+    if (p === 1) {
+      if (n < ANSWER_CYCLE_MIN_SAME) continue;
+    } else {
+      if (n < Math.max(ANSWER_CYCLE_MIN_QUESTIONS, p * ANSWER_CYCLE_MIN_PERIODS)) continue;
+    }
+    // Pick the most frequent letter at each offset so a glitch in question #1/#2 never hides a cycle.
+    const patternChars: string[] = [];
+    let matches = 0;
+    for (let offset = 0; offset < p; offset++) {
+      const counts = new Map<string, number>();
+      let bestLetter = letters[offset] ?? "A";
+      let bestCount = 0;
+      for (let i = offset; i < n; i += p) {
+        const ch = letters[i];
+        const next = (counts.get(ch) ?? 0) + 1;
+        counts.set(ch, next);
+        if (next > bestCount) {
+          bestCount = next;
+          bestLetter = ch;
+        }
+      }
+      patternChars.push(bestLetter);
+      matches += bestCount;
+    }
+    const ratio = matches / n;
+    if (ratio >= ANSWER_CYCLE_MATCH_RATIO) {
+      return {
+        pattern: patternChars.join(""),
+        period: p,
+        matches,
+        total: n,
+        ratio,
+        exact: matches === n,
+      };
+    }
+  }
+  return null;
 }
 
 /** Per-question plain-language validation issues. */
@@ -356,6 +440,20 @@ export function evaluateExamQuality(exam: QualityExamInput): ExamQualityReport {
     }
   }
 
+  // Repeating answer-key cycle check (blocks predictable keys like ABCD... or CBDDACDD...)
+  const cycle = detectAnswerKeyCycle(bank);
+  if (cycle) {
+    const pct = Math.round(cycle.ratio * 100);
+    blocking.push({
+      code: "answer_cycle_block",
+      severity: "blocking",
+      message: cycle.exact
+        ? `Answer key repeats the pattern "${cycle.pattern}" across all ${cycle.total} questions. Shuffle answer positions to fix.`
+        : `Answer key repeats the pattern "${cycle.pattern}" on ${cycle.matches}/${cycle.total} questions (${pct}%). Shuffle answer positions to fix.`,
+      fix: "shuffle",
+    });
+  }
+
   // Displayed XP vs. actual server maximum warning (read from business-rules.ts)
   const serverMaxXp = getMaxChapterXp();
   if (typeof exam.xpReward === "number" && exam.xpReward > serverMaxXp) {
@@ -372,6 +470,7 @@ export function evaluateExamQuality(exam: QualityExamInput): ExamQualityReport {
     blocking,
     warnings,
     distribution,
+    cycle,
     templateCount,
     brokenCount,
     duplicateCount,
@@ -634,4 +733,58 @@ export function getExamPlacementError(courseId: string, chapterId: string): stri
     return "Please select both a course and a chapter before saving so this exam lands in the right section.";
   }
   return null;
+}
+
+export const EXAM_MIN_DURATION = 5;
+export const EXAM_MAX_DURATION = 300;
+export const EXAM_MIN_PASS_SCORE = 40;
+export const EXAM_MAX_PASS_SCORE = 100;
+export const EXAM_MAX_QUESTIONS = 200;
+
+export type ExamSettingsErrors = {
+  questions?: string;
+  duration?: string;
+  passScore?: string;
+};
+
+/**
+ * Pure validation shared by the exam editor UI and the server publish gate.
+ * Rejects non-integers, out-of-range limits, and `questions > bankSize` (when bankSize > 0).
+ */
+export function validateExamSettings(input: {
+  questions: unknown;
+  duration: unknown;
+  passScore: unknown;
+  bankSize?: number;
+}): { ok: boolean; errors: ExamSettingsErrors; summary: string[] } {
+  const errors: ExamSettingsErrors = {};
+  const parseStrictInt = (raw: unknown): number | null => {
+    if (typeof raw === "number") return Number.isInteger(raw) ? raw : null;
+    const s = String(raw ?? "").trim();
+    if (!/^-?\d+$/.test(s)) return null;
+    const n = Number(s);
+    return Number.isSafeInteger(n) ? n : null;
+  };
+
+  const q = parseStrictInt(input.questions);
+  if (q === null || q < 1) {
+    errors.questions = "Enter a whole number of at least 1 question.";
+  } else if (q > EXAM_MAX_QUESTIONS) {
+    errors.questions = `Maximum is ${EXAM_MAX_QUESTIONS} questions per attempt.`;
+  } else if (typeof input.bankSize === "number" && input.bankSize > 0 && q > input.bankSize) {
+    errors.questions = `Cannot exceed the bank size (${input.bankSize} questions available).`;
+  }
+
+  const d = parseStrictInt(input.duration);
+  if (d === null || d < EXAM_MIN_DURATION || d > EXAM_MAX_DURATION) {
+    errors.duration = `Duration must be a whole number between ${EXAM_MIN_DURATION} and ${EXAM_MAX_DURATION} minutes.`;
+  }
+
+  const p = parseStrictInt(input.passScore);
+  if (p === null || p < EXAM_MIN_PASS_SCORE || p > EXAM_MAX_PASS_SCORE) {
+    errors.passScore = `Pass score must be a whole number between ${EXAM_MIN_PASS_SCORE}% and ${EXAM_MAX_PASS_SCORE}%.`;
+  }
+
+  const summary = Object.values(errors).filter((x): x is string => Boolean(x));
+  return { ok: summary.length === 0, errors, summary };
 }

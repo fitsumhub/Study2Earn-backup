@@ -346,6 +346,9 @@ export function ExamQuestionEditor({
   }, [questions, search, issuesOnly]);
 
   const answerSkewed = bankHealth.warnings.some((w) => w.includes("mark Option"));
+  const needsShuffleFix =
+    answerSkewed ||
+    bankHealth.issues.some((i) => i.toLowerCase().includes("shuffle answer positions"));
 
   return (
     <div className="space-y-3.5">
@@ -497,16 +500,30 @@ export function ExamQuestionEditor({
               )}
             </div>
           ) : !bankHealth.ok ? (
-            <div className="rounded-lg border border-rose-500/30 bg-rose-500/8 px-3 py-2 text-xs text-rose-800 dark:text-rose-200">
-              <p className="flex items-center gap-1.5 font-semibold">
-                <AlertTriangle className="size-3.5 shrink-0" />
-                {bankHealth.issues.length} issue{bankHealth.issues.length !== 1 ? "s" : ""} to fix
-              </p>
-              <ul className="mt-1 list-inside list-disc space-y-0.5 text-[11px] opacity-90">
-                {bankHealth.issues.map((issue) => (
-                  <li key={issue}>{issue}</li>
-                ))}
-              </ul>
+            <div className="flex flex-col gap-2 rounded-lg border border-rose-500/30 bg-rose-500/8 px-3 py-2 text-xs text-rose-800 dark:text-rose-200 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="flex items-center gap-1.5 font-semibold">
+                  <AlertTriangle className="size-3.5 shrink-0" />
+                  {bankHealth.issues.length} issue{bankHealth.issues.length !== 1 ? "s" : ""} to fix
+                </p>
+                <ul className="mt-1 list-inside list-disc space-y-0.5 text-[11px] opacity-90">
+                  {bankHealth.issues.map((issue) => (
+                    <li key={issue}>{issue}</li>
+                  ))}
+                </ul>
+              </div>
+              {needsShuffleFix && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={shuffleAnswers}
+                  className="h-7 shrink-0 gap-1 border-rose-500/40 bg-background text-[11px] text-rose-700 dark:text-rose-300"
+                >
+                  <Shuffle className="size-3" />
+                  Shuffle answers
+                </Button>
+              )}
             </div>
           ) : bankHealth.warnings.length > 0 ? (
             <div className="flex flex-col gap-2 rounded-lg border border-amber-500/35 bg-amber-500/8 px-3 py-2.5 text-xs text-amber-900 dark:text-amber-200 sm:flex-row sm:items-center sm:justify-between">

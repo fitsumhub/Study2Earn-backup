@@ -543,13 +543,13 @@ export function ExamDataTable({
   if (rows.length === 0) return <>{emptyState}</>;
 
   return (
-    <div className="space-y-3">
-      {/* Bulk Action Bar */}
+    <div className={cn("space-y-3", selected.size > 0 && "pb-24")}>
+      {/* Fixed Floating Bulk Action Bar */}
       {selected.size > 0 && (
         <div
           role="region"
           aria-label="Bulk actions"
-          className="sticky bottom-3 z-30 flex flex-wrap items-center gap-2 rounded-xl border border-sky-500/40 bg-card/95 px-4 py-2.5 shadow-lg backdrop-blur-md"
+          className="fixed bottom-4 left-1/2 z-40 flex w-[calc(100%-2rem)] max-w-4xl -translate-x-1/2 flex-wrap items-center gap-2 rounded-2xl border border-sky-500/40 bg-card/95 px-4 py-2.5 shadow-2xl backdrop-blur-md"
         >
           <span className="inline-flex items-center gap-1.5 text-xs font-semibold tabular-nums text-foreground">
             <span className="grid size-5 place-items-center rounded-md bg-sky-600 text-[10px] font-bold text-white">

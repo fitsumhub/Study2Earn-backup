@@ -103,6 +103,20 @@ export const modelCatalogFn = createServerFn({ method: "GET" }).handler(async ()
   return apiRun((ctx) => modelCatalog(ctx));
 });
 
+/** Which chapters are live right now, for the browser's catalog. Titles and IDs only. */
+export const examAccessFn = createServerFn({ method: "GET" }).handler(async () => {
+  const { apiRun } = await mods();
+  const { examAccessStatus } = await import("../../server/services/exam-access.server");
+  return apiRun(() => examAccessStatus());
+});
+
+/** Pass rates from real attempts. A rate is null until enough different students have graded it. */
+export const examPassStatsFn = createServerFn({ method: "GET" }).handler(async () => {
+  const { apiRun } = await mods();
+  const { examPassStats } = await import("../../server/services/exam-access.server");
+  return apiRun(() => examPassStats());
+});
+
 export const adminExamBankReportsFn = createServerFn({ method: "GET" }).handler(async () => {
   const { apiRun } = await mods();
   const { adminExamBankReports } = await import("../../server/services/mock-exams.server");
