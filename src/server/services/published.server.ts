@@ -213,46 +213,52 @@ async function assertNewPublishedExamsValid(db: Db, rawIncoming: string): Promis
     effectiveIncoming.push(raw);
   }
 
-  // Validate numeric rules (`questions`, `duration`, `passScore`) against effective bank size for newly-published exams.
-  const settingsBlocked: { id: string; title: string; reasons: string[] }[] = [];
-  for (const raw of effectiveIncoming as (QualityExamInput & {
-    duration?: unknown;
-    passScore?: unknown;
-  })[]) {
-    if (!raw || typeof raw !== "object" || typeof raw.id !== "string" || raw.published !== true) {
-      continue;
-    }
-    const prev = baselineById.get(raw.id);
-    if (prev?.published === true) continue;
-    const bankSize = Array.isArray(raw.questionBank) ? raw.questionBank.length : 0;
-    const check = validateExamSettings({
-      questions: raw.questions,
-      duration: raw.duration ?? 45,
-      passScore: raw.passScore ?? 60,
-      bankSize,
-    });
-    if (!check.ok) {
-      settingsBlocked.push({
-        id: raw.id,
-        title: String(raw.chapterTitle || raw.title || raw.id).trim(),
-        reasons: check.summary,
+  // Validate numeric rules (`questions`, `duration`, `passScore`) for newly-published exams.
+  const assertSettings = (againstBank: boolean) => {
+    const settingsBlocked: { id: string; title: string; reasons: string[] }[] = [];
+    for (const raw of effectiveIncoming as (QualityExamInput & {
+      duration?: unknown;
+      passScore?: unknown;
+    })[]) {
+      if (!raw || typeof raw !== "object" || typeof raw.id !== "string" || raw.published !== true) {
+        continue;
+      }
+      const prev = baselineById.get(raw.id);
+      if (prev?.published === true) continue;
+      const bankSize = Array.isArray(raw.questionBank) ? raw.questionBank.length : 0;
+      const check = validateExamSettings({
+        questions: raw.questions,
+        duration: raw.duration ?? 45,
+        passScore: raw.passScore ?? 60,
+        bankSize: againstBank ? bankSize : undefined,
       });
+      if (!check.ok) {
+        settingsBlocked.push({
+          id: raw.id,
+          title: String(raw.chapterTitle || raw.title || raw.id).trim(),
+          reasons: check.summary,
+        });
+      }
     }
-  }
-  if (settingsBlocked.length > 0) {
-    const first = settingsBlocked[0];
-    throw new ApiError(
-      400,
-      "invalid_exam_settings",
-      settingsBlocked.length === 1
-        ? `Cannot publish "${first.title}" (${first.id}): ${first.reasons.join(" ")}`
-        : `Cannot publish ${settingsBlocked.length} exams with invalid settings.`,
-      {
-        count: settingsBlocked.length,
-        blockedExamsJson: JSON.stringify(settingsBlocked),
-      },
-    );
-  }
+    if (settingsBlocked.length > 0) {
+      const first = settingsBlocked[0];
+      throw new ApiError(
+        400,
+        "invalid_exam_settings",
+        settingsBlocked.length === 1
+          ? `Cannot publish "${first.title}" (${first.id}): ${first.reasons.join(" ")}`
+          : `Cannot publish ${settingsBlocked.length} exams with invalid settings.`,
+        {
+          count: settingsBlocked.length,
+          blockedExamsJson: JSON.stringify(settingsBlocked),
+        },
+      );
+    }
+  };
+
+  // Impossible numbers first, then broken questions, then a question count the bank cannot fill:
+  // a broken bank is usually too small as well, and the broken questions are what needs fixing.
+  assertSettings(false);
 
   const blocked = findNewlyPublishedBlockedExams(effectiveIncoming, baselineById);
   if (blocked.length > 0) {
@@ -266,6 +272,8 @@ async function assertNewPublishedExamsValid(db: Db, rawIncoming: string): Promis
       blockedExamsJson: JSON.stringify(blocked),
     });
   }
+
+  assertSettings(true);
 }
 
 /**
