@@ -167,6 +167,8 @@ export async function generateValidated<T>(input: {
   system?: string;
   temperature?: number;
   maxTokens?: number;
+  /** Set false for plain Markdown responses (no JSON response_format). Defaults to true. */
+  json?: boolean;
   parse: (text: string) => Verdict<T>;
   pinModel?: boolean;
   tuning?: GenerationTuning;
@@ -228,6 +230,7 @@ export async function generateValidated<T>(input: {
           system: input.system,
           timeoutMs,
           maxTokens: input.maxTokens,
+          json: input.json ?? true,
           temperature,
           task: input.task,
           attempt,

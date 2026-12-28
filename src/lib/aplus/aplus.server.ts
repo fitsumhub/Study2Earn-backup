@@ -451,6 +451,8 @@ export interface CompleteJsonOpts {
   promptSlug?: string;
   promptVersion?: number;
   sourceChars?: number;
+  /** Request plain Markdown/text directly (`json: false`) instead of JSON wrapping. */
+  plainText?: boolean;
   /** Test seam — avoids hitting live provider APIs or DB in unit tests. */
   callImpl?: typeof callModel;
   /** Test seam — observes/skips backoff waits when verifying retry schedules. */
@@ -573,18 +575,31 @@ export async function completeJson<T>(
           let parsed: T | null = null;
           const reply = await callFn(route, model, prompt, {
             timeoutMs: attemptTimeout,
-            ...(shape.schema ? { jsonSchema: shape.schema } : {}),
+            ...(opts.plainText ? { json: false } : {}),
+            ...(!opts.plainText && shape.schema ? { jsonSchema: shape.schema } : {}),
             minimalThinking: opts.minimalThinking ?? true,
             ...(opts.maxTokens ? { maxTokens: opts.maxTokens } : {}),
             ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}),
             task,
             attempt: ++sent,
             check: (r) => {
-              const candidate = parseModelJson<T>(r.text, shape);
-              if (!candidate) {
-                return (
-                  emptyReply(r) ?? { kind: "invalid_json", message: "Answer was not usable JSON" }
-                );
+              let candidate: T | null = null;
+              if (opts.plainText && shape.textKey) {
+                const empty = emptyReply(r);
+                if (empty) return empty;
+                if (/^\s*\{/.test(r.text)) {
+                  candidate = parseModelJson<T>(r.text, shape);
+                }
+                if (!candidate) {
+                  candidate = { [shape.textKey]: normalizeAiMarkdown(r.text) } as T;
+                }
+              } else {
+                candidate = parseModelJson<T>(r.text, shape);
+                if (!candidate) {
+                  return (
+                    emptyReply(r) ?? { kind: "invalid_json", message: "Answer was not usable JSON" }
+                  );
+                }
               }
               if (shape.textKey && typeof candidate === "object" && candidate !== null) {
                 const rec = candidate as Record<string, unknown>;
@@ -833,7 +848,7 @@ export async function genNotes(
     academic_level: cfgs.notes.academicLevel,
     language: langLabel(cfgs.notes.language),
     previously_generated_content: ctx.previousSummary ?? "None (first section)",
-    output_format: "JSON",
+    output_format: "Markdown",
   });
 
   const contentHash = hashText(chunk.text);
@@ -864,7 +879,7 @@ export async function genNotes(
     }
   }
 
-  const prompt = `${finalPromptObj.rendered}\n\n${formatNotesDirectives(cfgs.notes)}`;
+  const prompt = `${finalPromptObj.rendered}\n\n${formatNotesDirectives(cfgs.notes)}\n\nReturn clean Markdown directly without wrapping in JSON or an outer code fence.`;
   const t0 = Date.now();
   try {
     const { data, via, meta } = await completeJson<{ markdown?: string }>(
@@ -873,7 +888,6 @@ export async function genNotes(
       prompt,
       {
         textKey: "markdown",
-        schema: NOTES_JSON_SCHEMA,
         validate: (d) => {
           const md =
             d && typeof d === "object" ? (d as { markdown?: unknown }).markdown : undefined;
@@ -882,6 +896,7 @@ export async function genNotes(
         },
       },
       {
+        plainText: true,
         temperature: finalPromptObj.temperature,
         maxTokens: Math.max(finalPromptObj.maxOutputTokens, 2048),
         timeoutMs: Math.min(

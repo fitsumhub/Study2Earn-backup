@@ -5,6 +5,7 @@
 import { AiCallError, callModel } from "./ai-call.server";
 import {
   generateValidated,
+  HOST_SAFE_BUDGET_MS,
   type AiProblem,
   type GenerationTuning,
   type Verdict,
@@ -16,6 +17,7 @@ import {
   formatAllowedPagesHint,
   stripInvalidCitations,
 } from "./aplus/citations";
+import { normalizeAiMarkdown, noteMarkdownIssue } from "./aplus/markdown";
 import { z } from "zod/v4";
 import type {
   StudySetNotes,
@@ -664,7 +666,8 @@ Respond with ONLY valid JSON (no markdown formatting, no code fences) conforming
             ? { ok: true, value: parsed }
             : { ok: false, problem: "wrong_shape", detail: "flashcards, quizzes and notes" };
         },
-        tuning: { attemptTimeoutMs: 60_000, budgetMs: 120_000 },
+        // A long answer gets nearly the whole request; a failure still leaves time to fall back.
+        tuning: { attemptTimeoutMs: 45_000, budgetMs: HOST_SAFE_BUDGET_MS },
       });
       // What the AI wrote is kept as it is: a short deck is not topped up with templated cards.
       if (generated.ok)
@@ -1631,7 +1634,8 @@ async function askForJson<T>(params: {
     baseUrl,
     model,
     maxTokens = 8000,
-    timeoutMs = 45_000,
+    // Two full tries fit in the request budget, so one stalled answer does not use all of it.
+    timeoutMs = 24_000,
     task = "generate",
     accept,
     noRepeat,
@@ -1652,7 +1656,7 @@ async function askForJson<T>(params: {
     },
     tuning: {
       attemptTimeoutMs: timeoutMs,
-      budgetMs: Math.max(timeoutMs, 75_000),
+      budgetMs: HOST_SAFE_BUDGET_MS,
       ...(noRepeat ? { maxAttempts: modelCandidates(route).length } : {}),
     },
   });
@@ -2347,131 +2351,55 @@ ${userGoalInstruction}
 Source Material:
 ${text.slice(0, 16000)}
 
-Respond with ONLY valid JSON:
-{
-  "notes": {
-    "summary": "Comprehensive 4-6 sentence executive synthesis detailing foundational axioms, governing mechanics, parameter envelopes, and university exit exam priorities.",
-    "learningObjectives": [
-      "Analyze the fundamental theoretical mechanisms",
-      "Formulate first-principles problem-solving protocols",
-      "Apply governing mathematical equations to boundary scenarios"
-    ],
-    "keyConcepts": [
-      {
-        "unit": "Unit 1.0",
-        "concept": "Foundational Theoretical Pillar",
-        "definition": "Formal rigorous academic definition with exact discipline-specific terminology.",
-        "explanation": "Deep mechanistic explanation detailing HOW and WHY it operates from first principles.",
-        "whyItMatters": "Critical significance in real-world engineering or university examinations.",
-        "example": "Real-world industrial or physical case study application.",
-        "workedExample": {
-          "problemStatement": "Realistic university exit exam problem or analytical scenario testing this concept.",
-          "stepByStepSolution": "1. Parameter & boundary identification.\\n2. Governing theorem application.\\n3. Intermediate step derivation.\\n4. Final verified result.",
-          "keyTakeaway": "Core takeaway and verification sanity check."
-        },
-        "takeaway": "Core takeaway for rapid revision.",
-        "tradeoffs": "Architectural or analytical trade-offs (e.g. speed vs memory, latency vs accuracy).",
-        "examTip": "High-yield advice on how university examiners test this concept.",
-        "activeRecallPrompt": "Self-test question for active retrieval.",
-        "activeRecallAnswer": "Concise high-scoring answer."
-      }
-    ],
-    "principlesAndTheories": [
-      {
-        "title": "Axiom of System Invariants",
-        "principle": "Core invariant rule that remains constant.",
-        "explanation": "Governing operational justification.",
-        "scopeOfValidity": "Applicable across all closed bounded systems.",
-        "examApplication": "High-frequency exam testing target."
-      }
-    ],
-    "classificationsAndCategories": [
-      {
-        "title": "Comparative Analysis Matrix",
-        "headers": ["Entity / Paradigm", "Governing Standard", "Forwarding / Operational Model", "Key Distinction", "Exam Pitfall"],
-        "rows": [
-          ["Entity A", "Standard 1", "Active Model", "Key difference A", "Common trap A"],
-          ["Entity B", "Standard 2", "Passive Model", "Key difference B", "Common trap B"]
-        ],
-        "description": "Comparative matrix for exam differentiation."
-      }
-    ],
-    "processesAndWorkflows": [
-      {
-        "processName": "Standard 4-Step Problem Solving Protocol",
-        "objective": "Deterministic problem resolution protocol.",
-        "steps": [
-          { "stepNumber": 1, "title": "Boundary & Unit Identification", "description": "Identify boundary limits and convert all parameters to base SI units." },
-          { "stepNumber": 2, "title": "Symbolic Derivation", "description": "Isolate unknown variable algebraically before numerical substitution." },
-          { "stepNumber": 3, "title": "Numerical Evaluation", "description": "Substitute numerical values and compute result." },
-          { "stepNumber": 4, "title": "Dimensional Sanity Check", "description": "Verify physical units and plausibility." }
-        ]
-      }
-    ],
-    "clarifyingExamples": [
-      {
-        "title": "Exit Exam Case Scenario: Parameter Envelope Analysis",
-        "conceptIllustrated": "Core Analytical Principle",
-        "scenario": "Concrete engineering or scientific scenario with numbers or architectural constraints.",
-        "analysis": "1. Parameter Identification: Given variables...\\n2. Governing Law: Equation applied...\\n3. Step-by-Step Resolution: Calculations...\\n4. Conclusion: Verified outcome.",
-        "examinerTrap": "Common student misconception or arithmetic trap to avoid."
-      }
-    ],
-    "commonConfusions": [
-      {
-        "conceptA": "Concept X",
-        "conceptB": "Concept Y",
-        "keyDistinction": "Critical technical demarcation between X and Y under examination pressure.",
-        "mnemonicOrRule": "Helpful mnemonic or mental model."
-      }
-    ],
-    "examFocusedKnowledge": {
-      "highYieldFacts": ["High-yield fact 1", "High-yield fact 2"],
-      "mustKnowRelationships": ["Key invariant relationships (e.g. inverse square, logarithmic scaling)"],
-      "formulaTriggers": ["Formula triggers students should recognize"],
-      "topExamMistakes": ["Common exam pitfalls to avoid"]
-    },
-    "formulasAndRules": [
-      {
-        "title": "Governing Formula / Invariant Rule",
-        "formula": "LaTeX formula or algorithmic invariant",
-        "explanation": "Interpretation and physical meaning",
-        "variables": [{ "symbol": "x", "label": "Parameter description [Units]" }],
-        "validityConditions": "Boundary assumptions under which formula holds",
-        "examTrick": "Calculation shortcut or common pitfall",
-        "workedCalculationExample": {
-          "given": "Explicit numerical or variable values given",
-          "formulaUsed": "Equation applied",
-          "substitutions": "Step-by-step algebraic and numerical substitution",
-          "result": "Final answer with units"
-        }
-      }
-    ],
-    "studyTips": ["Consolidate primary axioms before attempting edge cases"]
-  }
-}`;
+Return clean Markdown directly (no JSON wrapper and no outer code fence around the whole response). Include:
+- # ${titleHint || "Lecture Notes"}
+- ## Executive Overview & Syllabus Synthesis
+- ## Key Concepts & Definitions (with concrete worked examples and active recall prompts)
+- ## Formulas, Rules & Derivations (LaTeX inside $...$ or $$...$$)
+- ## Comparisons & Workflows (Markdown tables and numbered steps)
+- ## Common Mistakes & Exam Traps`;
 
-  const res = await callAiJsonEndpoint<{ notes: StudySetNotes }>({
-    prompt,
-    provider,
-    apiKey,
-    baseUrl,
-    model,
-    task: "notes",
-    accept: (v) => Boolean(v?.notes),
-  });
-
-  if (res?.notes) {
-    const rawMarkdown = formatNotesAsDeepMonographMarkdown(
-      titleHint || "Lecture Notes",
-      subjectHint || "Academic Study",
-      res.notes,
-    );
-    const synthesizedNotes: StudySetNotes = {
-      ...res.notes,
-      rawMarkdown,
-    };
-    return { ok: true, source: "ai", notes: synthesizedNotes, data: synthesizedNotes };
+  if (apiKey && apiKey.trim().length > 0) {
+    const generated = await generateValidated<string>({
+      routes: [singleRoute(provider || "gemini", apiKey, baseUrl, model)],
+      task: "notes",
+      prompt,
+      json: false,
+      temperature: 0.25,
+      maxTokens: 8000,
+      parse: (raw) => {
+        const cleaned = normalizeAiMarkdown(raw);
+        if (cleaned.trim().length < 200)
+          return { ok: false, problem: "wrong_shape", detail: "notes too short" };
+        const issue = noteMarkdownIssue(cleaned);
+        if (issue) return { ok: false, problem: "wrong_shape", detail: issue };
+        return { ok: true, value: cleaned };
+      },
+      tuning: { attemptTimeoutMs: 24_000, budgetMs: HOST_SAFE_BUDGET_MS },
+    });
+    if (generated.ok) {
+      const rawMarkdown = generated.value;
+      const firstProse = rawMarkdown
+        .split("\n")
+        .map((line) => line.trim())
+        .find(
+          (line) =>
+            line.length > 20 &&
+            !line.startsWith("#") &&
+            !line.startsWith("|") &&
+            !line.startsWith(">") &&
+            !line.startsWith("```"),
+        );
+      const synthesizedNotes: StudySetNotes = {
+        summary: firstProse ?? rawMarkdown.slice(0, 320),
+        keyConcepts: [],
+        definitions: [],
+        formulasAndRules: [],
+        studyTips: [],
+        rawMarkdown,
+      };
+      return { ok: true, source: "ai", notes: synthesizedNotes, data: synthesizedNotes };
+    }
   }
   // Heuristic synthesis fallback with deep worked examples
   const fallbackSet = synthesizeCompleteStudySet(text, titleHint, subjectHint);
