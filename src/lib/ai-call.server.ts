@@ -6,6 +6,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
 
 import type { AiProblem } from "./ai-generate.server";
+import { CHAT_MAX_WAIT_MS, GENERATION_MAX_WAIT_MS, reserveProviderSlot } from "./ai-pacing.server";
 import { classifyAiFailure, type AiFailure, type AiRoute } from "./ai-router.server";
 import { logAiUsage } from "./ai-usage.server";
 
@@ -16,6 +17,30 @@ export class AiCallError extends Error {
     this.name = "AiCallError";
     this.failure = failure;
   }
+}
+
+/** A request not sent because its provider's shared slot is too far off (see ai-pacing.server.ts). */
+export class AiPacingError extends AiCallError {
+  waitMs: number;
+  constructor(route: AiRoute, waitMs: number) {
+    super({
+      kind: "busy",
+      message: `${route.provider} is at its request limit (${route.rpm} a minute); next slot in ${Math.ceil(waitMs / 1000)}s`,
+      retryAfterMs: waitMs,
+    });
+    this.name = "AiPacingError";
+    this.waitMs = waitMs;
+  }
+}
+
+/**
+ * Waits for this provider's shared request slot (every server instance counts together). When the
+ * slot is further off than `maxWaitMs`, the request is refused: nothing is sent, and the caller's
+ * failover moves on.
+ */
+async function paceOrRefuse(route: AiRoute, maxWaitMs: number, signal?: AbortSignal): Promise<void> {
+  const slot = await reserveProviderSlot(route, { maxWaitMs, signal });
+  if (!slot.ok) throw new AiPacingError(route, slot.waitMs);
 }
 
 export interface AiReply {
@@ -87,6 +112,8 @@ export async function* streamModel(
   opts: StreamModelOptions,
 ): AsyncGenerator<string, { finish?: string }, void> {
   const { firstTokenMs = 15_000, idleMs = 25_000, maxTokens = 3500, temperature = 0.4 } = opts;
+  // Before the first-token timer starts: waiting for a shared slot is not the provider being slow.
+  await paceOrRefuse(route, CHAT_MAX_WAIT_MS, opts.signal);
   const started = Date.now();
   let gotText = false;
   let recorded = false;
@@ -283,6 +310,8 @@ export async function callModel(
   prompt: string,
   opts: CallOptions = {},
 ): Promise<AiReply & { problem?: ReplyProblem }> {
+  // A refused slot never reached the provider, so it is not logged as a request.
+  await paceOrRefuse(route, Math.min(GENERATION_MAX_WAIT_MS, opts.timeoutMs ?? 15_000));
   const started = Date.now();
   const entry = {
     provider: route.provider,

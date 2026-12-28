@@ -11,7 +11,7 @@
  */
 import { z } from "zod";
 
-import { AiCallError, problemOf, streamModel } from "./ai-call.server";
+import { AiCallError, AiPacingError, problemOf, streamModel } from "./ai-call.server";
 import type { AiProblem } from "./ai-generate.server";
 import { resolveAiRoutes } from "./ai-call-params.server";
 import { loadAiSettings } from "./ai-settings-store.server";
@@ -304,6 +304,12 @@ export async function* streamChatCompletion(
         return true;
       } catch (err) {
         if (signal?.aborted) return true; // the student pressed Stop: not the provider's fault
+        if (err instanceof AiPacingError) {
+          // Refused before anything was sent: the provider was neither slow nor failing, so it is
+          // not marked slow. The next route in the queue is tried.
+          lastFailure = err.failure;
+          continue;
+        }
         const failure =
           err instanceof AiCallError
             ? err.failure

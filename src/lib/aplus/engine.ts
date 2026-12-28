@@ -1328,7 +1328,7 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
                   cacheHit: false,
                 };
               },
-              { signal, tries: 1, timeoutMs: 15_000, onOffline, onOnline },
+              { signal, tries: 1, timeoutMs: CLIENT_AI_TIMEOUT_MS, onOffline, onOnline },
             );
             answered(resp.via, resp.cacheHit);
             emit({ streamingPreview: null });
@@ -1425,6 +1425,9 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
         {
           signal,
           tries: 2,
+          // The server may queue this call for its provider's shared slot (up to ~12 s) before it
+          // answers, so the browser waits as long as the other AI calls do.
+          timeoutMs: CLIENT_AI_TIMEOUT_MS,
           onOffline: () => {
             emit({
               message:

@@ -2,6 +2,7 @@
 // import from createServerFn handlers (see src/lib/api/aplus.functions.ts).
 import {
   AiCallError,
+  AiPacingError,
   callModel,
   emptyReply,
   streamModel,
@@ -535,6 +536,8 @@ export async function completeJson<T>(
   const failures: string[] = [];
   const attempts: AttemptLog[] = [];
   let sent = 0;
+  /** Longest wait a shared-slot refusal asked for; reported as AI_BUSY when nothing else answered. */
+  let pacingWaitMs = 0;
 
   for (let pIdx = 0; pIdx < grouped.length; pIdx++) {
     const { route, models } = grouped[pIdx];
@@ -683,6 +686,7 @@ export async function completeJson<T>(
             throw err;
           }
           recordFailure(route, model, err.failure);
+          if (err instanceof AiPacingError) pacingWaitMs = Math.max(pacingWaitMs, err.waitMs);
           const reason = redact(err.failure.message, route.apiKey);
           attempts.push({
             provider: route.provider,
@@ -744,7 +748,15 @@ export async function completeJson<T>(
 
   const fallbackReason =
     summarizeAttempts(attempts) || redact(failures.join(" | ") || "all providers failed");
-  const unavail = unavailableError(routes, labelOf);
+  // A refusal by the shared pacer says "wait", not "stop": report it as AI_BUSY with the wait, so the
+  // engine's retry loop sleeps for the slot instead of retrying straight away.
+  const unavail =
+    unavailableError(routes, labelOf) ??
+    (pacingWaitMs > 0
+      ? new Error(
+          `AI_BUSY: a provider is at its request limit — retry-after=${Math.ceil(pacingWaitMs / 1000)}s`,
+        )
+      : null);
   const message = unavail
     ? `${unavail.message} [${fallbackReason}]`.slice(0, 900)
     : `AI request failed — ${failures.join(" | ")}`.slice(0, 900);
