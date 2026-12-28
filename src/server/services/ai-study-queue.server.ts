@@ -19,6 +19,7 @@ import {
   regenerateRejectedItems,
 } from "../../lib/aplus/aplus.server";
 import { cleanExtractedText } from "../../lib/aplus/extract";
+import { normalizeAiMarkdown, noteMarkdownIssue } from "../../lib/aplus/markdown";
 import type {
   APlusCardDraft,
   APlusChapter,
@@ -44,16 +45,16 @@ import { q, q1, run, tx } from "../db/client.server";
 export const MAX_JOB_RETRIES = 5;
 export const RETRY_BACKOFF_MINUTES = [2, 5, 15, 30, 60] as const;
 
-/** One queue run, counted from the start of the request; stays under Vercel's maxDuration of 60s. */
-export const RUN_LIMIT_MS = 58_000;
+/** One queue run, counted from the start of the request; stays under Vercel's maxDuration of 300s. */
+export const RUN_LIMIT_MS = 270_000;
 /** Held back at the end of a run for database writes. No AI call may run into it. */
-export const DB_RESERVE_MS = 8_000;
+export const DB_RESERVE_MS = 10_000;
 /** A section is not started, and a job not claimed, with less AI time than this left. */
 export const MIN_CHUNK_START_MS = 20_000;
 /** The second step of a section (cards + questions) and the repair calls need at least this. */
 export const MIN_STEP_START_MS = 12_000;
-/** A lock older than this belongs to a run that was killed: runs last at most 60s. */
-export const STALE_LOCK_MINUTES = 5;
+/** A lock older than this belongs to a run that was killed (must exceed RUN_LIMIT_MS=270s). */
+export const STALE_LOCK_MINUTES = 8;
 
 export interface RebuiltCard {
   id: string;
@@ -523,8 +524,9 @@ export async function buildVerifiedStudyMaterials(input: {
 
     let markdown = "";
     const draft = chunkDrafts[chunk.key];
-    if (draft) {
-      markdown = draft.markdown;
+    const draftNormalized = draft ? normalizeAiMarkdown(draft.markdown) : "";
+    if (draft && !noteMarkdownIssue(draftNormalized)) {
+      markdown = draftNormalized;
       chunkProviders.add(draft.via);
       if (draft.fallbackReason) chunkFallbacks.push(draft.fallbackReason);
     } else {
@@ -538,7 +540,7 @@ export async function buildVerifiedStudyMaterials(input: {
         });
         chunkProviders.add(nRes.via);
         if (nRes.fallbackReason) chunkFallbacks.push(nRes.fallbackReason);
-        markdown = cleanNoteRefs(nRes.markdown, chunk);
+        markdown = cleanNoteRefs(normalizeAiMarkdown(nRes.markdown), chunk);
         chunkDrafts[chunk.key] = {
           markdown,
           via: nRes.via,
@@ -846,7 +848,7 @@ export async function drainQueuedJobs(
   }>;
 }> {
   const maxJobs = Math.max(1, Math.min(5, opts.maxJobs ?? 1));
-  const maxChunksPerRun = Math.max(1, Math.min(8, opts.maxChunksPerRun ?? 2));
+  const maxChunksPerRun = Math.max(1, Math.min(12, opts.maxChunksPerRun ?? 6));
   const maxRetries = opts.maxRetries ?? MAX_JOB_RETRIES;
   // Unique per run, so a run that lost its lock can never pass for the one that took over.
   const workerId = `${opts.workerId ?? "cron"}-${randomUUID().slice(0, 8)}`;
