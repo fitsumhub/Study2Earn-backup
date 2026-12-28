@@ -51,8 +51,15 @@ export default defineConfig({
           // Split large vendor bundles so the browser can cache them
           // independently and download them in parallel.
           manualChunks(id: string) {
-            // Admin-only heavy chart library
-            if (id.includes("node_modules/recharts")) return "vendor-recharts";
+            // Shared class-name utilities kept in their own chunk so Rollup does not fold clsx into
+            // vendor-pdf and pull heavy admin/reader code onto student pages.
+            if (
+              id.includes("node_modules/clsx") ||
+              id.includes("node_modules/tailwind-merge") ||
+              id.includes("node_modules/class-variance-authority")
+            ) {
+              return "vendor-cn";
+            }
             // PDF reader — only needed in library reading view
             if (id.includes("node_modules/pdfjs-dist") || id.includes("node_modules/react-pdf")) {
               return "vendor-pdf";
