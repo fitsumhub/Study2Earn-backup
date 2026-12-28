@@ -54,6 +54,7 @@ import {
 } from "@/components/ui/select";
 import { useAuth } from "@/hooks/use-auth";
 import { useCosmetics } from "@/hooks/use-cosmetics";
+import { useIsLiveExam } from "@/hooks/use-exam-access";
 import { useExamProgress } from "@/hooks/use-exam-progress";
 import { useNotificationPrefs } from "@/hooks/use-notification-prefs";
 import { usePlatformSession } from "@/hooks/use-platform-session";
@@ -205,6 +206,7 @@ function ProfileContent() {
   const hasGoogle = !!sessionUser?.hasGoogle;
   const navigate = useNavigate();
   const { getOverallStats, getRecentAttempts } = useExamProgress();
+  const isLive = useIsLiveExam();
   const readingTime = useReadingTime();
   const wallet = useWallet();
   const { owned: ownedGlows, active: activeGlow, setActive: setActiveGlow } = useCosmetics();
@@ -236,7 +238,7 @@ function ProfileContent() {
 
   if (!user) return null;
 
-  const examStats = getOverallStats();
+  const examStats = getOverallStats(isLive);
   const recentAttempts = getRecentAttempts(5);
   // The XP badge counts what the server paid for exams.
   const badges = getBadges({ ...examStats, totalXp: wallet.examXp }, readingTime.totalSeconds);

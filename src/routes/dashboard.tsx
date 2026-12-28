@@ -48,6 +48,7 @@ import { getEthiopianYear } from "@/lib/ethiopian-calendar";
 import { useReadingTime } from "@/hooks/use-reading-time";
 import { getReadingActiveDays } from "@/lib/reading-time-store";
 import { useAuth } from "@/hooks/use-auth";
+import { useIsLiveExam } from "@/hooks/use-exam-access";
 import { useExamProgress } from "@/hooks/use-exam-progress";
 import { useWallet } from "@/hooks/use-wallet";
 import { useFrames } from "@/hooks/use-frames";
@@ -136,7 +137,9 @@ function DashboardContent() {
   const rankInfo = { rank: myRank?.rank ?? null };
   const boardTop3 = weekly.students.slice(0, 3);
   const { getNextChapter, getRecentAttempts, isChapterCompleted } = useExamProgress();
-  const next = getNextChapter();
+  const isLive = useIsLiveExam();
+  // Only a live chapter is offered as the next exam; null when none is open.
+  const next = getNextChapter(isLive);
   const recentAttempts = getRecentAttempts(50);
   const examStats = wallet.examStats;
   const activeDates = [

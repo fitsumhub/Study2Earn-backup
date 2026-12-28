@@ -8,6 +8,8 @@ type CourseCoverProps = {
   name: string;
   /** Real cover image (URL or local: pointer). Falls back to the generated cover. */
   coverUrl?: string;
+  /** Course code shown on the cover. Defaults to the code of the generated style for `courseId`. */
+  code?: string;
   className?: string;
   showCourseCode?: boolean;
   children?: ReactNode;
@@ -17,6 +19,7 @@ export function CourseCover({
   courseId,
   name,
   coverUrl,
+  code,
   className,
   showCourseCode = true,
   children,
@@ -24,6 +27,7 @@ export function CourseCover({
   const style = getExamThumbnail(courseId);
   const Icon = style.icon;
   const coverSrc = resolveMediaUrl(coverUrl);
+  const courseCode = code ?? style.courseCode;
 
   if (coverSrc) {
     return (
@@ -38,7 +42,7 @@ export function CourseCover({
         {showCourseCode && (
           <div className="absolute top-3 right-3 z-10">
             <span className="inline-flex items-center rounded-lg bg-black/60 px-2.5 py-1 font-mono text-[10px] font-bold tracking-wider text-white backdrop-blur-md border border-white/20 shadow-sm">
-              {style.courseCode}
+              {courseCode}
             </span>
           </div>
         )}
@@ -95,7 +99,7 @@ export function CourseCover({
       {showCourseCode && (
         <div className="absolute right-4 top-4 z-10">
           <span className="inline-flex items-center rounded-xl bg-black/40 px-2.5 py-1 font-mono text-[10px] font-bold tracking-wider text-white backdrop-blur-md border border-white/20 shadow-sm transition group-hover/cover:bg-black/60">
-            {style.courseCode}
+            {courseCode}
           </span>
         </div>
       )}

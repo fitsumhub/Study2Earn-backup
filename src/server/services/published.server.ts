@@ -2,6 +2,15 @@
 import { randomUUID } from "node:crypto";
 
 import { ethiopianBanks } from "../../lib/ethiopian-banks";
+import { getCachedChapterQuestions, loadCourseExamBank } from "../../lib/exam-banks/loader";
+import { isDefaultLive } from "../../lib/exam-access";
+import { examCourses } from "../../lib/exam-data";
+import {
+  findNewlyPublishedBlockedExams,
+  isTemplateQuestion,
+  validateExamSettings,
+  type QualityExamInput,
+} from "../../lib/exam-quality";
 import { LIBRARY_EXTENSIONS, LIBRARY_MAX_BYTES, mimeOfExt } from "../../lib/library-upload";
 import { ApiError, roleCan } from "../../lib/platform/constants";
 import { SHARED_FILE_PREFIX, SLICE_IDS } from "../../lib/publish-keys";
@@ -125,6 +134,141 @@ function scopePaymentSlice(
 }
 
 /**
+ * Default baseline matching `buildDefaultAdminExams()` (the built-in live chapters, by course and
+ * chapter). Used only when `published_state['admin.exams']` is missing or empty so existing live
+ * default exams are not flagged as newly published on an admin's first save.
+ */
+function defaultPublishedExamBaseline(): Map<string, { published: boolean }> {
+  const map = new Map<string, { published: boolean }>();
+  let index = 0;
+  for (const course of examCourses) {
+    for (const chapter of course.chapters) {
+      map.set(`EX-${1000 + index}`, { published: isDefaultLive(course.id, chapter.id) });
+      index += 1;
+    }
+  }
+  return map;
+}
+
+/**
+ * Validate newly-published exams against shared quality rules before writing `admin.exams`.
+ * Compares by stable exam `id`. Already-live exams are never blocked or unpublished.
+ */
+async function assertNewPublishedExamsValid(db: Db, rawIncoming: string): Promise<void> {
+  let incoming: unknown;
+  try {
+    incoming = JSON.parse(rawIncoming);
+  } catch {
+    throw new ApiError(400, "bad_section", "Invalid JSON for admin.exams.");
+  }
+  if (!Array.isArray(incoming)) {
+    throw new ApiError(400, "bad_section", "Expected an array for admin.exams.");
+  }
+
+  const cur = await db.query<{ value: { json: string } }>(
+    `select value from published_state where key = 'admin.exams'`,
+  );
+
+  let baselineById: Map<string, { published?: boolean }>;
+  const prevRaw = cur.rows[0]?.value?.json;
+  let prevList: unknown = null;
+  if (typeof prevRaw === "string" && prevRaw.trim().length > 0) {
+    try {
+      prevList = JSON.parse(prevRaw);
+    } catch {
+      prevList = null;
+    }
+  }
+
+  if (Array.isArray(prevList) && prevList.length > 0) {
+    baselineById = new Map();
+    for (const item of prevList) {
+      if (item && typeof item === "object" && typeof (item as { id?: unknown }).id === "string") {
+        baselineById.set((item as { id: string }).id, {
+          published: (item as { published?: unknown }).published === true,
+        });
+      }
+    }
+  } else {
+    baselineById = defaultPublishedExamBaseline();
+  }
+
+  // When an exam still holds an empty or placeholder-only seed bank AND its course/chapter has a
+  // real curated server bank (what students actually take), validate against that real bank.
+  const effectiveIncoming: QualityExamInput[] = [];
+  for (const raw of incoming as (QualityExamInput & { courseId?: string; chapterId?: string })[]) {
+    if (!raw || typeof raw !== "object") continue;
+    const prev = typeof raw.id === "string" ? baselineById.get(raw.id) : undefined;
+    const isNewPublish = raw.published === true && prev?.published !== true;
+    const bank = Array.isArray(raw.questionBank) ? raw.questionBank : [];
+    const placeholderOnly = bank.length === 0 || bank.every((q) => isTemplateQuestion(q));
+    if (isNewPublish && placeholderOnly && raw.courseId && raw.chapterId) {
+      await loadCourseExamBank(raw.courseId);
+      const curated = getCachedChapterQuestions(raw.courseId, raw.chapterId);
+      if (curated && curated.length > 0) {
+        effectiveIncoming.push({ ...raw, questionBank: curated });
+        continue;
+      }
+    }
+    effectiveIncoming.push(raw);
+  }
+
+  // Validate numeric rules (`questions`, `duration`, `passScore`) against effective bank size for newly-published exams.
+  const settingsBlocked: { id: string; title: string; reasons: string[] }[] = [];
+  for (const raw of effectiveIncoming as (QualityExamInput & {
+    duration?: unknown;
+    passScore?: unknown;
+  })[]) {
+    if (!raw || typeof raw !== "object" || typeof raw.id !== "string" || raw.published !== true) {
+      continue;
+    }
+    const prev = baselineById.get(raw.id);
+    if (prev?.published === true) continue;
+    const bankSize = Array.isArray(raw.questionBank) ? raw.questionBank.length : 0;
+    const check = validateExamSettings({
+      questions: raw.questions,
+      duration: raw.duration ?? 45,
+      passScore: raw.passScore ?? 60,
+      bankSize,
+    });
+    if (!check.ok) {
+      settingsBlocked.push({
+        id: raw.id,
+        title: String(raw.chapterTitle || raw.title || raw.id).trim(),
+        reasons: check.summary,
+      });
+    }
+  }
+  if (settingsBlocked.length > 0) {
+    const first = settingsBlocked[0];
+    throw new ApiError(
+      400,
+      "invalid_exam_settings",
+      settingsBlocked.length === 1
+        ? `Cannot publish "${first.title}" (${first.id}): ${first.reasons.join(" ")}`
+        : `Cannot publish ${settingsBlocked.length} exams with invalid settings.`,
+      {
+        count: settingsBlocked.length,
+        blockedExamsJson: JSON.stringify(settingsBlocked),
+      },
+    );
+  }
+
+  const blocked = findNewlyPublishedBlockedExams(effectiveIncoming, baselineById);
+  if (blocked.length > 0) {
+    const first = blocked[0];
+    const summary =
+      blocked.length === 1
+        ? `Cannot publish "${first.title}" (${first.id}): ${first.reasons.join(" ")}`
+        : `Cannot publish ${blocked.length} exams until quality issues are fixed.`;
+    throw new ApiError(400, "exam_quality_blocked", summary, {
+      count: blocked.length,
+      blockedExamsJson: JSON.stringify(blocked),
+    });
+  }
+}
+
+/**
  * The USDT rate is changed only by its own service (usdt-rate.server.ts), so "Save changes" from
  * a browser holding an older copy cannot put an old rate back.
  */
@@ -163,7 +307,13 @@ function sanitizePublicExams(rawJson: string): string {
     const parsed = JSON.parse(rawJson);
     if (!Array.isArray(parsed)) return "[]";
     const safe = parsed
-      .filter((item) => item && typeof item === "object" && (item as { published?: boolean }).published === true)
+      .filter(
+        (item) =>
+          item &&
+          typeof item === "object" &&
+          (item as { published?: boolean }).published === true &&
+          (item as { archived?: boolean }).archived !== true,
+      )
       .map((item) => {
         const src = item as Record<string, unknown>;
         const out: Record<string, unknown> = {};
@@ -257,6 +407,7 @@ export async function publish(ctx: Ctx, changes: Change[]): Promise<Record<strin
         valueToSave = JSON.stringify(scopePaymentSlice(c.id, prev, incoming));
       }
       if (c.id === "rewards-control") valueToSave = await keepUsdtRate(db, valueToSave);
+      if (c.id === "admin.exams") await assertNewPublishedExamsValid(db, valueToSave);
       // Refused when someone else published since this editor last loaded it.
       const saved = await db.query<{ revision: number }>(
         `insert into published_state (key, value, updated_by)

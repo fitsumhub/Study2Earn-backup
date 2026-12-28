@@ -96,6 +96,45 @@ export const submitExamFn = createServerFn({ method: "POST" })
     return apiRun(async (ctx) => submitAttempt(ctx, parse(schemas.submitExamSchema, data)));
   });
 
+/** Every model category and its papers, with the signed-in student's own results. No answers. */
+export const modelCatalogFn = createServerFn({ method: "GET" }).handler(async () => {
+  const { apiRun } = await mods();
+  const { modelCatalog } = await import("../../server/services/mock-exams.server");
+  return apiRun((ctx) => modelCatalog(ctx));
+});
+
+/** Which chapters are live right now, for the browser's catalog. Titles and IDs only. */
+export const examAccessFn = createServerFn({ method: "GET" }).handler(async () => {
+  const { apiRun } = await mods();
+  const { examAccessStatus } = await import("../../server/services/exam-access.server");
+  return apiRun(() => examAccessStatus());
+});
+
+/** Pass rates from real attempts. A rate is null until enough different students have graded it. */
+export const examPassStatsFn = createServerFn({ method: "GET" }).handler(async () => {
+  const { apiRun } = await mods();
+  const { examPassStats } = await import("../../server/services/exam-access.server");
+  return apiRun(() => examPassStats());
+});
+
+export const adminExamBankReportsFn = createServerFn({ method: "GET" }).handler(async () => {
+  const { apiRun } = await mods();
+  const { adminExamBankReports } = await import("../../server/services/mock-exams.server");
+  return apiRun((ctx) => adminExamBankReports(ctx));
+});
+
+export const adminCuratedBankFn = createServerFn({ method: "POST" })
+  .validator(input<{ courseId: string; chapterId: string }>())
+  .handler(async ({ data }) => {
+    const { apiRun, parse, schemas } = await mods();
+    const { adminCuratedChapterQuestions } =
+      await import("../../server/services/mock-exams.server");
+    return apiRun(async (ctx) => {
+      const v = parse(schemas.examRefSchema, data);
+      return adminCuratedChapterQuestions(ctx, v.courseId, v.chapterId);
+    });
+  });
+
 // ── Reading ─────────────────────────────────────────────────────────────────
 
 export const readingBeatFn = createServerFn({ method: "POST" })

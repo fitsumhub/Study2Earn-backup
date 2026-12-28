@@ -12,9 +12,10 @@ import {
   publishFn,
   startSharedUploadFn,
 } from "@/lib/api/published.functions";
-import { unwrap } from "@/lib/api/client";
+import { ApiError, unwrap } from "@/lib/api/client";
 import { untouchedAdminData } from "@/lib/admin-store";
 import { CERTIFICATE_TEMPLATES } from "@/lib/certificate-data";
+import { parseBlockedExams } from "@/lib/exam-quality";
 import { mediaReady, resolveMediaUrl } from "@/lib/media-store";
 import { sniffExtension, type LibraryFormat } from "@/lib/library-upload";
 import { PUBLISH_SLICES, type SliceId } from "@/lib/publish-keys";
@@ -106,8 +107,10 @@ function hash(raw: string) {
   return `${value.length}:${h}`;
 }
 
+export const ADMIN_DATA_REPLACED_EVENT = "admin-data-replaced";
+
 /** Tell the open screens that stored data changed underneath them. */
-function announce() {
+function announce(adminDataReplaced = false) {
   for (const name of [
     ...EVENTS,
     "category-change",
@@ -120,6 +123,7 @@ function announce() {
     "frames-catalog-change",
   ])
     window.dispatchEvent(new Event(name));
+  if (adminDataReplaced) window.dispatchEvent(new Event(ADMIN_DATA_REPLACED_EVENT));
 }
 
 /** Load what is published. `keepDrafts` protects an admin's unsaved edits. */
@@ -128,6 +132,7 @@ export async function pull(admin: boolean) {
   remote = await unwrap(admin ? getAdminPublishedFn() : getPublishedFn());
   const synced = readJson<Synced>(SYNC_KEY, {});
   let touched = false;
+  let adminDataReplaced = false;
   // Clear legacy study2earn-admin-data from non-editor browsers so old question dumps are removed.
   if (!keepDrafts && localStorage.getItem(ADMIN_DATA_STORAGE_KEY) !== null) {
     try {
@@ -136,6 +141,7 @@ export async function pull(admin: boolean) {
         if (slice.key === ADMIN_DATA_STORAGE_KEY) delete synced[slice.id];
       }
       touched = true;
+      adminDataReplaced = true;
     } catch {
       // ignore storage errors
     }
@@ -168,9 +174,10 @@ export async function pull(admin: boolean) {
     write(slice, server.value);
     synced[slice.id] = { hash: hash(read(slice) ?? server.value), revision: server.revision };
     touched = true;
+    if (slice.key === ADMIN_DATA_STORAGE_KEY) adminDataReplaced = true;
   }
   localStorage.setItem(SYNC_KEY, JSON.stringify(synced));
-  if (touched) announce();
+  if (touched) announce(adminDataReplaced);
   refresh();
 }
 
@@ -235,15 +242,45 @@ export const canDiscard = () => changed.length > 0 && changed.every((id) => !!re
 
 export function discard() {
   const synced = readJson<Synced>(SYNC_KEY, {});
+  let adminDataReplaced = false;
   for (const slice of PUBLISH_SLICES) {
     const server = remote[slice.id];
     if (!server || !changed.includes(slice.id)) continue;
     write(slice, server.value);
     synced[slice.id] = { hash: hash(read(slice) ?? server.value), revision: server.revision };
+    if (slice.key === ADMIN_DATA_STORAGE_KEY) adminDataReplaced = true;
   }
   localStorage.setItem(SYNC_KEY, JSON.stringify(synced));
-  announce();
+  announce(adminDataReplaced);
   refresh();
+}
+
+/** Revert only the `published` flag to false for rejected exam IDs, preserving all other edits. */
+function revertExamPublishFlags(blockedIds: ReadonlySet<string>): number {
+  if (blockedIds.size === 0) return 0;
+  const all = readJson<Record<string, unknown>>(ADMIN_DATA_STORAGE_KEY, {});
+  const exams = all.exams;
+  if (!Array.isArray(exams)) return 0;
+  let reverted = 0;
+  const next = exams.map((item) => {
+    if (
+      item &&
+      typeof item === "object" &&
+      typeof (item as { id?: unknown }).id === "string" &&
+      blockedIds.has((item as { id: string }).id) &&
+      (item as { published?: unknown }).published === true
+    ) {
+      reverted += 1;
+      return { ...(item as Record<string, unknown>), published: false };
+    }
+    return item;
+  });
+  if (reverted > 0) {
+    localStorage.setItem(ADMIN_DATA_STORAGE_KEY, JSON.stringify({ ...all, exams: next }));
+    announce(true);
+    refresh();
+  }
+  return reverted;
 }
 
 /**
@@ -319,6 +356,11 @@ async function upload(pointer: string, done: Map<string, string>): Promise<strin
   return url;
 }
 
+/** Upload a single browser-local image/file pointer to shared storage and return its public path. */
+export async function uploadLocalFileToShared(pointer: string): Promise<string> {
+  return upload(pointer, new Map());
+}
+
 /** Upload every browser-only file a value points to and return the value with real addresses. */
 async function shareFiles(value: unknown, done: Map<string, string>): Promise<unknown> {
   if (typeof value === "string") {
@@ -383,6 +425,13 @@ export async function saveChanges() {
       localStorage.setItem(SYNC_KEY, JSON.stringify(synced));
       announce();
     } catch (e) {
+      // Server blocked newly-published exams with quality issues: revert only their publish flag
+      // so the admin keeps every other unsaved edit intact.
+      if (e instanceof ApiError && e.code === "exam_quality_blocked") {
+        const blocked = parseBlockedExams(e);
+        revertExamPublishFlags(new Set(blocked.map((b) => b.id)));
+        throw e;
+      }
       // After a clash, remember the newer version so a second save replaces it on purpose.
       remote = await unwrap(getAdminPublishedFn());
       for (const c of changes)

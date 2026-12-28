@@ -128,6 +128,11 @@ const SiteContentSection = lazy(() =>
 const ExamsSection = lazy(() =>
   import("@/components/admin/sections/exams-section").then((m) => ({ default: m.ExamsSection })),
 );
+const ExitExamsSection = lazy(() =>
+  import("@/components/admin/sections/exit-exams-section").then((m) => ({
+    default: m.ExitExamsSection,
+  })),
+);
 const AiStudySection = lazy(() =>
   import("@/components/admin/sections/ai-study-section").then((m) => ({
     default: m.AiStudySection,
@@ -229,7 +234,7 @@ export function AdminPanel({ admin }: { admin: AdminDashboardState }) {
       case "exams":
         return <ExamsSection admin={admin} mode="mock" />;
       case "exitExams":
-        return <ExamsSection admin={admin} mode="exit" />;
+        return <ExitExamsSection admin={admin} />;
       case "aiStudy":
         return <AiStudySection admin={admin} />;
       case "rewards":

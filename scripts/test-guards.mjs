@@ -329,6 +329,15 @@ const EXPECT = {
     restoreExamFn: "staff",
     listAdminExamsFn: "staff",
   },
+  "exit-programs": {
+    adminListExitProgramsFn: "staff",
+    adminCreateExitProgramFn: "staff",
+    adminUpdateExitProgramFn: "staff",
+    adminArchiveExitProgramFn: "staff",
+    adminRestoreExitProgramFn: "staff",
+    adminDeleteDraftExitProgramFn: "staff",
+    adminImportLocalExitProgramsFn: "staff",
+  },
   files: { startUploadFn: "user", finalizeUploadFn: "owner" },
   hub: {
     getHubSummaryFn: "user",
@@ -376,6 +385,11 @@ const EXPECT = {
     adminAdjustXpFn: "staff",
     adminListBalancesFn: "staff",
     adminListXpAdjustmentsFn: "staff",
+    adminExamBankReportsFn: "staff",
+    adminCuratedBankFn: "staff",
+    modelCatalogFn: "public",
+    examAccessFn: "public",
+    examPassStatsFn: "public",
     referralBoardFn: "user",
   },
   published: {

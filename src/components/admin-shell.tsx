@@ -130,18 +130,16 @@ const navGroups: {
       { label: "Content", section: "content", icon: BookOpen, badgeKey: "content" },
       { label: "Categories", section: "categories", icon: FolderTree },
       {
-        label: "Exams",
+        label: "Mock Exams",
         section: "exams",
         icon: ClipboardList,
         badgeKey: "exams",
-        children: [
-          {
-            label: "Exit Exams",
-            section: "exitExams",
-            icon: GraduationCap,
-            badgeKey: "exitExams",
-          },
-        ],
+      },
+      {
+        label: "Exit Exams",
+        section: "exitExams",
+        icon: GraduationCap,
+        badgeKey: "exitExams",
       },
       { label: "AI Study", section: "aiStudy", icon: Sparkles },
       { label: "Site Content", section: "siteContent", icon: PanelTop },
@@ -185,9 +183,7 @@ const navGroups: {
 function getSectionGroupLabel(section: AdminSection): string {
   for (const grp of navGroups) {
     if (
-      grp.items.some(
-        (i) => i.section === section || i.children?.some((c) => c.section === section),
-      )
+      grp.items.some((i) => i.section === section || i.children?.some((c) => c.section === section))
     ) {
       return grp.label;
     }
@@ -376,68 +372,68 @@ export function AdminShell({
             }))
             .filter((group) => group.items.length > 0)
             .map((group) => {
-            const hasActiveChild = group.items.some(
-              (i) => i.section === section || i.children?.some((c) => c.section === section),
-            );
-            const isCollapsed = Boolean(collapsedGroups[group.id]) && !hasActiveChild;
-            const groupBadgeTotal = group.items.reduce(
-              (sum, i) =>
-                sum +
-                (i.badgeKey ? (navBadges[i.badgeKey] ?? 0) : 0) +
-                (i.children?.reduce(
-                  (cs, c) => cs + (c.badgeKey ? (navBadges[c.badgeKey] ?? 0) : 0),
-                  0,
-                ) ?? 0),
-              0,
-            );
-            return (
-              <SidebarGroup key={group.id} className="p-1">
-                {group.collapsible ? (
-                  <button
-                    type="button"
-                    onClick={() => toggleGroup(group.id)}
-                    aria-expanded={!isCollapsed}
-                    className="flex w-full items-center justify-between rounded-md px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 transition-colors cursor-pointer group-data-[collapsible=icon]:hidden"
-                  >
-                    <span className="flex items-center gap-1.5">
-                      <span>{group.label}</span>
-                      {isCollapsed && groupBadgeTotal > 0 && (
-                        <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500/20 px-1 font-mono text-[9px] font-bold text-amber-700 dark:text-amber-300">
-                          {groupBadgeTotal}
-                        </span>
+              const hasActiveChild = group.items.some(
+                (i) => i.section === section || i.children?.some((c) => c.section === section),
+              );
+              const isCollapsed = Boolean(collapsedGroups[group.id]) && !hasActiveChild;
+              const groupBadgeTotal = group.items.reduce(
+                (sum, i) =>
+                  sum +
+                  (i.badgeKey ? (navBadges[i.badgeKey] ?? 0) : 0) +
+                  (i.children?.reduce(
+                    (cs, c) => cs + (c.badgeKey ? (navBadges[c.badgeKey] ?? 0) : 0),
+                    0,
+                  ) ?? 0),
+                0,
+              );
+              return (
+                <SidebarGroup key={group.id} className="p-1">
+                  {group.collapsible ? (
+                    <button
+                      type="button"
+                      onClick={() => toggleGroup(group.id)}
+                      aria-expanded={!isCollapsed}
+                      className="flex w-full items-center justify-between rounded-md px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 transition-colors cursor-pointer group-data-[collapsible=icon]:hidden"
+                    >
+                      <span className="flex items-center gap-1.5">
+                        <span>{group.label}</span>
+                        {isCollapsed && groupBadgeTotal > 0 && (
+                          <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500/20 px-1 font-mono text-[9px] font-bold text-amber-700 dark:text-amber-300">
+                            {groupBadgeTotal}
+                          </span>
+                        )}
+                      </span>
+                      {isCollapsed ? (
+                        <ChevronRight className="size-3" />
+                      ) : (
+                        <ChevronDown className="size-3" />
                       )}
-                    </span>
-                    {isCollapsed ? (
-                      <ChevronRight className="size-3" />
-                    ) : (
-                      <ChevronDown className="size-3" />
-                    )}
-                  </button>
-                ) : (
-                  <SidebarGroupLabel className="h-6 px-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    {group.label}
-                  </SidebarGroupLabel>
-                )}
-                {!isCollapsed && (
-                  <SidebarGroupContent className="mt-0.5">
-                    <SidebarMenu className="gap-0.5">
-                      {group.items.map((item) => (
-                        <AdminNavItem
-                          key={item.section}
-                          item={item}
-                          active={section === item.section}
-                          badge={item.badgeKey ? navBadges[item.badgeKey] : 0}
-                          activeSection={section}
-                          navBadges={navBadges}
-                          onSelect={setSection}
-                        />
-                      ))}
-                    </SidebarMenu>
-                  </SidebarGroupContent>
-                )}
-              </SidebarGroup>
-            );
-          })}
+                    </button>
+                  ) : (
+                    <SidebarGroupLabel className="h-6 px-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      {group.label}
+                    </SidebarGroupLabel>
+                  )}
+                  {!isCollapsed && (
+                    <SidebarGroupContent className="mt-0.5">
+                      <SidebarMenu className="gap-0.5">
+                        {group.items.map((item) => (
+                          <AdminNavItem
+                            key={item.section}
+                            item={item}
+                            active={section === item.section}
+                            badge={item.badgeKey ? navBadges[item.badgeKey] : 0}
+                            activeSection={section}
+                            navBadges={navBadges}
+                            onSelect={setSection}
+                          />
+                        ))}
+                      </SidebarMenu>
+                    </SidebarGroupContent>
+                  )}
+                </SidebarGroup>
+              );
+            })}
         </SidebarContent>
 
         <SidebarFooter className="border-t border-slate-200/80 dark:border-slate-800/80 bg-card/95 dark:bg-[color:var(--s2e-night-bar,#0b1220)]/95 p-2.5 group-data-[collapsible=icon]:p-1.5">
@@ -510,7 +506,7 @@ export function AdminShell({
         <SidebarRail />
       </Sidebar>
 
-      <SidebarInset className="min-w-0 overflow-x-hidden admin-canvas-bg">
+      <SidebarInset className="min-w-0 overflow-x-clip admin-canvas-bg">
         <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center gap-2.5 xl:gap-3.5 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/80 dark:bg-[color:var(--s2e-night-bar,#080e1c)]/80 px-4 sm:px-6 backdrop-blur-xl">
           <SidebarTrigger className="-ml-1 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white rounded-xl" />
           <div className="hidden h-5 w-px bg-slate-200/80 dark:bg-slate-800 sm:block" />
@@ -534,12 +530,18 @@ export function AdminShell({
             </div>
             {/* The title keeps its full width: the description only takes what is left over. */}
             <div className="flex items-center gap-2 min-w-0 overflow-hidden">
-              <h1
-                title={title}
-                className="max-w-full shrink-0 truncate font-serif text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white"
-              >
-                {title}
-              </h1>
+              {section === "exitExams" ? (
+                <span className="max-w-full shrink-0 truncate font-serif text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white">
+                  Exit Exams
+                </span>
+              ) : (
+                <h1
+                  title={title}
+                  className="max-w-full shrink-0 truncate font-serif text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white"
+                >
+                  {title}
+                </h1>
+              )}
               {description && (
                 <span className="hidden 2xl:inline min-w-0 basis-0 grow max-w-max text-xs text-slate-500 dark:text-slate-400 truncate">
                   · {description}
@@ -588,7 +590,7 @@ export function AdminShell({
           </div>
 
           {/* Live Filter Search Input + Command Palette Shortcut */}
-          <div className="hidden min-[960px]:flex items-center relative w-36 xl:w-48 2xl:w-64 shrink-0">
+          <div className="hidden min-[960px]:flex items-center relative w-48 lg:w-52 xl:w-60 2xl:w-64 shrink-0">
             <Search className="pointer-events-none absolute left-3 size-3.5 text-slate-400 z-10" />
             <Input
               id="admin-global-filter"
@@ -600,7 +602,7 @@ export function AdminShell({
                   ? "Search withdrawals…"
                   : role === "content_manager"
                     ? "Search content, exams…"
-                    : "Search students, exams, logs…"
+                    : "Search students, exams…"
               }
               aria-label="Filter admin dashboard"
               className="h-9 rounded-xl border-slate-200/90 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/90 pl-8 pr-7 xl:pr-16 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus-visible:ring-sky-500"
@@ -725,48 +727,49 @@ export function AdminShell({
             )}
           </button>
 
-          {(canAccess("students") || canAccess("withdrawals") || isFullAdmin) && (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  aria-label="Export"
-                  title="Export"
-                  className="hidden gap-1.5 lg:flex h-9 rounded-xl text-xs font-semibold border-slate-200 dark:border-slate-800 bg-card text-slate-700 dark:text-slate-200 hover:bg-slate-50 hover:text-slate-900 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  <FileText className="size-3.5 text-slate-500" />
-                  <span className="hidden 2xl:inline">Export</span>
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-56">
-                {canAccess("students") && (
-                  <DropdownMenuItem onClick={() => exportReport("csv")}>
-                    <FileSpreadsheet className="mr-2 size-4 text-emerald-600" />
-                    Export students (CSV)
-                  </DropdownMenuItem>
-                )}
-                {canAccess("withdrawals") && (
-                  <DropdownMenuItem onClick={() => exportReport("withdrawals")}>
-                    <Banknote className="mr-2 size-4 text-amber-600" />
-                    Export withdrawals (CSV)
-                  </DropdownMenuItem>
-                )}
-                {isFullAdmin && (
-                  <>
-                    <DropdownMenuItem onClick={() => exportReport("summary")}>
-                      <FileText className="mr-2 size-4 text-sky-600" />
-                      Download summary (TXT)
+          {section !== "exitExams" &&
+            (canAccess("students") || canAccess("withdrawals") || isFullAdmin) && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    aria-label="Export"
+                    title="Export"
+                    className="hidden gap-1.5 lg:flex h-9 rounded-xl text-xs font-semibold border-slate-200 dark:border-slate-800 bg-card text-slate-700 dark:text-slate-200 hover:bg-slate-50 hover:text-slate-900 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <FileText className="size-3.5 text-slate-500" />
+                    <span className="hidden 2xl:inline">Export</span>
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-56">
+                  {canAccess("students") && (
+                    <DropdownMenuItem onClick={() => exportReport("csv")}>
+                      <FileSpreadsheet className="mr-2 size-4 text-emerald-600" />
+                      Export students (CSV)
                     </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => admin.exportFullSystemSnapshot()}>
-                      <Sparkles className="mr-2 size-4 text-indigo-600" />
-                      Full System Backup (JSON)
+                  )}
+                  {canAccess("withdrawals") && (
+                    <DropdownMenuItem onClick={() => exportReport("withdrawals")}>
+                      <Banknote className="mr-2 size-4 text-amber-600" />
+                      Export withdrawals (CSV)
                     </DropdownMenuItem>
-                  </>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
+                  )}
+                  {isFullAdmin && (
+                    <>
+                      <DropdownMenuItem onClick={() => exportReport("summary")}>
+                        <FileText className="mr-2 size-4 text-sky-600" />
+                        Download summary (TXT)
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => admin.exportFullSystemSnapshot()}>
+                        <Sparkles className="mr-2 size-4 text-indigo-600" />
+                        Full System Backup (JSON)
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
 
           {/* Top Header Avatar Menu */}
           <DropdownMenu>
@@ -786,9 +789,7 @@ export function AdminShell({
             <DropdownMenuContent align="end" className="w-52">
               <div className="px-2 py-1.5 text-xs border-b border-slate-100 dark:border-slate-800">
                 <p className="font-semibold text-slate-900 dark:text-white truncate">{adminName}</p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  {roleSubtitle}
-                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">{roleSubtitle}</p>
               </div>
               {canAccess("settings") && (
                 <DropdownMenuItem onClick={() => setSection("settings")}>
@@ -848,7 +849,16 @@ function AdminNavItem({
   const childActive = Boolean(item.children?.some((c) => c.section === activeSection));
   const [expanded, setExpanded] = useState(true);
   const showChildren = hasChildren && (expanded || childActive);
-  const badgeHint = item.section === "content" && badge > 0 ? `${badge} pending sync` : undefined;
+  const badgeHint =
+    item.section === "content" && badge > 0
+      ? `${badge} pending sync`
+      : (item.section === "exams" || item.section === "exitExams") && badge > 0
+        ? `${badge} draft${badge === 1 ? "" : "s"}`
+        : undefined;
+  const badgeText =
+    (item.section === "exams" || item.section === "exitExams") && badge > 0
+      ? `${badge} drafts`
+      : String(badge);
 
   return (
     <SidebarMenuItem>
@@ -885,13 +895,13 @@ function AdminNavItem({
               title={badgeHint}
               aria-label={badgeHint}
               className={cn(
-                "h-5 min-w-5 justify-center px-1.5 text-[10px] font-mono font-bold group-data-[collapsible=icon]:hidden",
+                "h-5 min-w-5 justify-center px-1.5 text-[10px] font-mono font-medium whitespace-nowrap group-data-[collapsible=icon]:hidden",
                 active
                   ? "bg-white/20 text-white border border-white/25"
                   : "bg-slate-100 text-slate-700 border border-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700",
               )}
             >
-              {badge}
+              {badgeText}
             </Badge>
           )}
         </SidebarMenuButton>
@@ -917,10 +927,15 @@ function AdminNavItem({
           {item.children!.map((child) => {
             const isChildActive = activeSection === child.section;
             const childBadge = child.badgeKey ? (navBadges[child.badgeKey] ?? 0) : 0;
+            const childHint =
+              child.section === "exitExams" && childBadge > 0
+                ? `${childBadge} draft exit exam${childBadge === 1 ? "" : "s"}`
+                : undefined;
             return (
               <button
                 key={child.section}
                 type="button"
+                title={childHint}
                 onClick={() => {
                   onSelect(child.section);
                   if (isMobile) setOpenMobile(false);
@@ -941,6 +956,8 @@ function AdminNavItem({
                 <span className="flex-1 truncate">{child.label}</span>
                 {childBadge > 0 && (
                   <span
+                    title={childHint}
+                    aria-label={childHint}
                     className={cn(
                       "inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-md px-1 font-mono text-[10px] font-medium tabular-nums",
                       isChildActive

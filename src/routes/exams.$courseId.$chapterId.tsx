@@ -6,24 +6,26 @@ import { Breadcrumbs } from "@/components/breadcrumbs";
 import { SiteHeader, SiteFooter } from "@/components/site-chrome";
 import { Button } from "@/components/ui/button";
 import { getChapter, getCourseById } from "@/lib/exam-data";
-import { getModelCategory, MODEL_COURSE_ID, modelExamCourse } from "@/lib/model-exams";
 
 export const Route = createFileRoute("/exams/$courseId/$chapterId")({
   head: ({ params }) => {
-    const { course, chapter } = findExam(params.courseId, params.chapterId);
+    const course = getCourseById(params.courseId);
+    const chapter = getChapter(params.courseId, params.chapterId);
     return {
       meta: [
         {
           title:
             chapter && course
-              ? course.id === MODEL_COURSE_ID
-                ? `${chapter.title} — Study2Earn`
-                : `${chapter.title} — ${course.short} Mock Exam`
+              ? `${chapter.title} — ${course.short} Mock Exam`
               : "Mock Exam — Study2Earn",
         },
         {
           name: "description",
-          content: chapter ? `Timed MCQ mock exam for ${chapter.title}.` : "Chapter mock exam",
+          content: chapter
+            ? course?.level === "exit"
+              ? `Timed National Exit Exam practice set for ${chapter.title}.`
+              : `Timed MCQ mock exam for ${chapter.title}.`
+            : "Mock exam",
         },
       ],
     };
@@ -31,20 +33,10 @@ export const Route = createFileRoute("/exams/$courseId/$chapterId")({
   component: ChapterExamPage,
 });
 
-/** A course chapter, or a category's model exam (`/exams/model/<category>`). */
-function findExam(courseId: string, chapterId: string) {
-  if (courseId === MODEL_COURSE_ID) {
-    const category = getModelCategory(chapterId);
-    const course = category && modelExamCourse(category);
-    return { course, chapter: course?.chapters[0] };
-  }
-  return { course: getCourseById(courseId), chapter: getChapter(courseId, chapterId) };
-}
-
 function ChapterExamPage() {
   const { courseId, chapterId } = Route.useParams();
-  const { course, chapter } = findExam(courseId, chapterId);
-  const isModel = courseId === MODEL_COURSE_ID;
+  const course = getCourseById(courseId);
+  const chapter = getChapter(courseId, chapterId);
 
   if (!course || !chapter) throw notFound();
 
@@ -57,15 +49,7 @@ function ChapterExamPage() {
             <Breadcrumbs
               items={[
                 { label: "Mock Exams", to: "/exams" },
-                ...(isModel
-                  ? []
-                  : [
-                      {
-                        label: course.short,
-                        to: "/exams/$courseId",
-                        params: { courseId: course.id },
-                      },
-                    ]),
+                { label: course.short, to: "/exams/$courseId", params: { courseId: course.id } },
                 { label: chapter.title },
               ]}
             />
@@ -75,17 +59,10 @@ function ChapterExamPage() {
               className="gap-1.5 rounded-xl border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
               asChild
             >
-              {isModel ? (
-                <Link to="/exams">
-                  <ArrowLeft className="size-3.5" />
-                  All exams
-                </Link>
-              ) : (
-                <Link to="/exams/$courseId" params={{ courseId: course.id }}>
-                  <ArrowLeft className="size-3.5" />
-                  {course.short} exams
-                </Link>
-              )}
+              <Link to="/exams/$courseId" params={{ courseId: course.id }}>
+                <ArrowLeft className="size-3.5" />
+                {course.short} exams
+              </Link>
             </Button>
           </div>
 

@@ -101,4 +101,101 @@ await check("a browser holding an old rate shows the real one after saving", asy
   eq(client.canDiscard(), false);
 });
 
+await check(
+  "resolveEffectiveExamQuality uses real server banks for placeholders and keeps custom errors (Bug 1)",
+  async () => {
+    const { buildDefaultAdminExams } = await import("@/lib/admin-exam-data");
+    const { resolveEffectiveExamQuality } = await import("@/hooks/use-admin-exam-banks");
+    const { evaluateExamQuality } = await import("@/lib/exam-quality");
+
+    const sample = buildDefaultAdminExams().find((e) => e.id === "EX-1012");
+    const serverKey = `${sample.courseId}:${sample.chapterId}`;
+    const healthyBank = Array.from({ length: 50 }, (_, i) => ({
+      id: `s-${i}`,
+      question: `Curated physics question ${i + 1}?`,
+      options: ["Opt A", "Opt B", "Opt C", "Opt D"],
+      correctIndex: i % 4,
+      explanation: "Because of conservation laws.",
+    }));
+    const reports = {
+      [serverKey]: {
+        count: 50,
+        report: evaluateExamQuality({
+          id: sample.id,
+          questions: sample.questions,
+          questionBank: healthyBank,
+        }),
+      },
+    };
+
+    const effective = resolveEffectiveExamQuality(sample, reports);
+    eq(effective.source, "server");
+    eq(effective.bankCount, 50);
+    eq(effective.report.canPublish, true);
+    eq(effective.report.blocking.length, 0);
+
+    const customBroken = {
+      ...sample,
+      questionBank: [
+        {
+          id: "c-1",
+          question: "Custom edited broken question?",
+          options: ["Only one", ""],
+          correctIndex: 0,
+          explanation: "",
+        },
+      ],
+    };
+    const customEff = resolveEffectiveExamQuality(customBroken, reports);
+    eq(customEff.source, "custom");
+    eq(customEff.bankCount, 1);
+    eq(customEff.report.canPublish, false);
+  },
+);
+
+await check(
+  "discard emits ADMIN_DATA_REPLACED_EVENT and clears discarded admin.exams edits (Bug 4)",
+  async () => {
+    const ADMIN_KEY = "study2earn-admin-data";
+    const { buildDefaultAdminExams } = await import("@/lib/admin-exam-data");
+    const baseExams = buildDefaultAdminExams().slice(0, 2);
+    const originalTitle = baseExams[0].title;
+
+    localStorage.setItem(ADMIN_KEY, JSON.stringify({ exams: baseExams }));
+    client.refresh();
+    await client.saveChanges();
+    await client.pull(true);
+    eq(client.canDiscard(), false);
+
+    // Simulate an unsaved admin edit
+    const edited = [{ ...baseExams[0], title: "Temp Discarded Edit" }, baseExams[1]];
+    localStorage.setItem(ADMIN_KEY, JSON.stringify({ exams: edited }));
+    client.refresh();
+    eq(client.canDiscard(), true);
+
+    let replacedEvents = 0;
+    const onReplaced = () => {
+      replacedEvents += 1;
+    };
+    window.addEventListener(client.ADMIN_DATA_REPLACED_EVENT, onReplaced);
+    try {
+      client.discard();
+    } finally {
+      window.removeEventListener(client.ADMIN_DATA_REPLACED_EVENT, onReplaced);
+    }
+
+    eq(replacedEvents, 1, "discard must emit ADMIN_DATA_REPLACED_EVENT");
+    eq(client.canDiscard(), false);
+    const restored = JSON.parse(localStorage.getItem(ADMIN_KEY)).exams;
+    eq(restored[0].title, originalTitle, "discarded title must be restored");
+
+    // A follow-up edit to the second exam must not resurrect the discarded title on the first exam
+    const nextEdit = [restored[0], { ...restored[1], title: "Follow-up Edit" }];
+    localStorage.setItem(ADMIN_KEY, JSON.stringify({ exams: nextEdit }));
+    const afterNext = JSON.parse(localStorage.getItem(ADMIN_KEY)).exams;
+    eq(afterNext[0].title, originalTitle);
+    eq(afterNext[1].title, "Follow-up Edit");
+  },
+);
+
 finish(t0);

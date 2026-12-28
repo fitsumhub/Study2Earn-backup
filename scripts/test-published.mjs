@@ -110,53 +110,369 @@ await check("a shared file is served with ranges", async () => {
   assert(url.startsWith("/api/shared/"));
 });
 
-await check("public published strips unpublished exams, answers, and integrity rules; admin endpoint stays protected", async () => {
-  const revExams = (await P.getAdminPublished(ctx(admin)))["admin.exams"]?.revision ?? 0;
-  const revRules = (await P.getAdminPublished(ctx(admin)))["integrity-rules"]?.revision ?? 0;
-  await P.publish(ctx(admin), [
-    {
-      id: "admin.exams",
-      baseRevision: revExams,
-      value: JSON.stringify([
-        {
-          id: "EX-PUB",
-          title: "Published Mock",
-          published: true,
-          courseId: "general-physics",
-          chapterId: "ch-1",
-          questionBank: [{ id: "q1", prompt: "Secret?", correctIndex: 2, explanation: "Ans" }],
-        },
-        {
-          id: "EX-UNPUB",
-          title: "Hidden Unpublished Mock",
-          published: false,
-          courseId: "general-physics",
-          chapterId: "ch-2",
-          questionBank: [{ id: "q2", prompt: "Hidden?", correctIndex: 0, explanation: "No" }],
-        },
-      ]),
-    },
-    {
-      id: "integrity-rules",
-      baseRevision: revRules,
-      value: JSON.stringify({ examRush: { enabled: true, threshold: 90 } }),
-    },
-  ]);
+await check(
+  "public published strips unpublished exams, answers, and integrity rules; admin endpoint stays protected",
+  async () => {
+    const revExams = (await P.getAdminPublished(ctx(admin)))["admin.exams"]?.revision ?? 0;
+    const revRules = (await P.getAdminPublished(ctx(admin)))["integrity-rules"]?.revision ?? 0;
+    const validBank = [
+      {
+        id: "q1",
+        question: "What is the SI unit of force?",
+        options: ["Watt", "Joule", "Newton", "Pascal"],
+        correctIndex: 2,
+        explanation: "Force is measured in newtons.",
+      },
+      {
+        id: "q2",
+        question: "Which quantity is a vector?",
+        options: ["Speed", "Velocity", "Mass", "Time"],
+        correctIndex: 1,
+        explanation: "Velocity has both magnitude and direction.",
+      },
+    ];
+    await P.publish(ctx(admin), [
+      {
+        id: "admin.exams",
+        baseRevision: revExams,
+        value: JSON.stringify([
+          {
+            id: "EX-PUB",
+            title: "Published Mock",
+            published: true,
+            courseId: "general-physics",
+            chapterId: "ch-1",
+            questions: 2,
+            questionBank: validBank,
+          },
+          {
+            id: "EX-UNPUB",
+            title: "Hidden Unpublished Mock",
+            published: false,
+            courseId: "general-physics",
+            chapterId: "ch-2",
+            questions: 2,
+            questionBank: [{ id: "q2", prompt: "Hidden?", correctIndex: 0, explanation: "No" }],
+          },
+        ]),
+      },
+      {
+        id: "integrity-rules",
+        baseRevision: revRules,
+        value: JSON.stringify({ examRush: { enabled: true, threshold: 90 } }),
+      },
+    ]);
 
-  const pub = await P.getPublished();
-  eq(pub["integrity-rules"], undefined, "integrity rules must not be exposed publicly");
-  const pubExams = JSON.parse(pub["admin.exams"].value);
-  eq(pubExams.length, 1, "only published exams returned");
-  eq(pubExams[0].title, "Published Mock");
-  assert(!("questionBank" in pubExams[0]), "questionBank stripped from public payload");
-  assert(!pub["admin.exams"].value.includes("correctIndex"), "correctIndex never leaked");
-  assert(!pub["admin.exams"].value.includes("Hidden Unpublished Mock"), "unpublished hidden");
+    const pub = await P.getPublished();
+    eq(pub["integrity-rules"], undefined, "integrity rules must not be exposed publicly");
+    const pubExams = JSON.parse(pub["admin.exams"].value);
+    eq(pubExams.length, 1, "only published exams returned");
+    eq(pubExams[0].title, "Published Mock");
+    assert(!("questionBank" in pubExams[0]), "questionBank stripped from public payload");
+    assert(!pub["admin.exams"].value.includes("correctIndex"), "correctIndex never leaked");
+    assert(!pub["admin.exams"].value.includes("Hidden Unpublished Mock"), "unpublished hidden");
 
-  await rejects(() => P.getAdminPublished(ctx(null)), undefined, 401);
-  await rejects(() => P.getAdminPublished(ctx(student)), "forbidden", 403);
-  const full = await P.getAdminPublished(ctx(admin));
-  assert(full["integrity-rules"], "staff can read integrity rules");
-  eq(JSON.parse(full["admin.exams"].value).length, 2, "staff can read full exam list");
-});
+    // Archived exam marked published:true must STILL be excluded from the public student payload
+    await P.publish(ctx(admin), [
+      {
+        id: "admin.exams",
+        baseRevision: (await P.getAdminPublished(ctx(admin)))["admin.exams"].revision,
+        value: JSON.stringify([
+          {
+            id: "EX-PUB",
+            title: "Published Mock",
+            published: true,
+            courseId: "general-physics",
+            chapterId: "ch-1",
+            questions: 2,
+            questionBank: validBank,
+          },
+          {
+            id: "EX-ARCH",
+            title: "Archived Mock",
+            published: true,
+            archived: true,
+            courseId: "general-physics",
+            chapterId: "ch-3",
+            questions: 2,
+            questionBank: validBank,
+          },
+        ]),
+      },
+    ]);
+    const pubAfterArchive = JSON.parse((await P.getPublished())["admin.exams"].value);
+    eq(pubAfterArchive.length, 1, "archived exam must never be exposed to students");
+    eq(pubAfterArchive[0].id, "EX-PUB");
+
+    await rejects(() => P.getAdminPublished(ctx(null)), undefined, 401);
+    await rejects(() => P.getAdminPublished(ctx(student)), "forbidden", 403);
+    const full = await P.getAdminPublished(ctx(admin));
+    assert(full["integrity-rules"], "staff can read integrity rules");
+    eq(JSON.parse(full["admin.exams"].value).length, 2, "staff can read full exam list");
+  },
+);
+
+await check(
+  "server exam publish gate blocks only newly-published invalid exams and keeps live ones editable",
+  async () => {
+    const current = await P.getAdminPublished(ctx(admin));
+    const rev = current["admin.exams"]?.revision ?? 0;
+
+    // Attempt to flip EX-UNPUB to published with an invalid bank -> 400 exam_quality_blocked
+    let err = null;
+    try {
+      await P.publish(ctx(admin), [
+        {
+          id: "admin.exams",
+          baseRevision: rev,
+          value: JSON.stringify([
+            {
+              id: "EX-PUB",
+              title: "Already Live Legacy Exam",
+              published: true,
+              courseId: "general-physics",
+              chapterId: "ch-1",
+              questions: 5,
+              questionBank: [], // broken, but ALREADY LIVE -> must NOT block!
+            },
+            {
+              id: "EX-UNPUB",
+              title: "Broken Draft Becoming Live",
+              published: true,
+              courseId: "general-physics",
+              chapterId: "ch-2",
+              questions: 2,
+              questionBank: [
+                {
+                  id: "q1",
+                  question: "Incomplete?",
+                  options: ["Only one", ""],
+                  correctIndex: 0,
+                  explanation: "",
+                },
+              ],
+            },
+          ]),
+        },
+      ]);
+    } catch (e) {
+      err = e;
+    }
+    assert(err, "expected publish to be blocked");
+    eq(err.code, "exam_quality_blocked");
+    eq(err.status, 400);
+    const blocked = JSON.parse(err.data?.blockedExamsJson ?? "[]");
+    eq(blocked.length, 1);
+    eq(blocked[0].id, "EX-UNPUB");
+    eq(blocked[0].title, "Broken Draft Becoming Live");
+    assert(blocked[0].reasons.length > 0);
+
+    // Editing an already-live exam that still has issues succeeds (does not force unpublish)
+    const savedRev = await P.publish(ctx(admin), [
+      {
+        id: "admin.exams",
+        baseRevision: rev,
+        value: JSON.stringify([
+          {
+            id: "EX-PUB",
+            title: "Already Live Legacy Exam (Renamed)",
+            published: true,
+            courseId: "general-physics",
+            chapterId: "ch-1",
+            questions: 5,
+            questionBank: [],
+          },
+          {
+            id: "EX-UNPUB",
+            title: "Broken Draft Kept Draft",
+            published: false,
+            courseId: "general-physics",
+            chapterId: "ch-2",
+            questions: 2,
+            questionBank: [],
+          },
+        ]),
+      },
+    ]);
+    assert(savedRev["admin.exams"] > rev);
+  },
+);
+
+await check(
+  "server gate uses default seed baseline when admin.exams is missing/empty",
+  async () => {
+    const { run } = await import("@/server/db/client.server");
+    const { invalidateCache } = await import("@/server/services/cache.server");
+    await run(`delete from published_state where key = 'admin.exams'`);
+    invalidateCache("published:");
+
+    // EX-1000 is live in default seed baseline -> allowed even with empty bank
+    // EX-1050 is draft in default seed baseline -> blocked when flipped to published with empty bank
+    let err = null;
+    try {
+      await P.publish(ctx(admin), [
+        {
+          id: "admin.exams",
+          baseRevision: 0,
+          value: JSON.stringify([
+            {
+              id: "EX-1000",
+              title: "Seed Live Default",
+              published: true,
+              questions: 8,
+              questionBank: [],
+            },
+            {
+              id: "EX-1050",
+              title: "Seed Draft Flipped Live",
+              published: true,
+              questions: 8,
+              questionBank: [],
+            },
+          ]),
+        },
+      ]);
+    } catch (e) {
+      err = e;
+    }
+    assert(
+      err && err.code === "exam_quality_blocked",
+      "expected default draft EX-1050 to be blocked",
+    );
+    const blocked = JSON.parse(err.data?.blockedExamsJson ?? "[]");
+    eq(blocked.length, 1);
+    eq(blocked[0].id, "EX-1050");
+  },
+);
+
+await check(
+  "server gate validates placeholder-only exit exam sittings against real curated server banks",
+  async () => {
+    const { run } = await import("@/server/db/client.server");
+    const { invalidateCache } = await import("@/server/services/cache.server");
+    await run(`delete from published_state where key = 'admin.exams'`);
+    invalidateCache("published:");
+
+    const rev = await P.publish(ctx(admin), [
+      {
+        id: "admin.exams",
+        baseRevision: 0,
+        value: JSON.stringify([
+          {
+            id: "EX-1111",
+            title: "SE Exit — 2018 E.C. Practice Set",
+            courseId: "exit-se",
+            chapterId: "ch-2",
+            published: true,
+            questions: 20,
+            questionBank: [], // placeholder/empty locally, backed by 50 real curated questions on server
+          },
+        ]),
+      },
+    ]);
+    assert(rev["admin.exams"] >= 1, "curated server-backed exit exam sitting should publish");
+
+    // Staff-only bank report returns counts/report WITHOUT leaking answers or stems
+    const M = await import("@/server/services/mock-exams.server");
+    await rejects(() => M.adminExamBankReports(ctx(student)), "forbidden", 403);
+    await rejects(
+      () => M.adminCuratedChapterQuestions(ctx(student), "exit-se", "ch-2"),
+      "forbidden",
+      403,
+    );
+    const reports = await M.adminExamBankReports(ctx(admin));
+    eq(reports["exit-se:ch-2"].count, 50);
+    eq(reports["exit-se:ch-2"].report.canPublish, true);
+    assert(
+      !JSON.stringify(reports).includes("correctIndex"),
+      "reports must not leak answer indices",
+    );
+    const loaded = await M.adminCuratedChapterQuestions(ctx(admin), "exit-se", "ch-2");
+    eq(loaded.length, 50);
+  },
+);
+
+await check(
+  "all 142 default exams (incl. 12 live) and placeholder drafts validate against real server banks (Bug 2)",
+  async () => {
+    const { run } = await import("@/server/db/client.server");
+    const { invalidateCache } = await import("@/server/services/cache.server");
+    const { buildDefaultAdminExams } = await import("@/lib/admin-exam-data");
+
+    const all = buildDefaultAdminExams();
+    eq(all.filter((e) => e.published).length, 12, "expected 12 default live exams");
+
+    // 1. From empty published_state: saving all 142 default exams succeeds
+    await run(`delete from published_state where key = 'admin.exams'`);
+    invalidateCache("published:");
+    const rev1 = await P.publish(ctx(admin), [
+      { id: "admin.exams", baseRevision: 0, value: JSON.stringify(all) },
+    ]);
+    assert(rev1["admin.exams"] >= 1);
+
+    // 2. Flip freshman draft EX-1012 and exit draft EX-1111 (placeholder banks) to published
+    const withDraftsLive = all.map((e) =>
+      e.id === "EX-1012" || e.id === "EX-1111" ? { ...e, published: true } : e,
+    );
+    const rev2 = await P.publish(ctx(admin), [
+      {
+        id: "admin.exams",
+        baseRevision: rev1["admin.exams"],
+        value: JSON.stringify(withDraftsLive),
+      },
+    ]);
+    assert(rev2["admin.exams"] > rev1["admin.exams"]);
+
+    // 3. Even from a partial baseline missing EX-1000..EX-1011, all 12 live exams pass via real server banks
+    const partialBaseline = [all.find((e) => e.id === "EX-1111")].filter(Boolean);
+    const rev3 = await P.publish(ctx(admin), [
+      {
+        id: "admin.exams",
+        baseRevision: rev2["admin.exams"],
+        value: JSON.stringify(partialBaseline),
+      },
+    ]);
+    const rev4 = await P.publish(ctx(admin), [
+      { id: "admin.exams", baseRevision: rev3["admin.exams"], value: JSON.stringify(all) },
+    ]);
+    const saved = JSON.parse((await P.getAdminPublished(ctx(admin)))["admin.exams"].value);
+    eq(
+      saved.filter((e) => e.published).length,
+      12,
+      "all 12 default live exams must stay published",
+    );
+
+    // 4. Custom non-template broken bank on a newly-published draft is STILL blocked
+    const brokenCustom = all.map((e) =>
+      e.id === "EX-1012"
+        ? {
+            ...e,
+            published: true,
+            questionBank: [
+              {
+                id: "custom-1",
+                question: "Custom broken question?",
+                options: ["Only option", ""],
+                correctIndex: 0,
+                explanation: "",
+              },
+            ],
+          }
+        : e,
+    );
+    await rejects(
+      () =>
+        P.publish(ctx(admin), [
+          {
+            id: "admin.exams",
+            baseRevision: rev4["admin.exams"],
+            value: JSON.stringify(brokenCustom),
+          },
+        ]),
+      "exam_quality_blocked",
+      400,
+    );
+  },
+);
 
 finish(t0);

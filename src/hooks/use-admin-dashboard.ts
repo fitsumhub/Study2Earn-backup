@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import type { ContentFormData } from "@/components/admin/forms/content-form";
@@ -31,6 +31,16 @@ import {
 import { cloneLocalFile, deleteLocalFile, isLocalFileUrl } from "@/lib/media-store";
 import { libraryBooks, type LibraryBook } from "@/lib/mock-data";
 import { getCourseById } from "@/lib/exam-data";
+import { ADMIN_DATA_REPLACED_EVENT } from "@/lib/publish-client";
+import {
+  getExamPlacementError,
+  getMaxChapterXp,
+  summarizeBlockingReasons,
+} from "@/lib/exam-quality";
+import {
+  resolveEffectiveExamQuality,
+  type ServerBankReportsMap,
+} from "@/hooks/use-admin-exam-banks";
 import {
   sectionMeta,
   type AdminActivity,
@@ -165,17 +175,13 @@ export function useAdminDashboard() {
   const [storeReady, setStoreReady] = useState(false);
   // Review queues come from the server; skip polling when the role has no CMS/admin queues.
   const hasCmsQueues =
-    canAccess("blog") ||
-    canAccess("pastExams") ||
-    canAccess("inquiries") ||
-    canAccess("roles");
+    canAccess("blog") || canAccess("pastExams") || canAccess("inquiries") || canAccess("roles");
   const queues = useCmsBadges(accessReady && hasCmsQueues);
   const counts = queues.data?.access ? queues.data : null;
   const pendingPastExams = counts && "pendingExams" in counts ? Number(counts.pendingExams) : 0;
   const pendingBlogPosts =
     counts && "pendingArticles" in counts ? Number(counts.pendingArticles) : 0;
-  const newInquiries =
-    counts && "newInquiries" in counts ? Number(counts.newInquiries ?? 0) : 0;
+  const newInquiries = counts && "newInquiries" in counts ? Number(counts.newInquiries ?? 0) : 0;
   const pendingRoleRequests =
     counts && "pendingRoleRequests" in counts ? Number(counts.pendingRoleRequests ?? 0) : 0;
 
@@ -239,10 +245,33 @@ export function useAdminDashboard() {
     }
   }, [storeReady, accessReady, role, section, canAccess]);
 
+  const skipNextPersistRef = useRef(false);
+
   useEffect(() => {
     if (!storeReady) return;
+    if (skipNextPersistRef.current) {
+      skipNextPersistRef.current = false;
+      return;
+    }
     writeAdminData({ exams, rewards, referrals, content, flags, settings, activity });
   }, [storeReady, exams, rewards, referrals, content, flags, settings, activity]);
+
+  // Reload in-memory dashboard state when discard()/pull()/server-revert replaces localStorage.
+  useEffect(() => {
+    const reloadFromStorage = () => {
+      const stored = readAdminData();
+      skipNextPersistRef.current = true;
+      setActivity(stored.activity);
+      setExams(stored.exams);
+      setRewards(stored.rewards);
+      setReferrals(stored.referrals);
+      setContent(stored.content);
+      setFlags(stored.flags);
+      setSettings(stored.settings);
+    };
+    window.addEventListener(ADMIN_DATA_REPLACED_EVENT, reloadFromStorage);
+    return () => window.removeEventListener(ADMIN_DATA_REPLACED_EVENT, reloadFromStorage);
+  }, []);
 
   const openIntegrityEvents = useMemo(
     () => integrityEvents.filter((e) => e.status === "auto").length,
@@ -255,12 +284,16 @@ export function useAdminDashboard() {
   const unsyncedContent = useMemo(() => content.filter((c) => !c.synced).length, [content]);
   const draftExams = useMemo(
     () =>
-      exams.filter((e) => !e.published && getCourseById(e.courseId)?.level !== "exit").length,
+      exams.filter(
+        (e) => !e.published && !e.archived && getCourseById(e.courseId)?.level !== "exit",
+      ).length,
     [exams],
   );
   const draftExitExams = useMemo(
     () =>
-      exams.filter((e) => !e.published && getCourseById(e.courseId)?.level === "exit").length,
+      exams.filter(
+        (e) => !e.published && !e.archived && getCourseById(e.courseId)?.level === "exit",
+      ).length,
     [exams],
   );
   // Referrals are credited automatically now, so there is no approval queue.
@@ -458,14 +491,6 @@ export function useAdminDashboard() {
         u.program.toLowerCase().includes(q),
     );
   }, [users, searchQuery]);
-
-  const filteredExams = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return exams;
-    return exams.filter(
-      (e) => e.title.toLowerCase().includes(q) || e.subject.toLowerCase().includes(q),
-    );
-  }, [exams, searchQuery]);
 
   const filteredContent = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -673,22 +698,42 @@ export function useAdminDashboard() {
 
   const publishExam = useCallback(
     (data: ExamFormData) => {
-      const exam: AdminExam = {
+      const placementError = getExamPlacementError(data.courseId, data.chapterId);
+      if (placementError) {
+        toast.error(placementError);
+        return;
+      }
+      const candidate: AdminExam = {
         ...(formToExam(data) as AdminExam),
         id: nextId("EX", exams),
         attempts: 0,
+        updatedAt: new Date().toISOString(),
       };
-      setExams((prev) => [exam, ...prev]);
+      const serverReports = queryClient.getQueryData<ServerBankReportsMap>([
+        "admin",
+        "exam-bank-reports",
+      ]);
+      if (candidate.published) {
+        const { report } = resolveEffectiveExamQuality(candidate, serverReports);
+        if (!report.canPublish) {
+          const reasons = summarizeBlockingReasons(report);
+          toast.error(`Saved "${data.title}" as Draft — publish blocked`, {
+            description: reasons.join(" · "),
+          });
+          candidate.published = false;
+        }
+      }
+      setExams((prev) => [candidate, ...prev]);
       setActiveDialog(null);
       pushActivity({
         time: "Just now",
-        action: "Exam published",
+        action: candidate.published ? "Exam published" : "Exam saved as draft",
         detail: `${data.title} — ${data.questions} questions`,
         type: "exam",
       });
-      toast.success(`"${data.title}" published`);
+      if (candidate.published) toast.success(`"${data.title}" published`);
     },
-    [exams, pushActivity],
+    [exams, pushActivity, queryClient],
   );
 
   const openExamManager = useCallback(
@@ -720,12 +765,32 @@ export function useAdminDashboard() {
 
   const saveExamManager = useCallback(
     (data: ExamFormData) => {
+      const placementError = getExamPlacementError(data.courseId, data.chapterId);
+      if (placementError) {
+        toast.error(placementError);
+        return;
+      }
+      const nowIso = new Date().toISOString();
+      const serverReports = queryClient.getQueryData<ServerBankReportsMap>([
+        "admin",
+        "exam-bank-reports",
+      ]);
       if (examManagerMode === "create") {
         const exam: AdminExam = {
           ...(formToExam(data) as AdminExam),
           id: nextId("EX", exams),
           attempts: 0,
+          updatedAt: nowIso,
         };
+        if (exam.published) {
+          const { report } = resolveEffectiveExamQuality(exam, serverReports);
+          if (!report.canPublish) {
+            toast.error(`Saved "${data.title}" as Draft — cannot publish yet`, {
+              description: summarizeBlockingReasons(report).join(" · "),
+            });
+            exam.published = false;
+          }
+        }
         setExams((prev) => [exam, ...prev]);
         pushActivity({
           time: "Just now",
@@ -733,30 +798,40 @@ export function useAdminDashboard() {
           detail: `${data.title} — ${data.questionBank.length} questions in bank`,
           type: "exam",
         });
-        toast.success(`"${data.title}" created`);
+        if (exam.published || !data.published) toast.success(`"${data.title}" created`);
       } else if (managingExam) {
-        setExams((prev) =>
-          prev.map((e) =>
-            e.id === managingExam.id
-              ? ({
-                ...e,
-                ...formToExam(data, e.id),
-                attempts: e.attempts,
-              } as AdminExam)
-              : e,
-          ),
-        );
+        const nextExam = {
+          ...managingExam,
+          ...formToExam(data, managingExam.id),
+          attempts: managingExam.attempts,
+          updatedAt: nowIso,
+        } as AdminExam;
+        const { report } = resolveEffectiveExamQuality(nextExam, serverReports);
+        if (!managingExam.published && nextExam.published && !report.canPublish) {
+          nextExam.published = false;
+          toast.error(`Kept "${data.title}" as Draft — fix issues before publishing`, {
+            description: summarizeBlockingReasons(report).join(" · "),
+          });
+        } else if (managingExam.published && nextExam.published && !report.canPublish) {
+          toast.warning(`Saved live exam "${data.title}" with blocking issues`, {
+            description: summarizeBlockingReasons(report).join(" · "),
+          });
+        } else if (!managingExam.published && nextExam.published) {
+          toast.success(`"${data.title}" published`);
+        } else {
+          toast.success(`"${data.title}" saved`);
+        }
+        setExams((prev) => prev.map((e) => (e.id === managingExam.id ? nextExam : e)));
         pushActivity({
           time: "Just now",
           action: "Exam updated",
           detail: `${data.title} (${managingExam.id})`,
           type: "exam",
         });
-        toast.success(`"${data.title}" saved`);
       }
       closeExamManager();
     },
-    [examManagerMode, managingExam, exams, pushActivity, closeExamManager],
+    [examManagerMode, managingExam, exams, pushActivity, closeExamManager, queryClient],
   );
 
   const duplicateExam = useCallback(
@@ -768,41 +843,272 @@ export function useAdminDashboard() {
         id: nextId("EX", exams),
         title: `${exam.title} (copy)`,
         published: false,
+        archived: false,
+        archivedAt: undefined,
         attempts: 0,
+        updatedAt: new Date().toISOString(),
         questionBank: exam.questionBank.map((q) => ({
           ...q,
           id: `${q.id}-dup-${Date.now()}`,
         })),
       };
       setExams((prev) => [copy, ...prev]);
-      toast.success("Exam duplicated as draft");
+      toast.success("Exam duplicated as Draft");
     },
     [exams],
   );
 
-  const publishCourseExams = useCallback(
-    (courseId: string) => {
-      const count = exams.filter((e) => e.courseId === courseId && !e.published).length;
+  const bulkPublishExams = useCallback(
+    (ids: string[]) => {
+      const idSet = new Set(ids);
+      const targets = exams.filter((e) => idSet.has(e.id) && !e.published && !e.archived);
+      if (targets.length === 0) {
+        const hasArchived = exams.some((e) => idSet.has(e.id) && e.archived);
+        toast.info(
+          hasArchived
+            ? "Restore archived exams to Draft before publishing"
+            : "No draft exams in your selection",
+        );
+        return { published: 0, skipped: [] as { id: string; title: string; reasons: string[] }[] };
+      }
+      const serverReports = queryClient.getQueryData<ServerBankReportsMap>([
+        "admin",
+        "exam-bank-reports",
+      ]);
+      const publishable: AdminExam[] = [];
+      const skipped: { id: string; title: string; reasons: string[] }[] = [];
+      for (const exam of targets) {
+        const { report } = resolveEffectiveExamQuality(exam, serverReports);
+        if (report.canPublish) {
+          publishable.push(exam);
+        } else {
+          skipped.push({
+            id: exam.id,
+            title: (exam.chapterTitle || exam.title || exam.id).trim(),
+            reasons: summarizeBlockingReasons(report),
+          });
+        }
+      }
+      if (publishable.length > 0) {
+        const okIds = new Set(publishable.map((e) => e.id));
+        const nowIso = new Date().toISOString();
+        setExams((prev) =>
+          prev.map((e) => (okIds.has(e.id) ? { ...e, published: true, updatedAt: nowIso } : e)),
+        );
+        pushActivity({
+          time: "Just now",
+          action: "Bulk publish",
+          detail: `${publishable.length} published, ${skipped.length} skipped`,
+          type: "exam",
+        });
+        toast.success(
+          `Published ${publishable.length} exam${publishable.length !== 1 ? "s" : ""}`,
+          skipped.length > 0
+            ? {
+                description: `Skipped ${skipped.length}: ${skipped
+                  .map((s) => `${s.id} (${s.reasons[0] ?? "issues"})`)
+                  .join(" · ")}`,
+              }
+            : undefined,
+        );
+      } else {
+        toast.error(
+          `Cannot publish — all ${skipped.length} selected draft(s) have blocking issues`,
+          {
+            description: skipped
+              .slice(0, 3)
+              .map((s) => `${s.id} ${s.title}: ${s.reasons[0] ?? "issues"}`)
+              .join(" · "),
+          },
+        );
+      }
+      return { published: publishable.length, skipped };
+    },
+    [exams, pushActivity, queryClient],
+  );
+
+  const bulkUnpublishExams = useCallback(
+    (ids: string[]) => {
+      const idSet = new Set(ids);
+      const count = exams.filter((e) => idSet.has(e.id) && e.published).length;
       if (count === 0) return;
+      const nowIso = new Date().toISOString();
       setExams((prev) =>
-        prev.map((e) => (e.courseId === courseId && !e.published ? { ...e, published: true } : e)),
+        prev.map((e) =>
+          idSet.has(e.id) && e.published ? { ...e, published: false, updatedAt: nowIso } : e,
+        ),
       );
       pushActivity({
         time: "Just now",
-        action: "Bulk publish",
-        detail: `${count} exams in ${courseId}`,
+        action: "Bulk unpublish",
+        detail: `${count} exam(s) moved to draft`,
         type: "exam",
       });
-      toast.success(`Published ${count} exam${count !== 1 ? "s" : ""}`);
+      toast.success(`Moved ${count} exam${count !== 1 ? "s" : ""} to Draft`);
     },
     [exams, pushActivity],
+  );
+
+  const bulkDeleteExams = useCallback(
+    (ids: string[]) => {
+      const idSet = new Set(ids);
+      const count = exams.filter((e) => idSet.has(e.id)).length;
+      if (count === 0) return;
+      setExams((prev) => prev.filter((e) => !idSet.has(e.id)));
+      pushActivity({
+        time: "Just now",
+        action: "Bulk delete",
+        detail: `${count} exam(s) removed`,
+        type: "exam",
+      });
+      toast.success(`Deleted ${count} exam${count !== 1 ? "s" : ""}`);
+    },
+    [exams, pushActivity],
+  );
+
+  const normalizeExamsXp = useCallback(
+    (ids: string[]) => {
+      const maxXp = getMaxChapterXp();
+      const idSet = new Set(ids);
+      const count = exams.filter((e) => idSet.has(e.id) && e.xpReward > maxXp).length;
+      if (count === 0) {
+        toast.info(`All selected exams are already at or below ${maxXp} XP`);
+        return 0;
+      }
+      const nowIso = new Date().toISOString();
+      setExams((prev) =>
+        prev.map((e) =>
+          idSet.has(e.id) && e.xpReward > maxXp ? { ...e, xpReward: maxXp, updatedAt: nowIso } : e,
+        ),
+      );
+      pushActivity({
+        time: "Just now",
+        action: "Exam XP normalized",
+        detail: `${count} exam(s) capped to ${maxXp} XP`,
+        type: "exam",
+      });
+      toast.success(`Set ${count} exam${count !== 1 ? "s" : ""} to ${maxXp} XP (server maximum)`);
+      return count;
+    },
+    [exams, pushActivity],
+  );
+
+  const bulkArchiveExams = useCallback(
+    (ids: string[]) => {
+      const idSet = new Set(ids);
+      const count = exams.filter((e) => idSet.has(e.id) && !e.archived).length;
+      if (count === 0) return;
+      const nowIso = new Date().toISOString();
+      setExams((prev) =>
+        prev.map((e) =>
+          idSet.has(e.id) && !e.archived
+            ? { ...e, published: false, archived: true, archivedAt: nowIso, updatedAt: nowIso }
+            : e,
+        ),
+      );
+      pushActivity({
+        time: "Just now",
+        action: "Bulk archive",
+        detail: `${count} exam(s) archived`,
+        type: "exam",
+      });
+      toast.success(`Archived ${count} exam${count !== 1 ? "s" : ""}`);
+    },
+    [exams, pushActivity],
+  );
+
+  const bulkRestoreExams = useCallback(
+    (ids: string[]) => {
+      const idSet = new Set(ids);
+      const count = exams.filter((e) => idSet.has(e.id) && e.archived).length;
+      if (count === 0) return;
+      const nowIso = new Date().toISOString();
+      setExams((prev) =>
+        prev.map((e) =>
+          idSet.has(e.id) && e.archived
+            ? { ...e, archived: false, archivedAt: undefined, published: false, updatedAt: nowIso }
+            : e,
+        ),
+      );
+      pushActivity({
+        time: "Just now",
+        action: "Bulk restore",
+        detail: `${count} exam(s) restored to Draft`,
+        type: "exam",
+      });
+      toast.success(`Restored ${count} exam${count !== 1 ? "s" : ""} to Draft`);
+    },
+    [exams, pushActivity],
+  );
+
+  const archiveExam = useCallback(
+    (examId: string) => {
+      const exam = exams.find((e) => e.id === examId);
+      if (!exam || exam.archived) return;
+      const nowIso = new Date().toISOString();
+      setExams((prev) =>
+        prev.map((e) =>
+          e.id === examId
+            ? { ...e, published: false, archived: true, archivedAt: nowIso, updatedAt: nowIso }
+            : e,
+        ),
+      );
+      pushActivity({
+        time: "Just now",
+        action: "Exam archived",
+        detail: `${exam.chapterTitle || exam.title} (${exam.id})`,
+        type: "exam",
+      });
+      toast.success(`"${exam.chapterTitle || exam.title}" archived`);
+    },
+    [exams, pushActivity],
+  );
+
+  const restoreExam = useCallback(
+    (examId: string) => {
+      const exam = exams.find((e) => e.id === examId);
+      if (!exam || !exam.archived) return;
+      const nowIso = new Date().toISOString();
+      setExams((prev) =>
+        prev.map((e) =>
+          e.id === examId
+            ? { ...e, archived: false, archivedAt: undefined, published: false, updatedAt: nowIso }
+            : e,
+        ),
+      );
+      pushActivity({
+        time: "Just now",
+        action: "Exam restored",
+        detail: `${exam.chapterTitle || exam.title} (${exam.id})`,
+        type: "exam",
+      });
+      toast.success(`"${exam.chapterTitle || exam.title}" restored as Draft`);
+    },
+    [exams, pushActivity],
+  );
+
+  const publishCourseExams = useCallback(
+    (courseId: string) => {
+      const draftIds = exams
+        .filter((e) => e.courseId === courseId && !e.published && !e.archived)
+        .map((e) => e.id);
+      if (draftIds.length > 0) bulkPublishExams(draftIds);
+    },
+    [exams, bulkPublishExams],
   );
 
   const updateExam = useCallback(
     (id: string, data: ExamFormData) => {
       setExams((prev) =>
         prev.map((e) =>
-          e.id === id ? ({ ...e, ...formToExam(data, id), attempts: e.attempts } as AdminExam) : e,
+          e.id === id
+            ? ({
+                ...e,
+                ...formToExam(data, id),
+                attempts: e.attempts,
+                updatedAt: new Date().toISOString(),
+              } as AdminExam)
+            : e,
         ),
       );
       pushActivity({
@@ -1205,11 +1511,36 @@ export function useAdminDashboard() {
     (examId: string) => {
       const exam = exams.find((e) => e.id === examId);
       if (!exam) return;
+      if (exam.archived) {
+        toast.error("Restore this exam from archive before publishing.");
+        return;
+      }
       const published = !exam.published;
-      setExams((prev) => prev.map((e) => (e.id === examId ? { ...e, published } : e)));
-      toast.success(published ? `"${exam.title}" published` : `"${exam.title}" unpublished`);
+      if (published) {
+        const serverReports = queryClient.getQueryData<ServerBankReportsMap>([
+          "admin",
+          "exam-bank-reports",
+        ]);
+        const { report } = resolveEffectiveExamQuality(exam, serverReports);
+        if (!report.canPublish) {
+          toast.error(`Cannot publish "${exam.chapterTitle || exam.title}"`, {
+            description: summarizeBlockingReasons(report).join(" · "),
+          });
+          return;
+        }
+      }
+      setExams((prev) =>
+        prev.map((e) =>
+          e.id === examId ? { ...e, published, updatedAt: new Date().toISOString() } : e,
+        ),
+      );
+      toast.success(
+        published
+          ? `"${exam.chapterTitle || exam.title}" published`
+          : `"${exam.chapterTitle || exam.title}" moved to Draft`,
+      );
     },
-    [exams],
+    [exams, queryClient],
   );
 
   const toggleRewardActive = useCallback(
@@ -1538,7 +1869,8 @@ export function useAdminDashboard() {
     bulkRejectWithdrawals: handleBulkRejectWithdrawals,
     notificationsOpen,
     setNotificationsOpen,
-    exams: filteredExams,
+    storeReady,
+    exams,
     totalExamsCount: exams.length,
     rewards,
     referrals,
@@ -1610,6 +1942,14 @@ export function useAdminDashboard() {
     saveExamManager,
     duplicateExam,
     publishCourseExams,
+    bulkPublishExams,
+    bulkUnpublishExams,
+    bulkArchiveExams,
+    bulkRestoreExams,
+    archiveExam,
+    restoreExam,
+    normalizeExamsXp,
+    bulkDeleteExams,
     approveReferral,
     markReferralSignedUp,
     rejectReferral,

@@ -27,6 +27,8 @@ import m028 from "./028_ai_job_fallback_retry";
 import m029 from "./029_ai_chunk_cache";
 import m030 from "./030_payout_safety";
 import m031 from "./031_revoke_client_grants";
+import m032 from "./032_exam_attempt_eligibility";
+import m033 from "./033_exit_exam_programs";
 
 /** Ordered, append-only. Never edit a migration that has shipped — add a new one. */
 export const MIGRATIONS: { version: number; name: string; sql: string }[] = [
@@ -59,4 +61,6 @@ export const MIGRATIONS: { version: number; name: string; sql: string }[] = [
   { version: 29, name: "ai_chunk_cache", sql: m029 },
   { version: 30, name: "payout_safety", sql: m030 },
   { version: 31, name: "revoke_client_grants", sql: m031 },
+  { version: 32, name: "exam_attempt_eligibility", sql: m032 },
+  { version: 33, name: "exit_exam_programs", sql: m033 },
 ];

@@ -1,4 +1,5 @@
 import type { AdminExam, AdminExamQuestion } from "@/lib/admin-types";
+import { isDefaultLive } from "@/lib/exam-access";
 import {
   buildQuestionBank,
   examCourses,
@@ -8,6 +9,12 @@ import {
   type ExamCourse,
 } from "@/lib/exam-data";
 import { readExamAttempts } from "@/hooks/use-exam-progress";
+import { examPassXp } from "@/lib/business-rules";
+import {
+  evaluateExamQuality,
+  getQuestionQualityIssues,
+  shuffleQuestionOptions,
+} from "@/lib/exam-quality";
 
 export const EXAM_DIFFICULTIES = ["Easy", "Intermediate", "Advanced"] as const;
 
@@ -54,47 +61,36 @@ export function realStatsKey(exam: Pick<AdminExam, "courseId" | "chapterId">) {
  * admin can't publish a broken exam without noticing. */
 
 export function getQuestionIssues(q: AdminExamQuestion): string[] {
-  const issues: string[] = [];
-  if (!q.question.trim()) issues.push("empty question stem");
-  const filled = q.options.filter((o) => o.trim());
-  if (filled.length < 2) issues.push("fewer than 2 filled options");
-  if (q.options.some((o) => !o.trim())) issues.push("blank option");
-  if (
-    q.correctIndex < 0 ||
-    q.correctIndex >= q.options.length ||
-    !q.options[q.correctIndex]?.trim()
-  )
-    issues.push("correct answer not set to a filled option");
-  if (!q.explanation.trim()) issues.push("missing explanation");
-  return issues;
+  return getQuestionQualityIssues(q).map((issue) => issue.message);
 }
 
 export type BankHealth = {
   ok: boolean;
   issues: string[];
+  /** Non-blocking quality advisories (e.g. slight answer skew or missing explanations). */
+  warnings: string[];
   brokenQuestions: number;
+  templateCount: number;
 };
 
 export function getBankHealth(bank: AdminExamQuestion[], questionsPerAttempt: number): BankHealth {
-  const issues: string[] = [];
-  if (bank.length === 0) {
-    issues.push("Question bank is empty");
-  } else if (bank.length < questionsPerAttempt) {
-    issues.push(
-      `Bank has ${bank.length} question${bank.length !== 1 ? "s" : ""} but ${questionsPerAttempt} are shown per attempt`,
-    );
-  }
+  const report = evaluateExamQuality({
+    id: "preview",
+    questions: questionsPerAttempt,
+    questionBank: bank,
+  });
+  return {
+    ok: report.canPublish,
+    issues: report.blocking.map((i) => i.message),
+    warnings: report.warnings.map((w) => w.message),
+    brokenQuestions: report.brokenCount,
+    templateCount: report.templateCount,
+  };
+}
 
-  const broken = bank.filter((q) => getQuestionIssues(q).length > 0);
-  if (broken.length > 0) {
-    issues.push(`${broken.length} question${broken.length !== 1 ? "s" : ""} incomplete`);
-  }
-
-  const stems = bank.map((q) => q.question.trim().toLowerCase()).filter(Boolean);
-  const dupes = stems.length - new Set(stems).size;
-  if (dupes > 0) issues.push(`${dupes} duplicate question stem${dupes !== 1 ? "s" : ""}`);
-
-  return { ok: issues.length === 0, issues, brokenQuestions: broken.length };
+/** Shuffle each safe question's options while preserving the right answer. */
+export function rebalanceQuestionOptions(questions: AdminExamQuestion[]): AdminExamQuestion[] {
+  return shuffleQuestionOptions(questions).questions;
 }
 
 export function adminQuestionFromMc(q: {
@@ -139,7 +135,7 @@ export function buildExamFromChapter(
   return {
     id: `EX-${1000 + index}`,
     title: `${course.short} — ${chapter.title}`,
-    subject: course.category,
+    subject: course.level === "exit" && course.department ? course.department : course.category,
     difficulty: difficultyForCourse(course),
     duration: course.durationMinutes,
     questions: course.questionsPerExam,
@@ -147,9 +143,12 @@ export function buildExamFromChapter(
     courseId: course.id,
     chapterId: chapter.id,
     chapterTitle: chapter.title,
-    description: `Chapter mock exam for ${chapter.title} (${course.name}).`,
+    description:
+      course.level === "exit"
+        ? `National Exit Exam practice set for ${chapter.title} (${course.name}).`
+        : `Chapter mock exam for ${chapter.title} (${course.name}).`,
     passScore: PASSING_SCORE,
-    xpReward: 100,
+    xpReward: examPassXp(100),
     etbReward: course.durationMinutes >= 30 ? 50 : 25,
     badge: index === 0 ? "Featured" : undefined,
     questionBank: bank,
@@ -163,7 +162,9 @@ export function buildDefaultAdminExams(): AdminExam[] {
   let index = 0;
   for (const course of examCourses) {
     for (const chapter of course.chapters) {
-      exams.push(buildExamFromChapter(course, chapter, index, index < 12));
+      exams.push(
+        buildExamFromChapter(course, chapter, index, isDefaultLive(course.id, chapter.id)),
+      );
       index += 1;
     }
   }
@@ -200,7 +201,7 @@ export function mergeExamWithCourseDefaults(
     chapterTitle: exam.chapterTitle ?? chapter?.title ?? defaults?.chapterTitle ?? "",
     description: exam.description ?? defaults?.description ?? "",
     passScore: exam.passScore ?? defaults?.passScore ?? PASSING_SCORE,
-    xpReward: exam.xpReward ?? defaults?.xpReward ?? 100,
+    xpReward: exam.xpReward ?? defaults?.xpReward ?? examPassXp(100),
     etbReward: exam.etbReward ?? defaults?.etbReward ?? 25,
     badge: exam.badge ?? defaults?.badge,
     questionBank: exam.questionBank ?? defaults?.questionBank ?? [],

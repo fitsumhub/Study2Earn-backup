@@ -237,6 +237,8 @@ export function recordExamAttempt(
   passed: boolean,
   attemptId: string,
   xpPaid: number,
+  /** A practice-only attempt (a draft, or drafts blocked) never completes a chapter. */
+  practice = false,
 ) {
   if (!claimSessionSeed(`${courseId}:${chapterId}:${attemptId}`)) {
     return { duplicate: true as const };
@@ -247,7 +249,7 @@ export function recordExamAttempt(
   const xp = Math.min(MAX_XP_PER_ATTEMPT, Math.max(0, Math.floor(xpPaid) || 0));
 
   const next: ChapterProgress = {
-    completed: passed || (current?.completed ?? false),
+    completed: (!practice && passed) || (current?.completed ?? false),
     bestScore: Math.max(score, current?.bestScore ?? 0),
     attempts: (current?.attempts ?? 0) + 1,
     lastAttempt: new Date().toISOString(),
@@ -316,39 +318,50 @@ export function useExamProgress() {
     [store],
   );
 
-  const getOverallStats = useCallback(() => {
-    let completed = 0;
-    let total = 0;
-    for (const course of examCourses) {
-      for (const ch of course.chapters) {
-        total++;
-        if (store[progressKey(course.id, ch.id)]?.completed) completed++;
+  // With isLive, only chapters that are live now count (drafts are not part of the totals).
+  const getOverallStats = useCallback(
+    (isLive?: (courseId: string, chapterId: string) => boolean) => {
+      let completed = 0;
+      let total = 0;
+      for (const course of examCourses) {
+        for (const ch of course.chapters) {
+          if (isLive && !isLive(course.id, ch.id)) continue;
+          total++;
+          if (store[progressKey(course.id, ch.id)]?.completed) completed++;
+        }
       }
-    }
-    // Archived attempts (trimmed from the history list) still count.
-    const totalXp = archive.xp + attempts.reduce((sum, a) => sum + a.xp, 0);
-    return {
-      completed,
-      total,
-      percent: total ? Math.round((completed / total) * 100) : 0,
-      totalAttempts: archive.attempts + attempts.length,
-      totalXp,
-    };
-  }, [store, attempts, archive]);
+      // Archived attempts (trimmed from the history list) still count.
+      const totalXp = archive.xp + attempts.reduce((sum, a) => sum + a.xp, 0);
+      return {
+        completed,
+        total,
+        percent: total ? Math.round((completed / total) * 100) : 0,
+        totalAttempts: archive.attempts + attempts.length,
+        totalXp,
+      };
+    },
+    [store, attempts, archive],
+  );
 
   const getRecentAttempts = useCallback((limit = 5) => attempts.slice(0, limit), [attempts]);
 
-  const getNextChapter = useCallback(() => {
-    for (const course of examCourses) {
-      for (const chapter of course.chapters) {
-        if (!store[progressKey(course.id, chapter.id)]?.completed) {
-          return { course, chapter };
+  // With isLive, the next chapter is a live one; when none is left there is no next chapter.
+  const getNextChapter = useCallback(
+    (isLive?: (courseId: string, chapterId: string) => boolean) => {
+      for (const course of examCourses) {
+        for (const chapter of course.chapters) {
+          if (isLive && !isLive(course.id, chapter.id)) continue;
+          if (!store[progressKey(course.id, chapter.id)]?.completed) {
+            return { course, chapter };
+          }
         }
       }
-    }
-    const course = examCourses[0];
-    return course ? { course, chapter: course.chapters[0] } : null;
-  }, [store]);
+      if (isLive) return null;
+      const course = examCourses[0];
+      return course ? { course, chapter: course.chapters[0] } : null;
+    },
+    [store],
+  );
 
   const recordAttempt = useCallback(
     (
@@ -358,7 +371,8 @@ export function useExamProgress() {
       passed: boolean,
       attemptId: string,
       xpPaid: number,
-    ) => recordExamAttempt(courseId, chapterId, score, passed, attemptId, xpPaid),
+      practice?: boolean,
+    ) => recordExamAttempt(courseId, chapterId, score, passed, attemptId, xpPaid, practice),
     [],
   );
 

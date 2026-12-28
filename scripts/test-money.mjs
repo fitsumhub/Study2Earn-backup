@@ -389,9 +389,8 @@ await check("server exam catalog matches 142 chapters and published gate blocks 
     eq(catalog.length, 142, "all 142 chapters listed from server pools");
     assert(catalog.every((r) => !("correctIndex" in r)), "no answer keys exposed in catalog");
     const map = await exams.publishedExamMap();
-    eq(exams.isExamPublished(map, "general-physics", "ch-1", true), true);
-    eq(exams.isExamPublished(map, "general-physics", "ch-2", true), false);
-    eq(exams.isExamPublished(map, "general-physics", "ch-2", false), true);
+    eq(map.get("general-physics:ch-1"), true, "ch-1 is live");
+    eq(map.get("general-physics:ch-2") === true, false, "ch-2 is a draft");
     process.env.ENFORCE_MOCK_EXAM_PUBLISHED = "true";
     await rejects(
       () => exams.startAttempt(ctx(null), { courseId: "general-physics", chapterId: "ch-2" }),
