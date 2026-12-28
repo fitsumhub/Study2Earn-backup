@@ -450,9 +450,10 @@ await test("on-demand generators finish before Vercel kills the function", async
   }
 });
 
-await test("openrouter/free is retired and never returned by modelCandidates or openAttempts", () => {
+await test("openrouter/free is retired and replaced by a named free model", () => {
   assert.ok(aiProviders.RETIRED_AI_MODELS.openrouter?.includes("openrouter/free"));
-  assert.equal(aiProviders.AI_PROVIDERS_META.openrouter.defaultModel, "");
+  assert.equal(aiProviders.AI_PROVIDERS_META.openrouter.defaultModel, "google/gemma-4-31b-it:free");
+  assert.ok(aiProviders.AI_PROVIDERS_META.openrouter.models.length > 0);
   assert.ok(!aiProviders.AI_PROVIDERS_META.openrouter.models.includes("openrouter/free"));
 
   const orRoute = {
@@ -463,10 +464,12 @@ await test("openrouter/free is retired and never returned by modelCandidates or 
     source: "saved",
     rpm: 0,
   };
-  assert.deepEqual(aiRouter.modelCandidates(orRoute), []);
-  assert.deepEqual(aiRouter.openAttempts([orRoute]), []);
-  assert.equal(aiRouter.routeState(orRoute).state, "down");
-  assert.equal(aiRouter.routeState(orRoute).kind, "model");
+  const candidates = aiRouter.modelCandidates(orRoute);
+  assert.ok(candidates.length > 0);
+  assert.ok(!candidates.includes("openrouter/free"));
+  assert.equal(candidates[0], "google/gemma-4-31b-it:free");
+  assert.equal(aiRouter.openAttempts([orRoute])[0]?.model, "google/gemma-4-31b-it:free");
+  assert.equal(aiRouter.routeState(orRoute).state, "ready");
 
   const adminSrc = readSrc("src/lib/ai-providers-admin.server.ts");
   assert.match(adminSrc, /m\.endsWith\(":free"\) && m !== "openrouter\/free"/);

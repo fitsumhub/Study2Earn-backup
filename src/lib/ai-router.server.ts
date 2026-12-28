@@ -153,6 +153,11 @@ export function routeId(route: AiRoute): string {
 }
 
 const GROQ_MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"];
+const OPENROUTER_MODELS = [
+  "google/gemma-4-31b-it:free",
+  "google/gemma-4-26b-a4b-it:free",
+  "nvidia/nemotron-3.5-lightning:free",
+];
 
 export function modelCandidates(route: AiRoute): string[] {
   const retired = RETIRED_AI_MODELS[route.provider as AiProviderId] ?? [];
@@ -164,7 +169,13 @@ export function modelCandidates(route: AiRoute): string[] {
     if (GROQ_MODELS.includes(route.model)) return clean([route.model, ...GROQ_MODELS]);
     return [route.model];
   }
-  if (route.provider !== "gemini") return [route.model];
+  if (route.provider === "openrouter") {
+    // Replace retired openrouter/free (returns empty finish_reason=length after 38-49s) with named free models.
+    if (!route.model || retired.includes(route.model)) return [...OPENROUTER_MODELS];
+    if (OPENROUTER_MODELS.includes(route.model)) return clean([route.model, ...OPENROUTER_MODELS]);
+    return clean([route.model]);
+  }
+  if (route.provider !== "gemini") return clean([route.model]);
   // Prioritize gemini-3.5-flash-lite ahead of gemini-3.8-flash and legacy aliases.
   const primary =
     route.model && (route.source === "caller" || route.model !== "gemini-3.8-flash")
@@ -344,6 +355,14 @@ export type RouteState =
 /** "down" needs an admin or hours; "cooling" clears by itself in seconds. */
 export function routeState(route: AiRoute, now = Date.now()): RouteState {
   const found = modelCandidates(route).map((m) => blockFor(route, m, now));
+  if (found.length === 0) {
+    return {
+      state: "down",
+      kind: "model",
+      until: now + 10 * 60_000,
+      message: "No active model configured for this provider",
+    };
+  }
   if (found.every(Boolean)) {
     const all = found as Block[];
     const soonest = all.reduce((a, b) => (b.until < a.until ? b : a));

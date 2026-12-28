@@ -105,7 +105,8 @@ const ROUTING_NOTES: Partial<Record<AiProviderId, string>> = {
   gemini:
     "Uses gemini-3.5-flash-lite first with automatic fallback to gemini-flash-lite-latest and gemini-flash-latest.",
   groq: "Auto-falls back openai/gpt-oss-120b ↔ openai/gpt-oss-20b (reasoning_effort: low). Skipped automatically on 401.",
-  openrouter: "Tier 3 free fallback via openrouter/free (12s timeout; add OPENROUTER_API_KEY to activate).",
+  openrouter:
+    "Tier 3 fallback (12s timeout; defaults to google/gemma-4-31b-it:free with reasoning capped — openrouter/free is disabled due to empty length-truncated responses).",
 };
 
 function ResultLine({ result }: { result: TestResult }) {

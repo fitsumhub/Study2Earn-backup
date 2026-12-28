@@ -241,12 +241,16 @@ export async function* streamModel(
 }
 
 /** Minimal thinking on speed-critical routes keeps latency & thinking-token burn near zero. */
-const reasoningOptions = (route: AiRoute, model: string, minimalThinking?: boolean) => {
+export const reasoningOptions = (route: AiRoute, model: string, minimalThinking?: boolean) => {
   if (route.provider === "groq" && model.startsWith("openai/gpt-oss-")) {
     return { reasoning_effort: "low" as const };
   }
   if (route.provider === "gemini" && minimalThinking) {
     return { reasoning_effort: "minimal" as const };
+  }
+  if (route.provider === "openrouter") {
+    // Cap reasoning tokens so free models cannot exhaust max_tokens thinking and return empty text.
+    return { reasoning: { max_tokens: minimalThinking ? 256 : 512, exclude: true } };
   }
   return {};
 };
@@ -319,7 +323,7 @@ async function sendOnce(
   opts: CallOptions,
 ): Promise<AiReply> {
   const { timeoutMs = 15_000, maxTokens = 8000, json = true, temperature = 0.2 } = opts;
-  // openrouter/free can hang for ~2 minutes when free endpoints queue; cap it short.
+  // Free OpenRouter endpoints can queue; cap them short so failover completes on time.
   const effectiveTimeoutMs =
     route.provider === "openrouter" ? Math.min(timeoutMs, 12_000) : timeoutMs;
   const deadline = Date.now() + effectiveTimeoutMs;
@@ -373,13 +377,17 @@ async function sendOnce(
       maxRetries: 0,
       fetch: capture,
     });
-    const send = (mode: "schema" | "object" | "none", useMinimal = Boolean(opts.minimalThinking)) =>
+    const send = (
+      mode: "schema" | "object" | "none",
+      useMinimal = Boolean(opts.minimalThinking),
+      includeReasoning = true,
+    ) =>
       client.chat.completions.create(
         {
           model,
           temperature,
           max_tokens: maxTokens,
-          ...reasoningOptions(route, model, useMinimal),
+          ...(includeReasoning ? reasoningOptions(route, model, useMinimal) : {}),
           ...(mode === "schema" && opts.jsonSchema
             ? {
                 response_format: {
@@ -407,18 +415,18 @@ async function sendOnce(
     try {
       res = await send(initialMode);
     } catch (err) {
-      // Some free/self-hosted models reject json_schema or reasoning_effort; degrade cleanly.
+      // Some free/self-hosted models reject json_schema, reasoning, or reasoning_effort; degrade cleanly.
       const status = (err as { status?: number }).status;
       if (status !== 400) throw err;
       const errBody = body ?? "";
-      if (/reasoning_effort|thinking/i.test(errBody)) {
+      if (/reasoning_effort|reasoning|thinking/i.test(errBody)) {
         try {
-          res = await send(initialMode, false);
+          res = await send(initialMode, false, false);
         } catch (err2) {
           const s2 = (err2 as { status?: number }).status;
           if (!json || s2 !== 400 || !/response_format|json_schema|json/i.test(body ?? ""))
             throw err2;
-          res = await send(initialMode === "schema" ? "object" : "none", false);
+          res = await send(initialMode === "schema" ? "object" : "none", false, false);
         }
       } else if (json && /response_format|json_schema|json/i.test(errBody)) {
         if (initialMode === "schema") {
