@@ -377,8 +377,27 @@ class S3Storage implements StorageAdapter {
 
 type G = typeof globalThis & { __s2eStorage?: StorageAdapter };
 
-export function storageInfo(): { driver: "local" | "s3" | "none"; detail: string } {
+function isLoopbackEndpoint(url: string): boolean {
+  try {
+    return ["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+
+function activeS3Config(): S3Config | null {
   const s3 = s3ConfigFromEnv();
+  if (!s3) return null;
+  if (isProd()) return s3;
+  const mode = env("S2E_STORAGE");
+  if (mode === "local") return null;
+  if (mode === "s3") return s3;
+  // In local dev and tests, never hit a real remote bucket unless S2E_STORAGE=s3 is set explicitly.
+  return isLoopbackEndpoint(s3.endpoint) ? s3 : null;
+}
+
+export function storageInfo(): { driver: "local" | "s3" | "none"; detail: string } {
+  const s3 = activeS3Config();
   if (s3) return { driver: "s3", detail: `${s3.endpoint} / ${s3.bucket}` };
   if (isProd() && env("S2E_STORAGE") !== "local")
     return { driver: "none", detail: "No S3_* variables set" };
@@ -396,7 +415,7 @@ export function getStorage(): StorageAdapter {
       "File storage isn't configured on this server (set S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY).",
     );
   }
-  const s3 = s3ConfigFromEnv();
+  const s3 = activeS3Config();
   g.__s2eStorage = s3 ? new S3Storage(s3) : new LocalStorage();
   return g.__s2eStorage;
 }
