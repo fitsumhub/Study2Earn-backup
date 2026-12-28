@@ -24,6 +24,7 @@ import {
 import { safeParseJson } from "../ai-study-generation.server";
 import { hashText } from "./analyze";
 import { readChunkCache, writeChunkCache } from "./cache.server";
+import { normalizeAiMarkdown, noteMarkdownIssue } from "./markdown";
 
 export interface AiCreds {
   provider: string;
@@ -68,6 +69,12 @@ export const PER_MODEL_TIMEOUT_MS = 15_000;
 export const TOTAL_BUDGET_MS = 45_000;
 /** Minimum time held back for each later open provider so provider #1 cannot starve failover. */
 export const PROVIDER_RESERVE_MS = 10_000;
+/** Jittered backoff schedule for transient Gemini HTTP 503 overload responses (~1s, ~3s). */
+export const GEMINI_503_BACKOFF_MS = [1_000, 3_000] as const;
+
+export function jitteredDelayMs(baseMs: number, rng: () => number = Math.random): number {
+  return Math.round(baseMs * (0.8 + Math.max(0, Math.min(1, rng())) * 0.4));
+}
 /** Max attempts per request path before failing fast or switching provider. */
 export const MAX_PIPELINE_ATTEMPTS = 2;
 /** A short per-minute wait is better spent here than on another round trip from the browser. */
@@ -133,6 +140,8 @@ interface JsonShape {
   textKey?: string;
   /** Strict JSON schema enforced when supported by provider. */
   schema?: JsonSchemaSpec;
+  /** Optional content validator run after parsing; returning a message rejects and triggers retry. */
+  validate?: (data: unknown) => string | null;
 }
 
 const CARD_ITEM_SCHEMA = {
@@ -361,7 +370,15 @@ export function parseModelJson<T>(raw: string, shape: JsonShape = {}): T | null 
   try {
     const v: unknown = JSON.parse(text);
     if (Array.isArray(v)) return shape.arrayKey ? ({ [shape.arrayKey]: v } as T) : null;
-    if (v && typeof v === "object") return v as T;
+    if (v && typeof v === "object") {
+      if (shape.textKey) {
+        const rec = v as Record<string, unknown>;
+        if (typeof rec[shape.textKey] === "string") {
+          rec[shape.textKey] = normalizeAiMarkdown(rec[shape.textKey] as string);
+        }
+      }
+      return v as T;
+    }
   } catch {
     // fall through to the repairing parsers
   }
@@ -393,9 +410,9 @@ export function parseModelJson<T>(raw: string, shape: JsonShape = {}): T | null 
   // 4. Truncated/unescaped {"markdown":"..."} JSON wrapper, or plain Markdown instead of JSON (notes).
   if (shape.textKey) {
     const salvaged = salvageStringField(text, shape.textKey);
-    if (salvaged) return { [shape.textKey]: salvaged } as T;
+    if (salvaged) return { [shape.textKey]: normalizeAiMarkdown(salvaged) } as T;
     if (!/^\s*\{/.test(text) && text.length > 200 && /^#{1,4}\s/m.test(text))
-      return { [shape.textKey]: text } as T;
+      return { [shape.textKey]: normalizeAiMarkdown(text) } as T;
   }
   return null;
 }
@@ -436,6 +453,10 @@ export interface CompleteJsonOpts {
   sourceChars?: number;
   /** Test seam — avoids hitting live provider APIs or DB in unit tests. */
   callImpl?: typeof callModel;
+  /** Test seam — observes/skips backoff waits when verifying retry schedules. */
+  sleepFn?: (ms: number) => Promise<void>;
+  /** Test seam — deterministic jitter source (0..1) for retry delay tests. */
+  randomFn?: () => number;
   recordMetricImpl?: (
     m: import("../../server/services/ai-prompts.server").GenerationMetricInput,
   ) => Promise<void>;
@@ -468,6 +489,8 @@ export async function completeJson<T>(
   const perModelTimeout = Math.min(opts.timeoutMs ?? PER_MODEL_TIMEOUT_MS, totalBudget);
   const reservePerProvider = opts.reservePerProviderMs ?? PROVIDER_RESERVE_MS;
   const callFn = opts.callImpl ?? callModel;
+  const sleepFn = opts.sleepFn ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const randomFn = opts.randomFn ?? Math.random;
 
   // Every provider is waiting for its per-minute window: sit it out if it is short.
   while (!openAttempts(routes).length) {
@@ -522,12 +545,21 @@ export async function completeJson<T>(
     // HTTP/timeout errors break immediately to hand off to the next model or provider.
     const maxSamples = shape.schema && task !== "notes" ? 1 : 2;
     const providerDeadline = started + totalBudget - reserveMs;
+    const modelQueue = models.slice(0, maxModelsHere);
+    const flashLiteModel =
+      route.provider === "gemini" && models.includes("gemini-flash-lite-latest")
+        ? "gemini-flash-lite-latest"
+        : null;
+    let queuedFlashLiteAfter503 = false;
 
-    for (let mIdx = 0; mIdx < maxModelsHere; mIdx++) {
-      const model = models[mIdx];
+    for (let mIdx = 0; mIdx < modelQueue.length; mIdx++) {
+      const model = modelQueue[mIdx];
       // An earlier attempt may have condemned this one (rejected key), or used the last slot.
       if (blockFor(route, model) || slotWaitMs(route) > 0) continue;
 
+      const isFlashLiteFallback = queuedFlashLiteAfter503 && model === flashLiteModel;
+      let gemini503Retries = 0;
+      let geminiSaw503 = false;
       for (let sample = 1; sample <= maxSamples; sample++) {
         const now = Date.now();
         const totalLeft = started + totalBudget - now;
@@ -548,11 +580,22 @@ export async function completeJson<T>(
             task,
             attempt: ++sent,
             check: (r) => {
-              parsed = parseModelJson<T>(r.text, shape);
-              if (parsed) return null;
-              return (
-                emptyReply(r) ?? { kind: "invalid_json", message: "Answer was not usable JSON" }
-              );
+              const candidate = parseModelJson<T>(r.text, shape);
+              if (!candidate) {
+                return (
+                  emptyReply(r) ?? { kind: "invalid_json", message: "Answer was not usable JSON" }
+                );
+              }
+              if (shape.textKey && typeof candidate === "object" && candidate !== null) {
+                const rec = candidate as Record<string, unknown>;
+                if (typeof rec[shape.textKey] === "string") {
+                  rec[shape.textKey] = normalizeAiMarkdown(rec[shape.textKey] as string);
+                }
+              }
+              const issue = shape.validate?.(candidate);
+              if (issue) return { kind: "invalid_json", message: issue };
+              parsed = candidate;
+              return null;
             },
           });
           recordSuccess(route, model);
@@ -650,8 +693,34 @@ export async function completeJson<T>(
             },
             opts.recordMetricImpl,
           );
+          if (route.provider === "gemini" && err.failure.status === 503) {
+            geminiSaw503 = true;
+            if (!isFlashLiteFallback && gemini503Retries < GEMINI_503_BACKOFF_MS.length) {
+              const delayMs = jitteredDelayMs(GEMINI_503_BACKOFF_MS[gemini503Retries++], randomFn);
+              const waitLimit =
+                (laterOpen > 0 ? providerDeadline : started + totalBudget) - Date.now();
+              if (waitLimit >= delayMs + MIN_ATTEMPT_MS) {
+                await sleepFn(delayMs);
+                sample -= 1; // keep sample budget for malformed JSON retries
+                continue;
+              }
+            }
+          }
           break; // HTTP/transport error: move straight to next model/provider
         }
+      }
+      // On a Gemini 503, try gemini-flash-lite-latest before failing over to backup providers.
+      if (
+        route.provider === "gemini" &&
+        geminiSaw503 &&
+        flashLiteModel &&
+        !modelQueue.includes(flashLiteModel) &&
+        !blockFor(route, flashLiteModel) &&
+        (laterOpen > 0 ? providerDeadline : started + totalBudget) - Date.now() >= MIN_ATTEMPT_MS
+      ) {
+        modelQueue.push(flashLiteModel);
+        queuedFlashLiteAfter503 = true;
+        continue;
       }
       // If this provider's reserved window is over and another provider is waiting, hand off now.
       if (laterOpen > 0 && Date.now() >= providerDeadline - 1000) break;
@@ -781,14 +850,17 @@ export async function genNotes(
       model: primaryModel,
     });
     if (cached?.payload?.markdown && cached.payload.markdown.length >= 200) {
-      return {
-        markdown: cached.payload.markdown,
-        via: `${cached.provider || "cache"} · ${cached.model} (cached)`,
-        model: cached.model,
-        promptVersion: cached.promptVersion,
-        contentHash,
-        cacheHit: true,
-      };
+      const normalizedCached = normalizeAiMarkdown(cached.payload.markdown);
+      if (!noteMarkdownIssue(normalizedCached)) {
+        return {
+          markdown: normalizedCached,
+          via: `${cached.provider || "cache"} · ${cached.model} (cached)`,
+          model: cached.model,
+          promptVersion: cached.promptVersion,
+          contentHash,
+          cacheHit: true,
+        };
+      }
     }
   }
 
@@ -799,7 +871,16 @@ export async function genNotes(
       orderedRoutes,
       "notes",
       prompt,
-      { textKey: "markdown", schema: NOTES_JSON_SCHEMA },
+      {
+        textKey: "markdown",
+        schema: NOTES_JSON_SCHEMA,
+        validate: (d) => {
+          const md =
+            d && typeof d === "object" ? (d as { markdown?: unknown }).markdown : undefined;
+          if (typeof md !== "string" || md.length < 200) return "Notes too short";
+          return noteMarkdownIssue(md);
+        },
+      },
       {
         temperature: finalPromptObj.temperature,
         maxTokens: Math.max(finalPromptObj.maxOutputTokens, 2048),
@@ -815,7 +896,9 @@ export async function genNotes(
         deadlineAt: ctx.deadlineAt,
       },
     );
-    if (!data.markdown || data.markdown.length < 200) throw new Error("Notes too short");
+    const markdown = normalizeAiMarkdown(data.markdown ?? "");
+    const mdIssue = markdown.length < 200 ? "Notes too short" : noteMarkdownIssue(markdown);
+    if (mdIssue) throw new Error(mdIssue);
     if (ctx.userId) {
       void writeChunkCache({
         userId: ctx.userId,
@@ -824,7 +907,7 @@ export async function genNotes(
         promptVersion: finalPromptObj.version,
         model: meta.model,
         provider: meta.provider,
-        payload: { markdown: data.markdown },
+        payload: { markdown },
       });
     }
     await safeRecordMetric({
@@ -842,7 +925,7 @@ export async function genNotes(
       sourceChars: chunk.text.length,
     });
     return {
-      markdown: data.markdown,
+      markdown,
       via,
       model: meta.model,
       promptVersion: finalPromptObj.version,
