@@ -1,21 +1,27 @@
 /**
- * Dedicated Exit Exams CMS section (`?section=exitExams`).
+ * Exit Exams admin section (`?section=exitExams`), laid out like the Students section:
+ * a banner with the main action, clickable KPI cards that act as the status filter, one search box,
+ * and the table in a single card. Other filters sit behind a Filters button.
  * Sub-tabs: Sittings | Programs | Model Exams | MoE Blueprint.
- * Uses shared CMS components, URL-persisted filters, and server-rule-backed quality checks.
  */
-import { BookOpenCheck, ClipboardList, Layers, Library, Plus } from "lucide-react";
+import {
+  AlertTriangle,
+  BookOpenCheck,
+  CheckCircle2,
+  ClipboardList,
+  GraduationCap,
+  Layers,
+  Library,
+  PenLine,
+  Plus,
+  SlidersHorizontal,
+} from "lucide-react";
 import { useMemo, useState } from "react";
 
-import { AdminEmptyState } from "@/components/admin/admin-ui";
+import { AdminEmptyState, AdminKpiCard, AdminSectionBanner } from "@/components/admin/admin-ui";
 import { ExitBlueprintGuide } from "@/components/admin/exit-blueprint-card";
 import { ExitProgramsDirectory } from "@/components/admin/exit-programs-directory";
-import {
-  CmsHeader,
-  CmsStatsRow,
-  CmsStickyToolbar,
-  CmsTableSkeleton,
-  useUrlParamState,
-} from "@/components/admin/exams/cms-shell";
+import { CmsTableSkeleton, useUrlParamState } from "@/components/admin/exams/cms-shell";
 import {
   ExamDataTable,
   type ExamTableRow,
@@ -23,6 +29,8 @@ import {
 } from "@/components/admin/exams/exam-data-table";
 import { ModelExamsTab } from "@/components/admin/exams/model-exams-tab";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -35,13 +43,19 @@ import type { AdminDashboardState } from "@/hooks/use-admin-dashboard";
 import { resolveEffectiveExamQuality, useAdminExamBankReports } from "@/hooks/use-admin-exam-banks";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { EXAM_DIFFICULTIES } from "@/lib/admin-exam-data";
-import { RULES, examPassXp } from "@/lib/business-rules";
 import { examCourses, getCourseById } from "@/lib/exam-data";
 import { getExamThumbnail } from "@/lib/exam-thumbnails";
 import { ETHIOPIA_EXIT_EXAM_CATALOG } from "@/lib/exit-exam-blueprints";
 
 type ExitTab = "sittings" | "programs" | "models" | "blueprint";
 type StatusFilter = "all" | "published" | "draft" | "attention";
+
+const STATUS_LABELS: Record<StatusFilter, string> = {
+  all: "All sittings",
+  published: "Live sittings",
+  draft: "Drafts",
+  attention: "Needs attention",
+};
 
 function cleanProgramName(rawName: string): string {
   return rawName.replace(/\s*\(Exit Exam\)\s*$/i, "").trim();
@@ -81,6 +95,7 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
   const [pageRaw, setPageRaw] = useUrlParamState("page", "1");
   const [pageSizeRaw, setPageSizeRaw] = useUrlParamState("pageSize", "15");
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [showFilters, setShowFilters] = useState(false);
 
   const { debounced: debouncedSearch } = useDebouncedValue(search, 200, { immediateEmpty: true });
 
@@ -256,13 +271,12 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
     [sorted, safePage, pageSize],
   );
 
-  const hasFilters =
-    search.trim().length > 0 ||
-    programFilter !== "all" ||
-    fieldFilter !== "all" ||
-    yearFilter !== "all" ||
-    statusFilter !== "all" ||
-    levelFilter !== "all";
+  // Program, field, year and level sit behind the Filters button; status comes from the KPI cards.
+  const advancedFilterCount = [programFilter, fieldFilter, yearFilter, levelFilter].filter(
+    (v) => v !== "all",
+  ).length;
+  const hasFilters = search.trim().length > 0 || statusFilter !== "all" || advancedFilterCount > 0;
+  const filtersVisible = showFilters || advancedFilterCount > 0;
 
   const clearFilters = () => {
     setSearch("");
@@ -311,19 +325,30 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
       return next;
     });
 
+  // A KPI card is the status filter: clicking the active one clears it.
   const applyStatFilter = (next: StatusFilter) => {
     setTab("sittings");
     setStatusFilter(statusFilter === next ? "all" : next);
     setPageRaw("1");
   };
 
+  const isSittings = activeTab === "sittings";
+
   return (
-    <div className="space-y-5">
-      {/* Header */}
-      <CmsHeader
+    <div className="space-y-6">
+      <AdminSectionBanner
+        variant="navy"
+        eyebrow="Exit exams"
+        eyebrowIcon={GraduationCap}
         title="Exit Exams"
-        description="Manage degree exit exam sittings, MoE programs, model papers, and competency blueprints."
-        action={
+        description="Degree exit sittings, MoE programs, model papers and blueprints. A sitting goes live only after its questions pass the checks."
+        badges={
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-400/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-200">
+            <span className="size-1.5 rounded-full bg-emerald-400" />
+            {stats.published} live
+          </span>
+        }
+        actions={
           <Button
             size="sm"
             onClick={openNewSitting}
@@ -335,51 +360,49 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
         }
       />
 
-      {/* Clickable 4-Card Stats Row */}
-      <CmsStatsRow
-        items={[
-          {
-            id: "total",
-            label: "Total sittings",
-            value: stats.total,
-            hint: `${exitCourses.length} degree programs · max ${examPassXp(100)} XP/sitting`,
-            active: activeTab === "sittings" && statusFilter === "all",
-            onClick: () => applyStatFilter("all"),
-          },
-          {
-            id: "published",
-            label: "Published",
-            value: stats.published,
-            hint: `Live at ${RULES.examPassPercent}% reward pass`,
-            tone: "success",
-            active: activeTab === "sittings" && statusFilter === "published",
-            onClick: () => applyStatFilter("published"),
-          },
-          {
-            id: "drafts",
-            label: "Drafts",
-            value: stats.drafts,
-            hint: "Not published yet",
-            tone: "muted",
-            active: activeTab === "sittings" && statusFilter === "draft",
-            onClick: () => applyStatFilter("draft"),
-          },
-          {
-            id: "attention",
-            label: "Needs attention",
-            value: stats.needsAttention,
-            hint:
-              stats.blockingCount > 0
-                ? `${stats.blockingCount} with blocking issues`
-                : "Warnings only",
-            tone: stats.blockingCount > 0 ? "danger" : "warning",
-            active: activeTab === "sittings" && statusFilter === "attention",
-            onClick: () => applyStatFilter("attention"),
-          },
-        ]}
-      />
+      <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+        <AdminKpiCard
+          label="All sittings"
+          value={stats.total}
+          sub={`${exitCourses.length} degree programs`}
+          icon={ClipboardList}
+          accent="blue"
+          active={isSittings && statusFilter === "all"}
+          onClick={() => applyStatFilter("all")}
+        />
+        <AdminKpiCard
+          label="Live"
+          value={stats.published}
+          sub="Visible to students"
+          icon={CheckCircle2}
+          accent="emerald"
+          active={isSittings && statusFilter === "published"}
+          onClick={() => applyStatFilter("published")}
+        />
+        <AdminKpiCard
+          label="Drafts"
+          value={stats.drafts}
+          sub="Not published yet"
+          icon={PenLine}
+          accent="amber"
+          active={isSittings && statusFilter === "draft"}
+          onClick={() => applyStatFilter("draft")}
+        />
+        <AdminKpiCard
+          label="Needs attention"
+          value={stats.needsAttention}
+          sub={
+            stats.blockingCount > 0
+              ? `${stats.blockingCount} with blocking issues`
+              : "Warnings only"
+          }
+          icon={AlertTriangle}
+          accent="rose"
+          active={isSittings && statusFilter === "attention"}
+          onClick={() => applyStatFilter("attention")}
+        />
+      </div>
 
-      {/* Sub-Tabs */}
       <Tabs value={activeTab} onValueChange={(v) => setTab(v)} className="space-y-4">
         <TabsList className="h-auto w-full flex-wrap justify-start gap-1 rounded-xl border border-border bg-muted/40 p-1 sm:w-auto">
           <TabsTrigger value="sittings" className="gap-1.5 rounded-lg text-xs">
@@ -404,201 +427,217 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
           </TabsTrigger>
         </TabsList>
 
-        {/* ── Sittings Tab ── */}
-        <TabsContent value="sittings" className="mt-0 space-y-3">
-          <CmsStickyToolbar
-            searchId="exit-sittings-search"
-            searchLabel="Search exit exam sittings"
-            searchPlaceholder="Search sitting, program, code, year…"
-            searchValue={search}
-            onSearchChange={(v) => {
-              setSearch(v);
-              setPageRaw("1");
-            }}
-            hasActiveFilters={hasFilters}
-            onClearFilters={clearFilters}
-            resultSummary={
-              <span>
-                Showing <strong className="text-foreground">{sorted.length}</strong> of{" "}
-                {allRows.length} sittings · Student path:{" "}
-                <code className="rounded bg-muted px-1 py-0.5 font-mono text-[10.5px] text-foreground">
-                  /exams/&#123;program&#125;/&#123;sitting&#125;
-                </code>
-              </span>
-            }
-          >
-            <Select
-              value={programFilter}
-              onValueChange={(v) => {
-                setProgramFilter(v);
-                setPageRaw("1");
-              }}
-            >
-              <SelectTrigger
-                aria-label="Filter by program"
-                className="h-9 w-40 rounded-lg bg-card text-xs"
-              >
-                <SelectValue placeholder="Program" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All programs</SelectItem>
-                {exitCourses.map((c) => (
-                  <SelectItem key={c.id} value={c.id}>
-                    {cleanProgramName(c.name)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+        {/* ── Sittings ── */}
+        <TabsContent value="sittings" className="mt-0">
+          <Card className="admin-3d-card bg-card rounded-2xl">
+            <CardHeader className="gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <CardTitle className="font-serif text-slate-900 dark:text-white">
+                  {STATUS_LABELS[statusFilter]}
+                </CardTitle>
+                <CardDescription>
+                  Showing {sorted.length} of {allRows.length} sittings
+                </CardDescription>
+              </div>
+              {hasFilters && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={clearFilters}
+                  className="h-8 self-start text-xs cursor-pointer sm:self-auto"
+                >
+                  Clear filters
+                </Button>
+              )}
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <div className="sm:max-w-sm sm:flex-1">
+                  <Input
+                    id="exit-sittings-search"
+                    aria-label="Search exit exam sittings"
+                    placeholder="Search sitting, program, code or year…"
+                    value={search}
+                    onChange={(e) => {
+                      setSearch(e.target.value);
+                      setPageRaw("1");
+                    }}
+                    className="h-9 rounded-lg border-border bg-card text-sm"
+                  />
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  aria-expanded={filtersVisible}
+                  onClick={() => setShowFilters((v) => !v)}
+                  className="h-9 gap-1.5 rounded-lg text-xs cursor-pointer"
+                >
+                  <SlidersHorizontal className="size-3.5" />
+                  Filters
+                  {advancedFilterCount > 0 && (
+                    <span className="rounded-full bg-sky-600 px-1.5 text-[10px] font-semibold text-white">
+                      {advancedFilterCount}
+                    </span>
+                  )}
+                </Button>
+              </div>
 
-            <Select
-              value={fieldFilter}
-              onValueChange={(v) => {
-                setFieldFilter(v);
-                setPageRaw("1");
-              }}
-            >
-              <SelectTrigger
-                aria-label="Filter by field"
-                className="h-9 w-32 rounded-lg bg-card text-xs"
-              >
-                <SelectValue placeholder="Field" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All fields</SelectItem>
-                {fields.map((f) => (
-                  <SelectItem key={f} value={f}>
-                    {f}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              {filtersVisible && (
+                <div className="grid grid-cols-2 gap-2 rounded-xl border border-border bg-muted/30 p-3 sm:grid-cols-4">
+                  <Select
+                    value={programFilter}
+                    onValueChange={(v) => {
+                      setProgramFilter(v);
+                      setPageRaw("1");
+                    }}
+                  >
+                    <SelectTrigger
+                      aria-label="Filter by program"
+                      className="h-9 rounded-lg bg-card text-xs"
+                    >
+                      <SelectValue placeholder="Program" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All programs</SelectItem>
+                      {exitCourses.map((c) => (
+                        <SelectItem key={c.id} value={c.id}>
+                          {cleanProgramName(c.name)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
 
-            <Select
-              value={yearFilter}
-              onValueChange={(v) => {
-                setYearFilter(v);
-                setPageRaw("1");
-              }}
-            >
-              <SelectTrigger
-                aria-label="Filter by Ethiopian Calendar year"
-                className="h-9 w-28 rounded-lg bg-card text-xs"
-              >
-                <SelectValue placeholder="E.C. year" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All years</SelectItem>
-                {exitYears.map((y) => (
-                  <SelectItem key={y} value={String(y)}>
-                    {y} E.C.
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+                  <Select
+                    value={fieldFilter}
+                    onValueChange={(v) => {
+                      setFieldFilter(v);
+                      setPageRaw("1");
+                    }}
+                  >
+                    <SelectTrigger
+                      aria-label="Filter by field"
+                      className="h-9 rounded-lg bg-card text-xs"
+                    >
+                      <SelectValue placeholder="Field" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All fields</SelectItem>
+                      {fields.map((f) => (
+                        <SelectItem key={f} value={f}>
+                          {f}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
 
-            <Select
-              value={statusFilter}
-              onValueChange={(v) => {
-                setStatusFilter(v);
-                setPageRaw("1");
-              }}
-            >
-              <SelectTrigger
-                aria-label="Filter by status"
-                className="h-9 w-32 rounded-lg bg-card text-xs"
-              >
-                <SelectValue placeholder="Status" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All status</SelectItem>
-                <SelectItem value="published">Published</SelectItem>
-                <SelectItem value="draft">Draft</SelectItem>
-                <SelectItem value="attention">Needs attention</SelectItem>
-              </SelectContent>
-            </Select>
+                  <Select
+                    value={yearFilter}
+                    onValueChange={(v) => {
+                      setYearFilter(v);
+                      setPageRaw("1");
+                    }}
+                  >
+                    <SelectTrigger
+                      aria-label="Filter by Ethiopian Calendar year"
+                      className="h-9 rounded-lg bg-card text-xs"
+                    >
+                      <SelectValue placeholder="E.C. year" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All years</SelectItem>
+                      {exitYears.map((y) => (
+                        <SelectItem key={y} value={String(y)}>
+                          {y} E.C.
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
 
-            <Select
-              value={levelFilter}
-              onValueChange={(v) => {
-                setLevelFilter(v);
-                setPageRaw("1");
-              }}
-            >
-              <SelectTrigger
-                aria-label="Filter by level"
-                className="h-9 w-30 rounded-lg bg-card text-xs"
-              >
-                <SelectValue placeholder="Level" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All levels</SelectItem>
-                {EXAM_DIFFICULTIES.map((d) => (
-                  <SelectItem key={d} value={d}>
-                    {d}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </CmsStickyToolbar>
+                  <Select
+                    value={levelFilter}
+                    onValueChange={(v) => {
+                      setLevelFilter(v);
+                      setPageRaw("1");
+                    }}
+                  >
+                    <SelectTrigger
+                      aria-label="Filter by level"
+                      className="h-9 rounded-lg bg-card text-xs"
+                    >
+                      <SelectValue placeholder="Level" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All levels</SelectItem>
+                      {EXAM_DIFFICULTIES.map((d) => (
+                        <SelectItem key={d} value={d}>
+                          {d}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
 
-          {!storeReady || checkingBanks ? (
-            <CmsTableSkeleton rows={6} />
-          ) : (
-            <ExamDataTable
-              variant="exit"
-              rows={pageRows}
-              totalFiltered={sorted.length}
-              page={safePage}
-              pageSize={pageSize}
-              onPageChange={(next) => setPageRaw(String(next))}
-              onPageSizeChange={(next) => {
-                setPageSizeRaw(String(next));
-                setPageRaw("1");
-              }}
-              sortKey={sortKey}
-              sortDir={sortDir}
-              onSort={handleSort}
-              selected={selected}
-              onToggleSelect={toggleSelect}
-              onToggleSelectAll={toggleSelectAll}
-              onClearSelection={() => setSelected(new Set())}
-              onBulkPublish={(ids) => {
-                bulkPublishExams(ids);
-                setSelected(new Set());
-              }}
-              onBulkUnpublish={(ids) => {
-                bulkUnpublishExams(ids);
-                setSelected(new Set());
-              }}
-              onBulkDelete={(ids) => {
-                bulkDeleteExams(ids);
-                setSelected(new Set());
-              }}
-              onEdit={(exam) => openExamManager(exam)}
-              onFixQuestions={(exam) => openExamManager(exam, undefined, "questions")}
-              onPreview={(exam) => openExamManager(exam, undefined, "preview")}
-              onDuplicate={(exam) => duplicateExam(exam.id)}
-              onTogglePublish={(exam) => toggleExamPublished(exam.id)}
-              onDelete={(exam) => deleteExam(exam.id)}
-              emptyState={
-                <AdminEmptyState
-                  icon={ClipboardList}
-                  title="No exit exam sittings match"
-                  description="Try clearing filters or create a new sitting."
-                  action={
-                    hasFilters ? (
-                      <Button size="sm" variant="outline" onClick={clearFilters}>
-                        Clear filters
-                      </Button>
-                    ) : undefined
+              {!storeReady || checkingBanks ? (
+                <CmsTableSkeleton rows={6} />
+              ) : (
+                <ExamDataTable
+                  variant="exit"
+                  rows={pageRows}
+                  totalFiltered={sorted.length}
+                  page={safePage}
+                  pageSize={pageSize}
+                  onPageChange={(next) => setPageRaw(String(next))}
+                  onPageSizeChange={(next) => {
+                    setPageSizeRaw(String(next));
+                    setPageRaw("1");
+                  }}
+                  sortKey={sortKey}
+                  sortDir={sortDir}
+                  onSort={handleSort}
+                  selected={selected}
+                  onToggleSelect={toggleSelect}
+                  onToggleSelectAll={toggleSelectAll}
+                  onClearSelection={() => setSelected(new Set())}
+                  onBulkPublish={(ids) => {
+                    bulkPublishExams(ids);
+                    setSelected(new Set());
+                  }}
+                  onBulkUnpublish={(ids) => {
+                    bulkUnpublishExams(ids);
+                    setSelected(new Set());
+                  }}
+                  onBulkDelete={(ids) => {
+                    bulkDeleteExams(ids);
+                    setSelected(new Set());
+                  }}
+                  onEdit={(exam) => openExamManager(exam)}
+                  onFixQuestions={(exam) => openExamManager(exam, undefined, "questions")}
+                  onPreview={(exam) => openExamManager(exam, undefined, "preview")}
+                  onDuplicate={(exam) => duplicateExam(exam.id)}
+                  onTogglePublish={(exam) => toggleExamPublished(exam.id)}
+                  onDelete={(exam) => deleteExam(exam.id)}
+                  emptyState={
+                    <AdminEmptyState
+                      icon={ClipboardList}
+                      title="No exit exam sittings match"
+                      description="Try clearing filters or create a new sitting."
+                      action={
+                        hasFilters ? (
+                          <Button size="sm" variant="outline" onClick={clearFilters}>
+                            Clear filters
+                          </Button>
+                        ) : undefined
+                      }
+                    />
                   }
                 />
-              }
-            />
-          )}
+              )}
+            </CardContent>
+          </Card>
         </TabsContent>
 
-        {/* ── Programs Tab (69 MoE Programs) ── */}
+        {/* ── Programs ── */}
         <TabsContent value="programs" className="mt-0">
           <ExitProgramsDirectory
             liveCountsByCourseId={liveCountsByCourseId}
@@ -622,12 +661,12 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
           />
         </TabsContent>
 
-        {/* ── Model Exams Tab ── */}
+        {/* ── Model Exams ── */}
         <TabsContent value="models" className="mt-0">
           <ModelExamsTab level="exit" />
         </TabsContent>
 
-        {/* ── MoE Blueprint Tab ── */}
+        {/* ── MoE Blueprint ── */}
         <TabsContent value="blueprint" className="mt-0">
           <ExitBlueprintGuide alwaysOpen />
         </TabsContent>
