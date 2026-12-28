@@ -49,6 +49,11 @@ function ForgotPasswordPage() {
   const [unavailable, setUnavailable] = useState(false);
   const [sent, setSent] = useState<{ email: string; devLink?: string } | null>(null);
   const [cooldown, setCooldown] = useState(0);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -234,7 +239,7 @@ function ForgotPasswordPage() {
             </div>
           )}
 
-          <form onSubmit={handleSubmit} noValidate className="space-y-4">
+          <form method="post" onSubmit={handleSubmit} noValidate className="space-y-4">
             <div className="space-y-1.5">
               <Label
                 htmlFor="fp-email"
@@ -276,7 +281,7 @@ function ForgotPasswordPage() {
 
             <button
               type="submit"
-              disabled={busy || cooldown > 0}
+              disabled={!mounted || busy || cooldown > 0}
               className="group flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-sky-500 via-blue-600 to-indigo-600 text-sm font-bold text-white shadow-lg shadow-sky-600/25 transition hover:brightness-110 active:scale-[0.99] disabled:opacity-60 cursor-pointer"
             >
               {busy ? (

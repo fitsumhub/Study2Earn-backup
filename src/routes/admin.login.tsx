@@ -901,7 +901,7 @@ function AdminLoginPage() {
                     </div>
                   </div>
 
-                  <form className="space-y-4" onSubmit={handleForgotSubmit} noValidate>
+                  <form method="post" className="space-y-4" onSubmit={handleForgotSubmit} noValidate>
                     <div className="space-y-1.5">
                       <label
                         htmlFor="reset-email"
@@ -959,7 +959,7 @@ function AdminLoginPage() {
 
                     <button
                       type="submit"
-                      disabled={submitting}
+                      disabled={!mounted || submitting}
                       className="group relative flex w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-sky-500 via-blue-600 to-indigo-600 py-3 text-sm font-bold text-white shadow-lg shadow-sky-600/30 transition hover:brightness-110 disabled:opacity-60 cursor-pointer"
                     >
                       <span
@@ -1029,7 +1029,7 @@ function AdminLoginPage() {
                     />
                   </div>
 
-                  <form className="space-y-4" onSubmit={handleSubmit} noValidate>
+                  <form method="post" className="space-y-4" onSubmit={handleSubmit} noValidate>
                     {/* Email */}
                     <div className="space-y-1.5">
                       <label
@@ -1176,7 +1176,7 @@ function AdminLoginPage() {
 
                     <button
                       type="submit"
-                      disabled={submitting || cooldownSec > 0}
+                      disabled={!mounted || submitting || cooldownSec > 0}
                       className="group relative flex w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-sky-500 via-blue-600 to-indigo-600 py-3.5 text-sm font-bold text-white shadow-lg shadow-sky-600/30 transition hover:-translate-y-0.5 hover:brightness-110 hover:shadow-xl hover:shadow-sky-600/35 active:translate-y-0 active:scale-[0.99] disabled:opacity-60 disabled:hover:translate-y-0 cursor-pointer"
                     >
                       <span

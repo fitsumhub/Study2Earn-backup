@@ -51,6 +51,11 @@ function ResetPasswordPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   useEffect(() => {
     if (!token) {
@@ -174,6 +179,7 @@ function ResetPasswordPage() {
         </div>
       ) : (
         <form
+          method="post"
           noValidate
           onSubmit={(e) => {
             e.preventDefault();
@@ -292,7 +298,7 @@ function ResetPasswordPage() {
 
           <button
             type="submit"
-            disabled={busy || password.length < LIMITS.passwordMin || confirm !== password}
+            disabled={!mounted || busy || password.length < LIMITS.passwordMin || confirm !== password}
             className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-sky-500 via-blue-600 to-indigo-600 text-sm font-bold text-white shadow-lg shadow-sky-600/25 transition hover:brightness-110 active:scale-[0.99] disabled:opacity-50 cursor-pointer"
           >
             {busy ? (

@@ -144,7 +144,7 @@ export function AuthDialogHost() {
             />
           </div>
         )}
-        <form onSubmit={submit} className="space-y-3" noValidate>
+        <form method="post" onSubmit={submit} className="space-y-3" noValidate>
           {mode === "signup" && (
             <div className="space-y-1.5">
               <Label htmlFor="auth-name">{t("auth.name")}</Label>
