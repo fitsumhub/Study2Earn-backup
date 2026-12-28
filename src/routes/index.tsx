@@ -61,6 +61,7 @@ import { EarningsSimulatorCard } from "@/components/home/EarningsSimulatorCard";
 import { UniversityTrustStats } from "@/components/home/UniversityTrustStats";
 import { unwrap } from "@/lib/api/client";
 import { getHeroCardFn } from "@/lib/api/cms.functions";
+import { examAccessFn } from "@/lib/api/money.functions";
 import { DEFAULT_HERO } from "@/lib/platform/hero-card";
 import { cn } from "@/lib/utils";
 import { buildSeoHead, buildFaqPageSchema, JsonLd } from "@/lib/seo-metadata";
@@ -74,11 +75,17 @@ export const Route = createFileRoute("/")({
         "Gamified Exit Exam prep platform built for Ethiopian freshman university students. Access the full MoE curriculum, take mock exams, practice with AI study sets, and withdraw earnings to Ethiopian banks or Binance USDT.",
     }),
   loader: async () => {
-    try {
-      return { heroCard: await unwrap(getHeroCardFn()) };
-    } catch {
-      return { heroCard: DEFAULT_HERO };
-    }
+    const [heroResult, accessResult] = await Promise.allSettled([
+      unwrap(getHeroCardFn()),
+      unwrap(examAccessFn()),
+    ]);
+    return {
+      heroCard: heroResult.status === "fulfilled" ? heroResult.value : DEFAULT_HERO,
+      liveExamKeys:
+        accessResult.status === "fulfilled" && accessResult.value.state === "ok"
+          ? accessResult.value.live
+          : [],
+    };
   },
   component: HomePage,
 });
@@ -512,7 +519,8 @@ function HomePage() {
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   const showLoggedIn = mounted && loggedIn;
-  const stats = getPlatformStats();
+  const { heroCard, liveExamKeys } = Route.useLoaderData();
+  const stats = getPlatformStats(liveExamKeys);
   const { books } = useLibraryProgress();
   const { content } = useSiteContent();
   const {
@@ -548,7 +556,7 @@ function HomePage() {
   // Interactive Flashcard flip state for AI Study Hub spotlight
   const [isCardFlipped, setIsCardFlipped] = useState(false);
 
-  const { heroCard } = Route.useLoaderData();
+  const liveCourseIds = new Set(liveExamKeys.map((key) => key.split(":")[0]));
 
   return (
     <div className="min-h-screen overflow-x-clip bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 flex flex-col selection:bg-brand-gold/30">
@@ -680,6 +688,7 @@ function HomePage() {
                   {
                     label: "General Physics (Phys 1011)",
                     to: "/exams/general-physics",
+                    courseId: "general-physics",
                     icon: Atom,
                     color: "text-amber-500",
                     bg: "bg-amber-500/10",
@@ -687,6 +696,7 @@ function HomePage() {
                   {
                     label: "Freshman Mathematics",
                     to: "/exams/math-natural",
+                    courseId: "math-natural",
                     icon: Binary,
                     color: "text-blue-500",
                     bg: "bg-blue-500/10",
@@ -694,6 +704,7 @@ function HomePage() {
                   {
                     label: "General Biology",
                     to: "/exams/general-biology",
+                    courseId: "general-biology",
                     icon: Dna,
                     color: "text-emerald-500",
                     bg: "bg-emerald-500/10",
@@ -701,6 +712,7 @@ function HomePage() {
                   {
                     label: "Critical Thinking",
                     to: "/library/read/bk-logic",
+                    courseId: null,
                     icon: Lightbulb,
                     color: "text-purple-500",
                     bg: "bg-purple-500/10",
@@ -708,6 +720,7 @@ function HomePage() {
                   {
                     label: "Civics & Ethics",
                     to: "/exams/moral-citizenship",
+                    courseId: "moral-citizenship",
                     icon: Scale,
                     color: "text-rose-500",
                     bg: "bg-rose-500/10",
@@ -715,30 +728,33 @@ function HomePage() {
                   {
                     label: "Emerging Technologies",
                     to: "/exams/emerging-tech",
+                    courseId: "emerging-tech",
                     icon: Cpu,
                     color: "text-cyan-500",
                     bg: "bg-cyan-500/10",
                   },
-                ].map((c) => {
-                  const IconComponent = c.icon;
-                  return (
-                    <Link
-                      key={c.label}
-                      to={c.to}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-white/95 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:border-brand-navy hover:text-brand-navy hover:shadow-xs hover:-translate-y-0.5 transition-all duration-150 group/pill dark:border-white/[0.08] dark:bg-[#18233B] dark:text-slate-200 dark:hover:border-sky-400/50 dark:hover:text-sky-300"
-                    >
-                      <span
-                        className={cn(
-                          "size-4 rounded-md grid place-items-center transition-colors group-hover/pill:scale-110",
-                          c.bg,
-                        )}
+                ]
+                  .filter((c) => c.courseId === null || liveCourseIds.has(c.courseId))
+                  .map((c) => {
+                    const IconComponent = c.icon;
+                    return (
+                      <Link
+                        key={c.label}
+                        to={c.to}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-white/95 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:border-brand-navy hover:text-brand-navy hover:shadow-xs hover:-translate-y-0.5 transition-all duration-150 group/pill dark:border-white/[0.08] dark:bg-[#18233B] dark:text-slate-200 dark:hover:border-sky-400/50 dark:hover:text-sky-300"
                       >
-                        <IconComponent className={cn("size-3", c.color)} />
-                      </span>
-                      <span>{c.label}</span>
-                    </Link>
-                  );
-                })}
+                        <span
+                          className={cn(
+                            "size-4 rounded-md grid place-items-center transition-colors group-hover/pill:scale-110",
+                            c.bg,
+                          )}
+                        >
+                          <IconComponent className={cn("size-3", c.color)} />
+                        </span>
+                        <span>{c.label}</span>
+                      </Link>
+                    );
+                  })}
               </div>
             </div>
           </div>
@@ -791,12 +807,12 @@ function HomePage() {
           },
           {
             icon: ClipboardList,
-            label: "Chapter Mock Exams",
+            label: "Live Chapter Exams",
             value: rates.text(String(stats.chapterExamCount)),
-            badge: "Instant Auto-Grading",
+            badge: "Published & Graded",
             badgeColor:
               "bg-amber-50 text-amber-800 border-amber-200/80 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-400/30",
-            sub: rates.text("Timed Exit Exam questions"),
+            sub: rates.text("Open to take right now"),
             iconBg:
               "bg-gradient-to-br from-amber-400 via-amber-500 to-orange-600 shadow-lg shadow-amber-500/30",
             borderAccent: "hover:border-amber-400/80 dark:hover:border-amber-400/60",
@@ -807,12 +823,12 @@ function HomePage() {
           },
           {
             icon: GraduationCap,
-            label: "Core Courses",
+            label: "Open Courses",
             value: rates.text(String(stats.courseCount)),
             badge: "Natural & Social Tracks",
             badgeColor:
               "bg-emerald-50 text-emerald-800 border-emerald-200/80 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-400/30",
-            sub: rates.text("Freshman syllabus complete"),
+            sub: rates.text("Courses with live exams"),
             iconBg:
               "bg-gradient-to-br from-emerald-500 via-emerald-600 to-teal-700 shadow-lg shadow-emerald-600/25",
             borderAccent: "hover:border-emerald-400/80 dark:hover:border-emerald-400/60",

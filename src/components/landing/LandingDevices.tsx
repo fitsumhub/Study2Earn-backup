@@ -18,8 +18,6 @@ import {
   Smartphone,
   Trophy,
   Wallet,
-  Wifi,
-  WifiOff,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -108,16 +106,9 @@ function getBookMeta(idx: number) {
 function formatEvent(
   eventText: string | null,
   direction: "l2p" | "p2l" | null,
-  offline: boolean,
-  source: DeviceSource | null,
   t: ReturnType<typeof useLandingText>,
 ) {
   if (!eventText) return t(devices.noEvents);
-  if (offline && source) {
-    return `${eventText} · ${fillText(t(devices.queuedEvent), {
-      src: t(source === "laptop" ? devices.laptopName : devices.phoneName),
-    })}`;
-  }
   if (direction === "l2p") return `${eventText} · ${t(devices.laptopToPhone)}`;
   if (direction === "p2l") return `${eventText} · ${t(devices.phoneToLaptop)}`;
   return eventText;
@@ -674,7 +665,7 @@ function DeviceScreenBody({
   );
 }
 
-/** Phone and laptop: authentic miniature Study2Earn website screens synced live & offline. */
+/** Phone and laptop: authentic miniature Study2Earn website screens synced across devices. */
 export function LandingDevices() {
   const t = useLandingText();
   const { books: catalogBooks } = useLibraryProgress();
@@ -683,11 +674,8 @@ export function LandingDevices() {
 
   const [focus, setFocus] = useState<Focus>("both");
   const [sceneId, setSceneId] = useState<SceneId>("reader");
-  const [offline, setOffline] = useState(false);
   const [syncing, setSyncing] = useState(false);
-  const [pendingCount, setPendingCount] = useState(0);
   const [direction, setDirection] = useState<"l2p" | "p2l" | null>(null);
-  const [lastSource, setLastSource] = useState<DeviceSource | null>(null);
   const [lastEvent, setLastEvent] = useState<string | null>(null);
 
   const [laptopState, setLaptopState] = useState<DeviceState>(INITIAL_STATE);
@@ -722,35 +710,12 @@ export function LandingDevices() {
     updater: (prev: DeviceState) => DeviceState,
     label: string,
   ) => {
-    setLastSource(source);
     setLastEvent(label);
-
-    if (offline) {
-      if (source === "laptop") setLaptopState((prev) => updater(prev));
-      else setPhoneState((prev) => updater(prev));
-      setPendingCount((n) => n + 1);
-      setDirection(null);
-      return;
-    }
 
     const base = source === "laptop" ? laptopState : phoneState;
     const next = updater(base);
     setLaptopState(next);
     setPhoneState(next);
-    flashSync(source === "laptop" ? "l2p" : "p2l");
-  };
-
-  const toggleOffline = () => {
-    if (!offline) {
-      setOffline(true);
-      return;
-    }
-    const source = lastSource ?? "laptop";
-    const latest = source === "laptop" ? laptopState : phoneState;
-    setLaptopState(latest);
-    setPhoneState(latest);
-    setOffline(false);
-    setPendingCount(0);
     flashSync(source === "laptop" ? "l2p" : "p2l");
   };
 
@@ -770,31 +735,6 @@ export function LandingDevices() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
                 <SampleBadge className="px-2 py-0.5 text-[9.5px]" />
-                <button
-                  type="button"
-                  aria-pressed={offline}
-                  onClick={toggleOffline}
-                  className={cn(
-                    "inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10.5px] font-semibold transition focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-                    offline
-                      ? "border-amber-500/50 bg-amber-500/15 text-amber-800 hover:bg-amber-500/25 dark:text-amber-300"
-                      : "border-border/80 bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground",
-                  )}
-                >
-                  {offline ? (
-                    <>
-                      <Wifi aria-hidden="true" className="size-3" />
-                      {pendingCount > 0
-                        ? fillText(t(devices.reconnectSync), { n: String(pendingCount) })
-                        : t(devices.backOnline)}
-                    </>
-                  ) : (
-                    <>
-                      <WifiOff aria-hidden="true" className="size-3" />
-                      {t(devices.goOffline)}
-                    </>
-                  )}
-                </button>
               </div>
 
               <div
@@ -904,16 +844,12 @@ export function LandingDevices() {
                 <span
                   className={cn(
                     "grid size-7 place-items-center rounded-full border bg-card shadow-xs transition-all duration-300",
-                    offline
-                      ? "border-amber-500/50 text-amber-600 dark:text-amber-400"
-                      : syncing
-                        ? "scale-110 border-primary bg-primary/12 text-primary"
-                        : "border-emerald-500/35 text-emerald-600 dark:text-emerald-400",
+                    syncing
+                      ? "scale-110 border-primary bg-primary/12 text-primary"
+                      : "border-emerald-500/35 text-emerald-600 dark:text-emerald-400",
                   )}
                 >
-                  {offline ? (
-                    <WifiOff className="size-3.5" />
-                  ) : direction === "l2p" && syncing ? (
+                  {direction === "l2p" && syncing ? (
                     <ArrowRight className="size-3.5" />
                   ) : direction === "p2l" && syncing ? (
                     <ArrowLeft className="size-3.5" />
@@ -989,12 +925,9 @@ export function LandingDevices() {
               <p
                 role="status"
                 aria-live="polite"
-                className={cn(
-                  "truncate text-[10.5px] font-medium",
-                  offline ? "text-amber-700 dark:text-amber-300" : "text-muted-foreground",
-                )}
+                className="truncate text-[10.5px] font-medium text-muted-foreground"
               >
-                {formatEvent(lastEvent, direction, offline, lastSource, t)}
+                {formatEvent(lastEvent, direction, t)}
               </p>
             </div>
           </div>
@@ -1006,34 +939,16 @@ export function LandingDevices() {
                 <span aria-hidden="true" className="h-px w-8 bg-primary/60" />
                 {t(devices.eyebrow)}
               </p>
-              <span
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-bold",
-                  offline
-                    ? "bg-amber-500/15 text-amber-800 dark:text-amber-300"
-                    : "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300",
-                )}
-              >
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/12 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
                 {syncing ? (
                   <RefreshCw aria-hidden="true" className="size-2.5 animate-spin" />
                 ) : (
                   <span
                     aria-hidden="true"
-                    className={cn(
-                      "size-1.5 rounded-full",
-                      offline ? "bg-amber-500" : "animate-pulse bg-emerald-500",
-                    )}
+                    className="size-1.5 animate-pulse rounded-full bg-emerald-500"
                   />
                 )}
-                {offline
-                  ? pendingCount > 0
-                    ? `${t(devices.offlineLabel)} · ${fillText(t(devices.pendingLabel), {
-                        n: String(pendingCount),
-                      })}`
-                    : t(devices.offlineLabel)
-                  : syncing
-                    ? t(devices.syncNowLabel)
-                    : t(devices.syncLabel)}
+                {syncing ? t(devices.syncNowLabel) : t(devices.syncLabel)}
               </span>
             </div>
 

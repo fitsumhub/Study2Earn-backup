@@ -919,20 +919,14 @@ export const landingContent = {
     eyebrow: txt("Phone and laptop", "ስልክ እና ላፕቶፕ"),
     title: txt("Study on your phone, your laptop or both", "በስልክዎ፣ በላፕቶፕዎ ወይም በሁለቱም ያጥኑ"),
     subtitle: txt(
-      "Test it live: turn a page, flip a card, toggle offline mode or switch payout rails — watch your laptop and phone stay in sync.",
-      "በቀጥታ ይሞክሩት፡ ገጽ ይቀይሩ፣ ፍላሽ ካርድ ያገላብጡ፣ ከመስመር ውጭ ሁነታን ይሞክሩ ወይም የክፍያ አማራጭ ይቀይሩ።",
+      "Test it live: turn a page, flip a card or switch payout rails — watch your laptop and phone stay in sync.",
+      "በቀጥታ ይሞክሩት፡ ገጽ ይቀይሩ፣ ፍላሽ ካርድ ያገላብጡ ወይም የክፍያ አማራጭ ይቀይሩ።",
     ),
     syncLabel: txt("Synced", "የተመሳሰለ"),
     syncNowLabel: txt("Syncing…", "በማመሳሰል ላይ…"),
-    offlineLabel: txt("Offline", "ከመስመር ውጭ"),
-    pendingLabel: txt("{n} pending", "{n} በመጠባበቅ ላይ"),
-    goOffline: txt("Go offline", "ከመስመር ውጭ"),
-    reconnectSync: txt("Sync now ({n})", "አሁን አመሳስል ({n})"),
-    backOnline: txt("Back online", "መስመር ላይ"),
     laptopToPhone: txt("Laptop → Phone", "ላፕቶፕ → ስልክ"),
     phoneToLaptop: txt("Phone → Laptop", "ስልክ → ላፕቶፕ"),
     noEvents: txt("Edit either device to watch sync happen live.", "ማመሳሰልን በቀጥታ ለማየት አንዱን ይቀይሩ።"),
-    queuedEvent: txt("Queued offline on {src}", "ከመስመር ውጭ በ{src} ተይዟል"),
     laptopName: txt("Laptop", "ላፕቶፕ"),
     phoneName: txt("Phone", "ስልክ"),
     focusLabels: {
@@ -1062,10 +1056,10 @@ export const landingContent = {
       },
       {
         icon: "sync",
-        label: txt("Offline-ready sync", "ከመስመር ውጭ የሚሰራ ማመሳሰል"),
+        label: txt("Cross-device sync", "በመሳሪያዎች መካከል ማመሳሰል"),
         detail: txt(
-          "Reading pages, flashcard flips, bookmarks and XP sync smoothly once reconnected.",
-          "ገጾች፣ ፍላሽ ካርዶች፣ ምልክቶች እና XP መስመር ሲመለስ ወዲያውኑ ይመሳሰላሉ።",
+          "Reading pages, flashcard flips, bookmarks and XP stay updated when you switch between phone and laptop.",
+          "ገጾች፣ ፍላሽ ካርዶች፣ ምልክቶች እና XP በስልክ እና ላፕቶፕ መካከል ሲቀያየሩ ይዘምናሉ።",
         ),
       },
       {
