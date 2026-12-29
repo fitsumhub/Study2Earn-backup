@@ -19,6 +19,19 @@ const FILES_KEY = "study2earn-files";
 const IDB_NAME = "study2earn_media_db";
 const IDB_STORE = "media_files";
 export const LOCAL_FILE_PREFIX = "local:";
+export const MEDIA_CHANGE_EVENT = "study2earn-media-change";
+
+function emitMediaChange() {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(MEDIA_CHANGE_EVENT));
+  }
+}
+
+export function subscribeMedia(cb: () => void) {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener(MEDIA_CHANGE_EVENT, cb);
+  return () => window.removeEventListener(MEDIA_CHANGE_EVENT, cb);
+}
 
 /** Max size for an uploaded PDF (up to 50 MB for rich textbooks). */
 export const MAX_PDF_BYTES = 50 * 1024 * 1024;
@@ -78,7 +91,10 @@ else {
 
       // Then supplement from IndexedDB
       const db = await openIdb();
-      if (!db) return markReady();
+      if (!db) {
+        emitMediaChange();
+        return markReady();
+      }
       const tx = db.transaction(IDB_STORE, "readonly");
       const store = tx.objectStore(IDB_STORE);
       const req = store.openCursor();
@@ -89,12 +105,17 @@ else {
           cursor.continue();
         } else {
           idbInitialized = true;
+          emitMediaChange();
           markReady();
         }
       };
-      req.onerror = () => markReady();
+      req.onerror = () => {
+        emitMediaChange();
+        markReady();
+      };
     } catch {
       // Fallback silently to memoryCache
+      emitMediaChange();
       markReady();
     }
   })();
@@ -192,6 +213,7 @@ export function saveLocalFile(
   memoryCache[id] = dataUrl;
   persistToIdb(id, dataUrl);
   if (kind !== "job" || !("indexedDB" in window)) writeFiles(files);
+  emitMediaChange();
   return { ok: true, pointer: `${LOCAL_FILE_PREFIX}${id}` };
 }
 
@@ -244,6 +266,7 @@ export async function saveLocalFileDurable(
   }
   memoryCache[id] = dataUrl;
   if (idbOk) writeFiles({ ...readFiles(), [id]: dataUrl });
+  emitMediaChange();
   return { ok: true, pointer: `${LOCAL_FILE_PREFIX}${id}` };
 }
 
@@ -269,6 +292,7 @@ export function deleteLocalFile(pointer: string | undefined | null) {
     delete memoryCache[id];
     deleteFromIdb(id);
     if (!id.startsWith("job-")) writeFiles(files);
+    emitMediaChange();
   }
 }
 

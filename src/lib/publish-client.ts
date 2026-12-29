@@ -440,7 +440,15 @@ export async function saveChanges(only?: readonly SliceId[]) {
         synced[c.id] = { hash: hash(c.value), revision: revisions[c.id] };
       }
       localStorage.setItem(SYNC_KEY, JSON.stringify(synced));
-      announce();
+      announce(
+        changes.some(
+          (c) =>
+            c.id === "admin.content" ||
+            c.id === "admin.exams" ||
+            c.id === "admin.rewards" ||
+            c.id === "admin.settings",
+        ),
+      );
     } catch (e) {
       // Server blocked newly-published exams with quality issues: revert only their publish flag
       // so the admin keeps every other unsaved edit intact.

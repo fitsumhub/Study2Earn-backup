@@ -10,7 +10,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -25,8 +25,8 @@ import {
   processDocumentFile,
   processImageFile,
   resolveMediaUrl,
-  saveLocalFile,
   saveLocalFileDurable,
+  subscribeMedia,
   type DocumentFormat,
 } from "@/lib/media-store";
 import { LIBRARY_ACCEPT, specOf, type LengthUnit } from "@/lib/library-upload";
@@ -53,20 +53,26 @@ export function ImageUploadField({
   const id = useId();
   const fileRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
-  const preview = resolveMediaUrl(value);
+  const [, setMediaRev] = useState(0);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  useEffect(() => subscribeMedia(() => setMediaRev((n) => n + 1)), []);
+  const resolved = resolveMediaUrl(value);
+  const preview = resolved && resolved !== failedSrc ? resolved : undefined;
 
   async function handleFile(file: File | undefined) {
     if (!file) return;
     setBusy(true);
     try {
       const dataUrl = await processImageFile(file, { maxDim });
-      const saved = saveLocalFile("img", dataUrl);
+      const saved = await saveLocalFileDurable("img", dataUrl);
       if (!saved.ok) {
         toast.error(saved.error);
         return;
       }
+      setFailedSrc(null);
       // Do not delete the previous local file yet — the parent form may still be canceled.
       onChange(saved.pointer);
+      toast.success("Thumbnail image ready — save to apply");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not process the image");
     } finally {
@@ -95,7 +101,12 @@ export function ImageUploadField({
           {busy ? (
             <Loader2 className="size-5 animate-spin text-slate-400" />
           ) : preview ? (
-            <img src={preview} alt="" className="h-full w-full object-cover" />
+            <img
+              src={preview}
+              alt=""
+              onError={() => setFailedSrc(preview)}
+              className="h-full w-full object-cover"
+            />
           ) : (
             <ImagePlus className="size-5 text-slate-400 transition group-hover:text-brand-navy" />
           )}

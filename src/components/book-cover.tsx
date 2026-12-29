@@ -1,6 +1,8 @@
+import { useEffect, useState } from "react";
+
 import { BookCoverArt } from "@/components/book-cover-art";
 import { getBookThumbnail } from "@/lib/book-thumbnails";
-import { resolveMediaUrl } from "@/lib/media-store";
+import { resolveMediaUrl, subscribeMedia } from "@/lib/media-store";
 import { cn } from "@/lib/utils";
 
 type BookCoverProps = {
@@ -26,10 +28,16 @@ export function BookCover({
 }: BookCoverProps) {
   const style = getBookThumbnail(short, id);
   const trackLabel = category ?? style.label;
+  // Re-resolve when IndexedDB finishes hydrating or a local cover is updated/replaced.
+  const [, setMediaRev] = useState(0);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  useEffect(() => subscribeMedia(() => setMediaRev((n) => n + 1)), []);
+
   const coverSrc = resolveMediaUrl(coverUrl);
+  const usableSrc = coverSrc && coverSrc !== failedSrc ? coverSrc : undefined;
 
   // If a custom uploaded/provided cover image is available, render it with physical book depth
-  if (coverSrc) {
+  if (usableSrc) {
     return (
       <div
         className={cn(
@@ -46,8 +54,9 @@ export function BookCover({
         }}
       >
         <img
-          src={coverSrc}
+          src={usableSrc}
           alt={name ? `Cover of ${name}` : `Cover of ${short}`}
+          onError={() => setFailedSrc(usableSrc)}
           className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover/cover:scale-[1.03]"
           loading="lazy"
         />

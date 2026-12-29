@@ -80,7 +80,7 @@ import { Textarea } from "@/components/ui/textarea";
 import type { AdminDashboardState } from "@/hooks/use-admin-dashboard";
 import { useCategories } from "@/hooks/use-categories";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
-import type { ContentFormData } from "@/components/admin/forms/content-form";
+import { contentToForm, type ContentFormData } from "@/components/admin/forms/content-form";
 import type { AdminContent } from "@/lib/admin-types";
 import { categoryBadgeClass } from "@/lib/category-store";
 import {
@@ -90,10 +90,10 @@ import {
   processDocumentFile,
   processImageFile,
   resolveMediaUrl,
-  saveLocalFile,
   saveLocalFileDurable,
   type DocumentFormat,
 } from "@/lib/media-store";
+import { refresh as refreshPublishState } from "@/lib/publish-client";
 import {
   defaultLength,
   extOf,
@@ -185,6 +185,7 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
     content,
     openQuickAction,
     openEdit,
+    updateContent,
     deleteContent,
     duplicateContent,
     exportContentJson,
@@ -238,6 +239,42 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const directFileInputRef = useRef<HTMLInputElement>(null);
   const coverFileInputRef = useRef<HTMLInputElement>(null);
+  const quickCoverInputRef = useRef<HTMLInputElement>(null);
+  const [quickCoverTargetId, setQuickCoverTargetId] = useState<string | null>(null);
+  const [updatingCoverId, setUpdatingCoverId] = useState<string | null>(null);
+
+  const openQuickCoverPicker = (itemId: string) => {
+    setQuickCoverTargetId(itemId);
+    if (quickCoverInputRef.current) {
+      quickCoverInputRef.current.value = "";
+      quickCoverInputRef.current.click();
+    }
+  };
+
+  const handleQuickCoverUpdate = async (imgFile: File | undefined) => {
+    const targetId = quickCoverTargetId;
+    setQuickCoverTargetId(null);
+    if (!imgFile || !targetId) return;
+    const item = content.find((c) => c.id === targetId);
+    if (!item) return;
+    setUpdatingCoverId(targetId);
+    try {
+      const dataUrl = await processImageFile(imgFile, { maxDim: 800 });
+      const saved = await saveLocalFileDurable("img", dataUrl);
+      if (!saved.ok) {
+        toast.error(saved.error);
+        return;
+      }
+      updateContent(item.id, { ...contentToForm(item), coverUrl: saved.pointer });
+      refreshPublishState();
+      toast.success(`Cover updated for "${item.name}" — click Save changes to publish live`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to update cover thumbnail");
+    } finally {
+      setUpdatingCoverId(null);
+      if (quickCoverInputRef.current) quickCoverInputRef.current.value = "";
+    }
+  };
 
   const publishedCount = content.filter((c) => c.published).length;
   const draftCount = content.filter((c) => !c.published).length;
@@ -321,7 +358,7 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
     setIsGeneratingCover(true);
     try {
       const dataUrl = await processImageFile(imgFile, { maxDim: 800 });
-      const saved = saveLocalFile("img", dataUrl);
+      const saved = await saveLocalFileDurable("img", dataUrl);
       if (!saved.ok) {
         toast.error(saved.error);
         return;
@@ -385,13 +422,16 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
 
       setUploadProgressPct(80);
 
-      // Persist thumbnail if it's a raw data URL
+      // Persist thumbnail durably if it's a raw data URL
       let finalCoverUrl = stagedCoverUrl;
       if (stagedCoverUrl.startsWith("data:image/")) {
-        const savedCover = saveLocalFile("img", stagedCoverUrl);
-        if (savedCover.ok) {
-          finalCoverUrl = savedCover.pointer;
+        const savedCover = await saveLocalFileDurable("img", stagedCoverUrl);
+        if (!savedCover.ok) {
+          toast.error(savedCover.error);
+          setIsUploading(false);
+          return;
         }
+        finalCoverUrl = savedCover.pointer;
       }
 
       setUploadProgressPct(90);
@@ -412,6 +452,7 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
       };
 
       uploadContent(newContentData);
+      refreshPublishState();
       setUploadProgressPct(100);
 
       toast.success(`"${stagedTitle}" published successfully to /library!`, {
@@ -1350,19 +1391,38 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
                 </div>
 
                 <div>
-                  <button
-                    type="button"
-                    className="block w-full cursor-pointer"
-                    onClick={() => openEdit({ type: "content", item })}
-                  >
-                    <BookCover
-                      short={short}
-                      name={item.name}
-                      size="md"
-                      coverUrl={item.coverUrl}
-                      category={item.category}
-                    />
-                  </button>
+                  <div className="relative">
+                    <button
+                      type="button"
+                      className="block w-full cursor-pointer"
+                      onClick={() => openEdit({ type: "content", item })}
+                    >
+                      <BookCover
+                        short={short}
+                        name={item.name}
+                        size="md"
+                        coverUrl={item.coverUrl}
+                        category={item.category}
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openQuickCoverPicker(item.id);
+                      }}
+                      disabled={updatingCoverId === item.id}
+                      aria-label={`Change cover for ${item.name}`}
+                      title="Update book cover thumbnail"
+                      className="absolute bottom-2 right-2 flex size-7 items-center justify-center rounded-full border border-white/25 bg-[#0b1f3f]/85 text-white shadow-md backdrop-blur-xs transition hover:bg-[#ea580c] cursor-pointer disabled:opacity-60"
+                    >
+                      {updatingCoverId === item.id ? (
+                        <Loader2 className="size-3.5 animate-spin" />
+                      ) : (
+                        <Camera className="size-3.5" />
+                      )}
+                    </button>
+                  </div>
 
                   <button
                     type="button"
@@ -1550,6 +1610,22 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
                         <Button
                           variant="ghost"
                           size="icon"
+                          className="size-7 text-slate-400 hover:text-[#ea580c] dark:hover:text-orange-400 cursor-pointer"
+                          aria-label={`Change cover for ${item.name}`}
+                          title="Update cover thumbnail"
+                          disabled={updatingCoverId === item.id}
+                          onClick={() => openQuickCoverPicker(item.id)}
+                        >
+                          {updatingCoverId === item.id ? (
+                            <Loader2 className="size-3.5 animate-spin" />
+                          ) : (
+                            <Camera className="size-3.5" />
+                          )}
+                        </Button>
+
+                        <Button
+                          variant="ghost"
+                          size="icon"
                           className="size-7 text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 cursor-pointer"
                           aria-label={`Preview ${item.name}`}
                           title="Preview in Student Reader (/library)"
@@ -1598,6 +1674,15 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
           </Table>
         </div>
       )}
+
+      {/* Hidden quick-cover image picker shared by grid cards & table rows */}
+      <input
+        ref={quickCoverInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => void handleQuickCoverUpdate(e.target.files?.[0])}
+      />
 
       {/* ── Single Delete Confirmation Dialog ── */}
       <AlertDialog open={!!pendingDelete} onOpenChange={(open) => !open && setPendingDelete(null)}>

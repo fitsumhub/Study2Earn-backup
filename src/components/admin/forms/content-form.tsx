@@ -27,7 +27,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useCategories } from "@/hooks/use-categories";
 import type { AdminContent } from "@/lib/admin-types";
 import { lengthLabel, unitOf } from "@/lib/library-upload";
-import { getDocumentFormat, saveLocalFile } from "@/lib/media-store";
+import { getDocumentFormat, saveLocalFileDurable } from "@/lib/media-store";
 import { formatPdfBytes, getPdfAssetByUrl, PDF_ASSETS } from "@/lib/pdf-catalog";
 import { generateThumbnailFromFile, renderAcademicCoverCanvas } from "@/lib/thumbnail-generator";
 import { cn } from "@/lib/utils";
@@ -309,10 +309,14 @@ export function ContentForm({
                           title: form.name || file.name,
                           category: form.category,
                         });
-                        const saved = saveLocalFile("img", thumb);
+                        const saved = await saveLocalFileDurable("img", thumb);
                         if (saved.ok) {
-                          set("coverUrl", saved.pointer);
+                          setForm((prev) =>
+                            prev.coverUrl ? prev : { ...prev, coverUrl: saved.pointer },
+                          );
                           toast.success("Thumbnail automatically generated from file!");
+                        } else {
+                          toast.error(saved.error);
                         }
                       } catch (err) {
                         console.warn("Auto-thumbnail generation error:", err);
@@ -335,12 +339,14 @@ export function ContentForm({
                             form.category || "Common",
                             getDocumentFormat(form.pdfUrl),
                           );
-                          const saved = saveLocalFile("img", generated);
+                          const saved = await saveLocalFileDurable("img", generated);
                           if (saved.ok) {
-                            set("coverUrl", saved.pointer);
+                            setForm((prev) => ({ ...prev, coverUrl: saved.pointer }));
                             toast.success("Academic cover thumbnail generated!");
+                          } else {
+                            toast.error(saved.error);
                           }
-                        } catch (err) {
+                        } catch {
                           toast.error("Could not synthesize cover thumbnail");
                         }
                       }}
