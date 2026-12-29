@@ -10,6 +10,7 @@ import { q, q1, tx } from "../db/client.server";
 import { enforceRate } from "../security/ratelimit.server";
 import { credit, lockUser } from "./ledger.server";
 import { integrityRules } from "./money-settings.server";
+import { settleReferralQuietly } from "./referrals.server";
 
 /** Browsers beat every 30 seconds. A longer silence means the student stopped. */
 const MAX_GAP_SECONDS = 90;
@@ -33,7 +34,7 @@ export async function heartbeat(ctx: Ctx, input: { start?: boolean }): Promise<R
     ? Math.floor(rules.dailyReadingXpCap / RULES.readingXpPerBlock) * BLOCK
     : Number.MAX_SAFE_INTEGER;
 
-  return tx(async (db) => {
+  const state = await tx(async (db) => {
     await lockUser(db, user.id);
     const previous = await db.query<{ gap: number }>(
       `select extract(epoch from (now() - last_beat_at))::float8 as gap
@@ -89,6 +90,9 @@ export async function heartbeat(ctx: Ctx, input: { start?: boolean }): Promise<R
       xpEarned,
     };
   });
+  // Enough reading shows that an invited student is real: their invite can be paid now.
+  if (state.xpEarned > 0) await settleReferralQuietly(user.id);
+  return state;
 }
 
 /** Totals and per-day seconds (newest first). */

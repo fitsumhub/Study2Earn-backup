@@ -17,24 +17,20 @@ export const SITE_TAGLINE = "Master your exams. Earn your future.";
 export const DEFAULT_OG_IMAGE = "/og-image.jpg";
 
 export const DEFAULT_SEO_TITLE =
-  "Study2Earn — Ethiopian Freshman Exit Exam Prep, MoE Courses & Cash Rewards";
+  "Study2Earn — Freshman Course Books, Practice Exams & Study Rewards";
 
 export const DEFAULT_SEO_DESCRIPTION =
-  "Gamified Exit Exam preparation platform for Ethiopian university freshman students. Read freshman course textbooks, take timed practice exams, generate AI study sets, and withdraw earnings to Telebirr and Ethiopian banks.";
+  "Study app for Ethiopian university freshmen. Read course books, take timed practice exams, make AI study sets, and withdraw the XP you earn to Telebirr or an Ethiopian bank.";
 
 export const PRIMARY_KEYWORDS = [
-  "Ethiopian exit exam",
-  "MoE exit exam questions",
+  "Ethiopian freshman exam practice",
   "Ethiopian freshman courses",
-  "Ethiopian university exit exam 2026",
-  "Addis Ababa University exit exam",
-  "ASTU exit exam",
-  "Jimma University exit exam",
+  "Ethiopian university freshman exams",
   "study to earn ethiopia",
   "telebirr student cash rewards",
   "CBE student rewards",
   "Ethiopian university modules pdf",
-  "Logic and Critical Thinking exit exam",
+  "Logic and Critical Thinking practice questions",
   "Mathematics for Natural Science freshman",
   "General Physics Phys 1011 module",
   "General Chemistry module Ethiopia",
@@ -197,7 +193,7 @@ export function buildEducationalOrgSchema() {
     url: SITE_URL,
     logo: `${SITE_URL}/icons/icon-512.png`,
     description:
-      "Empowering Ethiopian university freshman scholars to master National Exit Exams with gamified MoE curriculum prep and cash rewards.",
+      "A study app for Ethiopian university freshmen: course books, practice exams and rewards for study time.",
     address: {
       "@type": "PostalAddress",
       addressCountry: "ET",
@@ -208,7 +204,6 @@ export function buildEducationalOrgSchema() {
       name: "Ethiopia",
     },
     knowsAbout: [
-      "Ministry of Education (MoE) Exit Exam",
       "Freshman Remedial Program Curriculum",
       "Ethiopian Higher Education",
       "University Mock Exams",
@@ -236,11 +231,10 @@ export function buildWebApplicationSchema() {
       priceCurrency: "ETB",
     },
     featureList: [
-      "MoE Exit Exam Mock Test Simulator",
+      "Timed freshman course practice exams",
       "Interactive 3D AI Flashcards & Quizzes",
       "Ethiopian University Curriculum PDF Reader",
-      "Instant Cash Withdrawals to Telebirr and CBE",
-      "Offline Study Capability via PWA",
+      "Withdrawals to Telebirr and Ethiopian banks after review",
     ],
   };
 }
@@ -281,9 +275,9 @@ export function buildCourseSchema(course: {
     "@context": "https://schema.org",
     "@type": "Course",
     "@id": `${SITE_URL}/exams/${course.id}#course`,
-    name: `${course.name} — Exit Exam practice`,
+    name: `${course.name} — practice exams`,
     courseCode: course.id,
-    description: `Exit exam practice for ${course.name} (${course.short}): ${
+    description: `Practice exams for ${course.name} (${course.short}): ${
       course.chapters?.length || 6
     } chapters of timed multiple-choice mock exams with instant scoring and explanations.`,
     provider: {
@@ -291,7 +285,7 @@ export function buildCourseSchema(course: {
       name: SITE_NAME,
       url: SITE_URL,
     },
-    educationalLevel: "University Freshman / National Exit Exam",
+    educationalLevel: "University",
     about: course.category,
     isAccessibleForFree: true,
     offers: {
@@ -332,15 +326,9 @@ export function buildBookSchema(book: {
       `Read ${book.name} online on Study2Earn and earn XP for your reading time.`,
     inLanguage: "en",
     isAccessibleForFree: true,
-    educationalUse: "Ethiopian Higher Education MoE Curriculum",
-    author: {
-      "@type": "Organization",
-      name: book.author || "Ministry of Education (Ethiopia)",
-    },
-    publisher: {
-      "@type": "Organization",
-      name: "Federal Democratic Republic of Ethiopia Ministry of Education",
-    },
+    educationalUse: "University course reading",
+    // Named only when the library record names one; never credited to a ministry by default.
+    ...(book.author ? { author: { "@type": "Organization", name: book.author } } : {}),
   };
 }
 

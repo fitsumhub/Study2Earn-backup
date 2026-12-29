@@ -337,7 +337,7 @@ function DashboardContent() {
       to: "/exams",
       icon: ClipboardList,
       label: "Mock Exams",
-      sub: "Timed Exit Exam tests",
+      sub: "Timed practice exams",
       statusPill:
         examStats.total > 0
           ? `${Math.max(0, examStats.total - examStats.completed)} left`
@@ -358,7 +358,7 @@ function DashboardContent() {
     {
       to: "/library",
       icon: BookOpen,
-      label: "MoE Library",
+      label: "Course Library",
       sub: "Curriculum textbooks",
       statusPill: availableBookCount > 0 ? `${availableBookCount} available` : "Browse",
       statusPillClass:
@@ -1163,7 +1163,7 @@ function DashboardContent() {
                 </div>
                 <p className="text-xs text-rose-900/80 mt-1 max-w-2xl break-words">
                   {unresolvedCount > 0
-                    ? "Questions missed in recent Exit Exam mock sessions are preserved here with comprehensive answer explanations. Re-practice them to turn weak points into full marks."
+                    ? "Questions missed in recent practice exams are preserved here with comprehensive answer explanations. Re-practice them to turn weak points into full marks."
                     : "No unresolved mistakes found. Every question from your completed mock exams has been reviewed and solved!"}
                 </p>
               </div>

@@ -180,7 +180,11 @@ function sanitizeConfig(
   const minUsdt = positiveNumber(raw.minWithdrawalUsdt, DEFAULT_REWARDS_CONTROL.minWithdrawalUsdt);
   const maxUsdt = Math.max(
     minUsdt,
-    positiveNumber(raw.maxWithdrawalUsdt, DEFAULT_REWARDS_CONTROL.maxWithdrawalUsdt),
+    // A hard ceiling: an older saved setting cannot raise it.
+    Math.min(
+      MAX_WITHDRAWAL_USDT,
+      positiveNumber(raw.maxWithdrawalUsdt, DEFAULT_REWARDS_CONTROL.maxWithdrawalUsdt),
+    ),
   );
 
   return {

@@ -108,7 +108,7 @@ function BrandCrest({ compact = false }: { compact?: boolean }) {
           Study<span className="text-brand-gold">2</span>Earn
         </span>
         <span className="mt-0.5 hidden text-[9.5px] font-bold uppercase tracking-[0.14em] text-slate-600 sm:block dark:text-slate-300">
-          Ethiopia · MoE Exit Prep
+          Ethiopia · Freshman study
         </span>
       </div>
     </Link>

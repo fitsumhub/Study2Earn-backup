@@ -10,6 +10,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { paidExam, publishPaidExams } from "./lib/private-bank.mjs";
 import { makeHarness } from "./lib/test-kit.mjs";
 
 process.env.S2E_DATA_DIR = mkdtempSync(join(tmpdir(), "s2e-gate-"));
@@ -106,6 +107,11 @@ async function setRawList(json) {
   );
   invalidateCache("published:");
 }
+/** The chapter is live and has private questions, so it pays. */
+async function publishPaid({ courseId, chapterId }) {
+  await publishPaidExams(run, [paidExam(courseId, chapterId)]);
+  invalidateCache("published:");
+}
 async function clearList() {
   await run(`delete from published_state where key = 'admin.exams'`);
   invalidateCache("published:");
@@ -177,9 +183,10 @@ await check(
 );
 
 await check("a draft promises no XP; a live chapter promises the shared maximum", async () => {
-  eq(access.xpPromise("draft"), 0);
-  eq(access.xpPromise("unavailable"), 0);
-  eq(access.xpPromise("live"), 75);
+  eq(access.xpPromise("draft", true), 0);
+  eq(access.xpPromise("unavailable", true), 0);
+  eq(access.xpPromise("live", false), 0, "public questions never pay");
+  eq(access.xpPromise("live", true), 75);
   eq(access.MAX_EXAM_XP, examPassXp(100));
 });
 
@@ -291,6 +298,7 @@ await check("flag explicitly false: a draft can be practised, but it never pays 
 
 await check("a live chapter is shown with its XP promise and starts as payable", async () => {
   await withFlag("true", async () => {
+    await publishPaid(LIVE);
     const s = await newStudent();
     const info = await exams.examInfo(ctx(s), LIVE.courseId, LIVE.chapterId);
     eq(info.publication, "live");
@@ -304,6 +312,7 @@ await check("a live chapter is shown with its XP promise and starts as payable",
 
 await check("a live chapter pays the correct XP once, and a retake pays nothing", async () => {
   await withFlag("true", async () => {
+    await publishPaid(LIVE);
     const s = await newStudent();
     const first = await exams.startAttempt(ctx(s), LIVE);
     await age(first.attemptId, 120);
@@ -325,6 +334,7 @@ await check("a live chapter pays the correct XP once, and a retake pays nothing"
     eq(second.xpReason, "already_paid");
     eq(await balance(s), before + 75, "balance still only one payment");
     eq((await examPayments(s, LIVE.courseId, LIVE.chapterId)).length, 1, "one ledger row");
+    await clearList();
   });
 });
 
@@ -332,7 +342,7 @@ await check(
   "an attempt started while live still submits and pays after the chapter is unpublished",
   async () => {
     await withFlag("true", async () => {
-      await publishList([{ courseId: LIVE.courseId, chapterId: LIVE.chapterId, published: true }]);
+      await publishPaid(LIVE);
       const s = await newStudent();
       const a = await exams.startAttempt(ctx(s), LIVE);
       await publishList([{ courseId: LIVE.courseId, chapterId: LIVE.chapterId, published: false }]);

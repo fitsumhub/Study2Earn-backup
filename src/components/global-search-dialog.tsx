@@ -60,7 +60,7 @@ const NAVIGATION_ITEMS: SearchResultItem[] = [
   {
     id: "nav-library",
     category: "navigation",
-    title: "MoE Textbook Library",
+    title: "Course Book Library",
     subtitle: "Access verified Ethiopian university curriculum textbooks & courseware",
     badge: "Courseware",
     badgeColor: "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300",
@@ -94,9 +94,9 @@ const NAVIGATION_ITEMS: SearchResultItem[] = [
   {
     id: "nav-exams",
     category: "navigation",
-    title: "Mock Exit Exams Hub",
+    title: "Practice Exams",
     subtitle: "Timed practice tests & chapter quizzes with instant grading",
-    badge: "Exit Exam",
+    badge: "Exams",
     badgeColor: "bg-purple-100 text-purple-800 dark:bg-purple-950/60 dark:text-purple-300",
     icon: ClipboardList,
     url: "/exams",
@@ -138,7 +138,7 @@ const NAVIGATION_ITEMS: SearchResultItem[] = [
   {
     id: "nav-help",
     category: "navigation",
-    title: "Help Center & Exit Exam FAQ",
+    title: "Help Center & FAQ",
     subtitle: "Curriculum guides, withdrawal policies, and platform tutorials",
     badge: "Support",
     badgeColor: "bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-300",
@@ -453,7 +453,7 @@ export function GlobalSearchDialog({ open, onOpenChange }: GlobalSearchDialogPro
                 setSelectedIndex(0);
               }}
               onKeyDown={handleKeyDown}
-              placeholder="Search courses, textbooks, exit exams, rewards, chapters..."
+              placeholder="Search courses, textbooks, exams, rewards, chapters..."
               className="flex-1 bg-transparent text-sm sm:text-base font-medium text-slate-900 placeholder:text-slate-400 outline-none dark:text-white"
             />
             {query && (
@@ -690,7 +690,7 @@ export function GlobalSearchDialog({ open, onOpenChange }: GlobalSearchDialogPro
             </div>
             <span className="flex items-center gap-1 text-brand-gold font-semibold">
               <GraduationCap className="size-3.5" />
-              MoE Ethiopian Curriculum Search
+              Study2Earn search
             </span>
           </div>
         </DialogContent>

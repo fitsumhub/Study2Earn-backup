@@ -711,7 +711,10 @@ export function RewardsSection({ admin }: { admin: AdminDashboardState }) {
                       value={control.maxWithdrawalUsdt}
                       onChange={(e) =>
                         patchControl({
-                          maxWithdrawalUsdt: Math.max(1, Number(e.target.value) || 1),
+                          maxWithdrawalUsdt: Math.min(
+                            RULES.maxWithdrawalUsdt,
+                            Math.max(1, Number(e.target.value) || 1),
+                          ),
                         })
                       }
                     />

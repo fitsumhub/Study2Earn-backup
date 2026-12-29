@@ -67,6 +67,8 @@ export function recordExamMistakes(
   const byId = new Map(readMistakes().map((m) => [m.questionId, m]));
 
   for (const q of questions) {
+    // The server holds back this answer until the student passes, so there is nothing to practise yet.
+    if (q.correctIndex < 0) continue;
     const missed = answers[q.id] !== q.correctIndex; // skipped counts as missed
     const existing = byId.get(q.id);
 

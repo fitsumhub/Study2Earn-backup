@@ -43,7 +43,10 @@ export async function payoutRules() {
     minEtb: positive(saved.minWithdrawalEtb, RULES.minWithdrawalEtb),
     maxEtb: positive(saved.maxWithdrawalEtb, RULES.maxWithdrawalEtb),
     minUsdt: positive(saved.minWithdrawalUsdt, RULES.minWithdrawalUsdt),
-    maxUsdt: positive(saved.maxWithdrawalUsdt, RULES.maxWithdrawalUsdt),
+    maxUsdt: Math.min(
+      RULES.maxWithdrawalUsdt,
+      positive(saved.maxWithdrawalUsdt, RULES.maxWithdrawalUsdt),
+    ),
     monthlyBudgetEtb: positive(saved.monthlyBudgetEtb, RULES.monthlyPayoutBudgetEtb),
     bankEnabled: settings.withdrawalsEnabled !== false,
     usdtEnabled: settings.usdtWithdrawalsEnabled !== false,

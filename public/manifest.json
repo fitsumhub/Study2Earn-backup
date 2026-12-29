@@ -1,7 +1,7 @@
 {
-  "name": "Study2Earn — Ethiopian University Exit Exam Prep & Rewards",
+  "name": "Study2Earn — Freshman Study & Rewards",
   "short_name": "Study2Earn",
-  "description": "Gamified Exit Exam preparation for Ethiopian freshman university students. Study MoE curriculum, compete, and earn cash rewards.",
+  "description": "Course books, practice exams and study rewards for Ethiopian university freshmen.",
   "start_url": "/dashboard",
   "id": "/dashboard",
   "scope": "/",
@@ -16,7 +16,7 @@
     {
       "name": "Mock Exam Arena",
       "short_name": "Exams",
-      "description": "Practice MoE Exit Exam multiple choice questions",
+      "description": "Practise freshman course questions",
       "url": "/exams",
       "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
     },

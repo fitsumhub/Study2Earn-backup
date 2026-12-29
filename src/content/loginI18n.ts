@@ -11,14 +11,14 @@ export const loginCopy = {
     switchToLight: "Switch to light mode",
     switchToDark: "Switch to dark mode",
     langGroupLabel: "Language",
-    ecBadge: "{year} E.C. Exit Exam prep",
+    ecBadge: "{year} E.C. freshman exam prep",
     curriculumBasis: "Based on the MoE freshman curriculum",
-    heroHeadline: "Master Your Exit Exams.",
+    heroHeadline: "Master Your Freshman Exams.",
     heroAccent: "Earn Real Ethiopian Birr.",
     heroAudience: "For Ethiopian university freshmen",
     heroParagraph:
-      "Read freshman course textbooks, practise timed mock exit exams, and earn XP you can withdraw as Ethiopian Birr.",
-    step1Title: "Read MoE books",
+      "Read freshman course books, practise timed chapter exams, and earn XP you can withdraw as Ethiopian Birr.",
+    step1Title: "Read course books",
     step1Detail: "50 XP per 30 min",
     step2Title: "Take mock exams",
     step2Detail: "Up to 75 XP each",
@@ -92,9 +92,9 @@ export const loginCopy = {
     switchToLight: "ወደ ብሩህ ገጽታ ቀይር", // TODO: confirm wording
     switchToDark: "ወደ ጨለማ ገጽታ ቀይር", // TODO: confirm wording
     langGroupLabel: "ቋንቋ", // TODO: confirm wording
-    ecBadge: "{year} ዓ.ም. የመውጫ ፈተና ዝግጅት", // TODO: confirm wording
+    ecBadge: "{year} ዓ.ም. የፍሬሽማን ፈተና ዝግጅት", // TODO: confirm wording
     curriculumBasis: "በትምህርት ሚኒስቴር የፍሬሽማን ስርዓተ-ትምህርት ላይ የተመሰረተ", // TODO: confirm wording
-    heroHeadline: "የመውጫ ፈተናዎን ይብቁ።", // TODO: confirm wording
+    heroHeadline: "የፍሬሽማን ፈተናዎን ይብቁ።", // TODO: confirm wording
     heroAccent: "እውነተኛ የኢትዮጵያ ብር ያግኙ።", // TODO: confirm wording
     heroAudience: "ለኢትዮጵያ ዩኒቨርሲቲ ፍሬሽማን ተማሪዎች", // TODO: confirm wording
     heroParagraph:

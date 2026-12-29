@@ -1,3 +1,4 @@
+import { neutralCertificate } from "@/lib/certificate-claims";
 import { CERTIFICATE_TEMPLATES, type CertificateTemplate } from "@/lib/certificate-data";
 
 const STORAGE_KEY = "study2earn-certificates-catalog";
@@ -18,14 +19,17 @@ function hydrateCatalogEntries(entries: ManagedCertificate[]): ManagedCertificat
   const defaultById = new Map(CERTIFICATE_TEMPLATES.map((t) => [t.id, t]));
   return entries.map((entry) => {
     const def = defaultById.get(entry.id);
-    if (!def) return entry;
-    return {
-      ...def,
-      ...entry,
-      requirement: entry.requirement ?? def.requirement,
-      criteria: def.criteria,
-      skills: def.skills,
-    };
+    if (!def) return neutralCertificate(entry);
+    return neutralCertificate(
+      {
+        ...def,
+        ...entry,
+        requirement: entry.requirement ?? def.requirement,
+        criteria: def.criteria,
+        skills: def.skills,
+      },
+      def,
+    );
   });
 }
 
@@ -82,7 +86,7 @@ export function readCertificatesCatalog(): ManagedCertificate[] {
       });
       localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
       localStorage.setItem(CATALOG_VERSION_KEY, CURRENT_CATALOG_VERSION);
-      return migrated;
+      return hydrateCatalogEntries(migrated);
     }
 
     return hydrateCatalogEntries(parsed);

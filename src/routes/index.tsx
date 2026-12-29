@@ -72,7 +72,7 @@ export const Route = createFileRoute("/")({
       path: "/",
       title: "Study2Earn — Master your exams. Earn your future.",
       description:
-        "Gamified Exit Exam prep platform built for Ethiopian freshman university students. Access the full MoE curriculum, take mock exams, practice with AI study sets, and withdraw earnings to Ethiopian banks or Binance USDT.",
+        "Study app for Ethiopian university freshmen. Read course books, take timed practice exams, make AI study sets, and withdraw the XP you earn to Ethiopian banks or Binance USDT.",
     }),
   loader: async () => {
     const [heroResult, accessResult] = await Promise.allSettled([
@@ -109,7 +109,7 @@ const TRACK_MAPPING: Record<string, "natural" | "social" | "common"> = {
   Anthro: "social",
 };
 
-// Interactive Exit Exam sample questions from the MoE blueprint
+// Sample questions written for this page
 const EXIT_EXAM_CHALLENGE_QUESTIONS = [
   {
     course: "General Physics (Phys 1011)",
@@ -125,8 +125,8 @@ const EXIT_EXAM_CHALLENGE_QUESTIONS = [
     ],
     correctId: "B",
     rationale:
-      "By integrating Newton's second law over displacement: W_net = ∫ F·dr = m ∫ v·dv = ½mv₂² - ½mv₁² = ΔK. This fundamental theorem is tested annually in the Ethiopian Exit Exam.",
-    moeReference: "MoE Physics 1011 Syllabus — Unit 4 (Work & Energy)",
+      "By integrating Newton's second law over displacement: W_net = ∫ F·dr = m ∫ v·dv = ½mv₂² - ½mv₁² = ΔK.",
+    moeReference: "General Physics: Work & Energy",
   },
   {
     course: "Logic & Critical Thinking",
@@ -143,7 +143,7 @@ const EXIT_EXAM_CHALLENGE_QUESTIONS = [
     correctId: "A",
     rationale:
       "The speaker attacks the proponent's background instead of evaluating the substance, premises, and evidence of the curriculum reform proposal.",
-    moeReference: "MoE Logic & Critical Thinking Module — Unit 3 (Fallacies of Relevance)",
+    moeReference: "Logic & Critical Thinking: Fallacies of Relevance",
   },
   {
     course: "Freshman Mathematics",
@@ -159,7 +159,7 @@ const EXIT_EXAM_CHALLENGE_QUESTIONS = [
     correctId: "C",
     rationale:
       "Since lim_{u→0} (sin u)/u = 1, we rewrite (sin 3x)/x = 3 * (sin 3x)/(3x). As x→0, 3x→0, giving 3 * 1 = 3.",
-    moeReference: "MoE Mathematics Freshman Blueprint — Unit 2 (Limits & Continuity)",
+    moeReference: "Freshman Mathematics: Limits & Continuity",
   },
 ];
 
@@ -202,7 +202,7 @@ function StudyEarningsCard({
         <div className="rounded-xl bg-[#141d30] p-3 sm:p-3.5 border border-slate-700/50">
           <div className="flex items-center justify-between">
             <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">
-              MoE Study Time
+              Study Time
             </p>
             <Clock className="size-3 text-emerald-400" />
           </div>
@@ -314,7 +314,7 @@ function ExitExamQuickChallenge() {
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-2 rounded-full bg-sky-50 dark:bg-sky-500/15 border border-sky-200/90 dark:border-sky-500/30 px-3 py-1 text-[11px] font-mono font-bold uppercase tracking-wider text-sky-700 dark:text-sky-300">
               <span className="size-2 rounded-full bg-emerald-500 animate-pulse" />
-              Interactive Exit Exam Challenge
+              Sample Question Challenge
             </span>
 
             {/* Interactive Q1/Q2/Q3 switcher pills */}
@@ -681,7 +681,7 @@ function HomePage() {
             <div className="mt-6 pt-5 border-t border-slate-200/80 dark:border-white/[0.08]">
               <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-400 mb-2.5 flex items-center gap-1.5">
                 <Zap className="size-3 text-amber-500 dark:text-sky-400" />
-                <span>Popular High-Yield Exit Exam Courses:</span>
+                <span>Freshman courses:</span>
               </p>
               <div className="flex flex-wrap gap-1.5 sm:gap-2">
                 {[
@@ -793,7 +793,7 @@ function HomePage() {
             icon: BookOpen,
             label: "Available Textbooks",
             value: rates.text(String(stats.bookCount)),
-            badge: `${getEthiopianYear()} E.C. exit exam`,
+            badge: `${getEthiopianYear()} E.C.`,
             badgeColor:
               "bg-blue-50 text-blue-700 border-blue-200/80 dark:bg-sky-500/15 dark:text-sky-300 dark:border-sky-400/30",
             sub: rates.text("Based on the MoE curriculum"),
@@ -951,7 +951,7 @@ function HomePage() {
                   {
                     icon: ClipboardList,
                     title: "AI Quiz Generator",
-                    desc: "Exit Exam style MCQs with rationale",
+                    desc: "Multiple-choice questions with explanations",
                   },
                   {
                     icon: Zap,
@@ -1015,14 +1015,14 @@ function HomePage() {
                       </span>
                     </div>
                     <span className="text-[10px] text-slate-500 dark:text-white/70 font-mono">
-                      Card 1 of 18 · Exit Exam Prep
+                      Card 1 of 18 · Example
                     </span>
                   </div>
 
                   <div className="py-4 space-y-3 text-center">
                     <p className="text-[10px] font-bold uppercase tracking-wider text-sky-600 dark:text-sky-400 flex items-center justify-center gap-1.5">
                       <Sparkles className="size-3" />
-                      Exit Exam Concept Prompt
+                      Concept prompt
                     </p>
                     <p className="font-serif text-lg sm:text-xl font-bold text-slate-900 dark:text-white leading-snug">
                       &quot;State the Work-Energy Theorem for variable forces and define the exact

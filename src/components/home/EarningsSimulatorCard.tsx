@@ -272,7 +272,7 @@ export function EarningsSimulatorCard({
             </span>
           </div>
 
-          {/* Light frosted 3D metric cards (MoE Study Time & Mocks Passed) */}
+          {/* Light frosted 3D metric cards (Study Time & Mocks Passed) */}
           <div className="s2ec-layer-1 relative mb-3 grid grid-cols-2 gap-2.5">
             <div className="flex items-center gap-2 rounded-2xl border border-white/85 bg-gradient-to-br from-[#f0f9ff] to-[#e0f2fe] p-2.5 sm:p-3 text-slate-900 shadow-[0_10px_22px_-8px_rgba(2,132,199,0.35)] transition-transform duration-200 hover:-translate-y-0.5 dark:border-sky-400/20 dark:from-sky-950/90 dark:to-slate-900/95 dark:text-slate-100 dark:shadow-[0_10px_22px_-8px_rgba(2,132,199,0.2)]">
               <div className="hidden size-9 shrink-0 sm:grid place-items-center rounded-full bg-sky-500/15 text-sky-600 ring-1 ring-sky-500/25 dark:bg-sky-400/15 dark:text-sky-300 dark:ring-sky-400/30">
@@ -280,7 +280,7 @@ export function EarningsSimulatorCard({
               </div>
               <div className="min-w-0 flex-1">
                 <p className="text-[9px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-sky-200/80">
-                  MoE Study Time
+                  Study Time
                 </p>
                 <p
                   key={`h-${hoursStudied}`}

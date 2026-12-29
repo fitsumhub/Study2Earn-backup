@@ -54,7 +54,7 @@ export const DEFAULT_HERO: HeroCard = {
       "Earn 50 XP for every 30 minutes of reading",
     ]),
     scene("graduation", "Work towards graduation day", "ለምረቃ ይዘጋጁ", [
-      "Exit exam preparation for Ethiopian universities",
+      "Practice exams for freshman courses",
       "Follow your progress course by course",
       "Claim certificates for what you complete",
     ]),
@@ -63,7 +63,7 @@ export const DEFAULT_HERO: HeroCard = {
       "Ask the AI tutor when a topic is hard",
       "Turn your own material into practice quizzes",
     ]),
-    scene("exam", "Get ready for the exit exam", "ለፈተና ይለማመዱ", [
+    scene("exam", "Get ready for your exams", "ለፈተና ይለማመዱ", [
       "Timed practice papers with automatic marking",
       "An explanation for every question",
       "Review your mistakes before the real day",

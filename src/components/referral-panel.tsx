@@ -32,7 +32,7 @@ const statusStyles: Record<ReferralRecord["status"], string> = {
 
 const statusLabels: Record<ReferralRecord["status"], string> = {
   pending: "Invited",
-  signed_up: "Not counted",
+  signed_up: "Not counted yet",
   completed: "Counted",
 };
 
@@ -71,7 +71,7 @@ export function ReferralPanel() {
       try {
         await navigator.share({
           title: "Join Study2Earn",
-          text: `Use my referral code ${code} to get ${REFERRAL_FRIEND_BONUS} bonus XP when you sign up!`,
+          text: `Use my referral code ${code} to get ${REFERRAL_FRIEND_BONUS} bonus XP when you start studying!`,
           url: referralLink,
         });
         return;
@@ -91,7 +91,8 @@ export function ReferralPanel() {
           </p>
           <h2 className="text-xl font-bold text-slate-900">Referral program</h2>
           <p className="mt-1 max-w-xl text-sm text-slate-500">
-            Invite classmates to Study2Earn. Earn XP the moment they sign up with your code.
+            Invite classmates to Study2Earn. You both earn bonus XP once they confirm their email
+            and pass an XP exam or read for 30 minutes.
           </p>
         </div>
         <Badge className="w-fit bg-brand-gold/15 text-brand-gold">
@@ -228,14 +229,14 @@ export function ReferralPanel() {
           },
           {
             step: "02",
-            title: "They sign up",
-            desc: `Your friend registers with your code and gets ${REFERRAL_FRIEND_BONUS} bonus XP instantly.`,
+            title: "They start studying",
+            desc: "Your friend registers with your code, confirms their email, and passes an XP exam or reads for 30 minutes.",
             icon: UserPlus,
           },
           {
             step: "03",
             title: "You both earn",
-            desc: `You earn ${control.referrerXp} XP instantly for every friend who joins with your code.`,
+            desc: `You get ${control.referrerXp} bonus XP and your friend gets ${REFERRAL_FRIEND_BONUS}.`,
             icon: Gift,
           },
         ].map((item) => (

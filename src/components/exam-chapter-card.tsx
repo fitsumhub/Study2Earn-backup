@@ -2,7 +2,6 @@ import { Link } from "@tanstack/react-router";
 import { CheckCircle2, Play } from "lucide-react";
 
 import type { ChapterAccess } from "@/hooks/use-exam-access";
-import { MAX_EXAM_XP } from "@/lib/exam-access";
 import type { ExamChapter } from "@/lib/exam-data";
 import { hasCuratedBank } from "@/lib/exam-banks/curated";
 import { cn } from "@/lib/utils";
@@ -24,6 +23,7 @@ export function ExamChapterCard({
   model,
   access = "live",
   draftPractice = false,
+  xp = 0,
 }: {
   chapter: ExamChapter;
   index: number;
@@ -39,6 +39,8 @@ export function ExamChapterCard({
   access?: ChapterAccess;
   /** Whether a draft may be practised right now. False means drafts are blocked. */
   draftPractice?: boolean;
+  /** The most XP a first pass can pay right now, from the server. 0 = practice. */
+  xp?: number;
 }) {
   const isModel = Boolean(model);
   const draft = !isModel && access === "draft";
@@ -69,7 +71,9 @@ export function ExamChapterCard({
           ? "Checking…"
           : unavailable
             ? "Temporarily unavailable"
-            : `+${MAX_EXAM_XP} XP`;
+            : xp > 0
+              ? `+${xp} XP`
+              : "Practice · No XP";
 
   const footerLabel = isModel
     ? "Not an official MoE paper"

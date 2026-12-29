@@ -323,7 +323,7 @@ export function FrameDressingRoom({
                       Study2Earn practice achievement
                     </span>
                     <h4 className="font-serif font-bold text-white text-sm">
-                      Exit Exam Practice Certificate
+                      Practice Exam Certificate
                     </h4>
                   </div>
                   <Award className="size-6 text-amber-400" />

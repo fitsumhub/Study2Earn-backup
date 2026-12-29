@@ -384,10 +384,10 @@ function AdminLoginPage() {
 
   // Already signed in as admin / editor / payment_manager / author → go straight to console.
   useEffect(() => {
-    if (!admin.ready || !admin.allowed) return;
+    if (!admin.ready || !(admin.allowed || admin.mfa)) return;
     if (redirect) router.history.push(redirect);
     else void navigate({ to: "/admin" });
-  }, [admin.ready, admin.allowed, navigate, router, redirect]);
+  }, [admin.ready, admin.allowed, admin.mfa, navigate, router, redirect]);
 
   const [mode, setMode] = useState<"signin" | "forgot">("signin");
   const [activeTier, setActiveTier] = useState<(typeof ROLE_TIERS)[number]["id"]>("admin");
@@ -558,7 +558,7 @@ function AdminLoginPage() {
     }
   };
 
-  const wrongRoleSignedIn = admin.ready && admin.signedIn && !admin.allowed;
+  const wrongRoleSignedIn = admin.ready && admin.signedIn && !admin.allowed && !admin.mfa;
 
   return (
     <div className="relative min-h-screen overflow-x-hidden bg-slate-50 text-slate-900 dark:bg-[#060c18] dark:text-white">

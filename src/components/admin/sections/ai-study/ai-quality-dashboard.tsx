@@ -34,6 +34,7 @@ import {
   adminApplyRebuildStudySetFn,
   adminPreviewRebuildStudySetFn,
   adminProcessQueuedAiJobsFn,
+  aiQueueHealthFn,
   adminRestoreStudySetSnapshotFn,
 } from "@/lib/api/ai-study-db.functions";
 import { describeSource, offlineChapterLines } from "@/lib/aplus/source";
@@ -397,6 +398,45 @@ function OfflineBuiltSets({ sets, onChanged }: { sets: OfflineBuiltSet[]; onChan
   );
 }
 
+/** Says when automatic retries cannot run, or are falling behind. Silent when all is well. */
+function QueueHealthNotice() {
+  const [health, setHealth] = useState<{
+    retryReady: boolean;
+    waiting: number;
+    overdue: number;
+    stuck: number;
+    failed7d: number;
+  } | null>(null);
+  useEffect(() => {
+    let on = true;
+    void aiQueueHealthFn()
+      .then((r) => {
+        if (on && r.ok) setHealth(r.data);
+      })
+      .catch(() => {});
+    return () => {
+      on = false;
+    };
+  }, []);
+  if (!health || (health.retryReady && !health.overdue && !health.stuck)) return null;
+  return (
+    <div
+      role="status"
+      className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200"
+    >
+      <p className="font-bold">
+        {health.retryReady ? "AI retries are behind" : "Automatic AI retries are off"}
+      </p>
+      <p className="mt-0.5">
+        {!health.retryReady &&
+          "CRON_SECRET is not set on the server, so scheduled retries are refused. "}
+        {health.waiting} waiting, {health.overdue} overdue, {health.stuck} stopped part-way,{" "}
+        {health.failed7d} failed in 7 days. Use Process Queue to run them now.
+      </p>
+    </div>
+  );
+}
+
 export function AiQualityDashboard() {
   const [data, setData] = useState<QualityData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -451,6 +491,7 @@ export function AiQualityDashboard() {
 
   return (
     <div className="space-y-4">
+      <QueueHealthNotice key={loadedAt?.getTime()} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="font-serif text-base font-bold">

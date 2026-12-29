@@ -59,7 +59,7 @@ import { buildSeoHead, buildBreadcrumbSchema, JsonLd } from "@/lib/seo-metadata"
 export const Route = createFileRoute("/library/")({
   head: () =>
     buildSeoHead({
-      title: "MoE Curriculum Library — Ethiopian University Textbooks & Modules",
+      title: "Course Library — Ethiopian University Textbooks & Modules",
       description:
         "Access verified Ethiopian Ministry of Education (MoE) university textbooks, modules, and teacher guides. Read online, track study streaks, and earn XP.",
       path: "/library",
@@ -613,7 +613,7 @@ function LibraryPage() {
                 {(
                   [
                     { id: "all", label: "All resources" },
-                    { id: "module", label: "MoE Modules" },
+                    { id: "module", label: "Course modules" },
                     { id: "textbook", label: "Reference Textbooks" },
                     { id: "solutions", label: "Solutions & Guides" },
                     { id: "past-exam", label: "Past Exams" },

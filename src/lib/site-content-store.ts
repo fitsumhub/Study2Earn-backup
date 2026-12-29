@@ -82,15 +82,15 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
   hero: {
     // A getter: a Worker reads 1970 while its code loads, so the year is worked out on each read.
     get eyebrow() {
-      return `${getEthiopianYear()} E.C. Exit Exam prep`;
+      return `${getEthiopianYear()} E.C. freshman exam prep`;
     },
     eyebrowFlash: "Based on the MoE freshman curriculum",
-    headline: "Master Your Exit Exams.",
+    headline: "Master Your Freshman Exams.",
     headlineAccent: "Earn Real Ethiopian Birr.",
     amharic: "የፈተናዎን ያሸንፉ፣ የወደፊትዎን ይሰሩ።",
     amharicCaption: "For Ethiopian university freshmen",
     description:
-      "Read freshman course textbooks, practise timed mock exit exams, and earn XP you can withdraw as Ethiopian Birr.",
+      "Read freshman course books, practise timed chapter exams, and earn XP you can withdraw as Ethiopian Birr.",
     primaryCta: "Start Studying — It's Free",
     secondaryCta: "Browse Library",
     tertiaryCta: "AI Study Hub",
@@ -140,7 +140,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
       },
       {
         title: "Take Timed Mock Exams",
-        description: `Practise with timed chapter questions, instant explanations and mistake tracking. Your first pass of a chapter earns up to ${examPassXp(100)} XP.`,
+        description: `Practise with timed chapter questions, instant explanations and mistake tracking. On chapters marked with XP, your first pass earns up to ${examPassXp(100)} XP.`,
       },
       {
         title: "Withdraw Cash to Your Bank",
@@ -149,7 +149,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
     ],
   },
   exitExam: {
-    headline: "Practise for the Ethiopian University Exit Exam Under Timed Conditions",
+    headline: "Practise Freshman Course Exams Under Timed Conditions",
     description:
       "Timed practice papers with automatic marking, an explanation for every question and a review of your mistakes. These are practice questions, not official exam papers.",
     primaryLabel: "Start Free Mock Exam",
@@ -158,7 +158,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
       "Hand-written and generated practice questions",
       "Timed practice papers",
       "XP leaderboard",
-      "XP Rewards on Pass",
+      "XP on exams marked with XP",
     ],
   },
   // Empty until an admin adds reviews students have agreed to share; the section stays hidden.
@@ -175,27 +175,27 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
   },
   finalCta: {
     badge: "For Ethiopian university freshmen",
-    headline: "Start Preparing for Your Exit Exam Today",
+    headline: "Start Preparing for Your Exams Today",
     description:
-      "Read freshman course textbooks, practise timed mock exit exams, and earn XP you can withdraw as Ethiopian Birr.",
+      "Read freshman course books, practise timed chapter exams, and earn XP you can withdraw as Ethiopian Birr.",
     primaryLabel: "Create Free Student Account",
     secondaryLabel: "Browse Courseware",
   },
   faqs: [
     {
       id: "faq-1",
-      q: "What is the Ethiopian freshman Exit Exam?",
-      a: "The Exit Exam is a national exam set by the Ministry of Education for students finishing an undergraduate degree. It is not the school-leaving (matric) exam. Study2Earn offers practice for freshman courses and exit exam practice sets for selected degree programmes.",
+      q: "Which exams can I practise for?",
+      a: "Study2Earn has chapter practice exams for freshman courses. The Exams page shows which chapters are open now. Exit exam sets, for students finishing a degree, are listed there only once they are published.",
     },
     {
       id: "faq-2",
       q: "How do I earn XP and ETB on Study2Earn?",
-      a: `You earn XP by reading and by passing mock exams: ${RULES.readingXpPerBlock} XP for every ${RULES.readingBlockMinutes} minutes of reading, and up to ${examPassXp(100)} XP the first time you pass a chapter. ${RULES.xpPerEtb} XP = 1 ETB, withdrawable to a major Ethiopian bank or Telebirr.`,
+      a: `You earn XP by reading and by passing mock exams: ${RULES.readingXpPerBlock} XP for every ${RULES.readingBlockMinutes} minutes of reading, and up to ${examPassXp(100)} XP the first time you pass a chapter marked with XP. ${RULES.xpPerEtb} XP = 1 ETB, withdrawable to a major Ethiopian bank or Telebirr.`,
     },
     {
       id: "faq-3",
       q: "Is the content from the official curriculum?",
-      a: "The course books follow the MoE freshman curriculum. Chapter mock exams are practice questions written in the style of the Exit Exam, not official exam papers. The Library also has extra reading, such as business books, poetry and novels.",
+      a: "The course books are based on the MoE freshman curriculum. Chapter exams are practice questions, not official exam papers, and Study2Earn is not run or endorsed by the Ministry of Education. The Library also has extra reading, such as business books, poetry and novels.",
     },
     {
       id: "faq-4",
@@ -210,7 +210,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
     {
       id: "faq-6",
       q: "How does the referral program work?",
-      a: "Share your unique referral link with a classmate. When they create an account with it, you both earn bonus XP.",
+      a: "Share your unique referral link with a classmate. You both earn bonus XP once they confirm their email and either pass an XP exam or read for 30 minutes.",
     },
   ],
 };
@@ -253,7 +253,7 @@ function isTestimonialEntry(x: unknown): x is TestimonialEntry {
 /** Merges stored data over the defaults so a partially-old shape (after an app update) never crashes the page. */
 /** Saved copies of an earlier year's built-in eyebrow move on to this year's. */
 function currentYearHero(hero: SiteContent["hero"]): SiteContent["hero"] {
-  return /^20\d\d E\.C\. Exit Exam prep$/.test(hero.eyebrow)
+  return /^20\d\d E\.C\. (?:Exit Exam|freshman exam) prep$/.test(hero.eyebrow)
     ? { ...hero, eyebrow: DEFAULT_SITE_CONTENT.hero.eyebrow }
     : hero;
 }

@@ -942,7 +942,6 @@ export function BackToTop() {
 // Statements that are true of the app itself: no live figures, rankings or named students.
 const FOOTER_TELEMETRY_ITEMS = [
   { icon: "📘", text: "Freshman course books and timed chapter practice exams" },
-  { icon: "🎓", text: "Exit exam practice sets for 6 degree programmes" },
   { icon: "📝", text: "Practice questions only, not official Ministry of Education exam papers" },
   { icon: "⚡", text: "10 XP = 1 ETB • Cash out from 50 ETB to a bank, Telebirr or Binance USDT" },
   { icon: "📚", text: "Earn XP for active reading time in the Library" },
@@ -972,7 +971,7 @@ export function SiteFooter() {
     if (!xpClaimed) {
       setXpClaimed(true);
       toast.success("🎓 Hello, scholar!", {
-        description: "Keep studying and mastering your exit exam curriculum.",
+        description: "Keep studying and working through your courses.",
         icon: "✨",
       });
       setTimeout(() => setXpClaimed(false), 3000);
@@ -1053,9 +1052,9 @@ export function SiteFooter() {
             </div>
 
             <p className="text-xs sm:text-[13px] text-slate-600 dark:text-slate-400 leading-relaxed max-w-sm">
-              Ethiopia&apos;s freshman &amp; MoE exit-exam study network. Read course textbooks,
-              practice timed CBT mock exams, master AI study sets, and cash out earned XP with 0%
-              withdrawal fees.
+              A study app for Ethiopian university freshmen. Read course books, take timed practice
+              exams, build AI study sets, and withdraw the XP you earn. Not affiliated with the
+              Ministry of Education or any university.
             </p>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -1086,7 +1085,7 @@ export function SiteFooter() {
               <ul className="space-y-2 text-xs">
                 {[
                   { to: "/dashboard" as const, label: "Dashboard" },
-                  { to: "/library" as const, label: "MoE Library" },
+                  { to: "/library" as const, label: "Course Library" },
                   {
                     to: "/exams" as const,
                     label: "Mock Exams",
@@ -1252,7 +1251,7 @@ export function SiteFooter() {
               © 2026 Study2Earn Ethiopia
             </span>
             <span className="text-sky-300 dark:text-slate-700 hidden sm:inline">•</span>
-            <span>Exit Exam practice &amp; study certificates</span>
+            <span>Freshman exam practice &amp; study certificates</span>
           </div>
 
           <div className="flex items-center gap-3">

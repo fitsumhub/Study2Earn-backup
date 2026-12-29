@@ -11,6 +11,7 @@ export type CertificateTier =
   | "Emerald Master"
   | "Imperial Amethyst"
   | "National Distinction"
+  | "High Distinction"
   | "Obsidian Legendary";
 
 export type CertificateCriterionKind =
@@ -138,12 +139,12 @@ export const CERTIFICATE_TEMPLATES: CertificateTemplate[] = [
     skills: ["Sustained Deep Focus", "Textbook Comprehension", "Consistent Study Habits"],
     sealText: "ACADEMIC DILIGENCE · SCHOLAR SEAL",
     signatory1: {
-      name: "Dr. Worku Alemayehu",
-      title: "Directorate of Higher Education Standards",
+      name: "Study2Earn",
+      title: "Learning Team",
     },
     signatory2: {
-      name: "Dean K. Tilahun",
-      title: "Academic Registrar, Study2Earn",
+      name: "Study2Earn",
+      title: "Achievement Programme",
     },
   },
 
@@ -206,12 +207,12 @@ export const CERTIFICATE_TEMPLATES: CertificateTemplate[] = [
     skills: ["Analytical Reasoning", "Timed MCQ Accuracy", "Error Reduction"],
     sealText: "ANALYTICAL PROFICIENCY · VERIFIED MASTER",
     signatory1: {
-      name: "Prof. Bekele Desta",
-      title: "Examinations & Assessment Board",
+      name: "Study2Earn",
+      title: "Learning Team",
     },
     signatory2: {
-      name: "Dean K. Tilahun",
-      title: "Academic Registrar, Study2Earn",
+      name: "Study2Earn",
+      title: "Achievement Programme",
     },
   },
 
@@ -219,7 +220,7 @@ export const CERTIFICATE_TEMPLATES: CertificateTemplate[] = [
   {
     id: "cert-freshman-core",
     title: "Freshman Core Curriculum Laureate",
-    subtitle: "Mastery of Ethiopian Higher Education Common Modules",
+    subtitle: "Freshman course chapters passed on Study2Earn",
     category: "curriculum-mastery",
     categoryLabel: "Curriculum Laureate",
     tier: "Imperial Amethyst",
@@ -272,25 +273,25 @@ export const CERTIFICATE_TEMPLATES: CertificateTemplate[] = [
       },
     ],
     skills: ["Freshman Common Modules", "Cross-Disciplinary Mastery", "Academic Readiness"],
-    sealText: "HIGHER EDUCATION ALLIANCE · LAUREATE",
+    sealText: "FRESHMAN COURSES · LAUREATE",
     signatory1: {
-      name: "Dr. Rahel Haile",
-      title: "Dean of Academic Affairs, AAU",
+      name: "Study2Earn",
+      title: "Learning Team",
     },
     signatory2: {
-      name: "Dean K. Tilahun",
-      title: "Academic Registrar, Study2Earn",
+      name: "Study2Earn",
+      title: "Achievement Programme",
     },
   },
 
   // ── 4. Study2Earn National Entrance Exam Distinction ──
   {
     id: "cert-entrance-excellence",
-    title: "National Entrance Exam Scholar of Excellence",
-    subtitle: "High Distinction in University Entrance Practice Exams",
+    title: "High Scorer: Practice Exams",
+    subtitle: "Three or more practice exams at 80% or higher",
     category: "national-entrance",
-    categoryLabel: "National Exam Distinction",
-    tier: "National Distinction",
+    categoryLabel: "Practice Exam Distinction",
+    tier: "High Distinction",
     rewardXp: 300,
     themeColor: {
       primary: "#1e3a5f",
@@ -300,7 +301,7 @@ export const CERTIFICATE_TEMPLATES: CertificateTemplate[] = [
       lightBg: "bg-blue-50/60",
     },
     citation:
-      "Conferred by Study2Earn in recognition of elite competitive examination preparedness, outstanding scoring accuracy, and strong performance on university entrance practice assessments.",
+      "Conferred by Study2Earn in recognition of elite competitive examination preparedness, outstanding scoring accuracy, and strong performance on Study2Earn practice exams.",
     requirement: {
       type: "entrance-exam",
       target: 3, // 3 high-distinction exams
@@ -340,15 +341,15 @@ export const CERTIFICATE_TEMPLATES: CertificateTemplate[] = [
         source: "Verified Reading Timer",
       },
     ],
-    skills: ["Entrance Exam Readiness", "High-Score Precision (80%+)", "Comprehensive Mastery"],
+    skills: ["Practice Exam Readiness", "High-Score Precision (80%+)", "Comprehensive Mastery"],
     sealText: "STUDY2EARN RECOGNITION · EXCELLENCE",
     signatory1: {
-      name: "Academic Review Board",
-      title: "Study2Earn Assessment Team",
+      name: "Study2Earn",
+      title: "Learning Team",
     },
     signatory2: {
-      name: "Dean K. Tilahun",
-      title: "Academic Registrar, Study2Earn",
+      name: "Study2Earn",
+      title: "Achievement Programme",
     },
   },
 
@@ -411,12 +412,12 @@ export const CERTIFICATE_TEMPLATES: CertificateTemplate[] = [
     skills: ["Daily Study Discipline", "Consistent Momentum", "Scholastic Persistence"],
     sealText: "IRON RESOLVE · UNBROKEN SCHOLARSHIP",
     signatory1: {
-      name: "Dr. Meron Tadesse",
-      title: "Cognitive Sciences & Learning Director",
+      name: "Study2Earn",
+      title: "Learning Team",
     },
     signatory2: {
-      name: "Dean K. Tilahun",
-      title: "Academic Registrar, Study2Earn",
+      name: "Study2Earn",
+      title: "Achievement Programme",
     },
   },
 
@@ -424,7 +425,7 @@ export const CERTIFICATE_TEMPLATES: CertificateTemplate[] = [
   {
     id: "cert-financial-markets",
     title: "Financial Markets & Wealth Associate",
-    subtitle: "Certification of Competency in Financial Literacy & Trading",
+    subtitle: "Economics and entrepreneurship practice chapters passed",
     category: "applied-finance",
     categoryLabel: "Applied Economics",
     tier: "Gold Honor",
@@ -436,8 +437,7 @@ export const CERTIFICATE_TEMPLATES: CertificateTemplate[] = [
       gradient: "from-[#04242e] via-[#083e4f] to-[#031b22]",
       lightBg: "bg-cyan-50/60",
     },
-    citation:
-      "Conferred for mastering foundational currency trading mechanics, risk management protocols, technical analysis, and personal investing principles.",
+    citation: "Awarded for passing economics and entrepreneurship practice chapters on Study2Earn.",
     requirement: {
       type: "questions-count",
       target: 30,
@@ -480,12 +480,12 @@ export const CERTIFICATE_TEMPLATES: CertificateTemplate[] = [
     skills: ["Economic Principles", "Entrepreneurial Finance", "Quantitative Analysis"],
     sealText: "FINANCIAL INTELLIGENCE · STUDY2EARN",
     signatory1: {
-      name: "Ato Henok Girma",
-      title: "Chief Market Strategist, Study2Earn",
+      name: "Study2Earn",
+      title: "Learning Team",
     },
     signatory2: {
-      name: "Dean K. Tilahun",
-      title: "Academic Registrar, Study2Earn",
+      name: "Study2Earn",
+      title: "Achievement Programme",
     },
   },
 ];

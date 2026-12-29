@@ -210,9 +210,9 @@ export const Route = createFileRoute("/blog/")({
       title:
         page > 1
           ? `Study2Earn Blog — Page ${page}`
-          : "Study2Earn Blog & Past Papers — Exit Exam Tips, Study Skills & Ethiopian Past Exam Archive",
+          : "Study2Earn Blog & Past Papers — Exam Tips, Study Skills & Ethiopian Past Exam Archive",
       description:
-        "Read practical study advice, Exit Exam strategies, scholarships, and verified Ethiopian university past exam papers in one unified student blog.",
+        "Read practical study advice, exam strategies, scholarships, and Ethiopian university past exam papers in one unified student blog.",
       path: page > 1 ? `/blog?page=${page}` : "/blog",
     });
     const links = [...(seo.links ?? [])];

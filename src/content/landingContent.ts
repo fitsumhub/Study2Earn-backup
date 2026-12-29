@@ -135,7 +135,7 @@ export const landingContent = {
       {
         id: "read",
         icon: "library",
-        title: txt("Read MoE books", "የትምህርት ሚኒስቴር መጻሕፍትን ያንብቡ"),
+        title: txt("Read course books", "የኮርስ መጻሕፍትን ያንብቡ"),
         body: txt(
           "Read freshman course books in the Library. Reading time earns XP.",
           "በቤተ-መጻሕፍት ውስጥ የፍሬሽማን መጻሕፍትን ያንብቡ። የንባብ ጊዜዎ XP ያስገኛል።",
@@ -649,7 +649,7 @@ export const landingContent = {
           },
           {
             id: "syllabus",
-            label: txt("MoE Syllabus"),
+            label: txt("Course outline"),
             meta: txt("Unit 4 Learning Outcomes"),
             excerpt: txt(
               "Students should apply the work–energy theorem, distinguish conservative vs. non-conservative forces, and compute instantaneous power.",
@@ -1088,15 +1088,15 @@ export const landingContent = {
 
   finalCta: {
     id: "get-started",
-    title: txt("Start preparing for your exit exam today", "ለመውጫ ፈተናዎ ዛሬውኑ መዘጋጀት ይጀምሩ"),
+    title: txt("Start preparing for your exams today", "ለፈተናዎ ዛሬውኑ መዘጋጀት ይጀምሩ"),
     subtitle: txt("Learn, excel and earn.", "ተምረህ ሽልማት አግኝ!"),
     primary: txt("Create free account (+50 XP)", "ነጻ መለያ ይፍጠሩ (+50 XP)"),
   },
 
   footer: {
     tagline: txt(
-      "Exit exam prep for Ethiopian university freshmen: read, practise and withdraw the XP you earn.",
-      "ለኢትዮጵያ ዩኒቨርሲቲ ፍሬሽማን ተማሪዎች የመውጫ ፈተና ዝግጅት፡ ያንብቡ፣ ይለማመዱ እና ያገኙትን XP ወጪ ያድርጉ።",
+      "Exam practice for Ethiopian university freshmen: read, practise and withdraw the XP you earn.",
+      "ለኢትዮጵያ ዩኒቨርሲቲ ፍሬሽማን ተማሪዎች የፈተና ዝግጅት፡ ያንብቡ፣ ይለማመዱ እና ያገኙትን XP ወጪ ያድርጉ።",
     ),
     columns: footerColumns,
     social: [] as FooterLink[], // TODO: social profile links. Hidden while empty.

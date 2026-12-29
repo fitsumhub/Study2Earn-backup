@@ -35,12 +35,12 @@ const DESKTOP_MIN = 1024;
  * were removed from the hero, and the paragraph is the core message shared with the homepage.
  */
 const COPY = [
-  "2017 E.C. Exit Exam prep",
+  "2017 E.C. freshman exam prep",
   "Based on the MoE freshman curriculum",
-  "Master Your Exit Exams.",
+  "Master Your Freshman Exams.",
   "Earn Real Ethiopian Birr.",
   "For Ethiopian university freshmen",
-  "Read freshman course textbooks, practise timed mock exit exams, and earn XP you can withdraw as Ethiopian Birr.",
+  "Read freshman course books, practise timed chapter exams, and earn XP you can withdraw as Ethiopian Birr.",
   "Free to join",
   "+50 XP when you sign up",
 ];

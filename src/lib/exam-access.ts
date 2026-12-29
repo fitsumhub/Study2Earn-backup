@@ -91,9 +91,12 @@ export function examStart(access: ExamAccess, draftsBlocked: boolean): ExamStart
   return draftsBlocked ? "blocked" : "practice";
 }
 
-/** A chapter promises XP only while it is live. Drafts show "Practice · No XP". */
-export function xpPromise(access: ExamAccess): number {
-  return access === "live" ? MAX_EXAM_XP : 0;
+/**
+ * A chapter promises XP only while it is live and its questions are private (see
+ * paid-questions.server.ts). Everything else shows "Practice · No XP".
+ */
+export function xpPromise(access: ExamAccess, pays: boolean): number {
+  return access === "live" && pays ? MAX_EXAM_XP : 0;
 }
 
 /** The status the server publishes for the browser. Not the answers, and not the drafts' content. */
@@ -103,12 +106,23 @@ export type ExamAccessPayload = {
   draftPractice: boolean;
   /** Keys (`courseId:chapterId`) of the chapters that are live now. */
   live: string[];
+  /** Keys of the live chapters whose first pass pays XP. The other live chapters are practice. */
+  paying: string[];
 };
 
-export function accessPayloadFrom(state: PublishState, draftsBlocked: boolean): ExamAccessPayload {
+export function accessPayloadFrom(
+  state: PublishState,
+  draftsBlocked: boolean,
+  paying: readonly string[] = [],
+): ExamAccessPayload {
   if (state.status === "unavailable")
-    return { state: "unavailable", draftPractice: !draftsBlocked, live: [] };
-  return { state: "ok", draftPractice: !draftsBlocked, live: [...state.live] };
+    return { state: "unavailable", draftPractice: !draftsBlocked, live: [], paying: [] };
+  return {
+    state: "ok",
+    draftPractice: !draftsBlocked,
+    live: [...state.live],
+    paying: paying.filter((key) => state.live.has(key)),
+  };
 }
 
 /** The browser's view of one chapter, from the status the server published (null = not loaded). */
@@ -118,4 +132,10 @@ export function clientAccess(
 ): ExamAccess {
   if (!payload || payload.state !== "ok") return "unavailable";
   return payload.live.includes(key) ? "live" : "draft";
+}
+
+/** The most XP one chapter can pay, from the status the server published. */
+export function clientXp(payload: ExamAccessPayload | null | undefined, key: string): number {
+  const pays = payload?.state === "ok" && (payload.paying ?? []).includes(key);
+  return xpPromise(clientAccess(payload, key), pays);
 }

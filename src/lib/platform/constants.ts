@@ -37,7 +37,8 @@ export const ROLE_LABELS: Record<Role, Bilingual> = {
 export const ROLE_HELP: Record<Role, string> = {
   superadmin:
     "Owner-level control: manages RBAC ON/OFF switches, promotes/demotes admins, and accesses every module.",
-  admin: "Manages users (non-admin), content, payments, settings, themes, audit log, and broadcasts.",
+  admin:
+    "Manages users (non-admin), content, payments, settings, themes, audit log, and broadcasts.",
   editor: "Manages all articles, exams, taxonomy, comments, reports, SEO and submissions.",
   content_manager:
     "Manages library content, categories, exams, AI study, site content, articles and past papers only.",
@@ -431,6 +432,11 @@ export type SessionUser = {
   hasPassword?: boolean;
   /** True when a Google identity is linked to this account. */
   hasGoogle?: boolean;
+  /**
+   * Set while a member of staff still owes the second sign-in step. `role` above is "student"
+   * until then; this holds the real one, for the screen that asks for the code.
+   */
+  staffMfa?: { role: Role; enrolled: boolean };
 };
 
 /** Thrown by the server with a stable machine-readable code the UI can branch on. */

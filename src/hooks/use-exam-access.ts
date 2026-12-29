@@ -8,7 +8,7 @@ import { useCallback, useMemo } from "react";
 
 import { unwrap } from "@/lib/api/client";
 import { examAccessFn, examPassStatsFn } from "@/lib/api/money.functions";
-import { clientAccess, type ExamAccessPayload } from "@/lib/exam-access";
+import { clientAccess, clientXp, type ExamAccessPayload } from "@/lib/exam-access";
 
 export type ChapterAccess = "live" | "draft" | "unavailable" | "loading";
 
@@ -28,8 +28,14 @@ export function useExamAccess() {
     },
     [loading, payload],
   );
+  /** The most XP a first pass can pay: 0 for practice, and until the server has answered. */
+  const xpOf = useCallback(
+    (courseId: string, chapterId: string): number => clientXp(payload, `${courseId}:${chapterId}`),
+    [payload],
+  );
   return {
     loading,
+    xpOf,
     /** Drafts may be practised (flag off). When false, a draft is shown but cannot be opened. */
     draftPractice: payload?.draftPractice ?? false,
     /** True when the publish status could not be loaded: nothing may be started. */

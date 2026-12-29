@@ -67,7 +67,7 @@ export async function signInWithGoogle(ctx: Ctx, profile: GoogleProfile, referra
     ))!;
     created = true;
     await credit(await getDb(), account.id, RULES.welcomeXp, "welcome", "signup", "Welcome bonus");
-    if (referralCode) await creditSignup({ id: account.id, email }, referralCode);
+    if (referralCode) await creditSignup({ id: account.id, email }, referralCode, ctx.ipHash);
   }
 
   if (account.status !== "active")

@@ -18,6 +18,17 @@ const RETIRED = new Set([
   "What studying here can look like",
   "Illustrations only: these are not real students. Real reviews will replace them.",
   "Sample",
+  "Master Your Exit Exams.",
+  "Read freshman course textbooks, practise timed mock exit exams, and earn XP you can withdraw as Ethiopian Birr.",
+  "Practise for the Ethiopian University Exit Exam Under Timed Conditions",
+  "Start Preparing for Your Exit Exam Today",
+  "What is the Ethiopian freshman Exit Exam?",
+  "The Exit Exam is a national exam set by the Ministry of Education for students finishing an undergraduate degree. It is not the school-leaving (matric) exam. Study2Earn offers practice for freshman courses and exit exam practice sets for selected degree programmes.",
+  "The course books follow the MoE freshman curriculum. Chapter mock exams are practice questions written in the style of the Exit Exam, not official exam papers. The Library also has extra reading, such as business books, poetry and novels.",
+  "Share your unique referral link with a classmate. When they create an account with it, you both earn bonus XP.",
+  "Exit exam preparation for Ethiopian universities",
+  "Get ready for the exit exam",
+  "XP Rewards on Pass",
   "Active Exit Exam Cohorts Across Ethiopian Universities:",
 ]);
 

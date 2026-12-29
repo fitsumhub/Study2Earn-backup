@@ -179,6 +179,8 @@ export async function resolveSupabaseUser(
   if (verified && !row.email_verified) {
     await run(`update users set email_verified = true, updated_at = now() where id = $1`, [row.id]);
     row = { ...row, email_verified: true };
+    const { settleReferralQuietly } = await import("../services/referrals.server");
+    await settleReferralQuietly(row.id);
   }
 
   return toSessionUser(row);

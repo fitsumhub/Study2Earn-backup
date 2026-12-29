@@ -875,7 +875,7 @@ export function ThemeEditor({
                         className="text-base font-bold leading-snug"
                         style={{ fontFamily: fontStack(config.headingFont) }}
                       >
-                        Master your exit exams
+                        Master your exams
                       </p>
                       <p
                         className="mt-1 text-xs opacity-80"

@@ -369,7 +369,7 @@ async function runAllTests() {
 
     // Limits
     assert.equal(MIN_WITHDRAWAL_USDT, 3);
-    assert.equal(MAX_WITHDRAWAL_USDT, 40);
+    assert.equal(MAX_WITHDRAWAL_USDT, 25);
 
     // Binance UID format validation (6–12 numeric digits)
     assert.ok(isValidBinanceUid("123456"), "6 digits is valid");
@@ -1625,7 +1625,7 @@ async function runAllTests() {
     const manifestPath = path.resolve(process.cwd(), "public", "manifest.json");
     assert.ok(fs.existsSync(manifestPath), "public/manifest.json must exist");
     const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf-8"));
-    assert.equal(manifest.name, "Study2Earn — Ethiopian University Exit Exam Prep & Rewards");
+    assert.equal(manifest.name, "Study2Earn — Freshman Study & Rewards");
     assert.equal(manifest.short_name, "Study2Earn");
     assert.ok(Array.isArray(manifest.categories));
     assert.ok(manifest.categories.includes("education"));
@@ -1701,7 +1701,7 @@ async function runAllTests() {
     });
     assert.equal(course["@type"], "Course");
     assert.equal(course.courseCode, "general-physics");
-    assert.equal(course.educationalLevel, "University Freshman / National Exit Exam");
+    assert.equal(course.educationalLevel, "University");
 
     const book = buildBookSchema({
       id: "bk-physics",

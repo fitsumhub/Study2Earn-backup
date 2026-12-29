@@ -23,7 +23,7 @@ export const Route = createFileRoute("/exams/$courseId/$chapterId")({
           name: "description",
           content: chapter
             ? course?.level === "exit"
-              ? `Timed National Exit Exam practice set for ${chapter.title}.`
+              ? `Timed practice set for ${chapter.title}.`
               : `Timed MCQ mock exam for ${chapter.title}.`
             : "Mock exam",
         },

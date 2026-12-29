@@ -8,7 +8,7 @@ import { requirePerm, requireUser, type Ctx } from "../auth/ctx.server";
 import { q, tx, type Row } from "../db/client.server";
 import { plainText } from "../html/sanitize.server";
 import { enforceRate } from "../security/ratelimit.server";
-import { audit } from "./audit.server";
+import { auditMoney } from "./audit.server";
 import { assertCanSpend, credit, lockUser } from "./ledger.server";
 import { payoutRules } from "./money-settings.server";
 import { getSetting } from "./settings.server";
@@ -206,6 +206,14 @@ export async function createWithdrawal(ctx: Ctx, input: WithdrawalInput): Promis
     );
     const withdrawalId = inserted.rows[0].id;
     await credit(db, user.id, -v.xp, "withdrawal", withdrawalId, `Withdrawal ${withdrawalId}`);
+    await auditMoney(
+      db,
+      { user, ipHash: ctx.ipHash },
+      "withdrawal.requested",
+      { type: "withdrawal", id: withdrawalId },
+      `${withdrawalId}: ${v.amountEtb} ETB`,
+      { method: v.method, amountEtb: v.amountEtb, amountUsdt: v.amountUsdt, xp: v.xp },
+    );
     return withdrawalId;
   });
   const [row] = await q(`${SELECT} where w.id = $1`, [id]);
@@ -224,6 +232,13 @@ export async function adminListWithdrawals(ctx: Ctx): Promise<Withdrawal[]> {
   await assertPaymentConsoleEnabled(ctx);
   const rows = await q(`${SELECT} order by w.requested_at desc limit 1000`);
   return rows.map(toWithdrawal);
+}
+
+/** The bank or Binance reference that proves a payout was sent. */
+export function validPayoutReference(value: string | null | undefined): string | null {
+  const ref = plainText(value ?? "", 120).trim();
+  // Real references carry digits; "test", "-----" or random letters do not.
+  return ref.length >= 4 && /\d/.test(ref) && new Set(ref.toLowerCase()).size >= 3 ? ref : null;
 }
 
 /** Which statuses may move to the requested one. Paid and rejected are final. */
@@ -248,6 +263,18 @@ export async function adminSetWithdrawalStatus(
   const ids = Array.isArray(input.ids) ? input.ids.slice(0, 200).map(String) : [];
   const note = plainText(input.note ?? "", 500) || null;
   const reference = plainText(input.transactionReference ?? "", 120) || null;
+  if (input.status === "paid") {
+    if (ids.length > 1)
+      throw bad(
+        "one_at_a_time",
+        "Mark payouts as paid one at a time, each with its own reference.",
+      );
+    if (!validPayoutReference(input.transactionReference))
+      throw bad(
+        "reference_required",
+        "Enter the transaction reference from the bank, Telebirr or Binance (at least 4 characters, with a number).",
+      );
+  }
   const rules = await payoutRules();
   const updated: string[] = [];
   const skipped: string[] = [];
@@ -278,7 +305,13 @@ export async function adminSetWithdrawalStatus(
         }
       }
       // Only one caller can move the row out of its old status, so a refund happens once.
-      const { rows } = await db.query<{ user_id: string; xp_deducted: number }>(
+      const { rows } = await db.query<{
+        user_id: string;
+        xp_deducted: number;
+        amount_etb: number;
+        amount_usdt: string | null;
+        method: string;
+      }>(
         `update withdrawals
             set status = $2,
                 admin_note = coalesce($3, admin_note),
@@ -288,27 +321,48 @@ export async function adminSetWithdrawalStatus(
                 rejected_at = case when $2 = 'rejected' then now() else rejected_at end,
                 processed_by = $5
           where id = $1 and status = any($6::text[]) and user_id <> $5
-          returning user_id, xp_deducted`,
+          returning user_id, xp_deducted, amount_etb, amount_usdt, method`,
         [id, input.status, note, reference, actor.id, from],
       );
       const row = rows[0];
-      if (row && input.status === "rejected")
-        await credit(db, row.user_id, row.xp_deducted, "withdrawal_refund", id, `Refund ${id}`);
+      if (row && input.status === "rejected") {
+        // Give back exactly the kinds of XP the request took.
+        const spent = await db.query<{ earned: number }>(
+          `select withdrawable_amount as earned from xp_ledger
+            where user_id = $1 and reason = 'withdrawal' and reference_id = $2`,
+          [row.user_id, id],
+        );
+        await credit(db, row.user_id, row.xp_deducted, "withdrawal_refund", id, `Refund ${id}`, {
+          withdrawableAmount: spent.rows[0] ? -spent.rows[0].earned : row.xp_deducted,
+        });
+      }
+      if (row)
+        await auditMoney(
+          db,
+          { user: actor, ipHash: ctx.ipHash },
+          `withdrawal.${input.status}`,
+          { type: "withdrawal", id },
+          `${id}: ${row.amount_etb} ETB ${input.status}`,
+          {
+            method: row.method,
+            amountEtb: row.amount_etb,
+            amountUsdt: row.amount_usdt == null ? null : Number(row.amount_usdt),
+            xp: row.xp_deducted,
+            reference,
+          },
+        );
       return !!row;
     });
     (changed ? updated : skipped).push(id);
   }
-  if (updated.length)
-    await audit(
-      { user: actor, ipHash: ctx.ipHash },
-      `withdrawal.${input.status}`,
-      { type: "withdrawal", id: updated[0] },
-      updated.join(", "),
-    );
   return { updated, skipped };
 }
 
-/** The last payouts really marked paid, with nothing that identifies who received them. */
+/**
+ * The last payouts shown to everyone, with nothing that identifies who received them. Only real
+ * ones: paid to a student's account that is not a test account, with a usable transaction
+ * reference, and covered entirely by XP that student earned. Others stay in the staff records.
+ */
 export async function recentPayouts() {
   const rows = await q<{
     method: string;
@@ -316,11 +370,21 @@ export async function recentPayouts() {
     amount_etb: number;
     amount_usdt: string | null;
     paid_at: Date | string;
+    transaction_reference: string | null;
   }>(
-    `select method, bank_id, amount_etb, amount_usdt, paid_at from withdrawals
-      where status = 'paid' order by paid_at desc limit 5`,
+    `select w.method, w.bank_id, w.amount_etb, w.amount_usdt, w.paid_at, w.transaction_reference
+       from withdrawals w
+       join users u on u.id = w.user_id
+       join xp_ledger l on l.user_id = w.user_id and l.reason = 'withdrawal' and l.reference_id = w.id
+      where w.status = 'paid' and u.role = 'student' and not u.is_test
+        and w.transaction_reference is not null and l.withdrawable_amount = l.amount
+        and exists (select 1 from xp_ledger e
+                     where e.user_id = w.user_id and e.reason in ('exam_pass', 'reading')
+                       and e.created_at <= w.requested_at)
+      order by w.paid_at desc limit 20`,
   );
-  return rows.map((r) => ({
+  const real = rows.filter((r) => validPayoutReference(r.transaction_reference)).slice(0, 5);
+  return real.map((r) => ({
     channel: r.method === "usdt" ? "Binance USDT" : (getBankById(r.bank_id ?? "")?.short ?? "Bank"),
     amount: r.method === "usdt" ? `${Number(r.amount_usdt)} USDT` : `${r.amount_etb} ETB`,
     paidOn: new Date(r.paid_at).toISOString().slice(0, 10),

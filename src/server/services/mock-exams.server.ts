@@ -54,6 +54,8 @@ import { q, q1, run, tx } from "../db/client.server";
 import { enforceRate } from "../security/ratelimit.server";
 import { credit } from "./ledger.server";
 import { integrityRules, publishedJson } from "./money-settings.server";
+import { paidStatus, privateQuestions } from "./paid-questions.server";
+import { settleReferralQuietly } from "./referrals.server";
 import {
   chapterAccess,
   draftsBlocked,
@@ -116,8 +118,10 @@ export type GradedAttempt = {
   total: number;
   xpAwarded: number;
   xpReason: XpReason | null;
+  /** `answersHidden`: a missed question has correctIndex -1, and no explanation. */
   questions: PaperQuestion[];
   answers: Record<string, number>;
+  answersHidden: boolean;
 };
 
 function canManageExams(ctx: Ctx): boolean {
@@ -160,6 +164,29 @@ async function poolFor(
   };
   if (questions.length) pools.set(key, pool);
   return pool;
+}
+
+/**
+ * What practice papers are drawn from: never the questions kept back for paid papers, because
+ * practice shows its answers to anyone. A chapter that has nothing else, and does not pay, still
+ * works as practice.
+ */
+async function practicePool(
+  courseId: string,
+  chapterId: string,
+  edit: LiveExamEdit | null,
+  pays: boolean,
+): Promise<Pool> {
+  const kept = await privateQuestions(courseId, chapterId, edit);
+  if (!edit?.questions || !kept.length) return poolFor(courseId, chapterId, edit);
+  const held = new Set(kept);
+  const open = edit.questions.filter((q) => !held.has(q));
+  const pool = await poolFor(courseId, chapterId, {
+    ...edit,
+    questions: open.length ? open : undefined,
+    version: `${edit.version}:open`,
+  } as LiveExamEdit);
+  return pool.questions.length || pays ? pool : poolFor(courseId, chapterId, edit);
 }
 
 /** The course's paper length and time, with what the admin published for this chapter. */
@@ -282,7 +309,7 @@ export async function examInfo(ctx: Ctx, courseId: string, chapterId: string) {
   const { course } = courseAndChapter(courseId, chapterId);
   const access = await chapterAccess(courseId, chapterId); // The intro shows the state; only startAttempt refuses.
   const edit = await liveExamEdit(courseId, chapterId);
-  const { questions: pool, handWritten } = await poolFor(courseId, chapterId, edit);
+  const { questions: pool, handWritten } = await practicePool(courseId, chapterId, edit, false);
   const timing = chapterTiming(course, edit);
   const rules = await integrityRules();
   // What this chapter has already paid the signed-in student (it pays once). null = signed out.
@@ -295,21 +322,23 @@ export async function examInfo(ctx: Ctx, courseId: string, chapterId: string) {
     );
     xpPaid = paid ? Number(paid.amount) : 0;
   }
+  const paid = await paidStatus(courseId, chapterId, access);
+  const shown = paid.pays ? paid.questions : pool;
   const draftBlockedNow = access === "draft" && draftsBlocked() && !canManageExams(ctx);
   return {
     minutes: undefined as number | undefined,
     /** The standard paper: what the admin published, or the course's own numbers. */
     standard: timing as { questionsPerExam: number; durationMinutes: number } | undefined,
-    poolSize: pool.length,
-    handWritten,
-    generated: pool.length - handWritten,
-    checked: pool.reduce((n, question) => n + (isIndependentlyChecked(question) ? 1 : 0), 0),
-    lengths: paperLengths(timing, pool.length),
+    poolSize: shown.length,
+    handWritten: paid.pays ? shown.length : handWritten,
+    generated: paid.pays ? 0 : shown.length - handWritten,
+    checked: shown.reduce((n, question) => n + (isIndependentlyChecked(question) ? 1 : 0), 0),
+    lengths: paperLengths(timing, shown.length),
     minSeconds: rules.minExamSeconds,
-    // Only a live chapter promises XP. A draft never promises XP.
-    maxXp: xpPromise(access),
+    // Only a live chapter with private questions promises XP.
+    maxXp: xpPromise(access, paid.pays),
     publication: access,
-    practiceOnly: access !== "live" && !draftBlockedNow,
+    practiceOnly: !paid.pays && !draftBlockedNow,
     draftBlocked: draftBlockedNow,
     xpPaid,
   };
@@ -336,7 +365,14 @@ function publicAttempt(row: AttemptRow, now: Date | string): PublicAttempt {
   };
 }
 
+const HIDDEN_ANSWER = "You will see the answer and explanation after you pass this exam.";
+
 function graded(row: AttemptRow): GradedAttempt {
+  const answers = row.answers ?? {};
+  // While a chapter can still pay this student, its answers stay on the server: otherwise failing
+  // once would hand over the next paper.
+  const hidden =
+    row.xp_eligible === true && !(Number(row.xp_awarded) > 0) && row.xp_reason !== "already_paid";
   const result = scorePaper(row.paper, row.answers ?? {});
   return {
     attemptId: row.id,
@@ -346,9 +382,40 @@ function graded(row: AttemptRow): GradedAttempt {
     total: result.total,
     xpAwarded: row.xp_awarded ?? 0,
     xpReason: row.xp_reason,
-    questions: row.paper,
-    answers: row.answers ?? {},
+    questions: hidden
+      ? row.paper.map((q) =>
+          answers[q.id] === q.correctIndex
+            ? q
+            : { ...q, correctIndex: -1, explanation: HIDDEN_ANSWER },
+        )
+      : row.paper,
+    answers,
+    answersHidden: hidden,
   };
+}
+
+/** After several failed paid papers in a day, more of them would only map out the answers. */
+async function paidTriesUsed(
+  userId: string,
+  input: { courseId: string; chapterId: string },
+): Promise<boolean> {
+  const row = await q1<{ n: number }>(
+    `select count(*)::int as n from mock_exam_attempts
+      where user_id = $1 and course_id = $2 and chapter_id = $3 and xp_eligible = true
+        and started_at > now() - interval '24 hours'`,
+    [userId, input.courseId, input.chapterId],
+  );
+  return (row?.n ?? 0) >= RULES.paidExamTriesPerDay;
+}
+
+async function practiceFor(
+  staff: boolean,
+  { courseId, chapterId }: { courseId: string; chapterId: string },
+  edit: LiveExamEdit | null,
+): Promise<Pool> {
+  if (staff) return poolFor(courseId, chapterId, edit);
+  const { pays } = await paidStatus(courseId, chapterId, await chapterAccess(courseId, chapterId));
+  return practicePool(courseId, chapterId, edit, pays);
 }
 
 /** Keep only answers that name a question on this paper and one of its options. */
@@ -404,6 +471,8 @@ export async function startAttempt(
   // Admin preview is allowed only for signed-in staff with `exam.manage`, never via raw practice flag.
   const isAdminPreview = Boolean(input.practice && canManageExams(ctx));
   let payable = false;
+  /** The private questions of a chapter that pays. Its paper is drawn from nothing else. */
+  let paidPool: MCQuestion[] | null = null;
   if (!isModel) {
     const access = await chapterAccess(input.courseId, input.chapterId);
     if (access === "unavailable") {
@@ -416,7 +485,13 @@ export async function startAttempt(
     if (access === "draft" && draftsBlocked() && !isAdminPreview) {
       throw new ApiError(404, "unpublished_exam", "This exam is not published yet.");
     }
-    payable = access === "live" && !input.practice;
+    if (access === "live" && !input.practice) {
+      const paid = await paidStatus(input.courseId, input.chapterId, access);
+      if (paid.pays && ctx.user && !(await paidTriesUsed(ctx.user.id, input))) {
+        payable = true;
+        paidPool = paid.questions;
+      }
+    }
   }
   // Starting an exam needs a valid server session (live preview/practice and admin preview aside).
   const user = input.practice ? (isAdminPreview ? ctx.user : null) : requireUser(ctx);
@@ -460,7 +535,7 @@ export async function startAttempt(
     seconds = model.paper.minutes * 60;
   } else {
     const edit = await liveExamEdit(input.courseId, input.chapterId);
-    const { questions: pool } = await poolFor(input.courseId, input.chapterId, edit);
+    const pool = paidPool ?? (await practiceFor(isAdminPreview, input, edit)).questions;
     const timing = chapterTiming(course!, edit);
     if (!pool.length) throw new ApiError(409, "no_questions", "This chapter has no questions yet.");
     const lengths = paperLengths(timing, pool.length);
@@ -566,9 +641,14 @@ export async function submitAttempt(
   input: { attemptId: string; answers?: Record<string, number>; tabSwitches?: number },
 ): Promise<GradedAttempt> {
   const rules = await integrityRules();
-  await findAttempt(ctx, input.attemptId);
+  const started = await findAttempt(ctx, input.attemptId);
+  // Only explains a result that pays nothing: a live chapter on public questions is practice.
+  const isLive =
+    started.xp_eligible === false &&
+    started.course_id !== MODEL_COURSE_ID &&
+    (await chapterAccess(started.course_id, started.chapter_id)) === "live";
 
-  return tx(async (db) => {
+  const result = await tx(async (db) => {
     const { rows } = await db.query<AttemptRow & { now: Date }>(
       `${SELECT} where id = $1 for update`,
       [input.attemptId],
@@ -612,8 +692,9 @@ export async function submitAttempt(
     if (row.course_id === MODEL_COURSE_ID) reason = "practice";
     // Nobody was signed in, so there is no account to pay.
     else if (!row.user_id) reason = "signed_out";
-    // Started as a draft: graded and shown, but it never pays. NULL (started earlier) pays as before.
-    else if (row.xp_eligible === false) reason = "draft";
+    // Started as a draft, or on questions whose answers are public: graded and shown, never paid.
+    // NULL (started earlier) pays as before.
+    else if (row.xp_eligible === false) reason = isLive ? "practice" : "draft";
     else if (!passed) reason = "not_passed";
     else if (rushed) reason = "too_fast";
     else if (tooManyTabs) reason = "tab_switches";
@@ -639,6 +720,9 @@ export async function submitAttempt(
     );
     return graded(updated.rows[0]);
   });
+  // A paid pass shows that an invited student is real: their invite can be paid now.
+  if (result.xpAwarded > 0 && ctx.user) await settleReferralQuietly(ctx.user.id);
+  return result;
 }
 
 export type ServerBankReport = {

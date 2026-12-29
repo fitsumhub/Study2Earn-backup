@@ -156,7 +156,7 @@ const en = {
   "blog.workflowHeading": "Turn reading into practice & Birr",
   "blog.workflowSubtitle":
     "Use every guide and past paper with Study2Earn's study, testing, and reward tools.",
-  "blog.workflowCourses": "MoE Courses",
+  "blog.workflowCourses": "Courses",
   "blog.workflowCoursesDesc": "Read freshman & department chapters to earn verified XP",
   "blog.workflowExams": "Mock CBT Exams",
   "blog.workflowExamsDesc": "Practise timed exams & review your mistakes bank",

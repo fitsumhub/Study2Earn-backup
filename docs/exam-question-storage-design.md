@@ -1,6 +1,11 @@
 # Exam question storage: where questions live now, and a proposal
 
-Written for: the owner, who decides whether to approve building the proposal below. **Nothing here is built.**
+Written for: the owner, who decides whether to approve building the proposal below. **The tables proposed here are not built.**
+
+> Update, 2026-12-29: admin question edits now do reach students, and a chapter pays XP only from
+> private questions in the published bank (`src/server/services/paid-questions.server.ts`). See
+> "Exams that pay XP" in `DEPLOY.md`.
+
 The numbers come from `scripts/exam-question-report.mjs` (read-only) and were run on 2026-12-28.
 
 ## 1. Where questions live today

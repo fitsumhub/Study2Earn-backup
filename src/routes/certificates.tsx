@@ -8,12 +8,11 @@ import { buildSeoHead, buildBreadcrumbSchema, JsonLd } from "@/lib/seo-metadata"
 export const Route = createFileRoute("/certificates")({
   head: () =>
     buildSeoHead({
-      title: "Academic Certificates & Exit Exam Honors — Study2Earn",
+      title: "Study Achievement Certificates — Study2Earn",
       description:
         "Study2Earn achievement certificates earned through reading time, mock exams and chapter mastery.",
       path: "/certificates",
-      keywords:
-        "Ethiopian academic certificate, university exit exam certificate, study verification credentials, student honors Ethiopia",
+      keywords: "Study2Earn certificate, study achievement, reading time, practice exams",
     }),
   component: CertificatesPage,
 });

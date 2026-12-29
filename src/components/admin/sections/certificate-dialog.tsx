@@ -1,3 +1,5 @@
+import { toast } from "sonner";
+import { neutralCertificate } from "@/lib/certificate-claims";
 import { useEffect, useState } from "react";
 import { Award, Check, FileCheck, Sparkles, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -166,7 +168,7 @@ export function CertificateDialog({
           )
         : undefined,
       skills: certificate?.skills,
-      sealText: sealText.trim() || "OFFICIAL SEAL · ACADEMIC ALLIANCE",
+      sealText: sealText.trim() || "STUDY2EARN · ACHIEVEMENT",
       signatory1: {
         name: sig1Name.trim(),
         title: sig1Title.trim(),
@@ -177,7 +179,14 @@ export function CertificateDialog({
       },
     };
 
-    onSave(updated);
+    // Certificates may only speak for Study2Earn, so other bodies and officials are replaced.
+    const saved = { ...updated, ...neutralCertificate(updated) };
+    if (JSON.stringify(saved) !== JSON.stringify(updated))
+      toast.info("Some wording was changed", {
+        description:
+          "Certificates can't name a ministry, university or official. Study2Earn signs them.",
+      });
+    onSave(saved);
     onOpenChange(false);
   };
 
@@ -380,7 +389,7 @@ export function CertificateDialog({
           {/* Citation Body */}
           <div className="space-y-1">
             <Label htmlFor="cert-citation" className="text-xs font-semibold">
-              Official Citation Text (Printed on credential)
+              Citation text (printed on the certificate)
             </Label>
             <Textarea
               id="cert-citation"

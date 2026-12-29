@@ -35,7 +35,7 @@ export const Route = createFileRoute("/help")({
   head: () => ({
     meta: [
       { title: "Help Center — Study2Earn" },
-      { name: "description", content: "Get help using Study2Earn for Exit Exam preparation." },
+      { name: "description", content: "Get help using Study2Earn." },
     ],
   }),
   component: HelpPage,
@@ -76,7 +76,7 @@ const faqList = (referral: { referrerXp: number; friendBonusXp: number }): Faq[]
   {
     category: "Earning XP",
     q: "How do referrals work?",
-    a: `Copy your referral code on the Rewards page and share it. When a friend creates an account with it, you get ${referral.referrerXp} XP and they get ${referral.friendBonusXp} XP. Reaching ${milestones.join(", ")} referrals adds milestone bonuses.`,
+    a: `Copy your referral code on the Rewards page and share it. Once a friend you invited confirms their email and either passes an XP exam or reads for ${RULES.referralReadingMinutes} minutes, you get ${referral.referrerXp} XP and they get ${referral.friendBonusXp} XP. Reaching ${milestones.join(", ")} referrals adds milestone bonuses.`,
   },
   {
     category: "Rewards",
@@ -86,7 +86,7 @@ const faqList = (referral: { referrerXp: number; friendBonusXp: number }): Faq[]
   {
     category: "Exams",
     q: "What score do I need to pass a mock exam?",
-    a: `You need at least ${RULES.examPassPercent}% to pass. Your first pass of a chapter earns XP for the score plus a ${RULES.firstPassBonusXp} XP bonus (${examPassXp(100)} XP at most). Retakes pay nothing, and a paper sent in under a minute is marked but pays nothing. Each attempt draws a new paper from the chapter's question pool.`,
+    a: `You need at least ${RULES.examPassPercent}% to pass. On exams marked with XP, your first pass earns XP for the score plus a ${RULES.firstPassBonusXp} XP bonus (${examPassXp(100)} XP at most). Retakes pay nothing, and a paper sent in under a minute is marked but pays nothing. Each attempt draws a new paper from the chapter's question pool.`,
   },
   {
     category: "Exams",
@@ -131,7 +131,7 @@ const quickLinks = [
     to: "/library",
     icon: BookOpen,
     label: "Browse Library",
-    desc: "Read MoE textbooks",
+    desc: "Read course books",
     color: "bg-blue-50 text-blue-700 border-blue-100",
   },
   {

@@ -11,8 +11,7 @@ export const Route = createFileRoute("/terms")({
       { title: "Terms of Service — Study2Earn" },
       {
         name: "description",
-        content:
-          "Terms of Service for Study2Earn — the Ethiopian freshman Exit Exam preparation platform.",
+        content: "Terms of Service for Study2Earn, a study app for Ethiopian university students.",
       },
     ],
   }),
@@ -55,7 +54,7 @@ function TermsPage() {
                   Terms of Service
                 </h1>
                 <p className="text-sm text-slate-500 dark:text-white/50">
-                  Last updated: June 2026 · Effective immediately
+                  Last updated: 29 December 2026
                 </p>
               </div>
             </div>
@@ -90,15 +89,13 @@ function TermsPage() {
             <div className="space-y-10 text-sm leading-relaxed text-slate-600">
               <Section id="eligibility" icon={Users} title="1. Eligibility">
                 <p>
-                  Study2Earn is designed for Ethiopian university students preparing for the
-                  national freshman Exit Exam. You must be at least 15 years old to create an
-                  account. By registering, you confirm that all information you provide is accurate
-                  and up to date.
+                  Study2Earn is a study app for Ethiopian university students. You must be at least
+                  15 years old to create an account. By registering, you confirm that all
+                  information you provide is accurate and up to date.
                 </p>
                 <p className="mt-3">
-                  During the preview season, access is open to all students on a first-come basis.
-                  Commercial use (reselling content, automated access, or bulk scraping) is not
-                  permitted.
+                  Study2Earn is a preview service and is free to use. Commercial use (reselling
+                  content, automated access, or bulk scraping) is not permitted.
                 </p>
               </Section>
 
@@ -118,8 +115,8 @@ function TermsPage() {
 
               <Section id="rewards" icon={Coins} title="3. Rewards & Payouts">
                 <p>
-                  XP earned through verified reading time and mock exam performance can be redeemed
-                  for catalog items or withdrawn as ETB at a rate of{" "}
+                  XP you earn by reading and by passing exams marked with XP can be redeemed for
+                  catalog items or withdrawn at a rate of{" "}
                   <strong className="text-brand-navy">{rates.rate} XP = 1 ETB</strong>. The minimum
                   withdrawal threshold is{" "}
                   <strong className="text-brand-navy">
@@ -129,11 +126,15 @@ function TermsPage() {
                 </p>
                 <ul className="mt-3 space-y-2 list-none">
                   {[
-                    "Withdrawal requests are subject to identity verification before the first payout.",
-                    "XP earned through referrals is credited when a referred student creates an account and may be revoked if fraudulent activity is detected.",
-                    "Study2Earn reserves the right to revoke XP or freeze accounts where fraudulent activity is detected.",
-                    "Payout timelines are 3–5 business days after admin approval. Delays due to banking partners are outside our control.",
-                    "Rewards are offered as incentives for genuine study activity, not as guaranteed financial instruments.",
+                    "XP that staff add for a promotion is promotional XP. It can be spent in the app but not withdrawn, and it is spent before the XP you earned.",
+                    "Exams shown as practice pay no XP. An exam marked with XP pays once, on your first pass.",
+                    "A staff member reviews every withdrawal before it is paid. We may ask you to confirm that the account is yours. We do not check identity documents.",
+                    "Minimum and maximum amounts, and the USDT rate, are shown on the Rewards page before you send a request. The rate shown when you send it is used for that request.",
+                    "If a request is rejected, the XP goes back to your balance.",
+                    "Referral bonuses are paid once both people have a confirmed email and the invited friend has passed an XP exam or read for 30 minutes. Limits apply, and self-referrals and duplicate accounts do not count.",
+                    "We aim to pay approved requests within 3 to 5 business days, but this is not guaranteed. Banks and payment services can take longer.",
+                    "XP is a reward for study. It is not money, a deposit or an investment until a withdrawal is paid.",
+                    "We may hold or remove XP that came from fraud, automation or an error, and will tell you why if you ask.",
                   ].map((item, i) => (
                     <li key={i} className="flex items-start gap-2.5">
                       <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-brand-gold" />
@@ -145,9 +146,10 @@ function TermsPage() {
 
               <Section id="content" icon={BookOpen} title="4. Content">
                 <p>
-                  Course materials on Study2Earn follow the Ministry of Education (MoE) freshman
-                  curriculum. Study2Earn is a supplementary preparation tool. It is not an official
-                  MoE product and is not endorsed or accredited by the Ministry or any university.
+                  Course materials on Study2Earn are based on the freshman curriculum. Study2Earn is
+                  a supplementary study tool, and its certificates record activity in the app only:
+                  they are not academic qualifications. It is not an official MoE product and is not
+                  endorsed or accredited by the Ministry or any university.
                 </p>
                 <p className="mt-3">
                   AI-generated MCQs and study summaries are produced algorithmically for educational
@@ -178,8 +180,8 @@ function TermsPage() {
                   ))}
                 </ul>
                 <p className="mt-3">
-                  Violations may result in immediate account suspension and forfeiture of all
-                  accumulated XP and pending payouts.
+                  We may suspend an account that breaks these rules and hold its pending payouts
+                  while we review it. XP that was earned by breaking them may be removed.
                 </p>
               </Section>
 
@@ -187,9 +189,8 @@ function TermsPage() {
                 <p>
                   Study2Earn is provided <strong className="text-brand-navy">"as is"</strong> during
                   the preview season. We do not guarantee uninterrupted service, specific exam
-                  results, or that content is free of errors. While we strive for accuracy, the
-                  national Exit Exam is administered by the MoE and our practice questions are
-                  illustrative only.
+                  results, or that content is free of errors. Our questions are for practice only
+                  and are not official exam questions.
                 </p>
                 <p className="mt-3">
                   To the maximum extent permitted by Ethiopian law, Study2Earn and its operators are
@@ -200,8 +201,8 @@ function TermsPage() {
 
               <Section id="changes" icon={FileText} title="7. Changes to Terms">
                 <p>
-                  We may update these terms from time to time. Material changes will be communicated
-                  via email or an in-app notice at least 7 days before taking effect. Continued use
+                  We may update these terms from time to time. We will post the new version here
+                  with its date, and show a notice in the app for important changes. Continued use
                   of the platform after the effective date constitutes acceptance of the updated
                   terms.
                 </p>

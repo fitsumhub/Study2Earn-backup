@@ -272,7 +272,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         { property: "og:type", content: "website" },
         { property: "og:url", content: SITE_URL },
         { property: "og:image", content: defaultShareImage(loaderData?.site, SITE_URL) },
-        { property: "og:image:alt", content: "Study2Earn Ethiopian University Exit Exam Prep" },
+        {
+          property: "og:image:alt",
+          content: "Study2Earn study app for Ethiopian university students",
+        },
         { property: "og:locale", content: "en_US" },
         { property: "og:locale:alternate", content: "am_ET" },
         // Twitter

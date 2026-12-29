@@ -163,7 +163,10 @@ export async function liveExamEdit(
 
 /** What the browser needs to show each chapter as live, practice or unavailable. No answers. */
 export async function examAccessStatus(): Promise<ExamAccessPayload> {
-  return accessPayloadFrom(await examPublishState(), draftsBlocked());
+  const state = await examPublishState();
+  if (state.status !== "ok") return accessPayloadFrom(state, draftsBlocked());
+  const { payingChapters } = await import("./paid-questions.server");
+  return accessPayloadFrom(state, draftsBlocked(), await payingChapters(state.live));
 }
 
 /** Fewest different students who must have graded an exam before its pass rate is shown. */

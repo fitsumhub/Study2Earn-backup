@@ -9,6 +9,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { paidExam, publishPaidExams } from "./lib/private-bank.mjs";
 import { makeHarness } from "./lib/test-kit.mjs";
 
 process.env.S2E_DATA_DIR = mkdtempSync(join(tmpdir(), "s2e-money-"));
@@ -98,6 +99,12 @@ const age = (attemptId, seconds) =>
   );
 const startPhysics = (who, chapterId = "ch-1") =>
   exams.startAttempt(ctx(who), { courseId: "general-physics", chapterId });
+
+// Physics chapters with private questions: the only kind of exam that pays XP.
+await publishPaidExams(
+  run,
+  ["ch-1", "ch-2", "ch-3", "ch-4", "ch-5", "ch-6"].map((ch) => paidExam("general-physics", ch)),
+);
 
 await check("sign-up gives the welcome XP once", async () => {
   const s = await newStudent();
@@ -371,39 +378,48 @@ await check("the pages' list of courses with a question bank matches the loader"
     eq(curated.hasCuratedBank(course.id), loader.hasCuratedBank(course.id), course.id);
 });
 
-await check("server exam catalog matches 142 chapters and published gate blocks unpublished exams when enabled", async () => {
-  const prevFlag = process.env.ENFORCE_MOCK_EXAM_PUBLISHED;
-  const rev = (await published.getPublished())["admin.exams"]?.revision ?? 0;
-  try {
-    await published.publish(ctx(admin), [
-      {
-        id: "admin.exams",
-        value: JSON.stringify([
-          { courseId: "general-physics", chapterId: "ch-1", published: true },
-          { courseId: "general-physics", chapterId: "ch-2", published: false },
-        ]),
-        baseRevision: rev,
-      },
-    ]);
-    const catalog = await exams.listServerExamCatalog();
-    eq(catalog.length, 142, "all 142 chapters listed from server pools");
-    assert(catalog.every((r) => !("correctIndex" in r)), "no answer keys exposed in catalog");
-    const map = await exams.publishedExamMap();
-    eq(map.get("general-physics:ch-1"), true, "ch-1 is live");
-    eq(map.get("general-physics:ch-2") === true, false, "ch-2 is a draft");
-    process.env.ENFORCE_MOCK_EXAM_PUBLISHED = "true";
-    await rejects(
-      () => exams.startAttempt(ctx(null), { courseId: "general-physics", chapterId: "ch-2" }),
-      "unpublished_exam",
-      404,
-    );
-  } finally {
-    if (prevFlag === undefined) delete process.env.ENFORCE_MOCK_EXAM_PUBLISHED;
-    else process.env.ENFORCE_MOCK_EXAM_PUBLISHED = prevFlag;
-    await run(`delete from published_state where key = 'admin.exams'`);
-    invalidateCache("published:");
-  }
-});
+await check(
+  "server exam catalog matches 142 chapters and published gate blocks unpublished exams when enabled",
+  async () => {
+    const prevFlag = process.env.ENFORCE_MOCK_EXAM_PUBLISHED;
+    const rev = (await published.getPublished())["admin.exams"]?.revision ?? 0;
+    try {
+      await published.publish(ctx(admin), [
+        {
+          id: "admin.exams",
+          value: JSON.stringify([
+            { courseId: "general-physics", chapterId: "ch-1", published: true },
+            { courseId: "general-physics", chapterId: "ch-2", published: false },
+          ]),
+          baseRevision: rev,
+        },
+      ]);
+      const catalog = await exams.listServerExamCatalog();
+      eq(catalog.length, 142, "all 142 chapters listed from server pools");
+      assert(
+        catalog.every((r) => !("correctIndex" in r)),
+        "no answer keys exposed in catalog",
+      );
+      const map = await exams.publishedExamMap();
+      eq(map.get("general-physics:ch-1"), true, "ch-1 is live");
+      eq(map.get("general-physics:ch-2") === true, false, "ch-2 is a draft");
+      process.env.ENFORCE_MOCK_EXAM_PUBLISHED = "true";
+      await rejects(
+        () => exams.startAttempt(ctx(null), { courseId: "general-physics", chapterId: "ch-2" }),
+        "unpublished_exam",
+        404,
+      );
+    } finally {
+      if (prevFlag === undefined) delete process.env.ENFORCE_MOCK_EXAM_PUBLISHED;
+      else process.env.ENFORCE_MOCK_EXAM_PUBLISHED = prevFlag;
+      await run(`delete from published_state where key = 'admin.exams'`);
+      invalidateCache("published:");
+    }
+  },
+);
+
+await publishPaidExams(run, [paidExam("general-physics", "ch-1")]);
+invalidateCache("published:");
 
 await check("a visitor can practise, but earns nothing", async () => {
   await rejects(() => startPhysics(null), "unauthenticated", 401);
@@ -422,35 +438,38 @@ await check("a visitor can practise, but earns nothing", async () => {
   eq(r.xpReason, "signed_out");
 });
 
-await check("XP-paying exam lifecycle: start requires session, pass adds XP once, retake adds 0", async () => {
-  await rejects(
-    () => exams.startAttempt(ctx(null), { courseId: "general-physics", chapterId: "ch-1" }),
-    "unauthenticated",
-    401,
-  );
-  const s = await newStudent();
-  const startBal = await balance(s);
-  const first = await startPhysics(s);
-  await age(first.attemptId, 120);
-  const passed1 = await exams.submitAttempt(ctx(s), {
-    attemptId: first.attemptId,
-    answers: await correctAnswers(first.attemptId),
-  });
-  eq(passed1.passed, true);
-  assert(passed1.xpAwarded > 0, "first passing attempt pays XP");
-  eq(await balance(s), startBal + passed1.xpAwarded);
+await check(
+  "XP-paying exam lifecycle: start requires session, pass adds XP once, retake adds 0",
+  async () => {
+    await rejects(
+      () => exams.startAttempt(ctx(null), { courseId: "general-physics", chapterId: "ch-1" }),
+      "unauthenticated",
+      401,
+    );
+    const s = await newStudent();
+    const startBal = await balance(s);
+    const first = await startPhysics(s);
+    await age(first.attemptId, 120);
+    const passed1 = await exams.submitAttempt(ctx(s), {
+      attemptId: first.attemptId,
+      answers: await correctAnswers(first.attemptId),
+    });
+    eq(passed1.passed, true);
+    assert(passed1.xpAwarded > 0, "first passing attempt pays XP");
+    eq(await balance(s), startBal + passed1.xpAwarded);
 
-  const second = await startPhysics(s);
-  await age(second.attemptId, 120);
-  const passed2 = await exams.submitAttempt(ctx(s), {
-    attemptId: second.attemptId,
-    answers: await correctAnswers(second.attemptId),
-  });
-  eq(passed2.passed, true);
-  eq(passed2.xpAwarded, 0);
-  eq(passed2.xpReason, "already_paid");
-  eq(await balance(s), startBal + passed1.xpAwarded);
-});
+    const second = await startPhysics(s);
+    await age(second.attemptId, 120);
+    const passed2 = await exams.submitAttempt(ctx(s), {
+      attemptId: second.attemptId,
+      answers: await correctAnswers(second.attemptId),
+    });
+    eq(passed2.passed, true);
+    eq(passed2.xpAwarded, 0);
+    eq(passed2.xpReason, "already_paid");
+    eq(await balance(s), startBal + passed1.xpAwarded);
+  },
+);
 
 /** Send `count` reading heartbeats, `gap` seconds of server time apart. */
 async function read(who, count, gap = 30) {
@@ -565,7 +584,11 @@ await check("rejecting refunds exactly once, even when done twice at the same ti
   ]);
   eq(a.updated.length + b.updated.length, 1);
   await payouts.adminSetWithdrawalStatus(ctx(admin), { ids: [w.id], status: "rejected" });
-  await payouts.adminSetWithdrawalStatus(ctx(admin), { ids: [w.id], status: "paid" });
+  await payouts.adminSetWithdrawalStatus(ctx(admin), {
+    ids: [w.id],
+    status: "paid",
+    transactionReference: "FT-LATE-01",
+  });
   eq(await balance(s), 1000);
   eq((await payouts.myWithdrawals(ctx(s)))[0].status, "rejected");
 });
@@ -578,6 +601,11 @@ await check("approve then pay; students cannot; nobody processes their own", asy
     () => payouts.adminSetWithdrawalStatus(ctx(s), { ids: [w.id], status: "approved" }),
     "forbidden",
     403,
+  );
+  await rejects(
+    () => payouts.adminSetWithdrawalStatus(ctx(admin), { ids: [w.id], status: "paid" }),
+    "reference_required",
+    400,
   );
   eq(
     (await payouts.adminSetWithdrawalStatus(ctx(admin), { ids: [w.id], status: "approved" }))
@@ -681,11 +709,25 @@ await check("a certificate bonus needs server-recorded study, and pays once", as
   eq(await balance(s), 300);
 });
 
+/** Both emails confirmed and 30 minutes read: what an invite waits for. */
+async function becomeReal(referrer, friend) {
+  await run(`update users set email_verified = true where id = any($1::uuid[])`, [
+    [referrer.user.id, friend.user.id],
+  ]);
+  await run(
+    `insert into reading_days (user_id, day, seconds) values ($1, (now() at time zone 'utc')::date, 1800)`,
+    [friend.user.id],
+  );
+  await referrals.settleReferral(friend.user.id);
+}
+
 await check("a referral pays both accounts once", async () => {
   const a = await newStudent();
   const { code } = await referrals.myReferrals(ctx(a));
   assert(/^S2E-[A-Z0-9]{6,}$/.test(code), code);
   const b = await newStudent({ referralCode: code.toLowerCase() });
+  eq(await balance(a), 50, "nothing is paid at sign-up");
+  await becomeReal(a, b);
   eq(await balance(a), 150);
   eq(await balance(b), 100);
   const mine = await referrals.myReferrals(ctx(a));
@@ -699,8 +741,8 @@ await check("the server ranks referrers and decides who may refer", async () => 
   const a = await newStudent();
   const mine = await referrals.myReferrals(ctx(a));
   eq(mine.canRefer, true);
-  await newStudent({ referralCode: mine.code });
-  await newStudent({ referralCode: mine.code });
+  await becomeReal(a, await newStudent({ referralCode: mine.code }));
+  await becomeReal(a, await newStudent({ referralCode: mine.code }));
   const board = await referrals.referralBoard(ctx(a), { period: "all" });
   const row = board.find((r) => r.mine);
   eq(row.count, 2);
@@ -801,7 +843,7 @@ await check("admin-granted XP is non-withdrawable by default", async () => {
   await rejects(() => request(s, { amountEtb: 50 }), "insufficient_withdrawable_xp", 400);
 });
 
-await check("monthly payout budget blocks over-budget requests and approvals; transaction ref stays optional", async () => {
+await check("monthly payout budget blocks over-budget requests and approvals", async () => {
   const s = await newStudent();
   await grantEarned(s, 5000);
   const spentRow = await q1(
@@ -823,8 +865,8 @@ await check("monthly payout budget blocks over-budget requests and approvals; tr
   const paid = await payouts.adminSetWithdrawalStatus(ctx(admin), {
     ids: [w1.id],
     status: "paid",
+    transactionReference: "FT-BUDGET-60",
   });
-  // Transaction reference stays optional on Mark Paid.
   eq(paid.updated.length, 1);
   await published.publish(ctx(admin), [
     {

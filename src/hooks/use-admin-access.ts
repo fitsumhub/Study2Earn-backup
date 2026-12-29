@@ -18,6 +18,8 @@ export function useAdminAccess(): {
   allowed: boolean;
   signedIn: boolean;
   role: Role | null;
+  /** Staff who still owe the second sign-in step; the server treats them as a student. */
+  mfa: { role: Role; enrolled: boolean } | null;
   isSuperadmin: boolean;
   isFullAdmin: boolean;
   consolePaused: boolean;
@@ -38,8 +40,8 @@ export function useAdminAccess(): {
 
   const consolePaused = Boolean(
     roleInConsole &&
-      !isSuper &&
-      policyQuery.data?.consoleAccess?.[role as ToggleableConsoleRole] === false,
+    !isSuper &&
+    policyQuery.data?.consoleAccess?.[role as ToggleableConsoleRole] === false,
   );
 
   return {
@@ -47,6 +49,7 @@ export function useAdminAccess(): {
     allowed: roleInConsole && !consolePaused,
     signedIn: !!platform.user,
     role,
+    mfa: platform.user?.staffMfa ?? null,
     isSuperadmin: isSuper,
     isFullAdmin: isAdminRole(role),
     consolePaused,

@@ -5,6 +5,30 @@ import type { Ctx } from "../auth/ctx.server";
 
 export type AuditActor = Pick<Ctx, "user" | "ipHash"> | { user: null; ipHash?: string | null };
 
+async function writeAudit(
+  conn: Db,
+  actor: AuditActor,
+  action: string,
+  entity?: { type: string; id?: string | null } | null,
+  summary?: string,
+  metadata?: Record<string, unknown>,
+) {
+  await conn.query(
+    `insert into audit_logs (actor_id, actor_label, action, entity_type, entity_id, summary, metadata, ip_hash)
+     values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8)`,
+    [
+      actor.user?.id ?? null,
+      actor.user ? `${actor.user.name} <${actor.user.email}>` : "system",
+      action,
+      entity?.type ?? null,
+      entity?.id ?? null,
+      (summary ?? "").slice(0, 500) || null,
+      JSON.stringify(metadata ?? {}),
+      actor.ipHash ?? null,
+    ],
+  );
+}
+
 export async function audit(
   actor: AuditActor,
   action: string,
@@ -14,25 +38,23 @@ export async function audit(
   db?: Db,
 ): Promise<void> {
   try {
-    const conn = db ?? (await getDb());
-    await conn.query(
-      `insert into audit_logs (actor_id, actor_label, action, entity_type, entity_id, summary, metadata, ip_hash)
-       values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8)`,
-      [
-        actor.user?.id ?? null,
-        actor.user ? `${actor.user.name} <${actor.user.email}>` : "system",
-        action,
-        entity?.type ?? null,
-        entity?.id ?? null,
-        (summary ?? "").slice(0, 500) || null,
-        JSON.stringify(metadata ?? {}),
-        actor.ipHash ?? null,
-      ],
-    );
+    await writeAudit(db ?? (await getDb()), actor, action, entity, summary, metadata);
   } catch (e) {
     // Auditing must never take the real action down with it, but it must never fail silently.
     console.error("[audit] failed to record", action, (e as Error).message);
   }
+}
+
+/** For money: written in the same transaction, so the change and its record exist together or not at all. */
+export async function auditMoney(
+  db: Db,
+  actor: AuditActor,
+  action: string,
+  entity: { type: string; id: string },
+  summary: string,
+  metadata: Record<string, unknown>,
+): Promise<void> {
+  await writeAudit(db, actor, action, entity, summary, metadata);
 }
 
 export type AuditRow = {

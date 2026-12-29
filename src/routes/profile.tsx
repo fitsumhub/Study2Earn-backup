@@ -968,7 +968,7 @@ function ProfileContent() {
                   <p className="text-[11px] text-slate-500 max-w-xs mx-auto">
                     {userUnlockedCerts.length > 0
                       ? `You have ${userUnlockedCerts.length} certificate(s) unlocked and ready to claim!`
-                      : "Complete study reading hours and exit exams to unlock your first certificate."}
+                      : "Complete study reading hours and practice exams to unlock your first certificate."}
                   </p>
                 </div>
                 <Link

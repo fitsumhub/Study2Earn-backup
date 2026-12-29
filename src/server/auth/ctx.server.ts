@@ -13,6 +13,7 @@ import {
 } from "../../lib/platform/constants";
 import { env, hashValue, isProd, supabaseAuthEnabled } from "../env.server";
 import { SESSION_COOKIE, resolveSession, resolveSupabaseUser } from "./session.server";
+import { MFA_COOKIE, gateStaff } from "./staff-mfa.server";
 import {
   createSupabaseServerClient,
   extractSupabaseAccessToken,
@@ -28,6 +29,8 @@ export type Ctx = {
   userAgent: string | null;
   /** The raw session token from the cookie (needed to keep THIS session on password change). */
   token: string | null;
+  /** Names this sign-in, so a two-step pass cannot be moved to another session. */
+  sessionKey?: string;
   secure: boolean;
   origin: string;
   supabase?: SupabaseClient | null;
@@ -90,6 +93,7 @@ export function ctxFromRequest(request: Request): Promise<Ctx> {
         : null;
 
       let user: SessionUser | null = null;
+      let sessionKey = "";
       try {
         if (supabase) {
           const hasSbCookie = supabaseCookieNames.length > 0;
@@ -112,14 +116,18 @@ export function ctxFromRequest(request: Request): Promise<Ctx> {
                 const { data } = await supabase.auth.getUser(access ?? undefined);
                 return data.user?.id === sub && Boolean(data.user.email_confirmed_at);
               });
+              if (user && typeof claims.session_id === "string")
+                sessionKey = hashValue(`supabase:${claims.session_id}`, 32);
             }
           }
         }
         // Dual-session transition: fall back to legacy s2e_session cookie if not yet migrated.
         if (!user && token) {
           user = await resolveSession(token);
+          sessionKey = hashValue(`session:${token}`, 32);
         }
         if (user) {
+          user = await gateStaff(user, cookies[MFA_COOKIE], sessionKey);
           const matrix = await import("../services/role-permissions.server");
           await matrix.loadPermissionOverrides();
         }
@@ -135,6 +143,7 @@ export function ctxFromRequest(request: Request): Promise<Ctx> {
         ipHash: hashValue(ip, 16),
         userAgent: request.headers.get("user-agent"),
         token,
+        sessionKey,
         secure: proto === "https" || isProd(),
         origin: `${proto}://${request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? url.host}`,
         supabase,
@@ -161,6 +170,13 @@ export function can(user: SessionUser | null | undefined, perm: Permission): boo
 export function requirePerm(ctx: Ctx, perm: Permission): SessionUser {
   const user = requireUser(ctx);
   if (!roleCan(user.role, perm)) {
+    if (user.staffMfa && roleCan(user.staffMfa.role, perm)) {
+      throw new ApiError(
+        403,
+        "mfa_required",
+        "Finish two-step sign-in on the admin page before doing this.",
+      );
+    }
     if (isRolePaused(user.role)) {
       throw new ApiError(
         403,

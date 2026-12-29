@@ -58,6 +58,7 @@ export function UsdtRateCard() {
     Math.abs(next * 100 - Math.round(next * 100)) < 1e-6;
   const changed = info !== null && usable && next !== rate;
   const percent = changed ? ((next - rate) / rate) * 100 : 0;
+  const large = Math.abs(percent) > 50;
   const shown = changed ? next : rate;
   const example = Math.max(10, config.minWithdrawalUsdt);
   const last = info?.history[0];
@@ -70,7 +71,9 @@ export function UsdtRateCard() {
   const save = async () => {
     setSaving(true);
     try {
-      const saved = await unwrap(setUsdtRateFn({ data: { rate: next, expected: rate } }));
+      const saved = await unwrap(
+        setUsdtRateFn({ data: { rate: next, expected: rate, confirmLarge: large } }),
+      );
       adoptUsdtRate(saved);
       toast.success(`USDT rate saved: 1 USDT = ${num(saved.rate)} ETB`);
     } catch (e) {
@@ -175,11 +178,19 @@ export function UsdtRateCard() {
             <AlertDialogDescription>
               Students see the new rate right away and new USDT requests use it. Requests already
               submitted keep their amounts.
+              {large && (
+                <strong className="mt-2 block text-destructive">
+                  This is a {Math.round(Math.abs(percent))}% change. Check for a missing or extra
+                  digit before you confirm.
+                </strong>
+              )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={() => void save()}>Change rate</AlertDialogAction>
+            <AlertDialogAction onClick={() => void save()}>
+              {large ? "Yes, make this large change" : "Change rate"}
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

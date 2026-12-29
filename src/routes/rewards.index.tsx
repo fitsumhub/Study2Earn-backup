@@ -1186,7 +1186,7 @@ function RewardsContent() {
                           reward: "Up to +75 XP",
                           badgeColor: "bg-amber-50 text-amber-700 border-amber-200",
                           icon: ClipboardList,
-                          desc: "Simulate exit exams under real timed pressure",
+                          desc: "Practise chapter exams under timed conditions",
                           to: "/exams" as const,
                         },
                         {

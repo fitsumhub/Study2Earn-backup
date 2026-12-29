@@ -61,7 +61,17 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { usePlatformSession } from "@/hooks/use-platform-session";
 import { csvCell } from "@/lib/csv";
-import { adminListUsersFn, adminUpdateUserFn } from "@/lib/api/auth.functions";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { adminListUsersFn, adminUpdateUserFn, resetStaffMfaFn } from "@/lib/api/auth.functions";
 import { errorMessage, unwrap } from "@/lib/api/client";
 import {
   getRbacPolicyFn,
@@ -191,6 +201,8 @@ const QUICK_NOTES = [
     text: "Start by submitting verified content as a Contributor first.",
   },
 ] as const;
+
+const TWO_STEP_ROLES: Role[] = ["superadmin", "admin", "payment_manager", "content_manager"];
 
 export function RolesSection() {
   const { user: currentUser, refresh: refreshSession } = usePlatformSession();
@@ -347,6 +359,21 @@ export function RolesSection() {
     }
   };
 
+  const [resetFor, setResetFor] = useState<{ id: string; name: string } | null>(null);
+  const resetTwoStep = async () => {
+    if (!resetFor) return;
+    setUpdatingId(resetFor.id);
+    try {
+      await unwrap(resetStaffMfaFn({ data: { userId: resetFor.id } }));
+      toast.success(`${resetFor.name} must set up two-step sign-in again`);
+    } catch (e) {
+      toast.error("Could not reset two-step sign-in", { description: errorMessage(e) });
+    } finally {
+      setUpdatingId(null);
+      setResetFor(null);
+    }
+  };
+
   const handleDirectRoleChange = async (userId: string, newRole: Role) => {
     setUpdatingId(userId);
     try {
@@ -363,6 +390,21 @@ export function RolesSection() {
 
   return (
     <div className="space-y-6">
+      <AlertDialog open={!!resetFor} onOpenChange={(open) => !open && setResetFor(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Reset two-step sign-in for {resetFor?.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Do this only after you have checked it is really them. Their old codes stop working
+              and the next person to sign in with their password sets up a new phone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void resetTwoStep()}>Reset</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <AdminSectionBanner
         variant="navy"
         eyebrow="Access Control (RBAC)"
@@ -839,6 +881,17 @@ export function RolesSection() {
                                   ))}
                                 </SelectContent>
                               </Select>
+                              {isSuperadmin && !isSelf && TWO_STEP_ROLES.includes(u.role) && (
+                                <Button
+                                  variant="link"
+                                  size="sm"
+                                  className="h-7 px-0 text-xs"
+                                  disabled={updatingId === u.id}
+                                  onClick={() => setResetFor({ id: u.id, name: u.name })}
+                                >
+                                  Reset two-step sign-in
+                                </Button>
+                              )}
                             </TableCell>
                           </TableRow>
                         );

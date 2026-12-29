@@ -30,6 +30,7 @@ import m031 from "./031_revoke_client_grants";
 import m032 from "./032_exam_attempt_eligibility";
 import m033 from "./033_exit_exam_programs";
 import m034 from "./034_ai_provider_pacing";
+import m035 from "./035_trust_and_ledger";
 
 /** Ordered, append-only. Never edit a migration that has shipped — add a new one. */
 export const MIGRATIONS: { version: number; name: string; sql: string }[] = [
@@ -65,4 +66,5 @@ export const MIGRATIONS: { version: number; name: string; sql: string }[] = [
   { version: 32, name: "exam_attempt_eligibility", sql: m032 },
   { version: 33, name: "exit_exam_programs", sql: m033 },
   { version: 34, name: "ai_provider_pacing", sql: m034 },
+  { version: 35, name: "trust_and_ledger", sql: m035 },
 ];

@@ -57,12 +57,12 @@ import { cn } from "@/lib/utils";
 export const Route = createFileRoute("/exams/")({
   head: () =>
     buildSeoHead({
-      title: "MoE Exit Exam Practice Arena — Ethiopian University Mock Exams",
+      title: "Practice Exams for Ethiopian University Courses — Study2Earn",
       description:
-        "Exit exam practice for Ethiopian university students: timed chapter mock exams with explanations. Pass to earn XP you can withdraw as ETB.",
+        "Timed chapter practice exams for Ethiopian university courses, with explanations. Exams marked with XP pay on your first pass.",
       path: "/exams",
       keywords:
-        "Ethiopian exit exam practice, MoE university exit exam questions, natural science exit exam, social science exit exam, Ethiopian university past questions",
+        "Ethiopian freshman exam practice, university course practice questions, natural science, social science",
     }),
   component: ExamsPage,
 });
@@ -446,11 +446,15 @@ function ExamsPage() {
   const levelCounts = useMemo(() => {
     let freshman = 0;
     let exit = 0;
+    let exitOpen = 0;
+    let published = 0;
     for (const c of courses) {
+      published += c.publishedChapters;
+      if (c.level === "exit" && c.publishedChapters > 0) exitOpen++;
       if (c.level === "exit") exit++;
       else freshman++;
     }
-    return { freshman, exit };
+    return { freshman, exit, exitOpen, published };
   }, [courses]);
 
   const freshmanCourses = useMemo(() => courses.filter((c) => c.level !== "exit"), [courses]);
@@ -761,15 +765,15 @@ function ExamsPage() {
                       <Sparkles className="size-3 text-sky-500 dark:text-sky-300" />
                       {level === "model"
                         ? `Model Exam Practice • ${modelPaperCount} Papers`
-                        : `Exit Exam Practice • ${courses.length} Courses`}
+                        : `Practice Exams • ${levelCounts.published} open now`}
                     </span>
                   </div>
 
                   <div>
                     <h1 className="font-serif text-xl font-black text-slate-900 dark:text-white sm:text-2xl lg:text-[32px] leading-[1.18] tracking-tight">
-                      Ethiopian Exit Exam Arena.{" "}
+                      Practice Exam Arena.{" "}
                       <span className="block sm:inline bg-gradient-to-r from-sky-600 via-blue-600 to-cyan-500 dark:from-sky-300 dark:via-blue-300 dark:to-cyan-200 bg-clip-text text-transparent">
-                        Take Exam. Master. Get Paid.
+                        Practise. Review. Improve.
                       </span>
                     </h1>
                     <p className="mt-1.5 max-w-xl text-slate-600 dark:text-slate-300 text-xs sm:text-sm leading-snug">
@@ -856,7 +860,9 @@ function ExamsPage() {
                         {
                           id: "exit",
                           label: "Exit Exam",
-                          hint: `${levelCounts.exit} programs`,
+                          hint: levelCounts.exitOpen
+                            ? `${levelCounts.exitOpen} programs`
+                            : "Not open yet",
                           icon: GraduationCap,
                         },
                         {
@@ -1871,7 +1877,9 @@ function CourseCard({
             <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/80 dark:border-emerald-800 px-2 py-0.5 text-[11px] font-black text-emerald-700 dark:text-emerald-300">
               <Coins className="size-3 text-emerald-600 dark:text-emerald-400" />
               {hasLive
-                ? `Up to ${rates.toEtb(course.maxXp)} ETB`
+                ? course.maxXp > 0
+                  ? `Up to ${rates.toEtb(course.maxXp)} ETB`
+                  : "Practice · No XP"
                 : catalogLoading
                   ? "Checking XP…"
                   : catalogDown
@@ -1904,7 +1912,7 @@ function CourseCard({
               {course.passRate}% {course.model ? "Pass in Practice" : "Pass"}
             </span>
           )}
-          {!course.model && hasLive && (
+          {!course.model && hasLive && course.maxXp > 0 && (
             <span className="inline-flex items-center gap-1 rounded-lg bg-amber-50 dark:bg-amber-950/60 border border-amber-200/70 dark:border-amber-800 px-2 py-1 text-[11px] font-bold text-amber-800 dark:text-amber-300">
               <Zap className="size-3 text-amber-600 dark:text-amber-400" />+{course.maxXp} XP
             </span>
@@ -2085,7 +2093,9 @@ function CourseListRow({
               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
                 <Coins className="size-2.5" />{" "}
                 {hasLive
-                  ? `Up to ${rates.toEtb(course.maxXp)} ETB · +${course.maxXp} XP`
+                  ? course.maxXp > 0
+                    ? `Up to ${rates.toEtb(course.maxXp)} ETB · +${course.maxXp} XP`
+                    : "Practice · No XP"
                   : catalogLoading
                     ? "Checking XP…"
                     : catalogDown

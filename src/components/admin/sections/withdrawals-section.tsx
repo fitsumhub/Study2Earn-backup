@@ -39,6 +39,7 @@ import { UsdtRateCard } from "@/components/admin/usdt-rate-card";
 import { UsdtLogo } from "@/components/usdt-logo";
 import { AdminEmptyState, AdminKpiCard, AdminSectionBanner } from "@/components/admin/admin-ui";
 import { Badge } from "@/components/ui/badge";
+import { RULES } from "@/lib/business-rules";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -171,7 +172,6 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
 
   // Modal Dialogs State
   const [payoutTarget, setPayoutTarget] = useState<WithdrawalRequest | null>(null);
-  const [isBulkPayoutOpen, setIsBulkPayoutOpen] = useState(false);
   const [payoutTxRef, setPayoutTxRef] = useState("");
   const [payoutNotes, setPayoutNotes] = useState("");
 
@@ -352,31 +352,34 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
   // Execution Handlers
   const handleOpenSinglePayout = (req: WithdrawalRequest) => {
     setPayoutTarget(req);
-    setIsBulkPayoutOpen(false);
     // The real reference from your bank or Binance: the student sees what is typed here.
     setPayoutTxRef("");
     setPayoutNotes(req.adminNote ?? "");
   };
 
+  // Every payout has its own bank or Binance reference, so they are confirmed one at a time.
   const handleOpenBulkPayout = () => {
-    if (selectedIds.size === 0) return;
-    setPayoutTarget(null);
-    setIsBulkPayoutOpen(true);
-    setPayoutTxRef(
-      `BATCH-${new Date().toISOString().slice(0, 10)}-${Math.floor(100 + Math.random() * 900)}`,
-    );
-    setPayoutNotes("");
+    const [only] = selectedIds;
+    const request = selectedIds.size === 1 ? withdrawals.find((w) => w.id === only) : undefined;
+    if (!request) {
+      toast.info("Mark payouts as paid one at a time", {
+        description: "Each one needs its own transaction reference.",
+      });
+      return;
+    }
+    handleOpenSinglePayout(request);
   };
 
+  const payoutReferenceOk =
+    payoutTxRef.trim().length >= 4 &&
+    /\d/.test(payoutTxRef) &&
+    new Set(payoutTxRef.trim().toLowerCase()).size >= 3;
+
   const handleConfirmPayout = () => {
-    if (isBulkPayoutOpen) {
-      bulkMarkPaidWithdrawals(Array.from(selectedIds), payoutTxRef.trim());
-      setSelectedIds(new Set());
-      setIsBulkPayoutOpen(false);
-    } else if (payoutTarget) {
-      markPaid(payoutTarget.id, payoutTxRef.trim(), payoutNotes.trim() || undefined);
-      setPayoutTarget(null);
-    }
+    if (!payoutTarget || !payoutReferenceOk) return;
+    markPaid(payoutTarget.id, payoutTxRef.trim(), payoutNotes.trim() || undefined);
+    setSelectedIds(new Set());
+    setPayoutTarget(null);
   };
 
   const handleOpenSingleReject = (req: WithdrawalRequest) => {
@@ -734,12 +737,14 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
                     id="pm-max-usdt"
                     type="number"
                     min={rewardsControl.minWithdrawalUsdt}
-                    max={100000}
+                    max={RULES.maxWithdrawalUsdt}
                     value={rewardsControl.maxWithdrawalUsdt}
                     onChange={(e) => {
                       const v = Number(e.target.value);
                       if (Number.isFinite(v) && v >= rewardsControl.minWithdrawalUsdt)
-                        patchRewardsControl({ maxWithdrawalUsdt: v });
+                        patchRewardsControl({
+                          maxWithdrawalUsdt: Math.min(v, RULES.maxWithdrawalUsdt),
+                        });
                     }}
                     className="h-8 text-xs font-mono"
                   />
@@ -1142,11 +1147,10 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
 
       {/* ── Payout Confirmation & Reference Modal ── */}
       <Dialog
-        open={Boolean(payoutTarget) || isBulkPayoutOpen}
+        open={Boolean(payoutTarget)}
         onOpenChange={(open) => {
           if (!open) {
             setPayoutTarget(null);
-            setIsBulkPayoutOpen(false);
           }
         }}
       >
@@ -1157,15 +1161,11 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
                 <Building2 className="size-4" />
               </span>
               <DialogTitle className="text-base font-bold">
-                {isBulkPayoutOpen
-                  ? "Batch Disbursement Confirmation"
-                  : "Confirm Settlement & Mark Paid"}
+                Confirm Settlement & Mark Paid
               </DialogTitle>
             </div>
             <DialogDescription className="text-xs">
-              {isBulkPayoutOpen
-                ? `Confirm payment of ${selectedIds.size} selected requests totalling ${selectedTotalEtb.toLocaleString()} ETB.`
-                : `Confirm that funds have been transferred to ${payoutTarget?.userName} via ${payoutTarget?.method === "usdt" ? "Binance Pay" : payoutTarget?.bankName}.`}
+              {`Confirm that funds have been transferred to ${payoutTarget?.userName} via ${payoutTarget?.method === "usdt" ? "Binance Pay" : payoutTarget?.bankName}.`}
             </DialogDescription>
           </DialogHeader>
 
@@ -1198,13 +1198,22 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
 
           <div className="space-y-3 pt-1">
             <div className="space-y-1">
-              <Label className="text-xs font-semibold">Bank FT / Transaction Reference</Label>
+              <Label htmlFor="payout-reference" className="text-xs font-semibold">
+                Bank FT / Transaction Reference (required)
+              </Label>
               <Input
+                id="payout-reference"
+                required
                 value={payoutTxRef}
                 onChange={(e) => setPayoutTxRef(e.target.value)}
                 placeholder="e.g. FT26145890 or Binance TxID"
                 className="h-9 text-xs font-mono"
               />
+              {!payoutReferenceOk && (
+                <p className="text-[11px] text-muted-foreground">
+                  Enter the reference from the bank, Telebirr or Binance. The student sees it.
+                </p>
+              )}
             </div>
 
             <div className="space-y-1">
@@ -1226,7 +1235,6 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
               size="sm"
               onClick={() => {
                 setPayoutTarget(null);
-                setIsBulkPayoutOpen(false);
               }}
               className="text-xs"
             >
@@ -1236,6 +1244,7 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
               type="button"
               size="sm"
               onClick={handleConfirmPayout}
+              disabled={!payoutReferenceOk}
               className="text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
             >
               <Check className="size-3.5 mr-1" />

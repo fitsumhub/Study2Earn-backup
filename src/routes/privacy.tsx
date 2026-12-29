@@ -52,13 +52,13 @@ function PrivacyPage() {
                   Privacy Policy
                 </h1>
                 <p className="text-sm text-slate-500 dark:text-white/50">
-                  Last updated: June 2026 · Effective immediately
+                  Last updated: 29 December 2026
                 </p>
               </div>
             </div>
             <p className="mt-2 text-slate-600 dark:text-slate-300 max-w-lg text-sm leading-relaxed">
-              We are committed to protecting your personal information. This policy explains what we
-              collect, how we use it, and your rights.
+              This page explains what Study2Earn stores about you, where it is kept, who receives
+              it, and what you can ask us to do.
             </p>
           </div>
         </div>
@@ -86,28 +86,36 @@ function PrivacyPage() {
             {/* Content */}
             <div className="space-y-10 text-sm leading-relaxed text-slate-600">
               <Section id="collect" icon={Database} title="1. What We Collect">
-                <p>We collect only what is necessary to operate Study2Earn:</p>
+                <p>We store the following on our servers:</p>
                 <div className="mt-4 space-y-3">
                   {[
                     {
-                      label: "Account information",
-                      desc: "Your name, email address, and university name when you register.",
+                      label: "Account",
+                      desc: "Your name, email address, university and department, profile photo if you add one, language, and a one-way hash of your password. If you sign in with Google, we also store your Google account identifier.",
                     },
                     {
-                      label: "Study activity",
-                      desc: "Reading time (seconds of verified PDF reading), mock exam scores, XP balance, and chapter completion status.",
+                      label: "Study and reading",
+                      desc: "The active reading time our server counts while a book is open, the days you studied, your exam attempts with your answers and scores, bookmarks, and your notes and comments.",
                     },
                     {
-                      label: "Referral data",
-                      desc: "Your referral code usage and the accounts of referred users (first name only, for milestone tracking).",
+                      label: "AI Study",
+                      desc: "Files you upload, the text taken from them, the notes, cards and questions made from them, and your AI chat messages.",
                     },
                     {
-                      label: "Withdrawal details",
-                      desc: "Bank name and account number submitted for payout requests. Stored only for the purpose of processing approved payouts.",
+                      label: "XP and rewards",
+                      desc: "Every XP credit and debit, with its reason and date, your redemptions, and which certificates you claimed.",
                     },
                     {
-                      label: "Device & usage data",
-                      desc: "Browser type, approximate location (country-level), and page interaction events for performance monitoring.",
+                      label: "Referrals",
+                      desc: "Who invited you or whom you invited, and whether the invite qualified. We compare email addresses and a scrambled form of the sign-up network address to find duplicate accounts.",
+                    },
+                    {
+                      label: "Withdrawals",
+                      desc: "The payout method, bank, account number and account name or Binance ID, the amount, the exchange rate used, the status and the transaction reference.",
+                    },
+                    {
+                      label: "Security and visits",
+                      desc: "A scrambled (hashed) form of your network address, your browser type, sign-in attempts, and page views. Staff actions are recorded in an audit log.",
                     },
                   ].map((item) => (
                     <div
@@ -128,12 +136,13 @@ function PrivacyPage() {
                 <p>Your data is used to:</p>
                 <ul className="mt-3 space-y-2 list-none">
                   {[
-                    "Authenticate your account and maintain your session.",
-                    "Calculate XP earned, update your balance, and process reward redemptions.",
-                    "Display your progress on the leaderboard (username and XP only — no contact information is visible to other users).",
-                    "Send essential account emails (password reset, withdrawal confirmation).",
-                    "Detect and prevent fraudulent XP accumulation or account abuse.",
-                    "Improve platform features through aggregated, anonymised usage analytics.",
+                    "Sign you in and keep your account secure.",
+                    "Count reading time, mark exams and work out the XP you earn. This happens on our server, not in your browser.",
+                    "Review and pay withdrawals.",
+                    "Make study material from files you choose to upload.",
+                    "Send account emails, such as email confirmation and password reset.",
+                    "Show a leaderboard with your name and XP. Your email and payout details are not shown.",
+                    "Find duplicate accounts, false referrals and automated activity.",
                   ].map((item, i) => (
                     <li key={i} className="flex items-start gap-2.5">
                       <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-brand-navy" />
@@ -141,33 +150,30 @@ function PrivacyPage() {
                     </li>
                   ))}
                 </ul>
-                <p className="mt-4">We do not use your data for targeted advertising.</p>
+                <p className="mt-4">
+                  Some pages can show ads or sponsor messages. If Google AdSense or Google Analytics
+                  is switched on, Google receives information from your browser under its own
+                  privacy policy.
+                </p>
               </Section>
 
               <Section id="storage" icon={Lock} title="3. Data Storage">
-                <div className="rounded-xl border border-amber-200 bg-amber-50/60 px-4 py-3 mb-4">
-                  <p className="font-semibold text-amber-800 text-xs uppercase tracking-wider mb-1">
-                    Preview season notice
-                  </p>
-                  <p>
-                    During the current preview, study activity (XP, progress, reading time) is
-                    stored in your browser's{" "}
-                    <code className="rounded bg-amber-100 px-1 py-0.5 font-mono text-xs">
-                      localStorage
-                    </code>
-                    . This data is private to your device and is not transmitted to our servers
-                    unless you submit a withdrawal or referral.
-                  </p>
-                </div>
                 <p>
-                  In the production release, all data will be stored on encrypted servers with
-                  row-level security (each user can only access their own records). Bank details
-                  submitted for withdrawals are encrypted at rest using AES-256 and are accessible
-                  only to authorised admin accounts for payment processing.
+                  Your account, XP balance, reading time, exam results and withdrawals are stored in
+                  a database on our servers. Your browser also keeps copies of some settings and
+                  progress so pages load faster, but the server record is the one that counts.
                 </p>
                 <p className="mt-3">
-                  We retain your account data for as long as your account is active. Inactive
-                  accounts (no login for 24 months) may be deleted after 30 days' notice.
+                  Connections to the site are encrypted. Passwords are stored only as hashes. Payout
+                  details can be opened by you and by staff who handle payments. No system is
+                  completely secure, so use a password you do not use elsewhere.
+                </p>
+                <p className="mt-3">
+                  We keep account, XP and exam records while your account is open. Notifications are
+                  removed after 90 days, AI request logs after 30 days, and sign-in attempts after
+                  about 2 days. Payment and XP records may be kept after an account closes where we
+                  need them to settle payouts, resolve disputes or meet the law. We do not have an
+                  automatic deletion date for inactive accounts.
                 </p>
               </Section>
 
@@ -179,16 +185,24 @@ function PrivacyPage() {
                 <ul className="mt-3 space-y-2 list-none">
                   {[
                     {
-                      who: "Payment processors",
-                      why: "Bank name and account number are shared with Ethiopian banking partners solely to process approved withdrawal requests.",
+                      who: "Payments",
+                      why: "Your bank and account number, Telebirr number or Binance ID are used by our staff to send you the money through that service.",
                     },
                     {
-                      who: "Infrastructure providers",
-                      why: "Hosting and database providers process data on our behalf under strict data processing agreements.",
+                      who: "Hosting",
+                      why: "Vercel runs the site, Supabase hosts the database and sign-in, and Cloudflare stores uploaded files.",
                     },
                     {
-                      who: "Law enforcement",
-                      why: "We may disclose data if required by Ethiopian law or a valid court order.",
+                      who: "AI providers",
+                      why: "When you use AI features, the text you submit or upload is sent to Google Gemini, Groq or OpenRouter to produce the answer. Do not upload private information about yourself or others.",
+                    },
+                    {
+                      who: "Email and sign-in",
+                      why: "Our email service receives your address to deliver account emails. Google is involved if you sign in with Google.",
+                    },
+                    {
+                      who: "Authorities",
+                      why: "We may disclose data where the law requires it.",
                     },
                   ].map((item) => (
                     <li key={item.who} className="flex items-start gap-2.5">
@@ -202,7 +216,7 @@ function PrivacyPage() {
               </Section>
 
               <Section id="rights" icon={Trash2} title="5. Your Rights">
-                <p>You have the right to:</p>
+                <p>You can ask us to do the following. Local law may give you further rights.</p>
                 <div className="mt-4 grid sm:grid-cols-2 gap-3">
                   {[
                     {
@@ -211,15 +225,15 @@ function PrivacyPage() {
                     },
                     {
                       label: "Correct",
-                      desc: "Update inaccurate information from the Profile page at any time.",
+                      desc: "Change your profile details yourself, or ask us to correct anything else.",
                     },
                     {
                       label: "Delete",
-                      desc: "Request account deletion — all personal data removed within 30 days.",
+                      desc: "Ask us to delete your account. There is no self-service button yet; staff handle each request. Some payment records may have to be kept.",
                     },
                     {
-                      label: "Withdraw",
-                      desc: "Withdraw consent for optional data processing (e.g., analytics) at any time.",
+                      label: "Object",
+                      desc: "Ask us to stop using your data for something that is not needed to run your account.",
                     },
                   ].map((right) => (
                     <div
@@ -232,31 +246,30 @@ function PrivacyPage() {
                   ))}
                 </div>
                 <p className="mt-4">
-                  To exercise any of these rights, email{" "}
+                  To make a request, use the contact page or write to{" "}
                   <SupportLink className="font-semibold text-brand-navy hover:underline" />.
                 </p>
               </Section>
 
               <Section id="cookies" icon={Database} title="6. Cookies">
-                <p>Study2Earn uses minimal browser storage:</p>
+                <p>Study2Earn stores these in your browser:</p>
                 <ul className="mt-3 space-y-2 list-none">
                   {[
                     {
-                      name: "study2earn-auth",
-                      purpose: "Authentication session token. Expires on sign-out.",
+                      name: "s2e_session, sb-…-auth-token",
+                      purpose: "Keep you signed in. Removed when you sign out.",
                     },
                     {
-                      name: "s2e_user_theme",
-                      purpose: "Cookie holding the theme you picked. Persists for one year.",
+                      name: "s2e_staff_2fa",
+                      purpose: "For staff only: shows that the second sign-in step was completed.",
                     },
                     {
-                      name: "study2earn-theme",
-                      purpose: "Your dark/light mode preference. Persists across sessions.",
+                      name: "s2e_user_theme, study2earn-theme",
+                      purpose: "Remember the theme and the light or dark mode you picked.",
                     },
                     {
                       name: "study2earn-*",
-                      purpose:
-                        "localStorage keys for XP, progress, and reading time (preview season only).",
+                      purpose: "Copies of settings, progress and reading position on this device.",
                     },
                   ].map((c) => (
                     <li key={c.name} className="flex items-start gap-2.5">
@@ -270,25 +283,28 @@ function PrivacyPage() {
                     </li>
                   ))}
                 </ul>
-                <p className="mt-3">We do not use third-party advertising cookies.</p>
+                <p className="mt-3">
+                  Google AdSense and Google Analytics set their own cookies on pages where they are
+                  switched on.
+                </p>
               </Section>
 
               <Section id="children" icon={Shield} title="7. Children's Privacy">
                 <p>
-                  Study2Earn is designed for university students aged 15 and older. We do not
-                  knowingly collect personal data from users under 15. If you believe a minor has
-                  registered, please contact us and we will delete their account promptly.
+                  Study2Earn is meant for university students aged 15 and older. We do not check
+                  ages. If you believe a younger child has registered, please contact us so we can
+                  review the account.
                 </p>
               </Section>
 
               <Section id="contact" icon={Mail} title="8. Contact">
                 <p>Privacy questions or data requests:</p>
                 <div className="mt-4 rounded-xl border border-slate-200 bg-white p-4">
-                  <p className="font-semibold text-brand-navy">Study2Earn Data Team</p>
+                  <p className="font-semibold text-brand-navy">Study2Earn</p>
                   <SupportLink className="text-brand-gold hover:underline font-medium" />
-                  <p className="mt-1 text-xs text-slate-400">
-                    We respond to data requests within 30 days as required.
-                  </p>
+                  <Link to="/contact" className="mt-1 block text-xs underline">
+                    Open the contact page
+                  </Link>
                 </div>
               </Section>
 

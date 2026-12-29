@@ -2,13 +2,13 @@ import { useEffect, useMemo, useState } from "react";
 
 import { subscribeAdminData } from "@/lib/admin-store";
 import type { AdminExam } from "@/lib/admin-types";
-import { MAX_EXAM_XP } from "@/lib/exam-access";
 import { examCourses as baseCourses, type ExamChapter, type ExamCourse } from "@/lib/exam-data";
 import { readPublicSlice } from "@/lib/publish-client";
 import { useExamAccess, useExamPassStats, type ChapterAccess } from "@/hooks/use-exam-access";
 
 /** A chapter as students see it: what the server decided for it right now. */
-export type CatalogChapter = ExamChapter & { access: ChapterAccess };
+/** `xp`: the most a first pass pays right now, as the server says. 0 = practice. */
+export type CatalogChapter = ExamChapter & { access: ChapterAccess; xp?: number };
 
 /** "loading" until the server has answered; "unavailable" when it could not say what is live. */
 export type CatalogState = "loading" | "ready" | "unavailable";
@@ -39,7 +39,7 @@ export interface EnrichedExamCourse extends Omit<ExamCourse, "chapters"> {
  */
 export function useExamsCatalog() {
   const access = useExamAccess();
-  const { accessOf } = access;
+  const { accessOf, xpOf } = access;
   const { stats } = useExamPassStats();
   // Published exam titles and settings (never the draft content, never answers).
   const [adminExams, setAdminExams] = useState<AdminExam[]>([]);
@@ -92,7 +92,7 @@ export function useExamsCatalog() {
               minutes: override.duration > 0 ? override.duration : ch.minutes,
             }
           : ch;
-        return { ...merged, access: accessOf(base.id, ch.id) };
+        return { ...merged, access: accessOf(base.id, ch.id), xp: xpOf(base.id, ch.id) };
       });
       const live = all.filter((ch) => ch.access === "live");
       const shown = all.filter((ch) => ch.access === "live" || ch.access === "draft");
@@ -105,7 +105,7 @@ export function useExamsCatalog() {
         level: base.level ?? "freshman",
         totalChapters: ready ? live.length : 0,
         publishedChapters: ready ? live.length : 0,
-        maxXp: ready ? live.length * MAX_EXAM_XP : 0,
+        maxXp: ready ? live.reduce((sum, ch) => sum + (ch.xp ?? 0), 0) : 0,
         passRate: ready ? (stats?.courses[base.id]?.passRate ?? undefined) : undefined,
         catalogState,
       });
@@ -125,6 +125,7 @@ export function useExamsCatalog() {
           questionCount: e.questions > 0 ? e.questions : undefined,
           minutes: e.duration > 0 ? e.duration : undefined,
           access: "live" as const,
+          xp: xpOf(courseId, e.chapterId || e.id),
         }));
 
         result.push({
@@ -140,7 +141,7 @@ export function useExamsCatalog() {
           shownChapters: chapters,
           totalChapters: chapters.length,
           publishedChapters: chapters.length,
-          maxXp: chapters.length * MAX_EXAM_XP,
+          maxXp: chapters.reduce((sum, ch) => sum + (ch.xp ?? 0), 0),
           passRate: undefined,
           catalogState,
         });
@@ -148,7 +149,7 @@ export function useExamsCatalog() {
     }
 
     return result;
-  }, [adminExams, accessOf, catalogState, ready, stats]);
+  }, [adminExams, accessOf, xpOf, catalogState, ready, stats]);
 
   const totalAvailableXp = useMemo(() => courses.reduce((sum, c) => sum + c.maxXp, 0), [courses]);
 

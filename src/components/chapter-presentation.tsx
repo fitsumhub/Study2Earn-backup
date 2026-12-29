@@ -328,8 +328,7 @@ function ObjectivesSlide({
 
       <div className="mt-8 rounded-2xl border border-white/10 bg-white/5 p-4">
         <p className="text-xs text-white/50">
-          Mastering these objectives prepares you for the chapter mock exam and the Ethiopian MoE
-          Exit Exam.
+          Mastering these objectives prepares you for the chapter practice exam.
         </p>
       </div>
     </div>
@@ -361,8 +360,8 @@ function TopicsSlide({
       body: `Step-by-step problem-solving for ${course.short}. Practice applying theory to the scenario-based questions.`,
     },
     {
-      title: "Exit Exam Practice",
-      body: `Past-pattern MCQs specific to ${chapter.title}. Focus on common distractors and why they are wrong.`,
+      title: "Practice Questions",
+      body: `Multiple-choice questions on ${chapter.title}. Focus on common distractors and why they are wrong.`,
     },
   ];
 

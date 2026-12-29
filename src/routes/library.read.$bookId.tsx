@@ -13,7 +13,7 @@ export const Route = createFileRoute("/library/read/$bookId")({
   head: ({ params }) => {
     const book = libraryBooks.find((b) => b.id === params.bookId);
     return buildSeoHead({
-      title: book ? `${book.name} — MoE Textbook Reader` : "Reading — Study2Earn",
+      title: book ? `${book.name} — Course Book Reader` : "Reading — Study2Earn",
       description: book
         ? book.description || `Read ${book.name} online (${book.pages} pages) on Study2Earn.`
         : "Ethiopian freshman textbook reader.",

@@ -79,14 +79,48 @@ export const staffLoginFn = createServerFn({ method: "POST" })
   });
 
 export const logoutFn = createServerFn({ method: "POST" }).handler(async () => {
-  const { apiRun, clearSessionCookie, clearSupabaseCookies, users } = await mods();
+  const { apiRun, clearSessionCookie, clearStaffMfaCookie, clearSupabaseCookies, users } =
+    await mods();
   return apiRun((ctx) =>
     users.logout(ctx, () => {
       clearSessionCookie(ctx);
+      clearStaffMfaCookie(ctx);
       clearSupabaseCookies(ctx);
     }),
   );
 });
+
+// ── Two-step sign-in for staff ───────────────────────────────────────────────
+
+const mfa = () => import("../../server/auth/staff-mfa.server");
+
+export const startStaffMfaFn = createServerFn({ method: "POST" }).handler(async () => {
+  const { apiRun } = await mods();
+  const { startStaffMfa } = await mfa();
+  return apiRun((ctx) => startStaffMfa(ctx));
+});
+
+/** `setup` confirms the first code from a new phone; without it, this is an ordinary sign-in. */
+export const submitStaffMfaFn = createServerFn({ method: "POST" })
+  .validator(input<{ code: string; setup?: boolean }>())
+  .handler(async ({ data }) => {
+    const { apiRun, setStaffMfaCookie } = await mods();
+    const { confirmStaffMfa, verifyStaffMfa } = await mfa();
+    return apiRun(async (ctx) => {
+      const code = String(data?.code ?? "").slice(0, 40);
+      const done = await (data?.setup === true ? confirmStaffMfa : verifyStaffMfa)(ctx, code);
+      setStaffMfaCookie(ctx, done.cookie, done.maxAge);
+      return { recoveryCodes: done.recoveryCodes, recoveryLeft: done.recoveryLeft };
+    });
+  });
+
+export const resetStaffMfaFn = createServerFn({ method: "POST" })
+  .validator(input<{ userId: string }>())
+  .handler(async ({ data }) => {
+    const { apiRun } = await mods();
+    const { resetStaffMfa } = await mfa();
+    return apiRun((ctx) => resetStaffMfa(ctx, String(data?.userId ?? "")));
+  });
 
 export const updateProfileFn = createServerFn({ method: "POST" })
   .validator(

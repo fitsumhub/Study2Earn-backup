@@ -4,6 +4,7 @@ import {
   evaluateCertificate,
   type CertificateMetricsInput,
 } from "../../lib/certificate-evaluation";
+import { neutralCertificate } from "../../lib/certificate-claims";
 import { CERTIFICATE_TEMPLATES, type CertificateTemplate } from "../../lib/certificate-data";
 import { getChapter, getCourseById } from "../../lib/exam-data";
 import { ApiError } from "../../lib/platform/constants";
@@ -104,9 +105,13 @@ export async function claimCertificate(
       `Not yet: ${missing.join("; ")}. Only study recorded on the server counts.`,
     );
   }
+  const { title } = neutralCertificate(
+    template,
+    CERTIFICATE_TEMPLATES.find((t) => t.id === template.id),
+  );
   const xp = Math.min(1000, Math.max(0, Math.round(template.rewardXp || 150)));
   const { granted, balance } = await tx(async (db) => ({
-    granted: !!(await credit(db, user.id, xp, "certificate", template.id, template.title)),
+    granted: !!(await credit(db, user.id, xp, "certificate", template.id, title)),
     balance: await balanceOf(db, user.id),
   }));
   return { granted, xp: granted ? xp : 0, balance };

@@ -239,7 +239,8 @@ export function useAnimatedNumber(target: number, durationMs = 820): number {
     const start = performance.now();
 
     const step = (now: number) => {
-      const elapsed = now - start;
+      // The first frame can carry a time from before `start`; without the floor it shows a negative.
+      const elapsed = Math.max(0, now - start);
       const t = Math.min(1, elapsed / durationMs);
       // Ease-out quintic for an effortless liquid deceleration at the end
       const eased = 1 - Math.pow(1 - t, 5);

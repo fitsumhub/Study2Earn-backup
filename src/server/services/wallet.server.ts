@@ -10,6 +10,8 @@ import { assertCanSpend, balanceOf, credit, lockUser } from "./ledger.server";
 export type Wallet = {
   balance: number;
   withdrawableBalance: number;
+  /** Bonus XP: spent first on rewards, never paid out as cash. */
+  promotionalBalance: number;
   lifetimeEarned: number;
   examXp: number;
   readingXp: number;
@@ -33,7 +35,7 @@ export async function getWallet(ctx: Ctx): Promise<Wallet> {
     n: number;
   }>(
     `select reason, sum(amount)::int as net,
-            coalesce(sum(amount) filter (where is_withdrawable = true), 0)::int as withdrawable_net,
+            coalesce(sum(withdrawable_amount), 0)::int as withdrawable_net,
             coalesce(sum(amount) filter (where amount > 0), 0)::int as earned,
             count(*)::int as n
        from xp_ledger where user_id = $1 group by reason`,
@@ -62,6 +64,7 @@ export async function getWallet(ctx: Ctx): Promise<Wallet> {
   return {
     balance: totalBalance,
     withdrawableBalance: Math.max(0, Math.min(totalBalance, rawWithdrawable)),
+    promotionalBalance: Math.max(0, totalBalance - rawWithdrawable),
     // Money given back by a rejected withdrawal is not new earnings.
     lifetimeEarned: totals
       .filter((t) => t.reason !== "withdrawal_refund")

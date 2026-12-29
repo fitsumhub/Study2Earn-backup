@@ -530,6 +530,15 @@ export const adminRestoreStudySetSnapshotFn = createServerFn({ method: "POST" })
     });
   });
 
+export const aiQueueHealthFn = createServerFn({ method: "GET" }).handler(async () => {
+  const { apiRun, ctxMod } = await mods();
+  return apiRun(async (ctx) => {
+    ctxMod.requirePerm(ctx, "academics.manage");
+    const { aiQueueHealth } = await import("../../server/services/ai-study-queue.server");
+    return aiQueueHealth();
+  });
+});
+
 export const adminProcessQueuedAiJobsFn = createServerFn({ method: "POST" })
   .validator(input<{ maxJobs?: number }>())
   .handler(async ({ data }) => {

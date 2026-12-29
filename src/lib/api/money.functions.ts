@@ -219,7 +219,7 @@ export const getUsdtRateFn = createServerFn({ method: "GET" }).handler(async () 
 });
 
 export const setUsdtRateFn = createServerFn({ method: "POST" })
-  .validator(input<{ rate: number; expected: number }>())
+  .validator(input<{ rate: number; expected: number; confirmLarge?: boolean }>())
   .handler(async ({ data }) => {
     const { apiRun } = await mods();
     const { setUsdtRate } = await import("../../server/services/usdt-rate.server");

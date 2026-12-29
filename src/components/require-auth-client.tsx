@@ -1,9 +1,14 @@
 import { useNavigate, useRouter } from "@tanstack/react-router";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { PageLoader } from "@/components/page-loader";
 import { useAdminAccess } from "@/hooks/use-admin-access";
 import { useAuth } from "@/hooks/use-auth";
+
+// Loaded only for staff: every student page uses this file too.
+const StaffTwoStep = lazy(() =>
+  import("@/components/admin/staff-two-step").then((m) => ({ default: m.StaffTwoStep })),
+);
 
 export function RequireAuthClient({
   redirectTo,
@@ -34,6 +39,7 @@ export function RequireAuthClient({
   useEffect(() => setHydrated(true), []);
 
   const ready = hydrated && (!requireAdmin || admin.ready);
+  const secondStep = requireAdmin && hydrated ? admin.mfa : null;
   const authorized = requireAdmin ? admin.allowed : loggedIn;
 
   // Send a blocked visitor away once. A page may pass its current address as `redirectTo`, which
@@ -41,7 +47,7 @@ export function RequireAuthClient({
   const sent = useRef(false);
 
   useEffect(() => {
-    if (!ready || authorized) {
+    if (!ready || authorized || secondStep) {
       sent.current = false;
       return;
     }
@@ -61,10 +67,28 @@ export function RequireAuthClient({
           : { to: "/login", search: { redirect: redirectTo, ref: undefined } },
       );
     }
-  }, [ready, authorized, admin.signedIn, requireAdmin, navigate, router, redirectTo, loginPath]);
+  }, [
+    ready,
+    authorized,
+    secondStep,
+    admin.signedIn,
+    requireAdmin,
+    navigate,
+    router,
+    redirectTo,
+    loginPath,
+  ]);
 
+  if (secondStep) {
+    return (
+      <Suspense fallback={<PageLoader fullScreen label="Checking your session…" />}>
+        <StaffTwoStep role={secondStep.role} enrolled={secondStep.enrolled} />
+      </Suspense>
+    );
+  }
   if (!ready || !authorized) {
-    return <PageLoader label="Checking your session…" />;
+    // Full height keeps the footer below the screen, so it does not jump when the page appears.
+    return <PageLoader fullScreen label="Checking your session…" />;
   }
 
   return children;

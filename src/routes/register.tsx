@@ -12,7 +12,7 @@ export const Route = createFileRoute("/register")({
       { title: "Create account — Study2Earn" },
       {
         name: "description",
-        content: "Join Study2Earn and start preparing for the Ethiopian freshman Exit Exam.",
+        content: "Join Study2Earn and start preparing for your freshman exams.",
       },
     ],
   }),

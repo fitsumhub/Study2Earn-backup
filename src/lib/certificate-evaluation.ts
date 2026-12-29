@@ -105,7 +105,7 @@ function synthesizeCriteriaFromRequirement(template: CertificateTemplate): Certi
           minScore: 80,
           actionLabel: "Take Honor Exam",
           actionTo: "/exams",
-          source: "MoE High-Distinction Audit",
+          source: "Graded Assessment Record",
         },
       ];
     case "streak-xp":

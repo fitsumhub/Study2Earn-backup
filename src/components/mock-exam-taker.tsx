@@ -129,7 +129,7 @@ function ScoreRing({ score, passed }: { score: number; passed: boolean }) {
 }
 
 /** Why an attempt did or did not earn XP, in words. The server decides; this only explains. */
-function xpNote(result: GradedAttempt, minSeconds: number): string {
+function xpNote(result: GradedAttempt, minSeconds: number, isModel: boolean): string {
   if (result.xpAwarded > 0)
     return `+${result.xpAwarded} XP earned · includes the ${RULES.firstPassBonusXp} XP first-pass bonus`;
   switch (result.xpReason) {
@@ -146,7 +146,9 @@ function xpNote(result: GradedAttempt, minSeconds: number): string {
     case "draft":
       return "Practice only: this exam isn't live yet, so it pays no XP.";
     case "practice":
-      return "Model exams are practice only: they earn no XP.";
+      return isModel
+        ? "Model exams are practice only: they earn no XP."
+        : `Practice only, so no XP. An exam marked with XP can be tried for XP ${RULES.paidExamTriesPerDay} times in 24 hours.`;
     default:
       return `No XP: you need ${RULES.examPassPercent}% to earn XP.`;
   }
@@ -309,7 +311,9 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
   const draftBlocked = serverDraftBlocked && !canAdminPreview;
   const adminDraftPreview = serverDraftBlocked && canAdminPreview;
   const draftPractice = publication === "draft" && examAccess.draftPractice;
-  const notPaying = publication === "draft" || publication === "unavailable";
+  // Live, but its questions are public: open to everyone as practice.
+  const livePractice = !isModel && publication === "live" && info.data?.maxXp === 0;
+  const notPaying = publication === "draft" || publication === "unavailable" || livePractice;
   const startBlocked = draftBlocked || publication === "unavailable";
   // Nothing to sit: the server could not be asked, or the chapter has no questions.
   const poolEmpty = info.isError || (poolReady && poolSize === 0);
@@ -372,7 +376,7 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
     // Model exams leave chapter progress, mistakes and XP alone.
     if (isModel) {
       toast.info(graded.passed ? "Model exam passed" : `Score: ${graded.score}%`, {
-        description: xpNote(graded, minSeconds),
+        description: xpNote(graded, minSeconds, isModel),
       });
       return;
     }
@@ -411,7 +415,7 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
       });
     }
 
-    const note = xpNote(graded, minSeconds);
+    const note = xpNote(graded, minSeconds, isModel);
     if (graded.xpAwarded > 0) toast.success("Chapter complete!", { description: note });
     else if (withheld) toast.warning("XP withheld", { description: note });
     else
@@ -1313,11 +1317,13 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
                     {notPaying
                       ? adminDraftPreview
                         ? "This exam is still a draft and locked for students. Only staff with exam.manage can preview it here (0 XP)."
-                        : draftPractice
-                          ? "This exam isn't live yet. You can practise it, but it pays no XP and does not count toward your progress."
-                          : draftBlocked
-                            ? "This exam is coming soon and isn't open to students yet. Check back once it is published."
-                            : "Exams can't be started right now. Nothing is paid until the list loads again."
+                        : livePractice
+                          ? "This is a practice exam with published questions, so it pays no XP. Your score is still graded and explained."
+                          : draftPractice
+                            ? "This exam isn't live yet. You can practise it, but it pays no XP and does not count toward your progress."
+                            : draftBlocked
+                              ? "This exam is coming soon and isn't open to students yet. Check back once it is published."
+                              : "Exams can't be started right now. Nothing is paid until the list loads again."
                       : alreadyPaid
                         ? "A chapter pays XP once, so retakes are practice (0 XP)."
                         : poolReady && xpPaid === null
@@ -1569,7 +1575,7 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
           <div className="mx-auto mt-3 w-fit max-w-xl rounded-2xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 px-3.5 py-1.5 text-sm font-bold text-amber-700 dark:text-amber-300 animate-in zoom-in-75 duration-500">
             {isThemePreview()
               ? "Theme preview — this attempt is not counted."
-              : xpNote(result, minSeconds)}
+              : xpNote(result, minSeconds, isModel)}
           </div>
 
           {/* Action buttons */}

@@ -22,7 +22,6 @@ import { Button } from "@/components/ui/button";
 import { useExamProgress } from "@/hooks/use-exam-progress";
 import { useExamsCatalog } from "@/hooks/use-exams-catalog";
 import { useLiveRates } from "@/hooks/use-live-rates";
-import { MAX_EXAM_XP } from "@/lib/exam-access";
 import { PASSING_SCORE, getCourseById } from "@/lib/exam-data";
 import { buildBreadcrumbSchema, buildCourseSchema, buildSeoHead, JsonLd } from "@/lib/seo-metadata";
 import { cn } from "@/lib/utils";
@@ -32,14 +31,14 @@ export const Route = createFileRoute("/exams/$courseId/")({
     const course = getCourseById(params.courseId);
     return buildSeoHead({
       title: course
-        ? `${course.name} (${course.short}) — MoE Exit Exam Practice`
+        ? `${course.name} (${course.short}) — Practice Exams`
         : "Mock Exams — Study2Earn",
       description: course
-        ? `Exit exam practice for ${course.name} (${course.short}): timed chapter mock exams with instant scoring and explanations.`
+        ? `Practice exams for ${course.name} (${course.short}): timed chapter mock exams with instant scoring and explanations.`
         : "Course mock exams",
       path: `/exams/${params.courseId}`,
       keywords: course
-        ? `${course.name}, ${course.short}, Ethiopian exit exam ${course.short}, freshman ${course.short} questions`
+        ? `${course.name}, ${course.short}, ${course.short} practice exam Ethiopia, freshman ${course.short} questions`
         : undefined,
     });
   },
@@ -93,8 +92,10 @@ function CourseChaptersPage() {
     liveChapters.findIndex((ch) => ch.id === targetChapter?.id),
   );
 
-  const totalCourseXp = totalLive * MAX_EXAM_XP;
-  const earnedCourseXp = completedLive * MAX_EXAM_XP;
+  const totalCourseXp = liveChapters.reduce((sum, ch) => sum + (ch.xp ?? 0), 0);
+  const earnedCourseXp = liveChapters
+    .filter((ch) => isChapterCompleted(course.id, ch.id))
+    .reduce((sum, ch) => sum + (ch.xp ?? 0), 0);
   const maxEtb = rates.toEtb(totalCourseXp);
   const remainingCount = stats.total - stats.completed;
 
@@ -222,11 +223,19 @@ function CourseChaptersPage() {
                         <strong className="text-emerald-600 dark:text-emerald-400">
                           {PASSING_SCORE}%+
                         </strong>{" "}
-                        to pass each {isExit ? "paper" : "chapter"} and unlock up to{" "}
-                        <strong className="text-amber-600 dark:text-amber-400">
-                          +{totalCourseXp} XP
-                        </strong>{" "}
-                        (worth up to {maxEtb} ETB).
+                        to pass each {isExit ? "paper" : "chapter"}
+                        {totalCourseXp > 0 ? (
+                          <>
+                            {" "}
+                            and unlock up to{" "}
+                            <strong className="text-amber-600 dark:text-amber-400">
+                              +{totalCourseXp} XP
+                            </strong>{" "}
+                            (worth up to {maxEtb} ETB).
+                          </>
+                        ) : (
+                          ". These are practice exams: they pay no XP right now."
+                        )}
                       </p>
                     )}
                   </div>
@@ -501,6 +510,7 @@ function CourseChaptersPage() {
                     questionsPerExam={course.questionsPerExam}
                     access={chapter.access}
                     draftPractice={draftPractice}
+                    xp={chapter.xp}
                   />
                 ))}
               </div>

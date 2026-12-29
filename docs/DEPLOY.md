@@ -63,6 +63,45 @@ Upstash QStash) that sends `POST https://study2earn.vercel.app/api/cron/ai-study
 5 minutes with header `Authorization: Bearer <CRON_SECRET>`. Each run processes up to 1 job / 2
 chunks inside the 60s function limit (`vite.config.ts`).
 
+Admin → AI Study → Quality Control shows a notice while `CRON_SECRET` is missing or retries are
+overdue.
+
+### Preview deployments (required before any branch is previewed)
+
+A preview runs its branch's migrations as soon as it opens the database, so it never uses the live
+one. Until these are set, previews answer with a "database not isolated" error and touch nothing.
+
+| Name (Vercel, **Preview** environment only) | Value |
+| --- | --- |
+| `PREVIEW_DATABASE_URL` | connection string of a **separate** test Supabase project. A URL that points to the live project is refused, whatever host, port or user it names |
+| `PREVIEW_SUPABASE_AUTH` | `separate-project`, only if the preview's `SUPABASE_*` values also belong to that test project |
+
+### Two-step sign-in for staff
+
+Superadmins, admins, payment managers and content managers set up an authenticator app at their
+first sign-in after this release. Until the code is entered the server treats them as a student.
+
+- Lost phone: use a recovery code, or ask a Superadmin (Admin → Roles & Access → *Reset two-step
+  sign-in*).
+- The only Superadmin is locked out: in the Supabase SQL editor run
+  `delete from user_mfa where user_id = (select id from users where email = '…');`
+  and sign in again.
+- The codes are encrypted with the server key, which comes from `APP_SECRET` or, when that is not
+  set, from the database URL. Changing either (such as the database password) means resetting
+  everyone's two-step sign-in. Set `APP_SECRET` (32+ random characters) **before** staff enrol.
+
+### Exams that pay XP
+
+A chapter pays XP only while its published question bank, edited in Admin → Mock Exams, holds at
+least 20 questions (and twice the paper length) that are not in this repository. Everything else is
+practice. Never commit those questions.
+
+### Database migration 035
+
+`035_trust_and_ledger` runs by itself on the first request after a deploy. It adds
+`xp_ledger.withdrawable_amount`, referral states and `user_mfa`. No amount or balance is changed and
+nothing is deleted, and the previous release still runs on the changed tables.
+
 ### Database migrations (026–028)
 
 New migrations run automatically on first request after deploy, or can be verified read-only first:
@@ -70,7 +109,7 @@ New migrations run automatically on first request after deploy, or can be verifi
 - `027_ai_provider_settings` — encrypted server-side provider settings table.
 - `028_ai_job_fallback_retry` — additive retry/lock/fallback columns on `ai_study_jobs` and `previous_snapshot_json` on `ai_study_sets` (safe to run before deploying new code).
 
-Not needed: `DATABASE_URL` (the app uses `POSTGRES_URL`), `APP_SECRET` (derived from it) and
+Not needed: `DATABASE_URL` (the app uses `POSTGRES_URL`) and
 `SITE_URL` (Vercel's own production address is used). Do not add `VITE_ENABLE_DEMO`.
 
 ## 4. Deploy

@@ -1372,3 +1372,31 @@ export async function countQueuedJobsSafe(): Promise<number> {
 }
 
 export type _UnusedChunkType = Chunk;
+
+/** What the admin needs to know about automatic retries. No secret is returned, only whether one is set. */
+export async function aiQueueHealth(): Promise<{
+  retryReady: boolean;
+  waiting: number;
+  overdue: number;
+  stuck: number;
+  failed7d: number;
+}> {
+  const row = await q1<{ waiting: number; overdue: number; stuck: number; failed7d: number }>(
+    `select count(*) filter (where status = 'queued')::int as waiting,
+            count(*) filter (where status = 'queued' and coalesce(retry_count, 0) < $1
+              and coalesce(next_retry_at, updated_at) < now() - interval '30 minutes')::int as overdue,
+            count(*) filter (where status = 'running' and locked_by is not null
+              and locked_at < now() - interval '${STALE_LOCK_MINUTES} minutes')::int as stuck,
+            count(*) filter (where status = 'failed'
+              and updated_at > now() - interval '7 days')::int as failed7d
+       from ai_study_jobs`,
+    [MAX_JOB_RETRIES],
+  );
+  return {
+    retryReady: (process.env.CRON_SECRET?.trim().length ?? 0) >= 16,
+    waiting: row?.waiting ?? 0,
+    overdue: row?.overdue ?? 0,
+    stuck: row?.stuck ?? 0,
+    failed7d: row?.failed7d ?? 0,
+  };
+}

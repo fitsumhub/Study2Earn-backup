@@ -9,6 +9,7 @@ import { deleteCookie, getRequest, setCookie } from "@tanstack/react-start/serve
 
 import type { ApiResult } from "../../lib/platform/constants";
 import { SESSION_COOKIE } from "../auth/session.server";
+import { MFA_COOKIE } from "../auth/staff-mfa.server";
 import { ctxFromRequest, type Ctx } from "../auth/ctx.server";
 import { parse, toFailure } from "./envelope.server";
 
@@ -55,6 +56,20 @@ export function setSessionCookie(ctx: Pick<Ctx, "secure">, token: string, expire
 
 export function clearSessionCookie(ctx: Pick<Ctx, "secure">) {
   deleteCookie(SESSION_COOKIE, { path: "/", httpOnly: true, sameSite: "lax", secure: ctx.secure });
+}
+
+export function setStaffMfaCookie(ctx: Pick<Ctx, "secure">, value: string, maxAge: number) {
+  setCookie(MFA_COOKIE, value, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: ctx.secure,
+    path: "/",
+    maxAge,
+  });
+}
+
+export function clearStaffMfaCookie(ctx: Pick<Ctx, "secure">) {
+  deleteCookie(MFA_COOKIE, { path: "/", httpOnly: true, sameSite: "lax", secure: ctx.secure });
 }
 
 export function clearSupabaseCookies(

@@ -14,6 +14,8 @@ const SLICE = "rewards-control";
 const ACTION = "payment.usdt_rate_changed";
 export const MIN_RATE = 1;
 export const MAX_RATE = 100_000;
+/** A bigger change than this is more often a typing mistake, so it needs its own confirmation. */
+export const LARGE_CHANGE = 0.5;
 
 export type RateChange = { from: number; to: number; by: string; at: string };
 
@@ -68,7 +70,10 @@ export async function getUsdtRate(ctx: Ctx): Promise<{ rate: number; history: Ra
 }
 
 /** `expected` is the rate the admin was looking at; a different current rate refuses the change. */
-export async function setUsdtRate(ctx: Ctx, input: { rate: number; expected: number }) {
+export async function setUsdtRate(
+  ctx: Ctx,
+  input: { rate: number; expected: number; confirmLarge?: boolean },
+) {
   await assertMayManage(ctx);
   const rate = Number(input?.rate);
   if (
@@ -95,6 +100,14 @@ export async function setUsdtRate(ctx: Ctx, input: { rate: number; expected: num
     const from = rateOf(saved);
     if (from !== Number(input.expected)) throw stale();
     const previousRevision = cur.rows[0]?.revision ?? 0;
+    if (Math.abs(rate - from) / from > LARGE_CHANGE && input.confirmLarge !== true) {
+      throw new ApiError(
+        409,
+        "large_rate_change",
+        `That changes the rate by more than ${LARGE_CHANGE * 100}%. Check it, then confirm the large change.`,
+        { from, to: rate },
+      );
+    }
     if (from === rate) return { rate, revision: previousRevision, previousRevision };
 
     const next = await db.query<{ revision: number }>(

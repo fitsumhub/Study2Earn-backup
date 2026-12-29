@@ -25,7 +25,16 @@ export type XpReason =
 
 export type LedgerRow = { id: string; created_at: Date | string };
 
-/** Record XP once. Returns null when this (user, reason, reference) is already recorded. */
+/** Reasons that take XP back from where it was paid, rather than spend it. */
+const CLAWBACK: ReadonlySet<XpReason> = new Set(["referral_revoke"]);
+
+/**
+ * Record XP once. Returns null when this (user, reason, reference) is already recorded.
+ *
+ * Every row says how much of it is earned XP (`withdrawable_amount`); the rest is promotional.
+ * Promotional XP is spent first, so a purchase never eats into earnings while a bonus is left.
+ * A cash payout only ever takes earned XP. Spending must hold the user's lock (`lockUser`).
+ */
 export async function credit(
   db: Db,
   userId: string,
@@ -33,39 +42,54 @@ export async function credit(
   reason: XpReason,
   referenceId: string,
   note?: string,
-  opts?: { withdrawable?: boolean },
+  opts?: { withdrawable?: boolean; withdrawableAmount?: number },
 ): Promise<LedgerRow | null> {
   if (!Number.isInteger(amount) || amount === 0) return null;
-  const withdrawable = opts?.withdrawable ?? reason !== "admin_adjust";
+  const earnedCredit = opts?.withdrawable ?? reason !== "admin_adjust";
+  let part: number;
+  if (opts?.withdrawableAmount !== undefined) part = opts.withdrawableAmount;
+  else if (amount > 0) part = earnedCredit ? amount : 0;
+  else if (reason === "withdrawal" || CLAWBACK.has(reason)) part = amount;
+  else {
+    const { promotional } = await balancesOf(db, userId);
+    part = -Math.max(0, -amount - Math.max(0, promotional));
+  }
+  part = part === 0 ? 0 : part; // never -0
   const { rows } = await db.query<LedgerRow>(
-    `insert into xp_ledger (user_id, amount, reason, reference_id, note, is_withdrawable)
-     values ($1, $2, $3, $4, $5, $6)
+    `insert into xp_ledger
+       (user_id, amount, reason, reference_id, note, is_withdrawable, withdrawable_amount)
+     values ($1, $2, $3, $4, $5, $6, $7)
      on conflict (user_id, reason, reference_id) do nothing
      returning id, created_at`,
-    [userId, amount, reason, referenceId, note ?? null, withdrawable],
+    [userId, amount, reason, referenceId, note ?? null, part !== 0, part],
   );
   return rows[0] ?? null;
 }
 
 export async function balanceOf(db: Db, userId: string): Promise<number> {
-  const { rows } = await db.query<{ n: number }>(
-    `select coalesce(sum(amount), 0)::int as n from xp_ledger where user_id = $1`,
-    [userId],
-  );
-  return rows[0]?.n ?? 0;
+  return (await balancesOf(db, userId)).total;
 }
 
-/** Balance eligible for cash payouts (excludes non-withdrawable admin grants). */
-export async function withdrawableBalanceOf(db: Db, userId: string): Promise<number> {
-  const { rows } = await db.query<{ total: number; withdrawable: number }>(
+/** The balance, split into earned XP (can be paid out) and promotional XP (cannot). */
+export async function balancesOf(
+  db: Db,
+  userId: string,
+): Promise<{ total: number; earned: number; promotional: number }> {
+  const { rows } = await db.query<{ total: number; earned: number }>(
     `select coalesce(sum(amount), 0)::int as total,
-            coalesce(sum(amount) filter (where is_withdrawable = true), 0)::int as withdrawable
+            coalesce(sum(withdrawable_amount), 0)::int as earned
        from xp_ledger where user_id = $1`,
     [userId],
   );
   const total = rows[0]?.total ?? 0;
-  const withdrawable = rows[0]?.withdrawable ?? 0;
-  return Math.max(0, Math.min(total, withdrawable));
+  const earned = rows[0]?.earned ?? 0;
+  return { total, earned, promotional: total - earned };
+}
+
+/** Balance eligible for cash payouts (excludes promotional XP). */
+export async function withdrawableBalanceOf(db: Db, userId: string): Promise<number> {
+  const { total, earned } = await balancesOf(db, userId);
+  return Math.max(0, Math.min(total, earned));
 }
 
 /** Make other spends by this user wait until the current transaction ends. */

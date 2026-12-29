@@ -150,7 +150,8 @@ export async function register(
       [legacyId, email, name, uni, dept, locale, data.user.id, emailVerified],
     );
     await credit(await getDb(), row!.id, RULES.welcomeXp, "welcome", "signup", "Welcome bonus");
-    if (input.referralCode) await creditSignup({ id: row!.id, email }, input.referralCode);
+    if (input.referralCode)
+      await creditSignup({ id: row!.id, email }, input.referralCode, ctx.ipHash);
     const sessionUser = toSessionUser(row!);
     await ctxAudit(
       ctx.ipHash,
@@ -174,7 +175,8 @@ export async function register(
     [legacyId, email, name, await hashPassword(input.password), uni, dept, locale],
   );
   await credit(await getDb(), row!.id, RULES.welcomeXp, "welcome", "signup", "Welcome bonus");
-  if (input.referralCode) await creditSignup({ id: row!.id, email }, input.referralCode);
+  if (input.referralCode)
+    await creditSignup({ id: row!.id, email }, input.referralCode, ctx.ipHash);
   const res = await startSession(ctx, row!.id);
   await ctxAudit(
     ctx.ipHash,

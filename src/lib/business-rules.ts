@@ -16,9 +16,18 @@ export const RULES = {
   maxAdminAdjustXp: 5_000,
   etbPerUsdt: 135,
   minWithdrawalUsdt: 3,
-  maxWithdrawalUsdt: 40,
+  /** A hard ceiling: a published setting can lower it, never raise it. */
+  maxWithdrawalUsdt: 25,
   /** Given once, when an account is created. */
   welcomeXp: 50,
+  /** Reading that shows an invited student is real (they can also pass an exam). */
+  referralReadingMinutes: 30,
+  /** Most rewarded invites per student, when the admin has not set a limit. */
+  referralMaxPerUser: 20,
+  /** Invites by one student from one address before staff must look at them. */
+  referralSameAddressLimit: 3,
+  /** Paid papers of one chapter a student may start in 24 hours; after that it is practice. */
+  paidExamTriesPerDay: 5,
   examPassPercent: 60,
   examXpPerTenPercent: 5,
   firstPassBonusXp: 25,

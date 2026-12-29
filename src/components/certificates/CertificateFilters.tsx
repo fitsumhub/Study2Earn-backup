@@ -33,7 +33,7 @@ const CATEGORIES: { id: CertificateCategory; label: string }[] = [
   { id: "study-time", label: "Study Time" },
   { id: "questions-solved", label: "Question Mastery" },
   { id: "curriculum-mastery", label: "Freshman Core" },
-  { id: "national-entrance", label: "MoE National" },
+  { id: "national-entrance", label: "Practice Exams" },
   { id: "streak-discipline", label: "Discipline" },
   { id: "applied-finance", label: "Applied Finance" },
 ];

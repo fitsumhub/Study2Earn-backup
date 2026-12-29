@@ -1,4 +1,6 @@
 /** The published copy of admin-managed sections, and the files that go with it. */
+import { neutralCertificate } from "../../lib/certificate-claims";
+import { CERTIFICATE_TEMPLATES, type CertificateTemplate } from "../../lib/certificate-data";
 import { randomUUID } from "node:crypto";
 
 import { ethiopianBanks } from "../../lib/ethiopian-banks";
@@ -300,6 +302,23 @@ const PUBLIC_EXAM_KEYS = [
   "badge",
 ] as const;
 
+/**
+ * Certificates carry only Study2Earn's own name: ministries, universities and officials are
+ * replaced on the way in and out, so a copy saved before this rule is never shown either.
+ */
+function neutralCertificates(rawJson: string): string {
+  try {
+    const parsed: unknown = JSON.parse(rawJson);
+    if (!Array.isArray(parsed)) return rawJson;
+    const builtIn = new Map(CERTIFICATE_TEMPLATES.map((t) => [t.id, t]));
+    return JSON.stringify(
+      (parsed as CertificateTemplate[]).map((c) => neutralCertificate(c, builtIn.get(c?.id))),
+    );
+  } catch {
+    return rawJson;
+  }
+}
+
 /** Public exam list: published titles/metadata only — never unpublished exams or answer keys. */
 function sanitizePublicExams(rawJson: string): string {
   try {
@@ -332,6 +351,10 @@ function sanitizePublicPublished(raw: Published): Published {
   for (const [key, entry] of Object.entries(raw)) {
     // Internal anti-cheating thresholds are never part of the public dump.
     if (key === "integrity-rules") continue;
+    if (key === "certificates") {
+      out[key] = { value: neutralCertificates(entry.value), revision: entry.revision };
+      continue;
+    }
     if (key === "admin.exams") {
       out[key] = { value: sanitizePublicExams(entry.value), revision: entry.revision };
       continue;
@@ -406,6 +429,7 @@ export async function publish(ctx: Ctx, changes: Change[]): Promise<Record<strin
         valueToSave = JSON.stringify(scopePaymentSlice(c.id, prev, incoming));
       }
       if (c.id === "rewards-control") valueToSave = await keepUsdtRate(db, valueToSave);
+      if (c.id === "certificates") valueToSave = neutralCertificates(valueToSave);
       if (c.id === "admin.exams") await assertNewPublishedExamsValid(db, valueToSave);
       // Refused when someone else published since this editor last loaded it.
       const saved = await db.query<{ revision: number }>(
