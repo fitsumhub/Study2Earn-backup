@@ -59,6 +59,7 @@ export const SETTING_DEFAULTS = {
   "rbac.policy": DEFAULT_RBAC_POLICY as RbacPolicyDto,
   "rbac.permissions": { overrides: {} as PermissionOverrides },
   "leaderboard.config": DEFAULT_LEADERBOARD_CONFIG as LeaderboardConfig,
+  "integrity.pre_lockdown": { rulesJson: "" as string },
 } as const;
 
 export type SettingKey = keyof typeof SETTING_DEFAULTS;
