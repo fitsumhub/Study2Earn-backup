@@ -1843,6 +1843,146 @@ html.dark .s2e-bank-card:hover {
   animation: adminProgressShine 1.3s cubic-bezier(0.16, 1, 0.3, 1) 0.25s 1 both;
 }
 
+@keyframes adminAuroraDrift {
+  0%,
+  100% {
+    transform: translate3d(0%, 0%, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(8%, -10%, 0) scale(1.12);
+  }
+}
+
+@keyframes adminAuroraDriftAlt {
+  0%,
+  100% {
+    transform: translate3d(0%, 0%, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-10%, 8%, 0) scale(1.15);
+  }
+}
+
+@keyframes adminShimmerLine {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+@keyframes adminOrbitSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes adminOrbitSpinRev {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes adminLiveCountdown {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes adminSheenSweep {
+  0% {
+    transform: translateX(-120%) skewX(-18deg);
+  }
+  100% {
+    transform: translateX(260%) skewX(-18deg);
+  }
+}
+
+.admin-motion-header {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.96) 0%,
+    rgba(248, 250, 252, 0.94) 55%,
+    rgba(240, 249, 255, 0.94) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 10px 30px -18px rgba(15, 23, 42, 0.22),
+    0 2px 6px -2px rgba(14, 165, 233, 0.08);
+}
+
+html.dark .admin-motion-header {
+  border-color: rgba(56, 189, 248, 0.2);
+  background: linear-gradient(
+    135deg,
+    rgba(15, 23, 42, 0.94) 0%,
+    rgba(15, 23, 42, 0.9) 55%,
+    rgba(12, 34, 58, 0.92) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 12px 32px -16px rgba(0, 0, 0, 0.55);
+}
+
+.admin-aurora-a {
+  animation: adminAuroraDrift 14s ease-in-out infinite;
+}
+
+.admin-aurora-b {
+  animation: adminAuroraDriftAlt 18s ease-in-out infinite;
+}
+
+.admin-shimmer-line {
+  animation: adminShimmerLine 4.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.admin-orbit-spin {
+  transform-origin: 24px 24px;
+  animation: adminOrbitSpin 12s linear infinite;
+}
+
+.admin-orbit-spin-rev {
+  transform-origin: 24px 24px;
+  animation: adminOrbitSpinRev 9s linear infinite;
+}
+
+.admin-live-countdown {
+  transform-origin: left center;
+  animation: adminLiveCountdown 30s linear both;
+}
+
+.admin-sheen-btn {
+  position: relative;
+  overflow: hidden;
+}
+
+.admin-sheen-btn::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.32), transparent);
+  transform: translateX(-120%) skewX(-18deg);
+  pointer-events: none;
+}
+
+.admin-sheen-btn:hover::after {
+  animation: adminSheenSweep 0.75s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-admin-enter,
   .animate-admin-slide-x,
@@ -1850,7 +1990,14 @@ html.dark .s2e-bank-card:hover {
   .animate-admin-progress,
   .animate-admin-progress::after,
   .animate-admin-beam,
-  .animate-admin-orb {
+  .animate-admin-orb,
+  .admin-aurora-a,
+  .admin-aurora-b,
+  .admin-shimmer-line,
+  .admin-orbit-spin,
+  .admin-orbit-spin-rev,
+  .admin-live-countdown,
+  .admin-sheen-btn::after {
     animation: none !important;
     transition: none !important;
   }

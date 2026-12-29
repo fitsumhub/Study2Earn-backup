@@ -9,6 +9,9 @@ import {
   Database,
   Download,
   GraduationCap,
+  Megaphone,
+  Pause,
+  Play,
   Plus,
   RefreshCw,
   Share2,
@@ -719,125 +722,330 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
   };
 
   const [refreshing, setRefreshing] = useState(false);
+  const [liveMode, setLiveMode] = useState(true);
+  const [liveCycle, setLiveCycle] = useState(0);
+  const refreshTelemetryRef = useRef(refreshTelemetry);
+  refreshTelemetryRef.current = refreshTelemetry;
+
   const handleRefresh = () => {
     setRefreshing(true);
     refreshTelemetry();
-    window.setTimeout(() => setRefreshing(false), 600);
+    setLiveCycle((c) => c + 1);
+    window.setTimeout(() => setRefreshing(false), 650);
   };
+
+  useEffect(() => {
+    if (!liveMode) return;
+    const id = window.setInterval(() => {
+      refreshTelemetryRef.current();
+      setLiveCycle((c) => c + 1);
+    }, 30_000);
+    return () => window.clearInterval(id);
+  }, [liveMode]);
+
+  const sparkSeries = useMemo(() => {
+    const merged = trends.attempts.map((val, i) => val + (trends.students[i] ?? 0));
+    return merged.some((v) => v > 0) ? merged : [1, 2, 1.5, 3, 2.4, 3.8, 3.2];
+  }, [trends]);
+  const sparkPath = useMemo(() => {
+    const w = 68;
+    const h = 20;
+    const max = Math.max(...sparkSeries, 1);
+    const pts = sparkSeries.map((v, i) => {
+      const x = sparkSeries.length > 1 ? (i / (sparkSeries.length - 1)) * w : w;
+      const y = h - 2 - (v / max) * (h - 5);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    });
+    return {
+      line: `M ${pts.join(" L ")}`,
+      area: `M 0,${h} L ${pts.join(" L ")} L ${w},${h} Z`,
+      last: pts[pts.length - 1].split(",").map(Number),
+    };
+  }, [sparkSeries]);
+
+  const pendingTarget =
+    pendingWithdrawals > 0
+      ? ("withdrawals" as const)
+      : openFlags > 0
+        ? ("moderation" as const)
+        : pendingReferrals > 0
+          ? ("referrals" as const)
+          : ("content" as const);
 
   return (
     <div className="space-y-5">
-      {/* Clean Executive Overview Header */}
-      <div className="flex flex-col gap-4 rounded-2xl border border-border bg-card px-5 py-4 sm:px-6 shadow-xs xl:flex-row xl:items-center xl:justify-between">
-        <div className="min-w-0 space-y-1">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h2 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
-              {greeting}, {firstName}
-            </h2>
-            {searchQuery.trim() && (
-              <Badge variant="secondary" className="gap-1.5 text-xs font-medium">
-                Filter: &ldquo;{searchQuery}&rdquo;
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery("")}
-                  className="ml-0.5 text-foreground/80 hover:text-foreground font-semibold cursor-pointer"
-                >
-                  Clear
-                </button>
-              </Badge>
-            )}
-          </div>
-          <p className="text-xs sm:text-sm text-muted-foreground tabular-nums">
-            <span>{formattedToday}</span>
-            <span className="mx-2 text-border">·</span>
-            <span>
-              <strong className="font-medium text-foreground">{users.length}</strong> scholars
-            </span>
-            <span className="mx-2 text-border">·</span>
-            <span>
-              <strong className="font-medium text-foreground">{exams.length}</strong> exam banks
-            </span>
-            <span className="mx-2 text-border">·</span>
-            <span>
-              <strong className="font-medium text-foreground">{admin.totalContentCount}</strong>{" "}
-              books
-            </span>
-            <span className="mx-2 text-border">·</span>
-            <span
-              className={cn(
-                totalPendingOps > 0 && "font-medium text-amber-600 dark:text-amber-400",
-              )}
-            >
-              {totalPendingOps} pending
-            </span>
-            <span className="hidden sm:inline">
-              <span className="mx-2 text-border">·</span>
-              <span>
-                Updated{" "}
-                {lastUpdated.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}
-              </span>
-            </span>
-          </p>
+      {/* Motion-Graphic Executive Overview Header */}
+      <div className="admin-motion-header animate-admin-enter rounded-2xl px-5 py-4 sm:px-6 sm:py-5">
+        {/* Top animated shimmer hairline */}
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-[2px] overflow-hidden">
+          <div className="admin-shimmer-line h-full w-1/2 bg-gradient-to-r from-transparent via-sky-500/70 to-transparent" />
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <AdminSegmentedControl
-            value={timeRange}
-            onChange={setTimeRange}
-            options={[
-              { key: "today", label: "Today" },
-              { key: "7d", label: "7D" },
-              { key: "30d", label: "30D" },
-              { key: "all", label: "All" },
-            ]}
-          />
-          <div className="hidden sm:block h-6 w-px bg-border mx-0.5" />
-          <div className="flex items-center gap-1.5">
-            <Button
-              variant="outline"
-              size="icon"
-              onClick={handleRefresh}
-              aria-label="Refresh telemetry"
-              title="Refresh telemetry"
-              className="h-9 w-9 rounded-lg cursor-pointer"
-            >
-              <RefreshCw
-                className={cn(
-                  "size-3.5 transition-transform duration-500",
-                  refreshing && "rotate-180",
+        {/* Soft drifting aurora ribbons */}
+        <div className="pointer-events-none absolute -top-20 -right-12 size-64 rounded-full bg-gradient-to-br from-sky-400/20 via-teal-300/15 to-transparent blur-3xl admin-aurora-a" />
+        <div className="pointer-events-none absolute -bottom-24 left-12 size-60 rounded-full bg-gradient-to-tr from-indigo-400/15 via-cyan-300/10 to-transparent blur-3xl admin-aurora-b" />
+
+        <div className="relative z-10 flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+          {/* Left: Orbital Motion Emblem + Greeting + Interactive Metric Chips */}
+          <div className="flex items-start sm:items-center gap-4 min-w-0">
+            {/* Animated Orbital Telemetry Emblem */}
+            <div className="hidden sm:flex relative size-12 shrink-0 items-center justify-center rounded-2xl border border-sky-500/20 bg-white/80 dark:bg-slate-900/80 shadow-sm backdrop-blur-sm">
+              <svg viewBox="0 0 48 48" className="size-10" aria-hidden="true">
+                <g className="admin-orbit-spin">
+                  <circle
+                    cx="24"
+                    cy="24"
+                    r="18"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.2"
+                    strokeDasharray="4 4"
+                    className="text-sky-500/45"
+                  />
+                  <circle cx="42" cy="24" r="2.6" className="fill-sky-500" />
+                </g>
+                <g className="admin-orbit-spin-rev">
+                  <circle
+                    cx="24"
+                    cy="24"
+                    r="11.5"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.4"
+                    strokeDasharray="16 24"
+                    className="text-teal-500/65"
+                  />
+                  <circle cx="24" cy="12.5" r="2" className="fill-emerald-500" />
+                </g>
+                <circle cx="24" cy="24" r="4.2" className="fill-[#0c4a6e] dark:fill-sky-400" />
+                <circle cx="24" cy="24" r="7" className="fill-sky-400/20 animate-ping" />
+              </svg>
+            </div>
+
+            <div className="min-w-0 space-y-2">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
+                  {greeting}, {firstName}
+                </h2>
+
+                {/* Interactive Live Pulse Auto-Refresh Toggle */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLiveMode((prev) => !prev);
+                    setLiveCycle((c) => c + 1);
+                  }}
+                  title={liveMode ? "Pause 30s live auto-refresh" : "Resume 30s live auto-refresh"}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition-all duration-200 cursor-pointer whitespace-nowrap",
+                    liveMode
+                      ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15"
+                      : "border-border bg-muted/60 text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  <span className="relative flex size-2">
+                    {liveMode && (
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                    )}
+                    <span
+                      className={cn(
+                        "relative inline-flex size-2 rounded-full",
+                        liveMode ? "bg-emerald-500" : "bg-slate-400",
+                      )}
+                    />
+                  </span>
+                  <span>{liveMode ? "Live 30s" : "Paused"}</span>
+                  {liveMode ? <Pause className="size-2.5" /> : <Play className="size-2.5" />}
+                </button>
+
+                {/* Real 7d Activity Sparkline (re-draws on refresh/range switch) */}
+                <div
+                  className="hidden md:inline-flex items-center gap-2 rounded-full border border-border/80 bg-background/70 px-2.5 py-0.5 backdrop-blur-xs"
+                  title="7-day combined student & exam activity pulse"
+                >
+                  <svg
+                    key={`${telemetryNonce}-${timeRange}`}
+                    viewBox="0 0 68 20"
+                    className="h-4 w-16 overflow-visible"
+                    aria-hidden="true"
+                  >
+                    <defs>
+                      <linearGradient id="ov-spark-fill" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#0ea5e9" stopOpacity="0.3" />
+                        <stop offset="100%" stopColor="#0ea5e9" stopOpacity="0" />
+                      </linearGradient>
+                    </defs>
+                    <path d={sparkPath.area} fill="url(#ov-spark-fill)" />
+                    <path
+                      d={sparkPath.line}
+                      fill="none"
+                      stroke="#0ea5e9"
+                      strokeWidth="1.75"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className="animate-admin-spark"
+                    />
+                    <circle
+                      cx={sparkPath.last[0]}
+                      cy={sparkPath.last[1]}
+                      r="2.4"
+                      className="fill-sky-500"
+                    />
+                  </svg>
+                  <span className="text-[10px] font-mono text-muted-foreground whitespace-nowrap">
+                    {horizonLabel}
+                  </span>
+                </div>
+
+                {searchQuery.trim() && (
+                  <Badge
+                    variant="secondary"
+                    className="gap-1.5 text-xs font-medium whitespace-nowrap"
+                  >
+                    Filter: &ldquo;{searchQuery}&rdquo;
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery("")}
+                      className="ml-0.5 text-foreground/80 hover:text-foreground font-semibold cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  </Badge>
                 )}
-              />
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={exportOverviewReport}
-              title="Export overview CSV report"
-              className="h-9 gap-1.5 rounded-lg text-xs font-medium cursor-pointer"
-            >
-              <Download className="size-3.5" />
-              <span>Report</span>
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={admin.exportFullSystemSnapshot}
-              title="Download full JSON backup"
-              className="h-9 gap-1.5 rounded-lg text-xs font-medium cursor-pointer"
-            >
-              <Database className="size-3.5" />
-              <span>Backup</span>
-            </Button>
-            <Button
-              size="sm"
-              onClick={() => admin.openExamManager()}
-              className="h-9 gap-1.5 rounded-lg text-xs font-medium cursor-pointer"
-            >
-              <Plus className="size-3.5" />
-              <span>New Exam</span>
-            </Button>
+              </div>
+
+              {/* Zero-Wrap Clickable Metric Pills */}
+              <div className="flex flex-wrap items-center gap-1.5 text-xs tabular-nums">
+                <span className="text-muted-foreground mr-1 whitespace-nowrap">
+                  {formattedToday}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSection("students")}
+                  className="inline-flex items-center gap-1 rounded-full border border-border/80 bg-background/80 px-2.5 py-0.5 text-[11px] font-medium text-foreground transition hover:-translate-y-px hover:border-sky-500/40 hover:text-sky-700 dark:hover:text-sky-300 cursor-pointer whitespace-nowrap"
+                >
+                  <strong className="font-semibold">{users.length}</strong> scholars
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSection("exams")}
+                  className="inline-flex items-center gap-1 rounded-full border border-border/80 bg-background/80 px-2.5 py-0.5 text-[11px] font-medium text-foreground transition hover:-translate-y-px hover:border-sky-500/40 hover:text-sky-700 dark:hover:text-sky-300 cursor-pointer whitespace-nowrap"
+                >
+                  <strong className="font-semibold">{exams.length}</strong> exam banks
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSection("content")}
+                  className="inline-flex items-center gap-1 rounded-full border border-border/80 bg-background/80 px-2.5 py-0.5 text-[11px] font-medium text-foreground transition hover:-translate-y-px hover:border-sky-500/40 hover:text-sky-700 dark:hover:text-sky-300 cursor-pointer whitespace-nowrap"
+                >
+                  <strong className="font-semibold">{admin.totalContentCount}</strong> books
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSection(pendingTarget)}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition hover:-translate-y-px cursor-pointer whitespace-nowrap",
+                    totalPendingOps > 0
+                      ? "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+                      : "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "size-1.5 rounded-full",
+                      totalPendingOps > 0 ? "bg-amber-500 animate-pulse" : "bg-emerald-500",
+                    )}
+                  />
+                  {totalPendingOps} pending
+                </button>
+                <span className="hidden lg:inline text-[11px] text-muted-foreground ml-1 whitespace-nowrap">
+                  Updated{" "}
+                  {lastUpdated.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Right: Sleek Animated Action Toolbar */}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <AdminSegmentedControl
+              value={timeRange}
+              onChange={setTimeRange}
+              options={[
+                { key: "today", label: "Today" },
+                { key: "7d", label: "7D" },
+                { key: "30d", label: "30D" },
+                { key: "all", label: "All" },
+              ]}
+            />
+            <div className="hidden sm:block h-6 w-px bg-border mx-0.5" />
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button
+                variant="outline"
+                size="icon"
+                onClick={handleRefresh}
+                aria-label="Refresh telemetry"
+                title="Refresh telemetry"
+                className="h-9 w-9 rounded-lg bg-background/80 hover:-translate-y-px transition cursor-pointer"
+              >
+                <RefreshCw
+                  className={cn(
+                    "size-3.5 transition-transform duration-500",
+                    refreshing && "rotate-180",
+                  )}
+                />
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setSection("broadcasts")}
+                title="Send announcement broadcast"
+                className="h-9 gap-1.5 rounded-lg bg-background/80 hover:-translate-y-px transition text-xs font-medium cursor-pointer"
+              >
+                <Megaphone className="size-3.5" />
+                <span className="hidden sm:inline">Broadcast</span>
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={exportOverviewReport}
+                title="Export overview CSV report"
+                className="h-9 gap-1.5 rounded-lg bg-background/80 hover:-translate-y-px transition text-xs font-medium cursor-pointer"
+              >
+                <Download className="size-3.5" />
+                <span>Report</span>
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={admin.exportFullSystemSnapshot}
+                title="Download full JSON backup"
+                className="h-9 gap-1.5 rounded-lg bg-background/80 hover:-translate-y-px transition text-xs font-medium cursor-pointer"
+              >
+                <Database className="size-3.5" />
+                <span>Backup</span>
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => admin.openExamManager()}
+                className="admin-sheen-btn h-9 gap-1.5 rounded-lg bg-[#0c4a6e] hover:bg-[#0e5a85] text-white dark:bg-sky-500 dark:hover:bg-sky-400 dark:text-slate-950 text-xs font-semibold shadow-sm hover:-translate-y-px transition cursor-pointer"
+              >
+                <Plus className="size-3.5" />
+                <span>New Exam</span>
+              </Button>
+            </div>
           </div>
         </div>
+
+        {/* Bottom 30s Auto-Refresh Countdown Progress Hairline */}
+        {liveMode && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-sky-500/10">
+            <div
+              key={liveCycle}
+              className="admin-live-countdown h-full w-full bg-gradient-to-r from-sky-500/60 via-teal-400/80 to-emerald-500/70"
+            />
+          </div>
+        )}
       </div>
 
       {/* Primary KPI Grid */}
