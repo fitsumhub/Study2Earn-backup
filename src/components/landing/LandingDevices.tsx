@@ -23,6 +23,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 
 import { BookCover } from "@/components/book-cover";
+import { PwaInstallButton } from "@/components/pwa-install-button";
 import { UsdtLogo } from "@/components/usdt-logo";
 import { landingContent } from "@/content/landingContent";
 import { useLibraryProgress } from "@/hooks/use-library-progress";
@@ -35,7 +36,7 @@ import { cn } from "@/lib/utils";
 import { fillText, formatNumber, useLandingText } from "./landing-hooks";
 import { landingIcon } from "./landing-icons";
 import { GlassCard, LandingSection, Reveal, SampleBadge } from "./landing-primitives";
-import { primaryButtonClass, secondaryButtonClass } from "./landing-styles";
+import { primaryButtonClass } from "./landing-styles";
 
 const { devices } = landingContent;
 
@@ -662,7 +663,7 @@ export function LandingDevices() {
   const t = useLandingText();
   const { books: catalogBooks } = useLibraryProgress();
   const { config: rewardsConfig } = useRewardsControl();
-  const { canInstall, isIOS, isInstalled, promptInstall } = usePwaInstall();
+  const { isIOS } = usePwaInstall();
 
   const [focus, setFocus] = useState<Focus>("both");
   const [sceneId, setSceneId] = useState<SceneId>("reader");
@@ -994,21 +995,7 @@ export function LandingDevices() {
                   <ArrowRight aria-hidden="true" className="size-3.5" />
                 </Link>
               )}
-              {canInstall ? (
-                <button
-                  type="button"
-                  onClick={() => void promptInstall()}
-                  className={cn(secondaryButtonClass, "h-9 px-3.5 text-xs")}
-                >
-                  <Download aria-hidden="true" className="size-3.5" />
-                  {t(devices.installCta)}
-                </button>
-              ) : isInstalled ? (
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
-                  <CheckCircle2 aria-hidden="true" className="size-3" />
-                  {t(devices.installedLabel)}
-                </span>
-              ) : null}
+              <PwaInstallButton variant="hero" label={t(devices.installCta)} />
             </div>
 
             <div className="mt-3 flex flex-wrap items-center gap-1.5">

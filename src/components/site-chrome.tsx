@@ -1070,7 +1070,7 @@ export function SiteFooter() {
                 <Send className="size-3 text-sky-500" />
                 <span>Telegram</span>
               </a>
-              <PwaInstallButton className="h-7 min-h-[28px] rounded-full border-sky-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 px-2.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-sky-50 dark:hover:bg-slate-800 transition-colors" />
+              <PwaInstallButton variant="pill" />
             </div>
           </div>
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 
 // Not in the standard DOM lib typings yet — this is the real shape Chromium
 // browsers send.
@@ -7,79 +7,150 @@ type BeforeInstallPromptEvent = Event & {
   userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
 };
 
-function detectIOS() {
+export type PwaPlatform = "ios" | "android" | "desktop";
+export type PwaBrowser = "safari" | "chrome" | "edge" | "firefox" | "samsung" | "inapp" | "other";
+
+function detectIOS(): boolean {
   if (typeof navigator === "undefined") return false;
   const ua = navigator.userAgent;
   const isIOSDevice = /iPad|iPhone|iPod/.test(ua);
-  // iPadOS 13+ reports as "MacIntel" with touch support — the standard sniff.
   const isIPadOS = navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
   return isIOSDevice || isIPadOS;
 }
 
-function detectStandalone() {
+function detectPlatform(): PwaPlatform {
+  if (typeof navigator === "undefined") return "desktop";
+  if (detectIOS()) return "ios";
+  if (/Android/i.test(navigator.userAgent)) return "android";
+  return "desktop";
+}
+
+function detectBrowser(): PwaBrowser {
+  if (typeof navigator === "undefined") return "other";
+  const ua = navigator.userAgent;
+  if (/Telegram|FBAN|FBAV|Instagram|Line\/|TikTok/i.test(ua)) return "inapp";
+  if (/Edg\//i.test(ua)) return "edge";
+  if (/SamsungBrowser/i.test(ua)) return "samsung";
+  if (/Firefox|FxiOS/i.test(ua)) return "firefox";
+  if (/Chrome|CriOS/i.test(ua) && !/Edg\//i.test(ua)) return "chrome";
+  if (/Safari/i.test(ua)) return "safari";
+  return "other";
+}
+
+function detectStandalone(): boolean {
   if (typeof window === "undefined") return false;
   const mql = window.matchMedia("(display-mode: standalone)").matches;
-  // iOS Safari's own non-standard flag — not covered by the media query.
   const iosStandalone = (navigator as { standalone?: boolean }).standalone === true;
   return mql || iosStandalone;
 }
 
+// ── Shared module-level store so multiple buttons never miss the browser event ──
+let deferredPrompt: BeforeInstallPromptEvent | null = null;
+let installedFlag = false;
+let initialized = false;
+const listeners = new Set<() => void>();
+
+type Snapshot = {
+  hasPrompt: boolean;
+  installed: boolean;
+};
+
+let snapshot: Snapshot = { hasPrompt: false, installed: false };
+
+function emit() {
+  snapshot = { hasPrompt: deferredPrompt !== null, installed: installedFlag };
+  listeners.forEach((cb) => cb());
+}
+
+function initListenersOnce() {
+  if (initialized || typeof window === "undefined") return;
+  initialized = true;
+  installedFlag = detectStandalone();
+  snapshot = { hasPrompt: deferredPrompt !== null, installed: installedFlag };
+
+  window.addEventListener("beforeinstallprompt", (e: Event) => {
+    e.preventDefault();
+    deferredPrompt = e as BeforeInstallPromptEvent;
+    emit();
+  });
+
+  window.addEventListener("appinstalled", () => {
+    installedFlag = true;
+    deferredPrompt = null;
+    emit();
+  });
+
+  const mql = window.matchMedia("(display-mode: standalone)");
+  const onDisplayChange = (ev: MediaQueryListEvent) => {
+    if (ev.matches) {
+      installedFlag = true;
+      deferredPrompt = null;
+      emit();
+    }
+  };
+  mql.addEventListener?.("change", onDisplayChange);
+}
+
+function subscribe(cb: () => void) {
+  initListenersOnce();
+  listeners.add(cb);
+  return () => {
+    listeners.delete(cb);
+  };
+}
+
+function getSnapshot(): Snapshot {
+  return snapshot;
+}
+
+const SERVER_SNAPSHOT: Snapshot = { hasPrompt: false, installed: false };
+
 /**
- * Drives the "Download as App" install flow.
- *
- * - Chromium (desktop/Android): captures `beforeinstallprompt` and exposes
- *   `promptInstall()` to trigger the native install dialog.
- * - iOS Safari: never fires `beforeinstallprompt` — `isIOS` is exposed so
- *   the caller can show "Add to Home Screen" instructions instead.
- * - Already installed / unsupported browser (e.g. desktop Firefox): neither
- *   `canInstall` nor `isIOS` is true, so the caller can hide the button.
+ * Shared SSR-safe PWA install hook.
+ * - Captures `beforeinstallprompt` once globally so Footer, Landing, and modals stay in sync.
+ * - Detects platform & browser client-side only (zero hydration mismatch).
  */
 export function usePwaInstall() {
-  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  // Both start false (SSR-safe) and get their real value from a client-only
-  // effect below — computing these in the initializer would run during SSR
-  // too (Node has a synthetic `navigator`), causing a hydration mismatch for
-  // real iOS visitors when the client then wants to show the button.
-  const [isInstalled, setIsInstalled] = useState(false);
+  const store = useSyncExternalStore(subscribe, getSnapshot, () => SERVER_SNAPSHOT);
+  const [platform, setPlatform] = useState<PwaPlatform>("desktop");
+  const [browser, setBrowser] = useState<PwaBrowser>("other");
   const [isIOS, setIsIOS] = useState(false);
+  const [installing, setInstalling] = useState(false);
+  const [justInstalled, setJustInstalled] = useState(false);
 
   useEffect(() => {
-    setIsInstalled(detectStandalone());
+    initListenersOnce();
     setIsIOS(detectIOS());
+    setPlatform(detectPlatform());
+    setBrowser(detectBrowser());
   }, []);
-
-  useEffect(() => {
-    if (isInstalled) return;
-
-    function onBeforeInstallPrompt(e: Event) {
-      e.preventDefault();
-      setDeferredPrompt(e as BeforeInstallPromptEvent);
-    }
-    function onInstalled() {
-      setIsInstalled(true);
-      setDeferredPrompt(null);
-    }
-
-    window.addEventListener("beforeinstallprompt", onBeforeInstallPrompt);
-    window.addEventListener("appinstalled", onInstalled);
-    return () => {
-      window.removeEventListener("beforeinstallprompt", onBeforeInstallPrompt);
-      window.removeEventListener("appinstalled", onInstalled);
-    };
-  }, [isInstalled]);
 
   const promptInstall = useCallback(async () => {
     if (!deferredPrompt) return null;
-    await deferredPrompt.prompt();
-    const choice = await deferredPrompt.userChoice;
-    setDeferredPrompt(null);
-    return choice.outcome;
-  }, [deferredPrompt]);
+    setInstalling(true);
+    try {
+      await deferredPrompt.prompt();
+      const choice = await deferredPrompt.userChoice;
+      deferredPrompt = null;
+      if (choice.outcome === "accepted") {
+        installedFlag = true;
+        setJustInstalled(true);
+      }
+      emit();
+      return choice.outcome;
+    } finally {
+      setInstalling(false);
+    }
+  }, []);
 
   return {
-    canInstall: !isInstalled && deferredPrompt !== null,
-    isIOS: !isInstalled && isIOS,
-    isInstalled,
+    canInstall: !store.installed && store.hasPrompt,
+    isIOS: !store.installed && isIOS,
+    isInstalled: store.installed,
+    justInstalled,
+    installing,
+    platform,
+    browser,
     promptInstall,
   };
 }

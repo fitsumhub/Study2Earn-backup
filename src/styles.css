@@ -1861,6 +1861,143 @@ html.dark .frame-3d-card:hover {
   filter: drop-shadow(10px 14px 18px rgba(11, 31, 63, 0.35));
 }
 
+/* ── Luxury Animated "Download as App" PWA Button ── */
+@keyframes pwaSheenSweep {
+  0%,
+  55% {
+    transform: translate3d(-140%, 0, 0) skewX(-22deg);
+    opacity: 0;
+  }
+  65% {
+    opacity: 0.9;
+  }
+  88%,
+  100% {
+    transform: translate3d(260%, 0, 0) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+@keyframes pwaArrowBounce {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(2.5px);
+  }
+}
+
+@keyframes pwaOrbitGlow {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes pwaPulseHalo {
+  0%,
+  100% {
+    box-shadow:
+      0 8px 24px -10px rgba(234, 88, 12, 0.55),
+      0 0 0 0 rgba(234, 88, 12, 0.32);
+  }
+  50% {
+    box-shadow:
+      0 12px 30px -8px rgba(234, 88, 12, 0.72),
+      0 0 0 5px rgba(234, 88, 12, 0);
+  }
+}
+
+.pwa-install-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px solid rgba(251, 146, 60, 0.45);
+  background: linear-gradient(135deg, #0b1f3f 0%, #163261 52%, #0b1f3f 100%);
+  color: #ffffff;
+  isolation: isolate;
+  transition:
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.25s ease;
+  box-shadow:
+    0 8px 24px -10px rgba(11, 31, 63, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  will-change: transform, box-shadow;
+}
+
+.pwa-install-btn::before {
+  content: "";
+  position: absolute;
+  inset: -140%;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0%,
+    rgba(249, 115, 22, 0.55) 14%,
+    rgba(255, 255, 255, 0.45) 20%,
+    transparent 30%,
+    transparent 100%
+  );
+  opacity: 0.42;
+  animation: pwaOrbitGlow 5.5s linear infinite;
+  pointer-events: none;
+  z-index: -2;
+}
+
+.pwa-install-btn .pwa-install-btn__surface {
+  position: absolute;
+  inset: 1.5px;
+  border-radius: inherit;
+  background: linear-gradient(135deg, #0b1f3f 0%, #142e59 55%, #0c1f40 100%);
+  pointer-events: none;
+  z-index: -1;
+}
+
+.pwa-install-btn::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 44%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.28) 50%,
+    transparent 100%
+  );
+  transform: translate3d(-140%, 0, 0) skewX(-22deg);
+  animation: pwaSheenSweep 4.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.pwa-install-btn:hover {
+  transform: translate3d(0, -2.5px, 0) scale(1.03);
+  border-color: rgba(249, 115, 22, 0.9);
+  animation: pwaPulseHalo 2.2s ease-out infinite;
+}
+
+.pwa-install-btn:hover::before {
+  opacity: 0.95;
+  animation-duration: 2.8s;
+}
+
+.pwa-install-btn:hover .pwa-arrow-icon {
+  animation: pwaArrowBounce 0.65s ease-in-out infinite;
+}
+
+.pwa-install-btn:active {
+  transform: translate3d(0, 0, 0) scale(0.968);
+}
+
+.pwa-install-btn--hero .pwa-install-btn__surface {
+  background: linear-gradient(135deg, #0b1f3f 0%, #183668 50%, #091730 100%);
+}
+
 /* Reduced-motion overrides for all frame animations */
 @media (prefers-reduced-motion: reduce) {
   [style*="frameShockwave"],
@@ -1869,6 +2006,10 @@ html.dark .frame-3d-card:hover {
   [style*="frameParticleFloat"],
   .frame-3d-card::after,
   .s2e-lux-modal[data-state="open"],
+  .pwa-install-btn::before,
+  .pwa-install-btn::after,
+  .pwa-install-btn:hover,
+  .pwa-install-btn:hover .pwa-arrow-icon,
   .frame-3d-card:hover .frame-3d-orbit-ring,
   .frame-3d-stage:hover .frame-3d-orbit-ring,
   .frame-3d-card:hover .frame-3d-orbit-ring--secondary,
@@ -1882,6 +2023,8 @@ html.dark .frame-3d-card:hover {
   .book-3d-card:active,
   .book-3d-card:hover .book-3d-cover-lift,
   .s2e-lux-press:active,
+  .pwa-install-btn:hover,
+  .pwa-install-btn:active,
   .frame-3d-avatar-lift,
   .frame-3d-card:hover .frame-3d-avatar-lift,
   .frame-3d-stage:hover .frame-3d-avatar-lift,
