@@ -304,6 +304,31 @@ export async function moderationOverview(
       dailyReadingXpCap: Number.isFinite(effective.dailyReadingXpCap)
         ? effective.dailyReadingXpCap
         : null,
+      examCooldownSeconds: effective.examCooldownSeconds,
+      minWithdrawalReadingHours: effective.minWithdrawalReadingHours,
+      bankSyndicateMaxAccounts: Number.isFinite(effective.bankSyndicateMaxAccounts)
+        ? effective.bankSyndicateMaxAccounts
+        : null,
+      withdrawalCooldownHours: effective.withdrawalCooldownHours,
+      dailyPayoutCapEtb: Number.isFinite(effective.dailyPayoutCapEtb)
+        ? effective.dailyPayoutCapEtb
+        : null,
+      referralFarmMaxPerDay: Number.isFinite(effective.referralFarmMaxPerDay)
+        ? effective.referralFarmMaxPerDay
+        : null,
+      aiRateLimitPerMinute: Number.isFinite(effective.aiRateLimitPerMinute)
+        ? effective.aiRateLimitPerMinute
+        : null,
+      commentSpamMaxLinks: effective.commentSpam.maxLinks,
+      commentSpamCooldownSeconds: effective.commentSpam.minSeconds,
+      reportAutoHideThreshold: Number.isFinite(effective.reportAutoHideThreshold)
+        ? effective.reportAutoHideThreshold
+        : null,
+      newAccountCommentDelayMinutes: effective.newAccountCommentDelayMinutes,
+      copyPasteBlock: effective.copyPasteBlock.enabled,
+      devtoolsBlock: effective.devtoolsBlock.enabled,
+      fullscreenGuard: effective.fullscreenGuard.enabled,
+      watermarkShield: effective.watermarkShield.enabled,
     },
   };
 }

@@ -17,6 +17,8 @@ import { csvRow } from "@/lib/csv";
  * for (see admin-stats.server.ts); those come from the database.
  */
 
+export type ShieldCategory = "exam" | "reading" | "fraud" | "account" | "bot" | "community";
+
 export type IntegrityRuleId =
   | "idleReading"
   | "speedReading"
@@ -29,7 +31,44 @@ export type IntegrityRuleId =
   | "devtoolsBlock"
   | "aiPlagiarism"
   | "multiDevice"
-  | "bankSyndicate";
+  | "bankSyndicate"
+  | "fullscreenGuard"
+  | "watermarkShield"
+  | "examCooldown"
+  | "withdrawalCooldown"
+  | "dailyPayoutCap"
+  | "referralFarmShield"
+  | "aiRateShield"
+  | "commentSpamShield"
+  | "reportAutoHide"
+  | "newAccountCommentDelay";
+
+export type ShieldSuiteMeta = {
+  id: ShieldCategory;
+  title: string;
+  tagline: string;
+};
+
+export const SHIELD_SUITES: ShieldSuiteMeta[] = [
+  {
+    id: "exam",
+    title: "Exam Shield",
+    tagline: "Proctoring, clipboard, DevTools, watermark & cooldowns",
+  },
+  { id: "reading", title: "Reading Shield", tagline: "Idle pause & chapter skimming detection" },
+  {
+    id: "fraud",
+    title: "Fraud & Payout Shield",
+    tagline: "Reading gates, payout caps, cooldowns & syndicate locks",
+  },
+  { id: "account", title: "Account Shield", tagline: "Daily earning velocity, sessions & decay" },
+  { id: "bot", title: "AI & Bot Shield", tagline: "AI request throttling & comment spam defense" },
+  {
+    id: "community",
+    title: "Community Shield",
+    tagline: "Report auto-hide & new-account moderation queue",
+  },
+];
 
 export type IntegrityRuleConfig = {
   enabled: boolean;
@@ -47,9 +86,10 @@ export type IntegrityRuleMeta = {
   thresholdUnit: string;
   penaltyLabel?: string;
   penaltyUnit?: string;
-  /** true = enforced live in the app; false = policy surfaced for config. */
+  /** true = enforced live on the server or live exam client; false = policy surfaced for config. */
   live: boolean;
-  category: "exam" | "reading" | "fraud" | "account";
+  enforcement?: "server" | "client" | "policy";
+  category: ShieldCategory;
 };
 
 export const INTEGRITY_RULE_META: IntegrityRuleMeta[] = [
@@ -63,30 +103,66 @@ export const INTEGRITY_RULE_META: IntegrityRuleMeta[] = [
     penaltyLabel: "Score/XP deduction",
     penaltyUnit: "XP",
     live: true,
+    enforcement: "server",
     category: "exam",
   },
   {
     id: "copyPasteBlock",
     title: "Question & Clipboard Interceptor",
     description:
-      "Blocks copying exam questions or pasting external text during active examination sessions, preventing question leaks to Telegram groups and AI solvers.",
+      "Blocks copying, cutting, pasting, and right-click context menus during active paid exams, preventing question leaks to Telegram groups and AI solvers.",
     thresholdLabel: "Max copy attempts",
     thresholdUnit: "attempts",
     penaltyLabel: "Integrity penalty",
     penaltyUnit: "XP",
-    live: false,
+    live: true,
+    enforcement: "client",
     category: "exam",
   },
   {
     id: "devtoolsBlock",
     title: "DevTools & DOM Inspector Trap",
     description:
-      "Detects F12 Developer Tools, DOM element inspection, or script console execution during timed mock exams, preventing clientside timer manipulation or answers scraping.",
+      "Intercepts F12, Ctrl+Shift+I/J/C, and View-Source shortcuts during active paid exams to deter console tampering and DOM scraping.",
     thresholdLabel: "Trigger threshold",
     thresholdUnit: "event",
     penaltyLabel: "Exam void penalty",
     penaltyUnit: "XP",
-    live: false,
+    live: true,
+    enforcement: "client",
+    category: "exam",
+  },
+  {
+    id: "fullscreenGuard",
+    title: "Fullscreen Exam Lock Shield",
+    description:
+      "Prompts students into fullscreen mode during active paid exams and alerts whenever they exit fullscreen before submitting.",
+    thresholdLabel: "Max fullscreen exits",
+    thresholdUnit: "exits",
+    live: true,
+    enforcement: "client",
+    category: "exam",
+  },
+  {
+    id: "watermarkShield",
+    title: "Dynamic Identity Watermark Shield",
+    description:
+      "Overlays a subtle non-interactive diagonal watermark showing the student's name and email across active exam questions to deter screenshots and group leaks.",
+    thresholdLabel: "Overlay strength",
+    thresholdUnit: "level",
+    live: true,
+    enforcement: "client",
+    category: "exam",
+  },
+  {
+    id: "examCooldown",
+    title: "Exam Retake Cooldown Shield",
+    description:
+      "Server-enforced waiting period between paid exam attempts on the same chapter, blocking rapid brute-force answer farming.",
+    thresholdLabel: "Cooldown between attempts",
+    thresholdUnit: "seconds",
+    live: true,
+    enforcement: "server",
     category: "exam",
   },
   {
@@ -99,42 +175,45 @@ export const INTEGRITY_RULE_META: IntegrityRuleMeta[] = [
     penaltyLabel: "Withheld exam XP",
     penaltyUnit: "XP",
     live: true,
+    enforcement: "server",
     category: "exam",
   },
   {
     id: "aiPlagiarism",
     title: "Written Test AI Plagiarism Scanner",
     description:
-      "Analyzes descriptive written answers for statistical AI burstiness, perplexity, and identical verbatim model answers, flagging students submitting automated AI essays.",
+      "Policy threshold for descriptive written answers evaluated for similarity or verbatim AI text.",
     thresholdLabel: "AI confidence threshold",
     thresholdUnit: "% match",
     penaltyLabel: "Score reduction",
     penaltyUnit: "%",
     live: false,
+    enforcement: "policy",
     category: "exam",
   },
   {
     id: "idleReading",
     title: "Idle Reading Auto-Pause & Ghost Timer",
     description:
-      "If a book is open but the student stops interacting, stop counting reading time and claw back some already-earned minutes. Stops people opening a PDF and walking away to farm the reading reward.",
+      "If a book is open but the student stops interacting, pause reading accrual and claw back idle minutes. Stops farming reading rewards AFK.",
     thresholdLabel: "Idle timeout",
     thresholdUnit: "minutes",
     penaltyLabel: "Reading time removed",
     penaltyUnit: "minutes",
-    live: false,
+    live: true,
+    enforcement: "client",
     category: "reading",
   },
   {
     id: "speedReading",
     title: "Superhuman Chapter Skimming",
-    description:
-      "Withhold chapter XP and flag the student when a chapter is marked complete faster than it could realistically be read.",
+    description: "Policy threshold for chapter skimming minimum duration before marking complete.",
     thresholdLabel: "Min time per chapter",
     thresholdUnit: "seconds",
     penaltyLabel: "Withheld chapter XP",
     penaltyUnit: "XP",
     live: false,
+    enforcement: "policy",
     category: "reading",
   },
   {
@@ -145,50 +224,134 @@ export const INTEGRITY_RULE_META: IntegrityRuleMeta[] = [
     thresholdLabel: "Daily XP cap",
     thresholdUnit: "XP",
     live: true,
+    enforcement: "server",
     category: "account",
   },
   {
     id: "multiDevice",
     title: "Concurrent Multi-Device Session Guard",
     description:
-      "Detects simultaneous active exam sessions or reading sessions across multiple IP addresses or device fingerprints under a single student profile.",
+      "Policy threshold for maximum simultaneous active study/exam sessions per account.",
     thresholdLabel: "Max active devices",
     thresholdUnit: "devices",
     live: false,
+    enforcement: "policy",
     category: "account",
   },
   {
     id: "withdrawalHold",
-    title: "Study-Before-Withdrawal Verification",
+    title: "Study-Before-Withdrawal Gate",
     description:
-      "Require a minimum amount of verified reading before a student can cash out, so accounts can't be created purely to withdraw promo balances.",
+      "Server-enforced gate requiring a minimum amount of verified server-recorded reading hours before a student can request a cash-out.",
     thresholdLabel: "Min verified reading",
     thresholdUnit: "hours",
-    live: false,
+    live: true,
+    enforcement: "server",
     category: "fraud",
   },
   {
     id: "bankSyndicate",
-    title: "Recycled Bank Account Syndicate Fraud",
+    title: "Recycled Bank / USDT Syndicate Lock",
     description:
-      "Detects multiple student profiles attempting withdrawals into the exact same CBE bank account, Telebirr mobile number, or Binance USDT wallet.",
-    thresholdLabel: "Max accounts per bank",
+      "Server-enforced payout guard blocking withdrawals when the same bank account or Binance UID is shared by too many distinct student accounts.",
+    thresholdLabel: "Max accounts per destination",
     thresholdUnit: "accounts",
     penaltyLabel: "Audit lock duration",
     penaltyUnit: "hours",
-    live: false,
+    live: true,
+    enforcement: "server",
     category: "fraud",
+  },
+  {
+    id: "withdrawalCooldown",
+    title: "Payout Request Cooldown Shield",
+    description:
+      "Server-enforced waiting period between consecutive withdrawal requests per student, slowing rapid account draining.",
+    thresholdLabel: "Cooldown window",
+    thresholdUnit: "hours",
+    live: true,
+    enforcement: "server",
+    category: "fraud",
+  },
+  {
+    id: "dailyPayoutCap",
+    title: "Daily Per-Student Payout Cap",
+    description:
+      "Server-enforced maximum total ETB a single student account can request to withdraw within any 24-hour rolling window.",
+    thresholdLabel: "Max payout per 24h",
+    thresholdUnit: "ETB",
+    live: true,
+    enforcement: "server",
+    category: "fraud",
+  },
+  {
+    id: "referralFarmShield",
+    title: "Referral Farm Velocity Shield",
+    description:
+      "Server-enforced daily limit on counted referrals per invite code in a 24-hour window, neutralizing mass bot sign-up rings.",
+    thresholdLabel: "Max counted invites / 24h",
+    thresholdUnit: "invites",
+    live: true,
+    enforcement: "server",
+    category: "fraud",
+  },
+  {
+    id: "aiRateShield",
+    title: "AI Study Request Rate Shield",
+    description:
+      "Server-enforced per-user AI generation rate limit per minute, protecting provider quotas from automated scraping and floods.",
+    thresholdLabel: "Max AI calls / min",
+    thresholdUnit: "calls",
+    live: true,
+    enforcement: "server",
+    category: "bot",
+  },
+  {
+    id: "commentSpamShield",
+    title: "Comment Spam & Link-Flood Shield",
+    description:
+      "Server-enforced cooldown between comments and maximum allowed external links. Comments exceeding the link limit are auto-flagged as spam.",
+    thresholdLabel: "Max links allowed",
+    thresholdUnit: "links",
+    penaltyLabel: "Min cooldown",
+    penaltyUnit: "seconds",
+    live: true,
+    enforcement: "server",
+    category: "bot",
+  },
+  {
+    id: "reportAutoHide",
+    title: "Report Threshold Auto-Hide Shield",
+    description:
+      "Automatically hides a comment for moderator review the moment it reaches the configured number of distinct student reports.",
+    thresholdLabel: "Reports to auto-hide",
+    thresholdUnit: "reports",
+    live: true,
+    enforcement: "server",
+    category: "community",
+  },
+  {
+    id: "newAccountCommentDelay",
+    title: "New-Account Comment Sandbox",
+    description:
+      "Queues comments posted by newly created accounts as pending review until the account passes the configured age in minutes.",
+    thresholdLabel: "Account age required",
+    thresholdUnit: "minutes",
+    live: true,
+    enforcement: "server",
+    category: "community",
   },
   {
     id: "inactivityDecay",
     title: "Inactivity Point Decay",
     description:
-      "Slowly decay the balance of students who stop studying entirely, so rewards reflect ongoing effort (use-it-or-lose-it).",
+      "Policy threshold for slowly decaying inactive balances so rewards reflect ongoing study.",
     thresholdLabel: "Inactive for",
     thresholdUnit: "days",
     penaltyLabel: "Decay rate",
     penaltyUnit: "XP/day",
     live: false,
+    enforcement: "policy",
     category: "account",
   },
 ];
@@ -199,14 +362,83 @@ export const DEFAULT_RULES: IntegrityRules = {
   examRush: { enabled: true, threshold: 60, penalty: 0 },
   dailyCap: { enabled: true, threshold: 500, penalty: 0 },
   inactivityDecay: { enabled: false, threshold: 14, penalty: 10 },
-  withdrawalHold: { enabled: true, threshold: 2, penalty: 0 },
+  withdrawalHold: { enabled: false, threshold: 2, penalty: 0 },
   tabSwitchProctor: { enabled: true, threshold: 3, penalty: 50 },
   copyPasteBlock: { enabled: true, threshold: 2, penalty: 20 },
   devtoolsBlock: { enabled: true, threshold: 1, penalty: 100 },
   aiPlagiarism: { enabled: true, threshold: 85, penalty: 30 },
   multiDevice: { enabled: true, threshold: 2, penalty: 0 },
-  bankSyndicate: { enabled: true, threshold: 2, penalty: 24 },
+  bankSyndicate: { enabled: false, threshold: 2, penalty: 24 },
+  fullscreenGuard: { enabled: false, threshold: 2, penalty: 0 },
+  watermarkShield: { enabled: true, threshold: 1, penalty: 0 },
+  examCooldown: { enabled: false, threshold: 120, penalty: 0 },
+  withdrawalCooldown: { enabled: false, threshold: 6, penalty: 0 },
+  dailyPayoutCap: { enabled: false, threshold: 1000, penalty: 0 },
+  referralFarmShield: { enabled: false, threshold: 10, penalty: 0 },
+  aiRateShield: { enabled: true, threshold: 15, penalty: 0 },
+  commentSpamShield: { enabled: true, threshold: 2, penalty: 30 },
+  reportAutoHide: { enabled: true, threshold: 3, penalty: 0 },
+  newAccountCommentDelay: { enabled: false, threshold: 60, penalty: 0 },
 };
+
+export type ShieldPresetId = "balanced" | "exam_week" | "payout_guard" | "community_bot";
+
+export type ShieldPreset = {
+  id: ShieldPresetId;
+  name: string;
+  description: string;
+  patch: Partial<Record<IntegrityRuleId, IntegrityRuleConfig>>;
+};
+
+export const SHIELD_PRESETS: ShieldPreset[] = [
+  {
+    id: "balanced",
+    name: "Standard Balanced",
+    description:
+      "Recommended daily configuration with core exam, syndicate, and spam shields active.",
+    patch: DEFAULT_RULES,
+  },
+  {
+    id: "exam_week",
+    name: "Strict Exam Week",
+    description:
+      "Hardens exam proctoring: 2 tab switches, 90s min exam, fullscreen, watermark, copy/DevTools & 180s cooldown.",
+    patch: {
+      tabSwitchProctor: { enabled: true, threshold: 2, penalty: 100 },
+      examRush: { enabled: true, threshold: 90, penalty: 0 },
+      copyPasteBlock: { enabled: true, threshold: 1, penalty: 50 },
+      devtoolsBlock: { enabled: true, threshold: 1, penalty: 150 },
+      fullscreenGuard: { enabled: true, threshold: 1, penalty: 0 },
+      watermarkShield: { enabled: true, threshold: 2, penalty: 0 },
+      examCooldown: { enabled: true, threshold: 180, penalty: 0 },
+    },
+  },
+  {
+    id: "payout_guard",
+    name: "Anti-Fraud Payout Shield",
+    description:
+      "Protects treasury: 2h reading gate, 12h withdrawal cooldown, 500 ETB daily cap, 2-account syndicate lock & 5/day referrals.",
+    patch: {
+      withdrawalHold: { enabled: true, threshold: 2, penalty: 0 },
+      withdrawalCooldown: { enabled: true, threshold: 12, penalty: 0 },
+      dailyPayoutCap: { enabled: true, threshold: 500, penalty: 0 },
+      bankSyndicate: { enabled: true, threshold: 2, penalty: 48 },
+      referralFarmShield: { enabled: true, threshold: 5, penalty: 0 },
+    },
+  },
+  {
+    id: "community_bot",
+    name: "Community & Bot Defense",
+    description:
+      "Hardens forums & AI quotas: 8 AI calls/min, 1 link max / 60s comment cooldown, 2-report auto-hide & 24h new-account queue.",
+    patch: {
+      aiRateShield: { enabled: true, threshold: 8, penalty: 0 },
+      commentSpamShield: { enabled: true, threshold: 1, penalty: 60 },
+      reportAutoHide: { enabled: true, threshold: 2, penalty: 0 },
+      newAccountCommentDelay: { enabled: true, threshold: 1440, penalty: 0 },
+    },
+  },
+];
 
 export type IntegritySeverity = "low" | "medium" | "high";
 export type IntegrityStatus = "auto" | "reviewed" | "dismissed";

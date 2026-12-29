@@ -10,7 +10,7 @@ import { plainText } from "../html/sanitize.server";
 import { enforceRate } from "../security/ratelimit.server";
 import { audit } from "./audit.server";
 import { assertCanSpend, credit, lockUser } from "./ledger.server";
-import { payoutRules } from "./money-settings.server";
+import { integrityRules, payoutRules } from "./money-settings.server";
 import { getSetting } from "./settings.server";
 
 async function assertPaymentConsoleEnabled(ctx: Ctx) {
@@ -163,7 +163,9 @@ export async function createWithdrawal(ctx: Ctx, input: WithdrawalInput): Promis
   const key = String(input.idempotencyKey ?? "");
   if (key.length < 8 || key.length > 80) throw bad("bad_key", "Reload the page and try again.");
   const v = await priced(input);
+  const shields = await integrityRules();
 
+  let syndicateBlockedInfo: { otherAccounts: number } | null = null;
   const id = await tx(async (db) => {
     await lockUser(db, user.id);
     await db.query(`select pg_advisory_xact_lock(727299)`);
@@ -172,6 +174,81 @@ export async function createWithdrawal(ctx: Ctx, input: WithdrawalInput): Promis
       [user.id, key],
     );
     if (existing.rows[0]) return existing.rows[0].id;
+
+    // ── Live Fraud & Payout Shields ──
+    if (shields.minWithdrawalReadingHours > 0) {
+      const readRow = await db.query<{ s: number }>(
+        `select coalesce(sum(seconds), 0)::int as s from reading_days where user_id = $1`,
+        [user.id],
+      );
+      const hours = (readRow.rows[0]?.s ?? 0) / 3600;
+      if (hours < shields.minWithdrawalReadingHours) {
+        throw new ApiError(
+          403,
+          "reading_required",
+          `Study-Before-Withdrawal Shield: at least ${shields.minWithdrawalReadingHours} hour(s) of verified reading required before withdrawing (you have ${hours.toFixed(1)}h).`,
+        );
+      }
+    }
+    if (shields.withdrawalCooldownHours > 0) {
+      const last = await db.query<{ ago_hours: number }>(
+        `select extract(epoch from (now() - requested_at))::float8 / 3600 as ago_hours
+           from withdrawals
+          where user_id = $1 and status <> 'rejected'
+          order by requested_at desc limit 1`,
+        [user.id],
+      );
+      const ago = last.rows[0]?.ago_hours;
+      if (ago !== undefined && ago < shields.withdrawalCooldownHours) {
+        const waitH = Math.max(1, Math.ceil(shields.withdrawalCooldownHours - ago));
+        throw new ApiError(
+          429,
+          "withdrawal_cooldown",
+          `Payout Cooldown Shield: please wait ${waitH} more hour(s) before requesting another withdrawal.`,
+        );
+      }
+    }
+    if (Number.isFinite(shields.dailyPayoutCapEtb)) {
+      const daySum = await db.query<{ n: number }>(
+        `select coalesce(sum(amount_etb), 0)::int as n
+           from withdrawals
+          where user_id = $1 and status <> 'rejected'
+            and requested_at >= now() - interval '24 hours'`,
+        [user.id],
+      );
+      if ((daySum.rows[0]?.n ?? 0) + v.amountEtb > shields.dailyPayoutCapEtb) {
+        throw new ApiError(
+          429,
+          "daily_payout_cap",
+          `Daily Payout Cap Shield: maximum ${shields.dailyPayoutCapEtb.toLocaleString("en-US")} ETB per 24 hours per student.`,
+        );
+      }
+    }
+    if (Number.isFinite(shields.bankSyndicateMaxAccounts)) {
+      const otherUsers =
+        v.method === "bank" && v.accountNumber
+          ? await db.query<{ n: number }>(
+              `select count(distinct user_id)::int as n
+                 from withdrawals
+                where method = 'bank' and user_id <> $1
+                  and regexp_replace(btrim(account_number), '\\s+', '', 'g') = $2`,
+              [user.id, v.accountNumber.replace(/\s+/g, "")],
+            )
+          : v.method === "usdt" && v.binanceUid
+            ? await db.query<{ n: number }>(
+                `select count(distinct user_id)::int as n
+                   from withdrawals
+                  where method = 'usdt' and user_id <> $1
+                    and btrim(binance_uid) = $2`,
+                [user.id, v.binanceUid.trim()],
+              )
+            : { rows: [{ n: 0 }] };
+      if ((otherUsers.rows[0]?.n ?? 0) + 1 > shields.bankSyndicateMaxAccounts) {
+        syndicateBlockedInfo = { otherAccounts: otherUsers.rows[0]?.n ?? 0 };
+        return null;
+      }
+    }
+
     await assertCanSpend(db, user.id, v.xp, { withdrawableOnly: true });
     const monthSpend = await db.query<{ n: number }>(
       `select coalesce(sum(amount_etb), 0)::int as n from withdrawals
@@ -208,6 +285,21 @@ export async function createWithdrawal(ctx: Ctx, input: WithdrawalInput): Promis
     await credit(db, user.id, -v.xp, "withdrawal", withdrawalId, `Withdrawal ${withdrawalId}`);
     return withdrawalId;
   });
+  if (syndicateBlockedInfo || !id) {
+    const blocked = (syndicateBlockedInfo ?? { otherAccounts: 0 }) as { otherAccounts: number };
+    await audit(
+      ctx,
+      "moderation.shield.bank_syndicate",
+      { type: "user", id: user.id },
+      `Blocked shared ${v.method} payout destination (used by ${blocked.otherAccounts} other account(s), max ${shields.bankSyndicateMaxAccounts})`,
+      { method: v.method, otherAccounts: blocked.otherAccounts },
+    );
+    throw new ApiError(
+      409,
+      "syndicate_blocked",
+      "Syndicate Lock Shield: this payout destination is linked to too many accounts. Contact support for manual verification.",
+    );
+  }
   const [row] = await q(`${SELECT} where w.id = $1`, [id]);
   return toWithdrawal(row);
 }

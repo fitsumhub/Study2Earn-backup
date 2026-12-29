@@ -52,6 +52,21 @@ export type ModerationOverview = {
     minExamSeconds: number;
     maxTabSwitches: number | null;
     dailyReadingXpCap: number | null;
+    examCooldownSeconds: number;
+    minWithdrawalReadingHours: number;
+    bankSyndicateMaxAccounts: number | null;
+    withdrawalCooldownHours: number;
+    dailyPayoutCapEtb: number | null;
+    referralFarmMaxPerDay: number | null;
+    aiRateLimitPerMinute: number | null;
+    commentSpamMaxLinks: number;
+    commentSpamCooldownSeconds: number;
+    reportAutoHideThreshold: number | null;
+    newAccountCommentDelayMinutes: number;
+    copyPasteBlock: boolean;
+    devtoolsBlock: boolean;
+    fullscreenGuard: boolean;
+    watermarkShield: boolean;
   };
 };
 

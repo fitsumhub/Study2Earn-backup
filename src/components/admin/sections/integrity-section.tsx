@@ -9,6 +9,7 @@ import {
   BarChart3,
   Bot,
   Building2,
+  Clock,
   Coffee,
   Copy,
   EyeOff,
@@ -16,20 +17,26 @@ import {
   Flag,
   Gauge,
   History,
+  Link2,
   Lock,
+  Maximize2,
   MessageSquare,
   Play,
   RefreshCw,
   RotateCcw,
   Save,
+  Search,
   Shield,
   ShieldAlert,
   ShieldCheck,
   Sliders,
   Smartphone,
+  Sparkles,
   Terminal,
   TrendingDown,
+  UserPlus,
   UserX,
+  Wallet,
   Zap,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -86,9 +93,13 @@ import {
 import {
   DEFAULT_RULES,
   INTEGRITY_RULE_META,
+  SHIELD_PRESETS,
+  SHIELD_SUITES,
   type IntegrityRuleId,
   type IntegrityRules,
   type IntegritySeverity,
+  type ShieldCategory,
+  type ShieldPreset,
 } from "@/lib/integrity-store";
 import type { ModerationRangeDays } from "@/lib/moderation-types";
 import { cn } from "@/lib/utils";
@@ -97,6 +108,9 @@ const ruleIcon: Record<IntegrityRuleId, typeof Coffee> = {
   tabSwitchProctor: EyeOff,
   copyPasteBlock: Copy,
   devtoolsBlock: Terminal,
+  fullscreenGuard: Maximize2,
+  watermarkShield: Sparkles,
+  examCooldown: Clock,
   examRush: FastForward,
   aiPlagiarism: Bot,
   idleReading: Coffee,
@@ -105,6 +119,13 @@ const ruleIcon: Record<IntegrityRuleId, typeof Coffee> = {
   multiDevice: Smartphone,
   withdrawalHold: Lock,
   bankSyndicate: Building2,
+  withdrawalCooldown: Clock,
+  dailyPayoutCap: Wallet,
+  referralFarmShield: UserPlus,
+  aiRateShield: Bot,
+  commentSpamShield: Link2,
+  reportAutoHide: Flag,
+  newAccountCommentDelay: Shield,
   inactivityDecay: TrendingDown,
 };
 
@@ -127,9 +148,8 @@ export function IntegritySection({ admin: _admin }: IntegritySectionProps) {
     | "comments"
     | "audit"
   >("analytics");
-  const [categoryFilter, setCategoryFilter] = useState<
-    "all" | "exam" | "reading" | "fraud" | "account"
-  >("all");
+  const [categoryFilter, setCategoryFilter] = useState<"all" | ShieldCategory>("all");
+  const [shieldSearch, setShieldSearch] = useState("");
   const [confirmLockdown, setConfirmLockdown] = useState(false);
   const [applyingLockdown, setApplyingLockdown] = useState(false);
   const [pendingAction, setPendingAction] = useState<PendingModAction | null>(null);
@@ -178,9 +198,36 @@ export function IntegritySection({ admin: _admin }: IntegritySectionProps) {
   };
 
   const filteredShields = useMemo(() => {
-    if (categoryFilter === "all") return INTEGRITY_RULE_META;
-    return INTEGRITY_RULE_META.filter((m) => m.category === categoryFilter);
-  }, [categoryFilter]);
+    const q = shieldSearch.trim().toLowerCase();
+    return INTEGRITY_RULE_META.filter((m) => {
+      if (categoryFilter !== "all" && m.category !== categoryFilter) return false;
+      if (!q) return true;
+      return (
+        m.title.toLowerCase().includes(q) ||
+        m.description.toLowerCase().includes(q) ||
+        m.id.toLowerCase().includes(q)
+      );
+    });
+  }, [categoryFilter, shieldSearch]);
+
+  const applyPreset = async (preset: ShieldPreset) => {
+    const next: IntegrityRules = { ...rules };
+    for (const [k, v] of Object.entries(preset.patch)) {
+      if (v) next[k as IntegrityRuleId] = { ...v };
+    }
+    setSavingRules(true);
+    try {
+      const saved = await unwrap(saveServerIntegrityRulesFn({ data: { rules: next } }));
+      setDraftRules(saved);
+      setRulesDirty(false);
+      await invalidateAll();
+      toast.success(`Shield profile "${preset.name}" is now LIVE on the server.`);
+    } catch (err) {
+      toast.error(errorMessage(err, `Could not apply "${preset.name}" preset.`));
+    } finally {
+      setSavingRules(false);
+    }
+  };
 
   const patchRule = (
     id: IntegrityRuleId,
@@ -411,20 +458,71 @@ export function IntegritySection({ admin: _admin }: IntegritySectionProps) {
           <ModerationAnalyticsTab overview={overview} />
         </TabsContent>
 
-        <TabsContent value="shields" className="mt-4 space-y-4">
+        <TabsContent value="shields" className="mt-4 space-y-5">
+          {/* ── One-Click Shield System Profiles ── */}
+          <Card className="admin-3d-card rounded-2xl">
+            <CardHeader className="pb-3">
+              <CardTitle className="font-serif text-base flex items-center gap-2">
+                <ShieldCheck className="size-4 text-emerald-500" />
+                Shield System Profiles (One-Click Postgres Presets)
+              </CardTitle>
+              <CardDescription>
+                Switch between pre-tuned multi-layer defense systems across exams, payouts,
+                referrals, AI rate limits, and community moderation.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {SHIELD_PRESETS.map((preset) => (
+                <div
+                  key={preset.id}
+                  className="flex flex-col justify-between gap-3 rounded-xl border border-border bg-muted/30 p-3.5"
+                >
+                  <div className="space-y-1">
+                    <p className="font-serif text-sm font-bold">{preset.name}</p>
+                    <p className="text-[11px] leading-relaxed text-muted-foreground">
+                      {preset.description}
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={savingRules}
+                    className="h-8 text-xs font-semibold"
+                    onClick={() => void applyPreset(preset)}
+                  >
+                    Apply Profile
+                  </Button>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+
           <div className="flex flex-wrap items-center justify-between gap-3">
             <AdminSegmentedControl
               value={categoryFilter}
               onChange={setCategoryFilter}
               options={[
                 { key: "all", label: `All (${INTEGRITY_RULE_META.length})` },
-                { key: "exam", label: "Exam (5)" },
-                { key: "reading", label: "Reading (2)" },
-                { key: "fraud", label: "Fraud (2)" },
-                { key: "account", label: "Account (3)" },
+                ...SHIELD_SUITES.map((s) => {
+                  const list = INTEGRITY_RULE_META.filter((m) => m.category === s.id);
+                  const active = list.filter((m) => rules[m.id]?.enabled).length;
+                  return {
+                    key: s.id,
+                    label: `${s.title.replace(" Shield", "")} (${active}/${list.length})`,
+                  };
+                }),
               ]}
             />
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
+                <Input
+                  value={shieldSearch}
+                  onChange={(e) => setShieldSearch(e.target.value)}
+                  placeholder="Filter shields…"
+                  className="pl-8 h-8 w-44 text-xs"
+                />
+              </div>
               <Button
                 variant="outline"
                 size="sm"
@@ -432,7 +530,7 @@ export function IntegritySection({ admin: _admin }: IntegritySectionProps) {
                 onClick={() => setShowSandbox((s) => !s)}
               >
                 <Play className="size-3.5" />
-                {showSandbox ? "Hide Sandbox" : "Simulation Sandbox"}
+                {showSandbox ? "Hide Sandbox" : "Sandbox"}
               </Button>
               <Button
                 variant="outline"
@@ -444,7 +542,7 @@ export function IntegritySection({ admin: _admin }: IntegritySectionProps) {
                 }}
               >
                 <RotateCcw className="size-3.5" />
-                Reset Defaults
+                Reset
               </Button>
               <Button
                 size="sm"
@@ -459,21 +557,51 @@ export function IntegritySection({ admin: _admin }: IntegritySectionProps) {
           </div>
 
           {overview?.effectiveRules && (
-            <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/5 px-4 py-2.5 text-xs flex flex-wrap gap-4 font-mono">
+            <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/5 px-4 py-2.5 text-[11px] flex flex-wrap gap-x-5 gap-y-1.5 font-mono">
               <span>
-                Effective Min Exam Time: <strong>{overview.effectiveRules.minExamSeconds}s</strong>
+                Exam Min: <strong>{overview.effectiveRules.minExamSeconds}s</strong>
               </span>
               <span>
-                Max Tab Switches:{" "}
-                <strong>{overview.effectiveRules.maxTabSwitches ?? "Unlimited"}</strong>
+                Max Tabs: <strong>{overview.effectiveRules.maxTabSwitches ?? "∞"}</strong>
               </span>
               <span>
-                Daily Reading Cap:{" "}
+                Exam Cooldown:{" "}
                 <strong>
-                  {overview.effectiveRules.dailyReadingXpCap !== null
-                    ? `${overview.effectiveRules.dailyReadingXpCap} XP`
-                    : "Unlimited"}
+                  {overview.effectiveRules.examCooldownSeconds > 0
+                    ? `${overview.effectiveRules.examCooldownSeconds}s`
+                    : "Off"}
                 </strong>
+              </span>
+              <span>
+                Reading Gate:{" "}
+                <strong>
+                  {overview.effectiveRules.minWithdrawalReadingHours > 0
+                    ? `${overview.effectiveRules.minWithdrawalReadingHours}h`
+                    : "Off"}
+                </strong>
+              </span>
+              <span>
+                Syndicate Cap:{" "}
+                <strong>{overview.effectiveRules.bankSyndicateMaxAccounts ?? "∞"} accts</strong>
+              </span>
+              <span>
+                Payout Cap:{" "}
+                <strong>
+                  {overview.effectiveRules.dailyPayoutCapEtb !== null
+                    ? `${overview.effectiveRules.dailyPayoutCapEtb} ETB/24h`
+                    : "∞"}
+                </strong>
+              </span>
+              <span>
+                Referral Cap:{" "}
+                <strong>{overview.effectiveRules.referralFarmMaxPerDay ?? "∞"}/24h</strong>
+              </span>
+              <span>
+                AI Limit: <strong>{overview.effectiveRules.aiRateLimitPerMinute ?? "∞"}/min</strong>
+              </span>
+              <span>
+                Auto-Hide:{" "}
+                <strong>{overview.effectiveRules.reportAutoHideThreshold ?? "∞"} reports</strong>
               </span>
             </div>
           )}
@@ -482,6 +610,7 @@ export function IntegritySection({ admin: _admin }: IntegritySectionProps) {
             {filteredShields.map((meta) => {
               const rule = rules[meta.id] ?? { enabled: true, threshold: 0, penalty: 0 };
               const Icon = ruleIcon[meta.id] ?? Shield;
+              const enforcement = meta.enforcement ?? (meta.live ? "server" : "policy");
               return (
                 <Card
                   key={meta.id}
@@ -509,12 +638,18 @@ export function IntegritySection({ admin: _admin }: IntegritySectionProps) {
                             variant="secondary"
                             className={cn(
                               "text-[10px]",
-                              meta.live
-                                ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                                : "bg-muted text-muted-foreground",
+                              enforcement === "server" &&
+                                "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+                              enforcement === "client" &&
+                                "bg-sky-500/10 text-sky-700 dark:text-sky-300",
+                              enforcement === "policy" && "bg-muted text-muted-foreground",
                             )}
                           >
-                            {meta.live ? "Server-Enforced" : "Policy Only"}
+                            {enforcement === "server"
+                              ? "Server-Enforced"
+                              : enforcement === "client"
+                                ? "Live Client Shield"
+                                : "Policy Only"}
                           </Badge>
                         </div>
                         <p className="mt-1 text-xs text-muted-foreground leading-relaxed">

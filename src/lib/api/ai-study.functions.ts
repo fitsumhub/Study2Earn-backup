@@ -33,9 +33,15 @@ async function requireAiUser() {
   const { getRequest } = await import("@tanstack/react-start/server");
   const { ctxFromRequest, requireUser } = await import("../../server/auth/ctx.server");
   const { enforceRate } = await import("../../server/security/ratelimit.server");
+  const { integrityRules } = await import("../../server/services/money-settings.server");
   const ctx = await ctxFromRequest(getRequest());
   const user = requireUser(ctx);
-  enforceRate(`ai-study:${user.id}`, 45, 60_000, "AI study requests");
+  const rules = await integrityRules().catch(() => null);
+  const limit =
+    rules && Number.isFinite(rules.aiRateLimitPerMinute)
+      ? Math.max(1, Math.round(rules.aiRateLimitPerMinute))
+      : 45;
+  enforceRate(`ai-study:${user.id}`, limit, 60_000, "AI study requests");
   return user;
 }
 

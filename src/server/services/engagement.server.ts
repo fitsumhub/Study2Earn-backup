@@ -22,6 +22,7 @@ import { plainMultiline, plainText } from "../html/sanitize.server";
 import { enforceRate, enforceSharedRate } from "../security/ratelimit.server";
 import { audit } from "./audit.server";
 import { invalidateCache } from "./cache.server";
+import { integrityRules } from "./money-settings.server";
 import { notifyStaff, notifyUser } from "./notifications.server";
 import { getSetting } from "./settings.server";
 
@@ -97,6 +98,7 @@ export async function addComment(
   const policy = await getSetting("comments.policy");
   if (!policy.enabled)
     throw new ApiError(403, "comments_closed", "Comments are turned off right now.");
+  const shields = await integrityRules();
   await enforceSharedRate(`comment:${user.id}`, 20, 3_600_000, "comments");
 
   const body = plainMultiline(input.body, LIMITS.commentMax).trim();
@@ -113,16 +115,15 @@ export async function addComment(
     [user.id, article.id, body],
   );
   if (dupe) throw new ApiError(409, "duplicate", "You already posted that comment.");
+  const minCooldownSec = shields.commentSpam.enabled
+    ? Math.max(policy.minSecondsBetween, shields.commentSpam.minSeconds)
+    : policy.minSecondsBetween;
   const last = await q1<{ created_at: string }>(
     `select created_at from comments where user_id = $1 order by created_at desc limit 1`,
     [user.id],
   );
-  if (last && Date.now() - new Date(last.created_at).getTime() < policy.minSecondsBetween * 1000) {
-    throw new ApiError(
-      429,
-      "too_fast",
-      `Please wait ${policy.minSecondsBetween} seconds between comments.`,
-    );
+  if (last && Date.now() - new Date(last.created_at).getTime() < minCooldownSec * 1000) {
+    throw new ApiError(429, "too_fast", `Please wait ${minCooldownSec} seconds between comments.`);
   }
 
   let parentId: string | null = null;
@@ -144,8 +145,22 @@ export async function addComment(
   }
 
   const moderator = can(user, "comment.moderate");
-  const held = !moderator && (policy.moderation === "all" || countLinks(body) > policy.maxLinks);
-  const status: CommentStatus = held ? "pending" : "visible";
+  const effectiveMaxLinks = shields.commentSpam.enabled
+    ? Math.min(policy.maxLinks, shields.commentSpam.maxLinks)
+    : policy.maxLinks;
+  const linkCount = countLinks(body);
+  const spamFlagged = !moderator && shields.commentSpam.enabled && linkCount > effectiveMaxLinks;
+  let newAccountHeld = false;
+  if (!moderator && !spamFlagged && shields.newAccountCommentDelayMinutes > 0) {
+    const acct = await q1<{ age_min: number }>(
+      `select extract(epoch from (now() - created_at))::float8 / 60 as age_min from users where id = $1`,
+      [user.id],
+    );
+    if (acct && acct.age_min < shields.newAccountCommentDelayMinutes) newAccountHeld = true;
+  }
+  const held =
+    !moderator && (policy.moderation === "all" || linkCount > policy.maxLinks || newAccountHeld);
+  const status: CommentStatus = spamFlagged ? "spam" : held ? "pending" : "visible";
   const row = await q1<{ id: string; created_at: string }>(
     `insert into comments (article_id, user_id, parent_id, body, status, ip_hash) values ($1,$2,$3,$4,$5,$6) returning id, created_at`,
     [article.id, user.id, parentId, body, status, ctx.ipHash],
@@ -470,16 +485,48 @@ export async function createReport(
       "already_reported",
       "You've already reported this — thank you, the team will look at it.",
     );
+  const shields = await integrityRules();
+  let autoHiddenArticleId: string | null = null;
   await tx(async (t) => {
     await t.query(
       `insert into reports (entity_type, entity_id, reporter_id, reason, details) values ($1,$2,$3,$4,$5)`,
       [input.entityType, input.entityId, user.id, input.reason, details],
     );
-    if (input.entityType === "exam")
+    if (input.entityType === "exam") {
       await t.query(`update exams set report_count = report_count + 1 where id = $1`, [
         input.entityId,
       ]);
+    } else if (input.entityType === "comment" && Number.isFinite(shields.reportAutoHideThreshold)) {
+      const cnt = await t.query<{ n: number }>(
+        `select count(distinct reporter_id)::int as n from reports
+          where entity_type = 'comment' and entity_id = $1 and status = 'open'`,
+        [input.entityId],
+      );
+      if ((cnt.rows[0]?.n ?? 0) >= shields.reportAutoHideThreshold) {
+        const hidden = await t.query<{ article_id: string }>(
+          `update comments set status = 'hidden'
+            where id = $1 and status = 'visible'
+            returning article_id`,
+          [input.entityId],
+        );
+        if (hidden.rows[0]) {
+          autoHiddenArticleId = hidden.rows[0].article_id;
+          await audit(
+            ctx,
+            "moderation.shield.report_autohide",
+            { type: "comment", id: input.entityId },
+            `Auto-hid comment after ${cnt.rows[0].n} distinct student report(s)`,
+            { reports: cnt.rows[0].n, threshold: shields.reportAutoHideThreshold },
+            t,
+          );
+        }
+      }
+    }
   });
+  if (autoHiddenArticleId) {
+    await recountComments(autoHiddenArticleId);
+    invalidateCache("blog:");
+  }
   await notifyStaff(
     "report.manage",
     {

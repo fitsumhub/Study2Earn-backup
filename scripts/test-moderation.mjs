@@ -295,4 +295,205 @@ await check("moderation audit log records all actions and filters by prefix", as
   assert(actions.has("moderation.action.unsuspend"), "unsuspend audited");
 });
 
+await check("multi-suite shield system: payout, syndicate, referral, comment spam, new account & report auto-hide shields", async () => {
+  const { SHIELD_PRESETS, DEFAULT_RULES } = await import("@/lib/integrity-store");
+  const withdrawals = await import("@/server/services/withdrawals.server");
+  const referrals = await import("@/server/services/referrals.server");
+  const engagement = await import("@/server/services/engagement.server");
+  const mockExams = await import("@/server/services/mock-exams.server");
+
+  // 1) Apply Anti-Fraud Payout Shield preset live
+  const payoutPreset = SHIELD_PRESETS.find((p) => p.id === "payout_guard");
+  assert(payoutPreset, "payout_guard preset exists");
+  await mod.saveServerIntegrityRules(ctx(admin), { rules: payoutPreset.patch });
+  const effPayout = await integrityRules();
+  eq(effPayout.minWithdrawalReadingHours, 2);
+  eq(effPayout.withdrawalCooldownHours, 12);
+  eq(effPayout.dailyPayoutCapEtb, 500);
+  eq(effPayout.referralFarmMaxPerDay, 5);
+
+  const shieldUser = await mkUser("Shield Tester");
+  await run(
+    `insert into xp_ledger (user_id, amount, reason, reference_id, is_withdrawable)
+     values ($1, 10000, 'exam_pass', 'shield-seed:1', true)`,
+    [shieldUser.user.id],
+  );
+
+  // Study-before-withdrawal gate blocks with 0 reading hours
+  await rejects(
+    () =>
+      withdrawals.createWithdrawal(ctx(shieldUser), {
+        method: "bank",
+        bankId: "cbe",
+        accountNumber: "1000999888777",
+        accountName: "Shield Tester",
+        amountEtb: 100,
+        idempotencyKey: "shield-wd-key-01",
+      }),
+    "reading_required",
+  );
+
+  // Grant 3 hours of verified reading
+  await run(
+    `insert into reading_days (user_id, day, seconds) values ($1, (now() at time zone 'utc')::date, 10800)`,
+    [shieldUser.user.id],
+  );
+
+  // Syndicate lock blocks reusing normalized account '10001234' (already used by studentA + studentB above!)
+  await rejects(
+    () =>
+      withdrawals.createWithdrawal(ctx(shieldUser), {
+        method: "bank",
+        bankId: "cbe",
+        accountNumber: "1000 1234",
+        accountName: "Shield Tester",
+        amountEtb: 100,
+        idempotencyKey: "shield-wd-key-02",
+      }),
+    "syndicate_blocked",
+  );
+  const synAudit = await q(
+    `select action from audit_logs where action = 'moderation.shield.bank_syndicate' and entity_id = $1`,
+    [shieldUser.user.id],
+  );
+  eq(synAudit.length, 1, "syndicate block persisted in audit_logs outside rolled-back tx");
+
+  // Clean bank account works once, then cooldown blocks immediate second withdrawal
+  await withdrawals.createWithdrawal(ctx(shieldUser), {
+    method: "bank",
+    bankId: "cbe",
+    accountNumber: "1000999888777",
+    accountName: "Shield Tester",
+    amountEtb: 100,
+    idempotencyKey: "shield-wd-key-03",
+  });
+  await rejects(
+    () =>
+      withdrawals.createWithdrawal(ctx(shieldUser), {
+        method: "bank",
+        bankId: "cbe",
+        accountNumber: "1000999888777",
+        accountName: "Shield Tester",
+        amountEtb: 100,
+        idempotencyKey: "shield-wd-key-04",
+      }),
+    "withdrawal_cooldown",
+  );
+
+  // Daily payout cap blocks large withdrawal once cooldown is disabled
+  await mod.saveServerIntegrityRules(ctx(admin), {
+    rules: { withdrawalCooldown: { enabled: false, threshold: 0, penalty: 0 } },
+  });
+  await rejects(
+    () =>
+      withdrawals.createWithdrawal(ctx(shieldUser), {
+        method: "bank",
+        bankId: "cbe",
+        accountNumber: "1000999888777",
+        accountName: "Shield Tester",
+        amountEtb: 450,
+        idempotencyKey: "shield-wd-key-05",
+      }),
+    "daily_payout_cap",
+  );
+
+  // 2) Referral farm shield caps counted invites per 24h
+  await mod.saveServerIntegrityRules(ctx(admin), {
+    rules: { referralFarmShield: { enabled: true, threshold: 1, penalty: 0 } },
+  });
+  const refCode = await referrals.ensureCode(shieldUser.user.id);
+  const f1 = await mkUser("Invited One");
+  const f2 = await mkUser("Invited Two");
+  await referrals.creditSignup({ id: f1.user.id, email: f1.user.email }, refCode);
+  await referrals.creditSignup({ id: f2.user.id, email: f2.user.email }, refCode);
+  const refRows = await q(
+    `select counted, reason from referrals where referrer_id = $1 order by created_at asc`,
+    [shieldUser.user.id],
+  );
+  eq(refRows.length, 2);
+  eq(refRows[0].counted, true);
+  eq(refRows[1].counted, false);
+  eq(refRows[1].reason, "daily_farm_shield");
+
+  // 3) Exam cooldown shield surfaces server shields in examInfo and blocks rapid retake
+  await mod.saveServerIntegrityRules(ctx(admin), {
+    rules: { examCooldown: { enabled: true, threshold: 300, penalty: 0 } },
+  });
+  const info = await mockExams.examInfo(ctx(shieldUser), "general-physics", "ch-1");
+  assert(info.shields && info.shields.watermarkShield.enabled, "examInfo returns live shields");
+  await run(
+    `insert into mock_exam_attempts (user_id, course_id, chapter_id, paper, deadline_at, score, passed, xp_reason, submitted_at)
+     values ($1, 'general-physics', 'ch-1', '[]'::jsonb, now() + interval '1 hour', 50, false, 'not_passed', now() - interval '10 seconds')`,
+    [shieldUser.user.id],
+  );
+  await rejects(
+    () => mockExams.startAttempt(ctx(shieldUser), { courseId: "general-physics", chapterId: "ch-1" }),
+    "exam_cooldown",
+  );
+
+  // 4) Community & Bot Defense: link-spam flag, new-account queue, and report auto-hide
+  const botPreset = SHIELD_PRESETS.find((p) => p.id === "community_bot");
+  assert(botPreset, "community_bot preset exists");
+  await mod.saveServerIntegrityRules(ctx(admin), { rules: botPreset.patch });
+
+  const art = await q1(
+    `insert into articles (slug, title, content_html, status)
+     values ('shield-test-art', 'Shield Test Article', '<p>ok</p>', 'published')
+     returning id`,
+  );
+  const spamComment = await engagement.addComment(ctx(shieldUser), shieldUser.user, {
+    articleId: art.id,
+    body: "Check https://a.example and https://b.example right now!",
+  });
+  eq(spamComment.status, "spam", "excess links auto-flagged as spam");
+
+  // Make shieldUser older for testing clean visible comment + report auto-hide, and age previous comment past policy cooldown
+  await run(`update users set created_at = now() - interval '5 days' where id = $1`, [
+    shieldUser.user.id,
+  ]);
+  await run(`update comments set created_at = now() - interval '5 minutes' where user_id = $1`, [
+    shieldUser.user.id,
+  ]);
+  await mod.saveServerIntegrityRules(ctx(admin), {
+    rules: { commentSpamShield: { enabled: true, threshold: 2, penalty: 0 } },
+  });
+  const okComment = await engagement.addComment(ctx(shieldUser), shieldUser.user, {
+    articleId: art.id,
+    body: "Very clear explanation of Newton's laws, thank you!",
+  });
+  eq(okComment.status, "visible");
+
+  // Brand-new account gets queued as pending
+  const newUser = await mkUser("Brand New");
+  const heldComment = await engagement.addComment(ctx(newUser), newUser.user, {
+    articleId: art.id,
+    body: "Hello from a brand new account waiting in queue.",
+  });
+  eq(heldComment.status, "pending", "new-account comment held for review");
+
+  // 2 distinct reports auto-hide okComment (preset reportAutoHide threshold = 2)
+  await engagement.createReport(ctx(f1), f1.user, {
+    entityType: "comment",
+    entityId: okComment.id,
+    reason: "spam",
+    details: "Report one",
+  });
+  await engagement.createReport(ctx(f2), f2.user, {
+    entityType: "comment",
+    entityId: okComment.id,
+    reason: "spam",
+    details: "Report two",
+  });
+  const hiddenRow = await q1(`select status from comments where id = $1`, [okComment.id]);
+  eq(hiddenRow.status, "hidden", "comment auto-hidden at report threshold");
+  const autoHideAudit = await q(
+    `select action from audit_logs where action = 'moderation.shield.report_autohide' and entity_id = $1`,
+    [okComment.id],
+  );
+  eq(autoHideAudit.length, 1, "report auto-hide recorded in audit_logs");
+
+  // Restore defaults cleanly
+  await mod.saveServerIntegrityRules(ctx(admin), { rules: DEFAULT_RULES });
+});
+
 finish(t0);

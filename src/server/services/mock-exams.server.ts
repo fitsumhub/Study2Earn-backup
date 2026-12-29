@@ -285,6 +285,13 @@ export async function examInfo(ctx: Ctx, courseId: string, chapterId: string) {
   const { questions: pool, handWritten } = await poolFor(courseId, chapterId, edit);
   const timing = chapterTiming(course, edit);
   const rules = await integrityRules();
+  const shields = {
+    maxTabSwitches: Number.isFinite(rules.maxTabSwitches) ? rules.maxTabSwitches : null,
+    copyPasteBlock: rules.copyPasteBlock,
+    devtoolsBlock: rules.devtoolsBlock,
+    fullscreenGuard: rules.fullscreenGuard,
+    watermarkShield: rules.watermarkShield,
+  };
   // What this chapter has already paid the signed-in student (it pays once). null = signed out.
   let xpPaid: number | null = null;
   if (ctx.user) {
@@ -306,6 +313,7 @@ export async function examInfo(ctx: Ctx, courseId: string, chapterId: string) {
     checked: pool.reduce((n, question) => n + (isIndependentlyChecked(question) ? 1 : 0), 0),
     lengths: paperLengths(timing, pool.length),
     minSeconds: rules.minExamSeconds,
+    shields,
     // Only a live chapter promises XP. A draft never promises XP.
     maxXp: xpPromise(access),
     publication: access,
@@ -438,6 +446,27 @@ export async function startAttempt(
             where id = $1 and submitted_at is null`,
           [open.id],
         );
+    }
+    if (payable) {
+      const rules = await integrityRules();
+      if (rules.examCooldownSeconds > 0) {
+        const last = await q1<{ ago: number }>(
+          `select extract(epoch from (now() - submitted_at))::float8 as ago
+             from mock_exam_attempts
+            where user_id = $1 and course_id = $2 and chapter_id = $3
+              and submitted_at is not null and coalesce(xp_reason, '') <> 'abandoned'
+            order by submitted_at desc limit 1`,
+          [user.id, input.courseId, input.chapterId],
+        );
+        if (last && last.ago < rules.examCooldownSeconds) {
+          const wait = Math.max(1, Math.ceil(rules.examCooldownSeconds - last.ago));
+          throw new ApiError(
+            429,
+            "exam_cooldown",
+            `Exam cooldown shield active: wait ${wait} second${wait === 1 ? "" : "s"} before retaking this chapter.`,
+          );
+        }
+      }
     }
   }
 

@@ -14,7 +14,7 @@ import { requirePerm, requireUser, type Ctx } from "../auth/ctx.server";
 import { q, q1, run, tx } from "../db/client.server";
 import { audit } from "./audit.server";
 import { credit, lockUser } from "./ledger.server";
-import { publishedJson } from "./money-settings.server";
+import { integrityRules, publishedJson } from "./money-settings.server";
 
 async function control(): Promise<ReferralControl> {
   const saved = await publishedJson<Partial<ReferralControl>>("referral-control", {});
@@ -98,21 +98,29 @@ export async function creditSignup(
     })) as Parameters<typeof evaluateReferralCounting>[4],
   );
   const tiers = await publishedJson<ReferralTierConfig[]>("referral-tiers", DEFAULT_REFERRAL_TIERS);
+  const shields = await integrityRules();
 
   await tx(async (db) => {
     await lockUser(db, referrer.id);
+    let farmBlocked = false;
+    if (verdict.counted && Number.isFinite(shields.referralFarmMaxPerDay)) {
+      const recent = await db.query<{ n: number }>(
+        `select count(*)::int as n from referrals
+          where referrer_id = $1 and counted and created_at >= now() - interval '24 hours'`,
+        [referrer.id],
+      );
+      if ((recent.rows[0]?.n ?? 0) >= shields.referralFarmMaxPerDay) {
+        farmBlocked = true;
+      }
+    }
+    const finalCounted = verdict.counted && !farmBlocked;
+    const finalReason = farmBlocked ? "daily_farm_shield" : (verdict.reason ?? null);
     const added = await db.query<{ id: string }>(
       `insert into referrals (referrer_id, referred_id, counted, xp, reason)
        values ($1, $2, $3, $4, $5) on conflict (referred_id) do nothing returning id`,
-      [
-        referrer.id,
-        friend.id,
-        verdict.counted,
-        verdict.counted ? rules.referrerXp : 0,
-        verdict.reason ?? null,
-      ],
+      [referrer.id, friend.id, finalCounted, finalCounted ? rules.referrerXp : 0, finalReason],
     );
-    if (!added.rows.length || !verdict.counted) return;
+    if (!added.rows.length || !finalCounted) return;
     await credit(db, referrer.id, rules.referrerXp, "referral", friend.id, "Invited a student");
     await credit(
       db,

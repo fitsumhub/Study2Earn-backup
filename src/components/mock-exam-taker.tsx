@@ -226,26 +226,49 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
 
   const userUniMatch = user?.university ? getUniversityById(user.university) : undefined;
   const [tabSwitches, setTabSwitches] = useState(0);
+  const [fullscreenExits, setFullscreenExits] = useState(0);
   const copyAttemptsRef = useRef(0);
+  const devtoolsRef = useRef(0);
+  const serverShields = info.data && "shields" in info.data ? info.data.shields : undefined;
 
-  // Live Anti-Cheating & Exam Proctoring (Tab switch, Blur, Clipboard Copy)
+  // Live Anti-Cheating & Exam Proctoring driven by server-published shields
   useEffect(() => {
     if (phase !== "active") return;
-    const rules = readIntegrityRules();
+    const localRules = readIntegrityRules();
+    const maxTabs =
+      serverShields !== undefined
+        ? serverShields.maxTabSwitches
+        : localRules.tabSwitchProctor?.enabled
+          ? localRules.tabSwitchProctor.threshold
+          : null;
+    const copyEnabled = serverShields
+      ? serverShields.copyPasteBlock.enabled
+      : localRules.copyPasteBlock?.enabled;
+    const copyMax = serverShields
+      ? serverShields.copyPasteBlock.maxAttempts
+      : (localRules.copyPasteBlock?.threshold ?? 2);
+    const devtoolsEnabled = serverShields
+      ? serverShields.devtoolsBlock.enabled
+      : localRules.devtoolsBlock?.enabled;
+    const fullscreenEnabled = serverShields
+      ? serverShields.fullscreenGuard.enabled
+      : localRules.fullscreenGuard?.enabled;
+    const fullscreenMax = serverShields
+      ? serverShields.fullscreenGuard.maxExits
+      : (localRules.fullscreenGuard?.threshold ?? 2);
 
     const handleVisibilityChange = () => {
-      if (document.hidden && rules.tabSwitchProctor?.enabled) {
+      if (document.hidden && maxTabs !== null) {
         setTabSwitches((prev) => {
           const next = prev + 1;
-          const maxAllowed = rules.tabSwitchProctor.threshold;
-          if (next >= maxAllowed) {
+          if (next >= maxTabs) {
             toast.error(
-              `🚨 Proctor Alert: Max tab switches (${next}/${maxAllowed}) reached! Your exam attempt will be flagged for review.`,
+              `🚨 Proctor Alert: Max tab switches (${next}/${maxTabs}) reached! Your exam attempt will be flagged for review.`,
               { duration: 5000 },
             );
           } else {
             toast.warning(
-              `⚠️ Proctor Warning: Tab switch detected (${next}/${maxAllowed}). Stay on this window to protect your exam submission.`,
+              `⚠️ Proctor Warning: Tab switch detected (${next}/${maxTabs}). Stay on this window to protect your exam submission.`,
               { duration: 4000 },
             );
           }
@@ -254,31 +277,75 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
       }
     };
 
-    const handleCopy = (e: ClipboardEvent) => {
-      if (rules.copyPasteBlock?.enabled) {
+    const handleClipboardBlock = (e: Event) => {
+      if (!copyEnabled) return;
+      e.preventDefault();
+      copyAttemptsRef.current += 1;
+      toast.warning(
+        "📋 Copy/Paste Shield: Clipboard and right-click are restricted during active exams.",
+      );
+      if (copyAttemptsRef.current >= copyMax) {
+        recordIntegrityEvent({
+          rule: "copyPasteBlock",
+          student: user?.name || "Student",
+          detail: `Attempted clipboard/context action ${copyAttemptsRef.current} times during "${chapter.title}"`,
+          penalty: localRules.copyPasteBlock?.penalty ?? 20,
+          severity: "medium",
+        });
+      }
+    };
+
+    const handleKeyDownShield = (e: KeyboardEvent) => {
+      if (!devtoolsEnabled) return;
+      const key = e.key.toLowerCase();
+      const isDevShortcut =
+        e.key === "F12" ||
+        ((e.ctrlKey || e.metaKey) && e.shiftKey && (key === "i" || key === "j" || key === "c")) ||
+        ((e.ctrlKey || e.metaKey) && key === "u");
+      if (isDevShortcut) {
         e.preventDefault();
-        copyAttemptsRef.current += 1;
-        toast.warning("📋 Anti-Cheat Shield: Copying questions is restricted during active exams.");
-        if (copyAttemptsRef.current >= rules.copyPasteBlock.threshold) {
-          recordIntegrityEvent({
-            rule: "copyPasteBlock",
-            student: user?.name || "Student",
-            detail: `Attempted to copy exam questions ${copyAttemptsRef.current} times during "${chapter.title}"`,
-            penalty: rules.copyPasteBlock.penalty,
-            severity: "medium",
-          });
-        }
+        devtoolsRef.current += 1;
+        toast.error("🛡️ DevTools Shield: Inspector shortcuts are disabled during live exams.");
+        recordIntegrityEvent({
+          rule: "devtoolsBlock",
+          student: user?.name || "Student",
+          detail: `Pressed DevTools shortcut (${e.key}) during "${chapter.title}"`,
+          penalty: localRules.devtoolsBlock?.penalty ?? 100,
+          severity: "high",
+        });
+      }
+    };
+
+    const handleFullscreenChange = () => {
+      if (fullscreenEnabled && !document.fullscreenElement) {
+        setFullscreenExits((prev) => {
+          const next = prev + 1;
+          toast.warning(
+            `🖥️ Fullscreen Shield: Exited fullscreen (${next}/${fullscreenMax}). Please return to fullscreen.`,
+          );
+          return next;
+        });
       }
     };
 
     document.addEventListener("visibilitychange", handleVisibilityChange);
-    document.addEventListener("copy", handleCopy);
+    document.addEventListener("copy", handleClipboardBlock);
+    document.addEventListener("cut", handleClipboardBlock);
+    document.addEventListener("paste", handleClipboardBlock);
+    document.addEventListener("contextmenu", handleClipboardBlock);
+    document.addEventListener("keydown", handleKeyDownShield);
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
 
     return () => {
       document.removeEventListener("visibilitychange", handleVisibilityChange);
-      document.removeEventListener("copy", handleCopy);
+      document.removeEventListener("copy", handleClipboardBlock);
+      document.removeEventListener("cut", handleClipboardBlock);
+      document.removeEventListener("paste", handleClipboardBlock);
+      document.removeEventListener("contextmenu", handleClipboardBlock);
+      document.removeEventListener("keydown", handleKeyDownShield);
+      document.removeEventListener("fullscreenchange", handleFullscreenChange);
     };
-  }, [phase, chapter.title, user?.name]);
+  }, [phase, chapter.title, user?.name, serverShields]);
 
   // Look for this device's note of an unfinished attempt (client-only, after mount).
   useEffect(() => {
@@ -1906,8 +1973,39 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
         <div
           ref={activeStartRef}
           tabIndex={-1}
-          className="lg:col-span-8 space-y-5 outline-none scroll-mt-24"
+          className="relative lg:col-span-8 space-y-5 outline-none scroll-mt-24"
         >
+          {serverShields?.watermarkShield.enabled && !notPaying && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none select-none absolute inset-0 z-10 overflow-hidden rounded-2xl"
+              style={{ opacity: Math.min(0.14, 0.035 * serverShields.watermarkShield.strength) }}
+            >
+              <div className="grid h-full w-full grid-cols-2 gap-8 -rotate-12 scale-125 items-center justify-items-center text-[11px] font-mono font-bold uppercase tracking-widest text-slate-900 dark:text-white">
+                {Array.from({ length: 8 }).map((_, i) => (
+                  <span key={i}>
+                    {user?.name || "Study2Earn"} · {user?.email || "Proctored"}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+          {fullscreenExits > 0 && serverShields?.fullscreenGuard.enabled && (
+            <div className="flex items-center justify-between rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
+              <span>Fullscreen Shield: {fullscreenExits} exit(s) detected during this exam.</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 text-[11px]"
+                onClick={() =>
+                  void document.documentElement.requestFullscreen?.().catch(() => undefined)
+                }
+              >
+                Re-enter Fullscreen
+              </Button>
+            </div>
+          )}
           {viewMode === "focus" && activeQuestion ? (
             <>
               <QuestionCard
