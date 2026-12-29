@@ -54,7 +54,13 @@ import { q, q1, run, tx } from "../db/client.server";
 import { enforceRate } from "../security/ratelimit.server";
 import { credit } from "./ledger.server";
 import { integrityRules, publishedJson } from "./money-settings.server";
-import { chapterAccess, draftsBlocked, examPublishState } from "./exam-access.server";
+import {
+  chapterAccess,
+  draftsBlocked,
+  examPublishState,
+  liveExamEdit,
+  type LiveExamEdit,
+} from "./exam-access.server";
 
 export type XpReason =
   | "not_passed"
@@ -125,20 +131,43 @@ function courseAndChapter(courseId: string, chapterId: string) {
   return { course: course as ExamCourse, chapter };
 }
 
-const pools = new Map<string, MCQuestion[]>();
+type Pool = { version: string; questions: MCQuestion[]; handWritten: number };
+const pools = new Map<string, Pool>();
 
-async function poolFor(courseId: string, chapterId: string): Promise<MCQuestion[]> {
+/**
+ * Every question a chapter can draw from: the hand-written bank (as the admin last published it),
+ * then the generated questions.
+ */
+async function poolFor(
+  courseId: string,
+  chapterId: string,
+  edit: LiveExamEdit | null = null,
+): Promise<Pool> {
   const key = `${courseId}:${chapterId}`;
+  const version = edit?.questions ? edit.version : "built-in";
   const cached = pools.get(key);
-  if (cached) return cached;
+  if (cached?.version === version) return cached;
   await loadCourseExamBank(courseId);
-  const handWritten = getCachedChapterQuestions(courseId, chapterId) ?? [];
+  const handWritten = edit?.questions ?? getCachedChapterQuestions(courseId, chapterId) ?? [];
   const generated = hasGeneratedCourse(courseId)
     ? await loadGeneratedChapter(courseId, chapterId)
     : null;
-  const pool = generated?.length ? combineQuestionPool(handWritten, generated) : handWritten;
-  if (pool.length) pools.set(key, pool);
+  const questions = generated?.length ? combineQuestionPool(handWritten, generated) : handWritten;
+  const pool: Pool = {
+    version,
+    questions,
+    handWritten: Math.min(handWritten.length, questions.length),
+  };
+  if (questions.length) pools.set(key, pool);
   return pool;
+}
+
+/** The course's paper length and time, with what the admin published for this chapter. */
+function chapterTiming(course: ExamCourse, edit: LiveExamEdit | null) {
+  return {
+    questionsPerExam: edit?.questionsPerExam ?? course.questionsPerExam,
+    durationMinutes: edit?.durationMinutes ?? course.durationMinutes,
+  };
 }
 
 /**
@@ -166,7 +195,7 @@ export async function listServerExamCatalog() {
   }[] = [];
   for (const course of examCourses) {
     for (const ch of course.chapters) {
-      const pool = await poolFor(course.id, ch.id);
+      const pool = await poolFor(course.id, ch.id, await liveExamEdit(course.id, ch.id));
       const key = `${course.id}:${ch.id}`;
       out.push({
         courseId: course.id,
@@ -174,7 +203,7 @@ export async function listServerExamCatalog() {
         category: course.category,
         chapterId: ch.id,
         chapterTitle: ch.title,
-        poolSize: pool.length,
+        poolSize: pool.questions.length,
         published: map.get(key) === true,
       });
     }
@@ -244,6 +273,7 @@ export async function examInfo(ctx: Ctx, courseId: string, chapterId: string) {
       checked: 0,
       lengths: size ? [paper.questionCount] : [],
       minutes: paper.minutes,
+      standard: undefined,
       minSeconds: (await integrityRules()).minExamSeconds,
       maxXp: 0,
       xpPaid: 0 as number | null,
@@ -251,11 +281,9 @@ export async function examInfo(ctx: Ctx, courseId: string, chapterId: string) {
   }
   const { course } = courseAndChapter(courseId, chapterId);
   const access = await chapterAccess(courseId, chapterId); // The intro shows the state; only startAttempt refuses.
-  const pool = await poolFor(courseId, chapterId);
-  const handWritten = Math.min(
-    getCachedChapterQuestions(courseId, chapterId)?.length ?? 0,
-    pool.length,
-  );
+  const edit = await liveExamEdit(courseId, chapterId);
+  const { questions: pool, handWritten } = await poolFor(courseId, chapterId, edit);
+  const timing = chapterTiming(course, edit);
   const rules = await integrityRules();
   // What this chapter has already paid the signed-in student (it pays once). null = signed out.
   let xpPaid: number | null = null;
@@ -270,11 +298,13 @@ export async function examInfo(ctx: Ctx, courseId: string, chapterId: string) {
   const draftBlockedNow = access === "draft" && draftsBlocked() && !canManageExams(ctx);
   return {
     minutes: undefined as number | undefined,
+    /** The standard paper: what the admin published, or the course's own numbers. */
+    standard: timing as { questionsPerExam: number; durationMinutes: number } | undefined,
     poolSize: pool.length,
     handWritten,
     generated: pool.length - handWritten,
     checked: pool.reduce((n, question) => n + (isIndependentlyChecked(question) ? 1 : 0), 0),
-    lengths: paperLengths(course, pool.length),
+    lengths: paperLengths(timing, pool.length),
     minSeconds: rules.minExamSeconds,
     // Only a live chapter promises XP. A draft never promises XP.
     maxXp: xpPromise(access),
@@ -429,14 +459,16 @@ export async function startAttempt(
     });
     seconds = model.paper.minutes * 60;
   } else {
-    const pool = await poolFor(input.courseId, input.chapterId);
+    const edit = await liveExamEdit(input.courseId, input.chapterId);
+    const { questions: pool } = await poolFor(input.courseId, input.chapterId, edit);
+    const timing = chapterTiming(course!, edit);
     if (!pool.length) throw new ApiError(409, "no_questions", "This chapter has no questions yet.");
-    const lengths = paperLengths(course!, pool.length);
+    const lengths = paperLengths(timing, pool.length);
     const count = lengths.includes(Number(input.questionCount))
       ? Number(input.questionCount)
-      : Math.min(course!.questionsPerExam, pool.length);
+      : Math.min(timing.questionsPerExam, pool.length);
     paper = drawPaper(pool, count, seed, isIndependentlyChecked);
-    seconds = examMinutesFor(course!, paper.length) * 60;
+    seconds = examMinutesFor(timing, paper.length) * 60;
   }
   if (!paper.length) throw new ApiError(409, "no_questions", "This exam has no questions yet.");
 
@@ -578,9 +610,10 @@ export async function submitAttempt(
     let xp = 0;
     let reason: XpReason | null = null;
     if (row.course_id === MODEL_COURSE_ID) reason = "practice";
+    // Nobody was signed in, so there is no account to pay.
+    else if (!row.user_id) reason = "signed_out";
     // Started as a draft: graded and shown, but it never pays. NULL (started earlier) pays as before.
     else if (row.xp_eligible === false) reason = "draft";
-    else if (!row.user_id) reason = "signed_out";
     else if (!passed) reason = "not_passed";
     else if (rushed) reason = "too_fast";
     else if (tooManyTabs) reason = "tab_switches";

@@ -291,15 +291,36 @@ function IsometricPortalStage() {
             className="relative drop-shadow-[0_14px_18px_rgba(2,132,199,0.32)]"
           >
             <defs>
-              <linearGradient id="al-top" x1="22" y1="8" x2="94" y2="48" gradientUnits="userSpaceOnUse">
+              <linearGradient
+                id="al-top"
+                x1="22"
+                y1="8"
+                x2="94"
+                y2="48"
+                gradientUnits="userSpaceOnUse"
+              >
                 <stop offset="0%" stopColor="#7dd3fc" />
                 <stop offset="100%" stopColor="#2563eb" />
               </linearGradient>
-              <linearGradient id="al-mid" x1="24" y1="36" x2="92" y2="66" gradientUnits="userSpaceOnUse">
+              <linearGradient
+                id="al-mid"
+                x1="24"
+                y1="36"
+                x2="92"
+                y2="66"
+                gradientUnits="userSpaceOnUse"
+              >
                 <stop offset="0%" stopColor="#38bdf8" />
                 <stop offset="100%" stopColor="#0284c7" />
               </linearGradient>
-              <linearGradient id="al-gold" x1="40" y1="10" x2="76" y2="34" gradientUnits="userSpaceOnUse">
+              <linearGradient
+                id="al-gold"
+                x1="40"
+                y1="10"
+                x2="76"
+                y2="34"
+                gradientUnits="userSpaceOnUse"
+              >
                 <stop offset="0%" stopColor="#fde047" />
                 <stop offset="100%" stopColor="#f59e0b" />
               </linearGradient>
@@ -853,8 +874,8 @@ function AdminLoginPage() {
                   </div>
 
                   <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                    Need Contributor, Author, Manager, Editor, or Administrator access?
-                    Request a role upgrade from your Profile page, or sign out to switch accounts.
+                    Need Contributor, Author, Manager, Editor, or Administrator access? Request a
+                    role upgrade from your Profile page, or sign out to switch accounts.
                   </p>
 
                   <div className="space-y-2.5">
@@ -901,7 +922,12 @@ function AdminLoginPage() {
                     </div>
                   </div>
 
-                  <form className="space-y-4" onSubmit={handleForgotSubmit} noValidate>
+                  <form
+                    method="post"
+                    className="space-y-4"
+                    onSubmit={handleForgotSubmit}
+                    noValidate
+                  >
                     <div className="space-y-1.5">
                       <label
                         htmlFor="reset-email"
@@ -959,7 +985,7 @@ function AdminLoginPage() {
 
                     <button
                       type="submit"
-                      disabled={submitting}
+                      disabled={!mounted || submitting}
                       className="group relative flex w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-sky-500 via-blue-600 to-indigo-600 py-3 text-sm font-bold text-white shadow-lg shadow-sky-600/30 transition hover:brightness-110 disabled:opacity-60 cursor-pointer"
                     >
                       <span
@@ -1029,7 +1055,7 @@ function AdminLoginPage() {
                     />
                   </div>
 
-                  <form className="space-y-4" onSubmit={handleSubmit} noValidate>
+                  <form method="post" className="space-y-4" onSubmit={handleSubmit} noValidate>
                     {/* Email */}
                     <div className="space-y-1.5">
                       <label
@@ -1176,7 +1202,7 @@ function AdminLoginPage() {
 
                     <button
                       type="submit"
-                      disabled={submitting || cooldownSec > 0}
+                      disabled={!mounted || submitting || cooldownSec > 0}
                       className="group relative flex w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-sky-500 via-blue-600 to-indigo-600 py-3.5 text-sm font-bold text-white shadow-lg shadow-sky-600/30 transition hover:-translate-y-0.5 hover:brightness-110 hover:shadow-xl hover:shadow-sky-600/35 active:translate-y-0 active:scale-[0.99] disabled:opacity-60 disabled:hover:translate-y-0 cursor-pointer"
                     >
                       <span

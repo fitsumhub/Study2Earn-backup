@@ -280,7 +280,7 @@ SECTION RULES
 - Potential examination questions: 4-6 of mixed difficulty, each with a one-line answer.
 - Cite a marker only for a statement that page or slide supports.
 
-If space is limited, shorten the introduction and summary first, and always complete the JSON.
+If space is limited, shorten the introduction and summary first, and finish cleanly.
 
 SOURCE
 <source>
@@ -288,8 +288,7 @@ SOURCE
 </source>
 
 OUTPUT
-Return one valid JSON object and nothing else: no code fences, comments or trailing commas. Start with { and use the exact top-level key shown in the schema. Never return a bare list. Escape quotes and line breaks inside strings. Write single symbols as plain characters (λ, ×, ²) and full formulas in LaTeX inside $...$. A backslash command must never appear outside $...$. Escape each backslash once for JSON (\\\\frac).
-Schema: {"markdown": "<the notes>"}`,
+Respond in {{output_format}} directly — no wrapping JSON object and no outer code fence around the whole response. Write single symbols as plain characters (λ, ×, ²) and full formulas in LaTeX inside $...$. A backslash command must never appear outside $...$. Keep quotes, backslashes, and fenced code blocks as literal Markdown.`,
   },
   {
     slug: "flashcards",

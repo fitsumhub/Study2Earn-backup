@@ -480,12 +480,12 @@ export function SiteHeader() {
             {/* Search, language and member shortcuts */}
             <HeaderTools />
 
-            {/* Theme toggle with smooth celestial rotation morph */}
+            {/* Theme toggle with smooth celestial rotation morph (moves into menu below 400px) */}
             <button
               type="button"
               onClick={toggleTheme}
               aria-label={showDark ? "Switch to light mode" : "Switch to dark mode"}
-              className="group/theme relative inline-flex size-9 shrink-0 items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 transition-all duration-200 hover:bg-sky-500/15 hover:text-sky-600 dark:hover:bg-sky-400/20 dark:hover:text-sky-300 hover:ring-1 hover:ring-sky-400/45 hover:scale-110 hover:-translate-y-0.5 hover:shadow-[0_6px_16px_-4px_rgba(14,165,233,0.3)] active:scale-90"
+              className="group/theme relative hidden min-[400px]:inline-flex size-9 shrink-0 items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 transition-all duration-200 hover:bg-sky-500/15 hover:text-sky-600 dark:hover:bg-sky-400/20 dark:hover:text-sky-300 hover:ring-1 hover:ring-sky-400/45 hover:scale-110 hover:-translate-y-0.5 hover:shadow-[0_6px_16px_-4px_rgba(14,165,233,0.3)] active:scale-90"
             >
               <span className="relative size-4 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover/theme:rotate-12 group-hover/theme:scale-110">
                 <Sun
@@ -505,14 +505,14 @@ export function SiteHeader() {
               </span>
             </button>
 
-            {/* Appearance & Theme Management picker */}
+            {/* Appearance & Theme Management picker (moves into menu below 400px) */}
             <Popover>
               <PopoverTrigger asChild>
                 <button
                   type="button"
                   aria-label="Appearance & themes"
                   title="Appearance & themes"
-                  className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 transition-all duration-200 hover:bg-sky-500/15 hover:text-sky-600 dark:hover:bg-sky-400/20 dark:hover:text-sky-300 hover:ring-1 hover:ring-sky-400/45 hover:scale-105 active:scale-95 cursor-pointer"
+                  className="hidden min-[400px]:inline-flex size-9 shrink-0 items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 transition-all duration-200 hover:bg-sky-500/15 hover:text-sky-600 dark:hover:bg-sky-400/20 dark:hover:text-sky-300 hover:ring-1 hover:ring-sky-400/45 hover:scale-105 active:scale-95 cursor-pointer"
                 >
                   <Palette className="size-4" />
                 </button>
@@ -654,7 +654,7 @@ export function SiteHeader() {
 
       {/* Mobile drawer */}
       <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-        <SheetContent side="left" className="w-[min(100vw-2rem,320px)] p-0">
+        <SheetContent side="left" className="w-[min(100vw-2rem,320px)] overflow-y-auto p-0">
           <SheetHeader className="border-b border-slate-100 p-4 text-left">
             <div className="flex items-center justify-between">
               <SheetTitle className="font-serif text-brand-navy">Study2Earn</SheetTitle>
@@ -676,6 +676,32 @@ export function SiteHeader() {
               />
             ))}
             <DrawerExtras onNavigate={closeMobile} />
+            {/* Below 400px, keep theme and dark-mode controls reachable inside the drawer */}
+            <div className="mt-2 space-y-2 border-t border-slate-100 pt-3 min-[400px]:hidden dark:border-slate-800">
+              <button
+                type="button"
+                onClick={toggleTheme}
+                className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-brand-navy dark:text-slate-300 dark:hover:bg-slate-800/70"
+              >
+                {showDark ? (
+                  <Sun className="size-4 shrink-0 text-amber-400" />
+                ) : (
+                  <Moon className="size-4 shrink-0" />
+                )}
+                <span className="flex-1">
+                  {showDark ? "Switch to light mode" : "Switch to dark mode"}
+                </span>
+              </button>
+              <details className="rounded-xl border border-slate-200/80 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-900/50">
+                <summary className="flex cursor-pointer items-center gap-3 px-3 py-2.5 text-sm font-medium text-slate-600 dark:text-slate-300">
+                  <Palette className="size-4 shrink-0" />
+                  <span className="flex-1">Appearance &amp; themes</span>
+                </summary>
+                <div className="border-t border-slate-200/80 p-3 dark:border-slate-800">
+                  <AppearancePreference compact />
+                </div>
+              </details>
+            </div>
             {showAdmin && (
               <Link
                 to="/admin"
@@ -915,7 +941,7 @@ export function BackToTop() {
 
 // Statements that are true of the app itself: no live figures, rankings or named students.
 const FOOTER_TELEMETRY_ITEMS = [
-  { icon: "📘", text: "16 freshman courses, each with chapter practice exams" },
+  { icon: "📘", text: "Freshman course books and timed chapter practice exams" },
   { icon: "🎓", text: "Exit exam practice sets for 6 degree programmes" },
   { icon: "📝", text: "Practice questions only, not official Ministry of Education exam papers" },
   { icon: "⚡", text: "10 XP = 1 ETB • Cash out from 50 ETB to a bank, Telebirr or Binance USDT" },
@@ -1027,7 +1053,7 @@ export function SiteFooter() {
             </div>
 
             <p className="text-xs sm:text-[13px] text-slate-600 dark:text-slate-400 leading-relaxed max-w-sm">
-              Ethiopia&apos;s freshman &amp; MoE exit-exam study network. Read verified textbooks,
+              Ethiopia&apos;s freshman &amp; MoE exit-exam study network. Read course textbooks,
               practice timed CBT mock exams, master AI study sets, and cash out earned XP with 0%
               withdrawal fees.
             </p>

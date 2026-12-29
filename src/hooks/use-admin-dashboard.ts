@@ -18,7 +18,13 @@ import { adminMessageStudentFn } from "@/lib/api/admin-stats.functions";
 import { adminUpdateUserFn } from "@/lib/api/auth.functions";
 import { adminAdjustXpFn } from "@/lib/api/money.functions";
 import { newRequestKey } from "@/lib/request-key";
-import { buildDefaultAdminData, readAdminData, writeAdminData } from "@/lib/admin-store";
+import { csvRow } from "@/lib/csv";
+import {
+  adminDataFromBackup,
+  buildDefaultAdminData,
+  readAdminData,
+  writeAdminData,
+} from "@/lib/admin-store";
 import { useCmsBadges } from "@/components/cms/cms-shell";
 import { mayLeaveStudio } from "@/components/studio/studio-nav";
 import {
@@ -31,7 +37,8 @@ import {
 import { cloneLocalFile, deleteLocalFile, isLocalFileUrl } from "@/lib/media-store";
 import { libraryBooks, type LibraryBook } from "@/lib/mock-data";
 import { getCourseById } from "@/lib/exam-data";
-import { ADMIN_DATA_REPLACED_EVENT } from "@/lib/publish-client";
+import { isBuiltInExam } from "@/lib/admin-exam-data";
+import { ADMIN_DATA_REPLACED_EVENT, hasUnsavedChanges, saveChanges } from "@/lib/publish-client";
 import {
   getExamPlacementError,
   getMaxChapterXp,
@@ -58,6 +65,8 @@ import {
 } from "@/lib/admin-types";
 
 const BUILT_IN_BOOK_IDS = new Set(libraryBooks.map((b) => b.id));
+/** What the Settings page edits. Its Save button publishes these and nothing else. */
+const SETTINGS_SLICES = ["admin.settings", "coming-soon"] as const;
 
 function nextId(prefix: string, items: { id: string }[], extraIds: Iterable<string> = []) {
   const all = [...items.map((i) => String(i?.id ?? "")), ...extraIds];
@@ -357,7 +366,8 @@ export function useAdminDashboard() {
   const unreadCount = notifications.filter((n) => !n.read).length;
 
   const pushActivity = useCallback((entry: Omit<AdminActivity, "id">) => {
-    setActivity((prev) => [{ ...entry, id: nextId("act", prev) }, ...prev].slice(0, 20));
+    const at = new Date().toISOString();
+    setActivity((prev) => [{ ...entry, at, id: nextId("act", prev) }, ...prev].slice(0, 20));
   }, []);
 
   const handleApproveWithdrawal = useCallback(
@@ -486,6 +496,7 @@ export function useAdminDashboard() {
     return users.filter(
       (u) =>
         u.name.toLowerCase().includes(q) ||
+        (u.email ?? "").toLowerCase().includes(q) ||
         u.id.toLowerCase().includes(q) ||
         u.university.toLowerCase().includes(q) ||
         u.program.toLowerCase().includes(q),
@@ -623,10 +634,6 @@ export function useAdminDashboard() {
 
   const exportReport = useCallback(
     (format: "csv" | "summary" | "withdrawals") => {
-      // Quote every field so commas in names/universities can't break columns
-      const csvRow = (fields: (string | number)[]) =>
-        fields.map((f) => `"${String(f).replace(/"/g, '""')}"`).join(",");
-
       if (format === "csv") {
         const header = csvRow(["ID", "Name", "University", "Program", "Status", "Joined", "XP"]);
         const rows = users.map((u) =>
@@ -952,16 +959,39 @@ export function useAdminDashboard() {
   const bulkDeleteExams = useCallback(
     (ids: string[]) => {
       const idSet = new Set(ids);
-      const count = exams.filter((e) => idSet.has(e.id)).length;
-      if (count === 0) return;
-      setExams((prev) => prev.filter((e) => !idSet.has(e.id)));
-      pushActivity({
-        time: "Just now",
-        action: "Bulk delete",
-        detail: `${count} exam(s) removed`,
-        type: "exam",
-      });
-      toast.success(`Deleted ${count} exam${count !== 1 ? "s" : ""}`);
+      const targets = exams.filter((e) => idSet.has(e.id));
+      if (targets.length === 0) return;
+      // Built-in chapters always come back from the catalog, so they are archived, not deleted.
+      const kept = exams.filter((e) => !idSet.has(e.id));
+      const archiveIds = new Set<string>();
+      for (const e of targets) {
+        const slotTaken = [...kept, ...targets.filter((t) => archiveIds.has(t.id))];
+        if (isBuiltInExam(e, slotTaken)) archiveIds.add(e.id);
+      }
+      const removed = targets.length - archiveIds.size;
+      const nowIso = new Date().toISOString();
+      setExams((prev) =>
+        prev
+          .filter((e) => !idSet.has(e.id) || archiveIds.has(e.id))
+          .map((e) =>
+            archiveIds.has(e.id) && !e.archived
+              ? { ...e, published: false, archived: true, archivedAt: nowIso, updatedAt: nowIso }
+              : e,
+          ),
+      );
+      const detail = [
+        removed > 0 ? `${removed} exam(s) removed` : "",
+        archiveIds.size > 0 ? `${archiveIds.size} built-in exam(s) archived` : "",
+      ]
+        .filter(Boolean)
+        .join(", ");
+      pushActivity({ time: "Just now", action: "Bulk delete", detail, type: "exam" });
+      if (removed > 0) toast.success(`Deleted ${removed} exam${removed !== 1 ? "s" : ""}`);
+      if (archiveIds.size > 0)
+        toast.info(
+          `${archiveIds.size} built-in exam${archiveIds.size !== 1 ? "s were" : " was"} archived instead`,
+          { description: "Built-in chapters can't be deleted. Students no longer see them." },
+        );
     },
     [exams, pushActivity],
   );
@@ -989,6 +1019,37 @@ export function useAdminDashboard() {
       });
       toast.success(`Set ${count} exam${count !== 1 ? "s" : ""} to ${maxXp} XP (server maximum)`);
       return count;
+    },
+    [exams, pushActivity],
+  );
+
+  /** Sets the XP reward on the given exams, clamped to the per-chapter maximum. */
+  const setExamsXp = useCallback(
+    (ids: string[], xp: number) => {
+      const maxXp = getMaxChapterXp();
+      const value = Math.min(maxXp, Math.max(0, Math.round(Number.isFinite(xp) ? xp : 0)));
+      const idSet = new Set(ids);
+      const targets = exams.filter((e) => idSet.has(e.id) && e.xpReward !== value);
+      if (targets.length === 0) {
+        toast.info(`Nothing to change: the selected exams already give ${value} XP`);
+        return 0;
+      }
+      const nowIso = new Date().toISOString();
+      setExams((prev) =>
+        prev.map((e) =>
+          idSet.has(e.id) && e.xpReward !== value
+            ? { ...e, xpReward: value, updatedAt: nowIso }
+            : e,
+        ),
+      );
+      pushActivity({
+        time: "Just now",
+        action: "Exam XP set",
+        detail: `${targets.length} exam(s) set to ${value} XP`,
+        type: "exam",
+      });
+      toast.success(`Set ${targets.length} exam${targets.length !== 1 ? "s" : ""} to ${value} XP`);
+      return targets.length;
     },
     [exams, pushActivity],
   );
@@ -1122,22 +1183,7 @@ export function useAdminDashboard() {
     [pushActivity],
   );
 
-  const deleteExam = useCallback(
-    (id: string) => {
-      const exam = exams.find((e) => e.id === id);
-      setExams((prev) => prev.filter((e) => e.id !== id));
-      if (exam) {
-        pushActivity({
-          time: "Just now",
-          action: "Exam removed",
-          detail: `${exam.title} (${id})`,
-          type: "exam",
-        });
-        toast.success(`"${exam.title}" removed`);
-      }
-    },
-    [exams, pushActivity],
-  );
+  const deleteExam = useCallback((id: string) => bulkDeleteExams([id]), [bulkDeleteExams]);
 
   const uploadContent = useCallback(
     (data: ContentFormData) => {
@@ -1786,21 +1832,19 @@ export function useAdminDashboard() {
     (jsonString: string) => {
       try {
         const parsed = JSON.parse(jsonString);
-        const data = parsed.data || parsed;
-        if (!data || typeof data !== "object") {
-          toast.error("Invalid backup file format");
+        const data = adminDataFromBackup(parsed?.data ?? parsed);
+        if (!data) {
+          toast.error("That file is not a Study2Earn backup");
           return false;
         }
-        if (Array.isArray(data.exams)) setExams(data.exams);
-        if (Array.isArray(data.rewards)) setRewards(data.rewards);
-        if (Array.isArray(data.referrals)) setReferrals(data.referrals);
-        if (Array.isArray(data.content)) {
-          setContent(data.content);
-          data.content.forEach(syncContentToLibrary);
-        }
-        if (Array.isArray(data.flags)) setFlags(data.flags);
-        if (data.settings && typeof data.settings === "object") setSettings(data.settings);
-        if (Array.isArray(data.activity)) setActivity(data.activity);
+        setExams(data.exams);
+        setRewards(data.rewards);
+        setReferrals(data.referrals);
+        setContent(data.content);
+        data.content.forEach(syncContentToLibrary);
+        setFlags(data.flags);
+        setSettings(data.settings);
+        setActivity(data.activity);
 
         pushActivity({
           time: "Just now",
@@ -1808,7 +1852,9 @@ export function useAdminDashboard() {
           detail: "Platform state restored from snapshot",
           type: "moderation",
         });
-        toast.success("Platform state restored successfully");
+        toast.success("Backup loaded into this browser", {
+          description: "Check it, then press Save changes to make it live. Discard undoes it.",
+        });
         return true;
       } catch {
         toast.error("Failed to parse backup JSON file");
@@ -1818,8 +1864,18 @@ export function useAdminDashboard() {
     [pushActivity],
   );
 
-  const saveSettings = useCallback(() => {
-    toast.success("Platform settings saved");
+  const saveSettings = useCallback(async () => {
+    if (!hasUnsavedChanges(SETTINGS_SLICES)) {
+      toast.info("Nothing to save: these settings are already live");
+      return;
+    }
+    try {
+      await saveChanges(SETTINGS_SLICES);
+    } catch (e) {
+      toast.error("Settings not saved", { description: errorMessage(e) });
+      return;
+    }
+    toast.success("Platform settings saved. They are live now.");
     pushActivity({
       time: "Just now",
       action: "Settings updated",
@@ -1949,6 +2005,7 @@ export function useAdminDashboard() {
     archiveExam,
     restoreExam,
     normalizeExamsXp,
+    setExamsXp,
     bulkDeleteExams,
     approveReferral,
     markReferralSignedUp,

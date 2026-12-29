@@ -13,7 +13,8 @@ const { check, assert, eq, finish } = makeHarness();
 
 const { DEFAULT_SITE_CONTENT, normalizeSiteContent } = await import("@/lib/site-content-store");
 const { DEFAULT_HERO, normalizeHero } = await import("@/lib/platform/hero-card");
-const { RULES, examPassXp } = await import("@/lib/business-rules");
+const { RULES, examPassXp, fullScoreExamsForXp, readingHoursForXp } =
+  await import("@/lib/business-rules");
 
 /** Claims the app does not honour. */
 const BANNED = [
@@ -21,6 +22,10 @@ const BANNED = [
   [/(?<![\d,])8 XP\b/, "the rate is 10 XP = 1 ETB"],
   [/verified MoE|MoE[- ]verified/i, "nothing here is verified by the Ministry"],
   [/5 XP (\/|every|per) 30 ?sec/i, "reading pays 50 XP per 30 minutes"],
+  [/any Ethiopian bank/i, "payouts go to the listed banks only"],
+  [/first education platform/i, "nobody has shown this to be true"],
+  [/courses, each with chapter practice exams/i, "not every course has published exams"],
+  [/xp \/ 180\b/, "use fullScoreExamsForXp: an exam pays at most 75 XP"],
   [/500 XP each/i, "a referral pays 100 XP"],
   [/\+5 XP/, "neither flashcards nor the footer button pay XP"],
   [/I withdrew|withdrawing \d+ USDT|Withdrew \d/i, "no made-up withdrawals"],
@@ -54,6 +59,16 @@ await check("no page or component repeats a claim the app does not honour", () =
       });
   }
   assert(!found.length, `${found.length} lines: ${found.join("; ")}`);
+});
+
+await check("the homepage calculator never promises more than the server pays", () => {
+  for (const xp of [500, 2_000, 5_250, 10_000]) {
+    const exams = fullScoreExamsForXp(xp);
+    assert(exams * examPassXp(100) >= xp, `${exams} exams cannot earn ${xp} XP`);
+    assert((exams - 1) * examPassXp(100) < xp, `${exams} exams is more than ${xp} XP needs`);
+  }
+  eq(fullScoreExamsForXp(2_000), 27);
+  eq(readingHoursForXp(2_000), 20);
 });
 
 await check("the built-in homepage states the server's numbers", () => {

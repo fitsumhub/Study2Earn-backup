@@ -940,7 +940,7 @@ export function ProfilePanel({ user }: { user: SessionUser }) {
             <p className="mt-1 text-xs text-slate-500">{t("account.photoHint")}</p>
           </div>
         </div>
-        <form onSubmit={saveProfile} className="space-y-4">
+        <form method="post" onSubmit={saveProfile} className="space-y-4">
           <Field label={t("account.name")} htmlFor="acc-name">
             <input
               id="acc-name"
@@ -1020,7 +1020,7 @@ export function ProfilePanel({ user }: { user: SessionUser }) {
           <h2 id="pw-h" className="mb-4 font-serif text-lg font-bold">
             {t("account.passwordTitle")}
           </h2>
-          <form onSubmit={savePassword} className="space-y-4">
+          <form method="post" onSubmit={savePassword} className="space-y-4">
             <Field label={t("account.currentPassword")} htmlFor="acc-pw-current">
               <input
                 id="acc-pw-current"

@@ -309,10 +309,28 @@ export function SmartNotes({
   }, [storageId]);
 
   const notes: StudySetNotes | null = useMemo(() => {
-    if (customNotes) return customNotes;
-    if (activeStudySet?.notes) return activeStudySet.notes;
-    if (pastedNote) return parsePastedNotesFallback(pastedNote);
-    return null;
+    const raw =
+      customNotes ??
+      activeStudySet?.notes ??
+      (pastedNote ? parsePastedNotesFallback(pastedNote) : null);
+    if (!raw || typeof raw !== "object") return null;
+    return {
+      ...raw,
+      summary: typeof raw.summary === "string" ? raw.summary : "",
+      keyConcepts: Array.isArray(raw.keyConcepts) ? raw.keyConcepts : [],
+      definitions: Array.isArray(raw.definitions) ? raw.definitions : [],
+      formulasAndRules: Array.isArray(raw.formulasAndRules) ? raw.formulasAndRules : [],
+      studyTips: Array.isArray(raw.studyTips) ? raw.studyTips : [],
+      learningObjectives: Array.isArray(raw.learningObjectives) ? raw.learningObjectives : [],
+      classificationsAndCategories: Array.isArray(raw.classificationsAndCategories)
+        ? raw.classificationsAndCategories
+        : [],
+      processesAndWorkflows: Array.isArray(raw.processesAndWorkflows)
+        ? raw.processesAndWorkflows
+        : [],
+      clarifyingExamples: Array.isArray(raw.clarifyingExamples) ? raw.clarifyingExamples : [],
+      commonConfusions: Array.isArray(raw.commonConfusions) ? raw.commonConfusions : [],
+    };
   }, [customNotes, activeStudySet, pastedNote]);
 
   const activeTitle = activeStudySet?.title || pastedNote?.title || "Smart Study Notes";

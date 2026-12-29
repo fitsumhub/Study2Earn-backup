@@ -1019,7 +1019,8 @@ export async function upsertJob(
         ...params,
         input.fallbackReason ? input.fallbackReason.slice(0, 800) : null,
         Math.max(0, Math.round(input.retryCount ?? 0)),
-        input.nextRetryAt ?? null,
+        input.nextRetryAt ??
+          (input.status === "queued" ? new Date(Date.now() + 2 * 60_000).toISOString() : null),
       ],
     );
   } catch (err) {

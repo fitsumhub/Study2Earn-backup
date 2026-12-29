@@ -1,8 +1,10 @@
-import { ChevronDown, ChevronRight, Info } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { ChevronDown, ChevronRight, Info, Lock, RotateCcw, ShieldCheck } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { FormField } from "@/components/admin/forms/field";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -21,16 +23,15 @@ import {
   templateQuestionsForChapter,
 } from "@/lib/admin-exam-data";
 import { RULES, examPassXp } from "@/lib/business-rules";
-import { getCourseById } from "@/lib/exam-data";
+import { getCourseById, PASSING_SCORE } from "@/lib/exam-data";
 import {
   EXAM_MAX_DURATION,
-  EXAM_MAX_PASS_SCORE,
   EXAM_MAX_QUESTIONS,
   EXAM_MIN_DURATION,
-  EXAM_MIN_PASS_SCORE,
   getExamPlacementError,
   validateExamSettings,
 } from "@/lib/exam-quality";
+import { cn } from "@/lib/utils";
 
 export type ExamFormData = {
   title: string;
@@ -49,6 +50,8 @@ export type ExamFormData = {
   badge: string;
   questionBank: AdminExamQuestion[];
 };
+
+const QUICK_BADGES = ["Featured", "Updated", "New", "Model paper"] as const;
 
 const emptyExam: ExamFormData = {
   title: "",
@@ -77,6 +80,7 @@ export function ExamForm({
   compact,
   formId,
   hideActions = false,
+  hideVisibilityToggle = false,
   effectiveBankSize,
 }: {
   initial?: Partial<ExamFormData>;
@@ -88,6 +92,8 @@ export function ExamForm({
   compact?: boolean;
   formId?: string;
   hideActions?: boolean;
+  /** Hide the inline Published toggle when an enclosing drawer provides a single guarded header toggle. */
+  hideVisibilityToggle?: boolean;
   /** Effective question pool size (real server bank or custom bank) for inline validation. */
   effectiveBankSize?: number;
 }) {
@@ -96,18 +102,22 @@ export function ExamForm({
   const [missingPlacementError, setMissingPlacementError] = useState<string | null>(null);
   const courses = getCourseOptions();
   const chapters = getChapterOptions(form.courseId);
+  const selectedCourse = form.courseId ? getCourseById(form.courseId) : undefined;
+  const isExit = selectedCourse?.level === "exit";
 
   useEffect(() => {
     setForm({ ...emptyExam, ...initial });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initial?.courseId, initial?.chapterId, initial?.title]);
 
+  // The latest form, so two changes in one event both apply and the parent is told outside render.
+  const formRef = useRef(form);
+  formRef.current = form;
   const apply = (updater: (prev: ExamFormData) => ExamFormData) => {
-    setForm((prev) => {
-      const next = updater(prev);
-      onChange?.(next);
-      return next;
-    });
+    const next = updater(formRef.current);
+    formRef.current = next;
+    setForm(next);
+    onChange?.(next);
   };
 
   const set = <K extends keyof ExamFormData>(key: K, value: ExamFormData[K]) =>
@@ -162,10 +172,24 @@ export function ExamForm({
     });
   };
 
+  const defaultsDiffer =
+    selectedCourse !== undefined &&
+    (form.duration !== String(selectedCourse.durationMinutes) ||
+      form.questions !== String(selectedCourse.questionsPerExam));
+
+  const resetToCourseDefaults = () => {
+    if (!selectedCourse) return;
+    apply((prev) => ({
+      ...prev,
+      duration: String(selectedCourse.durationMinutes),
+      questions: String(selectedCourse.questionsPerExam),
+    }));
+  };
+
   const settingsValidation = validateExamSettings({
     questions: form.questions,
     duration: form.duration,
-    passScore: form.passScore,
+    passScore: PASSING_SCORE,
     bankSize: effectiveBankSize ?? form.questionBank.length,
   });
 
@@ -188,27 +212,46 @@ export function ExamForm({
       }}
       className="space-y-4"
     >
-      {/* 1. Basics */}
-      <section className="space-y-3.5 rounded-xl border border-border bg-card p-4">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          Exam Details
-        </h3>
+      {/* 1. Exam Details */}
+      <section className="space-y-4 rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              {isExit ? "Sitting Details" : "Exam Details"}
+            </h3>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {isExit
+                ? "Placement, title, and student-facing overview for this exit exam sitting."
+                : "Placement, title, and student-facing overview for this mock exam."}
+            </p>
+          </div>
+          {selectedCourse && (
+            <Badge
+              variant="secondary"
+              className="rounded-md bg-sky-500/10 px-2 py-0.5 text-xs font-medium text-sky-700 dark:text-sky-300"
+            >
+              {isExit ? "National Exit Exam" : "Mock Exam"}
+            </Badge>
+          )}
+        </div>
 
         {missingPlacementError && (
           <p
             role="alert"
-            className="rounded-lg border border-rose-500/35 bg-rose-500/8 px-3 py-2 text-xs font-medium text-rose-700 dark:text-rose-300"
+            className="rounded-xl border border-rose-500/35 bg-rose-500/8 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:text-rose-300"
           >
             {missingPlacementError}
           </p>
         )}
 
-        <div className="grid gap-3.5 sm:grid-cols-2">
-          <div className="grid gap-1.5">
-            <Label htmlFor="exam-course">Course</Label>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <Label htmlFor="exam-course" className="text-xs font-medium leading-tight">
+              {isExit ? "Program" : "Course"}
+            </Label>
             <Select value={form.courseId || undefined} onValueChange={onCourseChange}>
-              <SelectTrigger id="exam-course" className="bg-background">
-                <SelectValue placeholder="Select course" />
+              <SelectTrigger id="exam-course" className="h-10 bg-background text-sm">
+                <SelectValue placeholder={isExit ? "Select program" : "Select course"} />
               </SelectTrigger>
               <SelectContent>
                 {courses.map((c) => (
@@ -220,15 +263,17 @@ export function ExamForm({
             </Select>
           </div>
 
-          <div className="grid gap-1.5">
-            <Label htmlFor="exam-chapter">Chapter / Year Paper</Label>
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <Label htmlFor="exam-chapter" className="text-xs font-medium leading-tight">
+              {isExit ? "Sitting / Year paper" : "Chapter"}
+            </Label>
             <Select
               value={form.chapterId || undefined}
               onValueChange={onChapterChange}
               disabled={!form.courseId}
             >
-              <SelectTrigger id="exam-chapter" className="bg-background">
-                <SelectValue placeholder="Select chapter" />
+              <SelectTrigger id="exam-chapter" className="h-10 bg-background text-sm">
+                <SelectValue placeholder={isExit ? "Select sitting" : "Select chapter"} />
               </SelectTrigger>
               <SelectContent>
                 {chapters.map((ch) => (
@@ -241,42 +286,86 @@ export function ExamForm({
           </div>
         </div>
 
-        <FormField
-          label="Exam title"
-          id="exam-title"
-          value={form.title}
-          onChange={(v) => set("title", v)}
-          placeholder="e.g. Physics — Kinematics"
-          required
-        />
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <Label htmlFor="exam-title" className="text-xs font-medium leading-tight">
+              Exam title
+            </Label>
+            <span className="text-xs tabular-nums text-muted-foreground">
+              {form.title.length} chars
+            </span>
+          </div>
+          <Input
+            id="exam-title"
+            name="exam-title"
+            value={form.title}
+            onChange={(e) => set("title", e.target.value)}
+            placeholder="e.g. CS Exit — 2019 E.C. Model I"
+            required
+            className="h-10 bg-background text-sm font-medium"
+          />
+        </div>
 
         {!compact && (
-          <div className="grid gap-1.5">
-            <Label htmlFor="exam-description">Student description</Label>
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor="exam-description" className="text-xs font-medium leading-tight">
+                Student description
+              </Label>
+              <span className="text-xs tabular-nums text-muted-foreground">
+                {form.description.length} chars
+              </span>
+            </div>
             <Textarea
               id="exam-description"
               name="exam-description"
-              rows={2}
+              rows={3}
               value={form.description}
               onChange={(e) => set("description", e.target.value)}
-              placeholder="Short summary shown before students start this exam"
-              className="bg-background"
+              placeholder={
+                isExit
+                  ? "Short summary shown before students start this exit exam sitting"
+                  : "Short summary shown before students start this exam"
+              }
+              className="min-h-[84px] resize-y bg-background text-sm leading-relaxed"
             />
           </div>
         )}
       </section>
 
-      {/* 2. Rules */}
-      <section className="space-y-3.5 rounded-xl border border-border bg-card p-4">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          Exam Rules
-        </h3>
+      {/* 2. Exam Rules — uniform flex-col + items-start so all 4 controls share one exact baseline */}
+      <section className="space-y-4 rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Exam Rules
+            </h3>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Controls difficulty label, attempt draw size, and countdown timer.
+            </p>
+          </div>
+          {defaultsDiffer && selectedCourse && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={resetToCourseDefaults}
+              className="h-8 gap-1.5 px-2.5 text-xs text-sky-700 hover:bg-sky-500/10 hover:text-sky-800 dark:text-sky-300"
+            >
+              <RotateCcw className="size-3.5" />
+              Use defaults ({selectedCourse.questionsPerExam} Qs · {selectedCourse.durationMinutes}
+              m)
+            </Button>
+          )}
+        </div>
 
-        <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
-          <div className="grid gap-1.5">
-            <Label htmlFor="exam-difficulty">Difficulty</Label>
+        <div className="grid grid-cols-1 items-start gap-4 min-[420px]:grid-cols-2 lg:grid-cols-4">
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <Label htmlFor="exam-difficulty" className="text-xs font-medium leading-tight">
+              Difficulty
+            </Label>
             <Select value={form.difficulty} onValueChange={(v) => set("difficulty", v)}>
-              <SelectTrigger id="exam-difficulty" className="bg-background">
+              <SelectTrigger id="exam-difficulty" className="h-10 bg-background text-sm">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -289,61 +378,46 @@ export function ExamForm({
             </Select>
           </div>
 
-          <div className="space-y-1">
-            <FormField
-              label="Qs / attempt"
-              id="exam-questions"
-              type="number"
-              value={form.questions}
-              onChange={(v) => set("questions", v)}
-              required
-              min={1}
-              max={EXAM_MAX_QUESTIONS}
-            />
-            {settingsValidation.errors.questions && (
-              <p role="alert" className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
-                {settingsValidation.errors.questions}
-              </p>
-            )}
-          </div>
+          <FormField
+            label="Qs / attempt"
+            id="exam-questions"
+            type="number"
+            value={form.questions}
+            onChange={(v) => set("questions", v)}
+            required
+            min={1}
+            max={EXAM_MAX_QUESTIONS}
+            error={settingsValidation.errors.questions}
+          />
 
-          <div className="space-y-1">
-            <FormField
-              label="Duration (min)"
-              id="exam-duration"
-              type="number"
-              value={form.duration}
-              onChange={(v) => set("duration", v)}
-              required
-              min={EXAM_MIN_DURATION}
-              max={EXAM_MAX_DURATION}
-            />
-            {settingsValidation.errors.duration && (
-              <p role="alert" className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
-                {settingsValidation.errors.duration}
-              </p>
-            )}
-          </div>
+          <FormField
+            label="Duration (min)"
+            id="exam-duration"
+            type="number"
+            value={form.duration}
+            onChange={(v) => set("duration", v)}
+            required
+            min={EXAM_MIN_DURATION}
+            max={EXAM_MAX_DURATION}
+            error={settingsValidation.errors.duration}
+          />
 
           {!compact ? (
-            <div className="space-y-1">
-              <FormField
-                label="Pass score (%)"
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <Label
+                htmlFor="exam-pass"
+                className="inline-flex items-center gap-1 text-xs font-medium leading-tight text-muted-foreground"
+              >
+                <Lock className="size-3" aria-hidden />
+                Pass score (%)
+              </Label>
+              <Input
                 id="exam-pass"
-                type="number"
-                value={form.passScore}
-                onChange={(v) => set("passScore", v)}
-                min={EXAM_MIN_PASS_SCORE}
-                max={EXAM_MAX_PASS_SCORE}
+                value={PASSING_SCORE}
+                readOnly
+                disabled
+                className="h-10 bg-muted/50 text-sm tabular-nums"
               />
-              {settingsValidation.errors.passScore && (
-                <p
-                  role="alert"
-                  className="text-[11px] font-medium text-rose-600 dark:text-rose-400"
-                >
-                  {settingsValidation.errors.passScore}
-                </p>
-              )}
             </div>
           ) : (
             <FormField
@@ -357,97 +431,138 @@ export function ExamForm({
         </div>
 
         {!compact && (
-          <div className="grid gap-3.5 sm:grid-cols-2">
+          <p className="flex items-center gap-1.5 rounded-lg bg-muted/45 px-3 py-2 text-xs text-muted-foreground">
+            <ShieldCheck className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+            <span>
+              Pass score is fixed at <strong className="text-foreground">{PASSING_SCORE}%</strong>{" "}
+              across all exams because the server XP rule enforces it.
+            </span>
+          </p>
+        )}
+
+        {!compact && (
+          <div className="grid grid-cols-1 gap-4 pt-1 sm:grid-cols-2">
             <FormField
               label="Subject track"
               id="exam-subject"
               value={form.subject}
               onChange={(v) => set("subject", v)}
               required
+              placeholder={isExit ? "e.g. Computing, Business, Law" : "e.g. Natural Science"}
             />
-            <FormField
-              label="Badge / Tag (optional)"
-              id="exam-badge"
-              value={form.badge}
-              onChange={(v) => set("badge", v)}
-              placeholder="e.g. Featured, Updated"
-            />
+
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <FormField
+                label="Badge / Tag (optional)"
+                id="exam-badge"
+                value={form.badge}
+                onChange={(v) => set("badge", v)}
+                placeholder="e.g. Featured, Updated"
+              />
+              <div className="flex flex-wrap gap-1.5 pt-0.5">
+                {QUICK_BADGES.map((chip) => {
+                  const selected = form.badge.trim().toLowerCase() === chip.toLowerCase();
+                  return (
+                    <button
+                      key={chip}
+                      type="button"
+                      onClick={() => set("badge", selected ? "" : chip)}
+                      className={cn(
+                        "rounded-full border px-2.5 py-0.5 text-xs font-medium transition cursor-pointer",
+                        selected
+                          ? "border-sky-500 bg-sky-500/12 text-sky-700 dark:text-sky-300"
+                          : "border-border bg-muted/35 text-muted-foreground hover:border-foreground/30 hover:text-foreground",
+                      )}
+                    >
+                      {chip}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         )}
       </section>
 
-      {/* 3. Visibility & Server Payout Note */}
-      <section className="space-y-3 rounded-xl border border-border bg-card p-4">
-        <div className="flex items-center justify-between gap-4">
-          <div className="space-y-0.5">
-            <Label htmlFor="exam-published" className="text-sm font-semibold">
-              Published status
-            </Label>
-            <p className="text-xs text-muted-foreground">
-              {form.published
-                ? "Marked live in the CMS catalog."
-                : "Saved as draft until you publish it."}
-            </p>
-          </div>
-          <Switch
-            id="exam-published"
-            checked={form.published}
-            onCheckedChange={(v) => set("published", v)}
-          />
-        </div>
-
-        {!compact && (
-          <>
-            <div className="flex items-start gap-2 rounded-lg border border-sky-200/70 bg-sky-50/70 px-3 py-2 text-[11.5px] text-sky-900 dark:border-sky-900/60 dark:bg-sky-950/35 dark:text-sky-200">
-              <Info className="mt-0.5 size-3.5 shrink-0 text-sky-600 dark:text-sky-400" />
-              <span>
-                Student payouts are enforced by the server: passing at{" "}
-                <strong>{RULES.examPassPercent}%+</strong> pays once per chapter up to{" "}
-                <strong>{examPassXp(100)} XP</strong> ({RULES.xpPerEtb} XP = 1 ETB).
-              </span>
+      {/* 3. Server Payout Rules & Optional Metadata (no duplicate toggle when header owns visibility) */}
+      {(!hideVisibilityToggle || !compact) && (
+        <section className="space-y-3 rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-xs">
+          {!hideVisibilityToggle && (
+            <div className="flex items-center justify-between gap-4">
+              <div className="space-y-0.5">
+                <Label htmlFor="exam-published" className="text-sm font-semibold">
+                  Published status
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  {form.published
+                    ? "Marked live in the CMS catalog."
+                    : "Saved as draft until you publish it."}
+                </p>
+              </div>
+              <Switch
+                id="exam-published"
+                checked={form.published}
+                onCheckedChange={(v) => set("published", v)}
+              />
             </div>
+          )}
 
-            <div className="pt-0.5">
-              <button
-                type="button"
-                onClick={() => setShowAdvancedRewards((v) => !v)}
-                aria-expanded={showAdvancedRewards}
-                className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer"
-              >
-                {showAdvancedRewards ? (
-                  <ChevronDown className="size-3.5" />
-                ) : (
-                  <ChevronRight className="size-3.5" />
+          {!compact && (
+            <>
+              <div className="flex items-start gap-2.5 rounded-xl border border-sky-200/80 bg-sky-50/75 px-3.5 py-2.5 text-xs leading-relaxed text-sky-900 dark:border-sky-900/60 dark:bg-sky-950/35 dark:text-sky-200">
+                <Info className="mt-0.5 size-4 shrink-0 text-sky-600 dark:text-sky-400" />
+                <span>
+                  Student payouts are enforced by the server: passing at{" "}
+                  <strong>{RULES.examPassPercent}%+</strong> pays{" "}
+                  <strong>{isExit ? "once per sitting" : "once per chapter"}</strong> up to{" "}
+                  <strong>{examPassXp(100)} XP</strong> ({RULES.xpPerEtb} XP = 1 ETB).
+                </span>
+              </div>
+
+              <div className="pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => setShowAdvancedRewards((v) => !v)}
+                  aria-expanded={showAdvancedRewards}
+                  className="inline-flex min-h-8 items-center gap-1.5 rounded-lg px-1 text-xs font-medium text-muted-foreground transition hover:text-foreground cursor-pointer"
+                >
+                  {showAdvancedRewards ? (
+                    <ChevronDown className="size-3.5" />
+                  ) : (
+                    <ChevronRight className="size-3.5" />
+                  )}
+                  Display reward metadata (optional)
+                </button>
+                {showAdvancedRewards && (
+                  <div className="mt-2.5 grid grid-cols-1 gap-4 rounded-xl border border-border/70 bg-muted/30 p-3.5 sm:grid-cols-2">
+                    <FormField
+                      label="Display XP (set by rule)"
+                      id="exam-xp"
+                      type="number"
+                      value={String(examPassXp(100))}
+                      onChange={() => undefined}
+                      readOnly
+                      disabled
+                      hint="Server always enforces this cap."
+                    />
+                    <FormField
+                      label="Display Bounty (ETB)"
+                      id="exam-etb"
+                      type="number"
+                      value={form.etbReward}
+                      onChange={(v) => set("etbReward", v)}
+                      min={0}
+                      max={5000}
+                      placeholder="e.g. 25"
+                      hint="Metadata label only; payouts use XP."
+                    />
+                  </div>
                 )}
-                Display reward overrides (optional metadata)
-              </button>
-              {showAdvancedRewards && (
-                <div className="mt-3 grid grid-cols-2 gap-3.5 rounded-lg bg-muted/35 p-3">
-                  <FormField
-                    label="Display XP (set by the rule)"
-                    id="exam-xp"
-                    type="number"
-                    value={String(examPassXp(100))}
-                    onChange={() => undefined}
-                    min={1}
-                    max={5000}
-                  />
-                  <FormField
-                    label="Display Bounty (ETB)"
-                    id="exam-etb"
-                    type="number"
-                    value={form.etbReward}
-                    onChange={(v) => set("etbReward", v)}
-                    min={0}
-                    max={5000}
-                    placeholder="e.g. 25"
-                  />
-                </div>
-              )}
-            </div>
-          </>
-        )}
-      </section>
+              </div>
+            </>
+          )}
+        </section>
+      )}
 
       {!hideActions && (
         <div className="flex justify-end gap-2 pt-1">
@@ -507,7 +622,7 @@ export function formToExam(
     id,
     title: data.title,
     subject: data.subject,
-    questions: parseBounded(data.questions, 10, 1, 100),
+    questions: parseBounded(data.questions, 10, 1, EXAM_MAX_QUESTIONS),
     duration: parseBounded(data.duration, 25, 1, 300),
     difficulty: data.difficulty,
     published: data.published,
@@ -515,7 +630,8 @@ export function formToExam(
     chapterId: data.chapterId,
     chapterTitle: data.chapterTitle,
     description: data.description,
-    passScore: parseBounded(data.passScore, 60, 1, 100),
+    // One pass mark for every exam: the XP rule reads it, and the student pages show it.
+    passScore: PASSING_SCORE,
     // Display only: the rule sets it, and payouts never read it.
     xpReward: examPassXp(100),
     etbReward: parseBounded(data.etbReward, 25, 0, 5000),

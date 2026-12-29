@@ -332,6 +332,7 @@ function ExamsPage() {
   const { courses } = useExamsCatalog();
   const { getOverallStats, getRecentAttempts, getNextChapter, isChapterCompleted } =
     useExamProgress();
+  const { loading: accessLoading } = useExamAccess();
   const isLive = useIsLiveExam();
   const { unresolvedCount, mistakes } = useMistakes();
   const modelCatalog = useModelCatalog();
@@ -643,6 +644,20 @@ function ExamsPage() {
     mistakeCourseIds,
     statsByCourse,
   ]);
+
+  const { openCourses, comingSoonCourses } = useMemo(() => {
+    if (level === "model" || accessLoading) {
+      return { openCourses: filtered, comingSoonCourses: [] as CatalogCard[] };
+    }
+    const open: CatalogCard[] = [];
+    const soon: CatalogCard[] = [];
+    for (const course of filtered) {
+      const hasLive = course.model || course.chapters.some((ch) => isLive(course.id, ch.id));
+      if (hasLive) open.push(course);
+      else soon.push(course);
+    }
+    return { openCourses: open, comingSoonCourses: soon };
+  }, [filtered, level, accessLoading, isLive]);
 
   const hasActiveFilter =
     query.trim().length > 0 ||
@@ -1403,44 +1418,138 @@ function ExamsPage() {
                   </button>
                 </div>
               ) : displayMode === "list" ? (
-                <div className="space-y-3">
-                  {filtered.map((course) => (
-                    <CourseListRow
-                      key={course.id}
-                      course={course}
-                      stats={
-                        statsByCourse.get(course.id) ?? {
-                          completed: 0,
-                          total: course.chapters.length,
-                          percent: 0,
-                        }
-                      }
-                      isChapterCompleted={course.model ? isModelPaperDone : isChapterCompleted}
-                      recommended={
-                        !course.model && trackCategory !== null && course.category === trackCategory
-                      }
-                    />
-                  ))}
+                <div className="space-y-4">
+                  {openCourses.length > 0 && (
+                    <div className="space-y-3">
+                      {openCourses.map((course) => (
+                        <CourseListRow
+                          key={course.id}
+                          course={course}
+                          stats={
+                            statsByCourse.get(course.id) ?? {
+                              completed: 0,
+                              total: course.chapters.length,
+                              percent: 0,
+                            }
+                          }
+                          isChapterCompleted={course.model ? isModelPaperDone : isChapterCompleted}
+                          recommended={
+                            !course.model &&
+                            trackCategory !== null &&
+                            course.category === trackCategory
+                          }
+                        />
+                      ))}
+                    </div>
+                  )}
+                  {comingSoonCourses.length > 0 && (
+                    <details className="group rounded-2xl border border-slate-200/80 bg-white/80 dark:border-slate-800 dark:bg-slate-900/60">
+                      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-semibold text-slate-700 hover:text-slate-900 dark:text-slate-200 dark:hover:text-white">
+                        <span className="flex items-center gap-2">
+                          <ChevronRight className="size-4 shrink-0 transition-transform group-open:rotate-90" />
+                          <span>Coming soon</span>
+                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                            {comingSoonCourses.length}
+                          </span>
+                        </span>
+                        <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
+                          {comingSoonCourses.length === 1
+                            ? "1 course in preparation"
+                            : `${comingSoonCourses.length} courses in preparation`}
+                        </span>
+                      </summary>
+                      <div className="space-y-3 border-t border-slate-200/80 p-3 dark:border-slate-800">
+                        {comingSoonCourses.map((course) => (
+                          <CourseListRow
+                            key={course.id}
+                            course={course}
+                            stats={
+                              statsByCourse.get(course.id) ?? {
+                                completed: 0,
+                                total: course.chapters.length,
+                                percent: 0,
+                              }
+                            }
+                            isChapterCompleted={
+                              course.model ? isModelPaperDone : isChapterCompleted
+                            }
+                            recommended={
+                              !course.model &&
+                              trackCategory !== null &&
+                              course.category === trackCategory
+                            }
+                          />
+                        ))}
+                      </div>
+                    </details>
+                  )}
                 </div>
               ) : (
-                <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                  {filtered.map((course) => (
-                    <CourseCard
-                      key={course.id}
-                      course={course}
-                      stats={
-                        statsByCourse.get(course.id) ?? {
-                          completed: 0,
-                          total: course.chapters.length,
-                          percent: 0,
-                        }
-                      }
-                      isChapterCompleted={course.model ? isModelPaperDone : isChapterCompleted}
-                      recommended={
-                        !course.model && trackCategory !== null && course.category === trackCategory
-                      }
-                    />
-                  ))}
+                <div className="space-y-5">
+                  {openCourses.length > 0 && (
+                    <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                      {openCourses.map((course) => (
+                        <CourseCard
+                          key={course.id}
+                          course={course}
+                          stats={
+                            statsByCourse.get(course.id) ?? {
+                              completed: 0,
+                              total: course.chapters.length,
+                              percent: 0,
+                            }
+                          }
+                          isChapterCompleted={course.model ? isModelPaperDone : isChapterCompleted}
+                          recommended={
+                            !course.model &&
+                            trackCategory !== null &&
+                            course.category === trackCategory
+                          }
+                        />
+                      ))}
+                    </div>
+                  )}
+                  {comingSoonCourses.length > 0 && (
+                    <details className="group rounded-2xl border border-slate-200/80 bg-white/80 dark:border-slate-800 dark:bg-slate-900/60">
+                      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-semibold text-slate-700 hover:text-slate-900 dark:text-slate-200 dark:hover:text-white">
+                        <span className="flex items-center gap-2">
+                          <ChevronRight className="size-4 shrink-0 transition-transform group-open:rotate-90" />
+                          <span>Coming soon</span>
+                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                            {comingSoonCourses.length}
+                          </span>
+                        </span>
+                        <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
+                          {comingSoonCourses.length === 1
+                            ? "1 course in preparation"
+                            : `${comingSoonCourses.length} courses in preparation`}
+                        </span>
+                      </summary>
+                      <div className="grid gap-5 border-t border-slate-200/80 p-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 dark:border-slate-800">
+                        {comingSoonCourses.map((course) => (
+                          <CourseCard
+                            key={course.id}
+                            course={course}
+                            stats={
+                              statsByCourse.get(course.id) ?? {
+                                completed: 0,
+                                total: course.chapters.length,
+                                percent: 0,
+                              }
+                            }
+                            isChapterCompleted={
+                              course.model ? isModelPaperDone : isChapterCompleted
+                            }
+                            recommended={
+                              !course.model &&
+                              trackCategory !== null &&
+                              course.category === trackCategory
+                            }
+                          />
+                        ))}
+                      </div>
+                    </details>
+                  )}
                 </div>
               )}
             </section>

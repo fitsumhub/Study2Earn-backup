@@ -176,7 +176,8 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
   const [viewMode, setViewMode] = useState<"focus" | "sheet">("focus");
   const [currentIndex, setCurrentIndex] = useState(0);
   const [eliminated, setEliminated] = useState<Record<string, number[]>>({});
-  const [questionCount, setQuestionCount] = useState<number>(course.questionsPerExam);
+  /** The paper length the student picked; null means the standard paper. */
+  const [pickedCount, setPickedCount] = useState<number | null>(null);
   const [secondsLeft, setSecondsLeft] = useState(course.durationMinutes * 60);
   const [endsAt, setEndsAt] = useState<number | null>(null);
   const [busy, setBusy] = useState<"starting" | "submitting" | null>(null);
@@ -289,7 +290,7 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
       setDroppedOldSession(true);
     } else {
       setLocalSession(mine);
-      if (mine?.questionCount) setQuestionCount(mine.questionCount);
+      if (mine?.questionCount) setPickedCount(mine.questionCount);
     }
     setSessionRead(true);
   }, [course.id, chapter.id]);
@@ -314,15 +315,20 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
   const poolEmpty = info.isError || (poolReady && poolSize === 0);
   const minSeconds = info.data?.minSeconds ?? RULES.examMinSeconds;
 
-  // One sitting has at most 50 questions, however large the pool is.
+  // The lengths the server offers: one sitting never uses the whole of a large pool.
   const lengthOptions = info.data?.lengths ?? [];
   const longestPaper = lengthOptions[lengthOptions.length - 1] ?? 0;
   // A paper never asks for more questions than the pool holds.
   // A model exam has one length and time, both set by the admin.
+  // The standard paper's length and time as the admin published them, else the course's own.
+  const standard = info.data?.standard ?? course;
+  const wantedCount = pickedCount ?? standard.questionsPerExam;
+  const questionCount =
+    lengthOptions.length === 0 || lengthOptions.includes(wantedCount) ? wantedCount : longestPaper;
   const paperSize = isModel
     ? (lengthOptions[0] ?? course.questionsPerExam)
     : Math.min(questionCount, poolSize || questionCount);
-  const paperMinutes = info.data?.minutes ?? examMinutesFor(course, paperSize);
+  const paperMinutes = info.data?.minutes ?? examMinutesFor(standard, paperSize);
 
   // The questions on screen: the attempt's fixed paper (empty before an attempt starts).
   const questions: PublicQuestion[] = useMemo(() => attempt?.questions ?? [], [attempt]);
@@ -762,7 +768,7 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
           Math.ceil((openQuery.dataUpdatedAt + unfinished.secondsLeft * 1000 - Date.now()) / 1000),
         )
       : 0;
-    const minutesSelected = examMinutesFor(course, paperSize);
+    const minutesSelected = examMinutesFor(standard, paperSize);
     const backLabel = isExit ? "Back to exam years" : "Back to chapters";
     // Exit "years" are practice sets written for that year's topics, not the real papers.
     const sessionTag = chapter.yearEc
@@ -1025,7 +1031,7 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
             </div>
 
             {/* Paper / Question Bank Length Selector */}
-            {poolSize > course.questionsPerExam && (
+            {poolSize > standard.questionsPerExam && (
               <section className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-5 shadow-xs space-y-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -1050,15 +1056,15 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
                 <div className="grid gap-2.5 sm:grid-cols-3">
                   {lengthOptions.map((count) => {
                     const active = paperSize === count;
-                    const dur = examMinutesFor(course, count);
+                    const dur = examMinutesFor(standard, count);
                     const title =
-                      count === course.questionsPerExam
+                      count === standard.questionsPerExam
                         ? "Quick Practice"
                         : count === longestPaper
                           ? "Full Sitting"
                           : "Extended Run";
                     const tag =
-                      count === course.questionsPerExam
+                      count === standard.questionsPerExam
                         ? "Fast warmup"
                         : count === poolSize
                           ? "Whole pool"
@@ -1070,7 +1076,7 @@ export function MockExamTaker({ course, chapter }: { course: ExamCourse; chapter
                         key={count}
                         type="button"
                         aria-pressed={active}
-                        onClick={() => setQuestionCount(count)}
+                        onClick={() => setPickedCount(count)}
                         className={cn(
                           "cursor-pointer rounded-2xl border p-3.5 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500",
                           active

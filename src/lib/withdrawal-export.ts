@@ -3,13 +3,8 @@
  * Generates accounting-grade CSV reports and CBE Birr / Bank Batch transfer files.
  */
 
+import { csvRow } from "@/lib/csv";
 import type { WithdrawalRequest } from "@/lib/withdrawal-data";
-
-function escapeCsvCell(value: unknown): string {
-  if (value === null || value === undefined) return '""';
-  const str = String(value).replace(/"/g, '""');
-  return `"${str}"`;
-}
 
 /**
  * Downloads a comprehensive CSV spreadsheet with all financial and audit fields.
@@ -60,10 +55,7 @@ export function downloadWithdrawalsCsv(
 
   const csvContent =
     "\uFEFF" + // UTF-8 BOM for Excel compatibility
-    [
-      headers.map(escapeCsvCell).join(","),
-      ...rows.map((row) => row.map(escapeCsvCell).join(",")),
-    ].join("\r\n");
+    [csvRow(headers), ...rows.map(csvRow)].join("\r\n");
 
   const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
@@ -78,16 +70,27 @@ export function downloadWithdrawalsCsv(
 }
 
 /**
- * Downloads a CBE / Telebirr compatible bulk batch transfer file.
- * Format: Account_Number,Amount_ETB,Receiver_Name,Reference
+ * The requests a bank batch may pay: bank transfers that were approved and not paid yet. A pending
+ * request has not been checked, a paid one would be paid twice, and a rejected one was refunded.
+ */
+export function bankBatchRequests(requests: readonly WithdrawalRequest[]): WithdrawalRequest[] {
+  return requests
+    .filter((r) => r.method === "bank" && r.status === "approved")
+    .sort((a, b) => (a.bankName ?? "").localeCompare(b.bankName ?? ""));
+}
+
+/**
+ * Downloads a bulk transfer file for the approved bank payouts, grouped by bank, and returns how
+ * many it holds. Format: Account_Number,Amount_ETB,Receiver_Name,Request_ID,Bank_Name
  */
 export function downloadBankBatchFile(
-  requests: WithdrawalRequest[],
-  batchName = "cbe_batch_disbursements",
-): void {
-  if (typeof window === "undefined") return;
+  requests: readonly WithdrawalRequest[],
+  batchName = "bank_batch_disbursements",
+): number {
+  if (typeof window === "undefined") return 0;
 
-  const bankRequests = requests.filter((r) => r.method === "bank");
+  const bankRequests = bankBatchRequests(requests);
+  if (bankRequests.length === 0) return 0;
   const headers = ["Account_Number", "Amount_ETB", "Receiver_Name", "Request_ID", "Bank_Name"];
 
   const rows = bankRequests.map((r) => [
@@ -98,12 +101,7 @@ export function downloadBankBatchFile(
     r.bankName ?? "CBE",
   ]);
 
-  const csvContent =
-    "\uFEFF" +
-    [
-      headers.map(escapeCsvCell).join(","),
-      ...rows.map((row) => row.map(escapeCsvCell).join(",")),
-    ].join("\r\n");
+  const csvContent = "\uFEFF" + [csvRow(headers), ...rows.map(csvRow)].join("\r\n");
 
   const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
@@ -115,6 +113,7 @@ export function downloadBankBatchFile(
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
+  return bankRequests.length;
 }
 
 /**

@@ -200,11 +200,29 @@ export function mergeExamWithCourseDefaults(
     chapterId: exam.chapterId ?? defaults?.chapterId ?? "",
     chapterTitle: exam.chapterTitle ?? chapter?.title ?? defaults?.chapterTitle ?? "",
     description: exam.description ?? defaults?.description ?? "",
-    passScore: exam.passScore ?? defaults?.passScore ?? PASSING_SCORE,
+    // One pass mark for every exam. Entries saved with another number never had any effect.
+    passScore: PASSING_SCORE,
     xpReward: exam.xpReward ?? defaults?.xpReward ?? examPassXp(100),
     etbReward: exam.etbReward ?? defaults?.etbReward ?? 25,
     badge: exam.badge ?? defaults?.badge,
     questionBank: exam.questionBank ?? defaults?.questionBank ?? [],
     attempts: exam.attempts ?? defaults?.attempts ?? 0,
+    // Kept only when set: an exam that was never archived or edited has no such fields.
+    ...(exam.archived ? { archived: true, archivedAt: exam.archivedAt } : null),
+    ...(exam.updatedAt ? { updatedAt: exam.updatedAt } : null),
   };
+}
+
+/**
+ * True when this is the only exam left for a built-in chapter. The catalog always lists built-in
+ * chapters, so such an exam can be archived (hidden from students) but not deleted.
+ */
+export function isBuiltInExam(
+  exam: Pick<AdminExam, "id" | "courseId" | "chapterId">,
+  all: readonly Pick<AdminExam, "id" | "courseId" | "chapterId">[],
+): boolean {
+  if (!getChapter(exam.courseId, exam.chapterId)) return false;
+  return !all.some(
+    (e) => e.id !== exam.id && e.courseId === exam.courseId && e.chapterId === exam.chapterId,
+  );
 }

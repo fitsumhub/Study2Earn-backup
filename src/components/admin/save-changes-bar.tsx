@@ -5,11 +5,12 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { usePlatformSession } from "@/hooks/use-platform-session";
-import { ApiError, errorMessage } from "@/lib/api/client";
+import { errorMessage } from "@/lib/api/client";
 import { parseBlockedExams, type BlockedExam } from "@/lib/exam-quality";
 import {
   canDiscard,
   discard,
+  isExamPublishBlock,
   markEditorBrowser,
   refresh,
   saveChanges,
@@ -63,7 +64,7 @@ export function SaveChangesBar() {
       await saveChanges();
       toast.success("Saved. Everyone now sees these changes.");
     } catch (e) {
-      if (e instanceof ApiError && e.code === "exam_quality_blocked") {
+      if (isExamPublishBlock(e)) {
         const list = parseBlockedExams(e);
         setBlockedExams(list);
         toast.error("Some exams could not be published", {

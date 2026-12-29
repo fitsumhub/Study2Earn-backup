@@ -37,7 +37,8 @@ const mkCtx = (user = null, ipHash = "pm-ip") => ({
 
 const mkUser = async (name, email, password, role = "student") => {
   const reg = await users.register(mkCtx(null, `reg-${email}`), { name, email, password });
-  if (role !== "student") await run(`update users set role = $2 where id = $1`, [reg.user.id, role]);
+  if (role !== "student")
+    await run(`update users set role = $2 where id = $1`, [reg.user.id, role]);
   return { ...reg.user, role, password };
 };
 
@@ -48,17 +49,12 @@ const pm = await mkUser("PM Manager", "pm-mgr@example.com", "PayMgrPass123!", "p
 const admin = await mkUser("PM Admin", "pm-admin@example.com", "AdminPass123!", "admin");
 
 // Seed XP for student and payment_manager so withdrawals can be tested.
-await Wallet.adminAdjustXp(mkCtx(admin), {
-  userId: student.id,
-  delta: 2500,
-  reason: "Seed student balance",
-  key: "pm-seed-stu-xp-01",
-});
-await Wallet.adminAdjustXp(mkCtx(admin), {
-  userId: pm.id,
-  delta: 2500,
-  reason: "Seed manager balance",
-  key: "pm-seed-mgr-xp-01",
+// Earned XP, not an admin grant: only earned XP can be withdrawn.
+const { credit } = await import("@/server/services/ledger.server");
+const { tx } = await import("@/server/db/client.server");
+await tx(async (db) => {
+  await credit(db, student.id, 2500, "exam_pass", "pm-seed:ch-1", "Seed");
+  await credit(db, pm.id, 2500, "exam_pass", "pm-seed:ch-1", "Seed");
 });
 
 await check("payment_manager section scope is strictly withdrawals only", () => {
@@ -78,100 +74,110 @@ await check("payment_manager section scope is strictly withdrawals only", () => 
   assert(!A.canAccessAdminSection("author", "withdrawals"), "author blocked from withdrawals");
 });
 
-await check("payment_manager session security matches admin (24h TTL, 12h idle, max 5)", async () => {
-  const now = Date.now();
-  const s = await users.staffLogin(mkCtx(null, "pm-login-ip"), {
-    email: pm.email,
-    password: pm.password,
-  });
-  const ttlHours = (s.expiresAt.getTime() - now) / 3_600_000;
-  assert(ttlHours > 23 && ttlHours < 25, `expected ~24h TTL, got ${ttlHours}`);
+await check(
+  "payment_manager session security matches admin (24h TTL, 12h idle, max 5)",
+  async () => {
+    const now = Date.now();
+    const s = await users.staffLogin(mkCtx(null, "pm-login-ip"), {
+      email: pm.email,
+      password: pm.password,
+    });
+    const ttlHours = (s.expiresAt.getTime() - now) / 3_600_000;
+    assert(ttlHours > 23 && ttlHours < 25, `expected ~24h TTL, got ${ttlHours}`);
 
-  await run(`delete from sessions where user_id = $1`, [pm.id]);
-  let newest = "";
-  for (let i = 0; i < 7; i++) {
-    newest = (await sess.createSession(pm.id, { role: "payment_manager", ipHash: `pm-cap-${i}` })).token;
-  }
-  const count = (await q1(`select count(*)::int as n from sessions where user_id = $1`, [pm.id])).n;
-  eq(count, 5);
+    await run(`delete from sessions where user_id = $1`, [pm.id]);
+    let newest = "";
+    for (let i = 0; i < 7; i++) {
+      newest = (await sess.createSession(pm.id, { role: "payment_manager", ipHash: `pm-cap-${i}` }))
+        .token;
+    }
+    const count = (await q1(`select count(*)::int as n from sessions where user_id = $1`, [pm.id]))
+      .n;
+    eq(count, 5);
 
-  await run(`update sessions set last_seen_at = now() - interval '13 hours' where user_id = $1`, [pm.id]);
-  eq(await sess.resolveSession(newest), null);
-});
+    await run(`update sessions set last_seen_at = now() - interval '13 hours' where user_id = $1`, [
+      pm.id,
+    ]);
+    eq(await sess.resolveSession(newest), null);
+  },
+);
 
 let stuWd1 = "";
 let stuWd2 = "";
 let pmOwnWd = "";
 
-await check("payment_manager processes withdrawals and cannot self-approve own payout", async () => {
-  const w1 = await W.createWithdrawal(mkCtx(student), {
-    method: "bank",
-    bankId: "cbe",
-    accountNumber: "1000123456789",
-    accountName: "PM Student",
-    amountEtb: 100,
-    idempotencyKey: "pm-test-wd-001",
-  });
-  const w2 = await W.createWithdrawal(mkCtx(student), {
-    method: "bank",
-    bankId: "telebirr",
-    accountNumber: "0911223344",
-    accountName: "PM Student",
-    amountEtb: 80,
-    idempotencyKey: "pm-test-wd-002",
-  });
-  const wOwn = await W.createWithdrawal(mkCtx(pm), {
-    method: "bank",
-    bankId: "cbe",
-    accountNumber: "1000999888777",
-    accountName: "PM Manager",
-    amountEtb: 50,
-    idempotencyKey: "pm-test-wd-own",
-  });
-  stuWd1 = w1.id;
-  stuWd2 = w2.id;
-  pmOwnWd = wOwn.id;
+await check(
+  "payment_manager processes withdrawals and cannot self-approve own payout",
+  async () => {
+    const w1 = await W.createWithdrawal(mkCtx(student), {
+      method: "bank",
+      bankId: "cbe",
+      accountNumber: "1000123456789",
+      accountName: "PM Student",
+      amountEtb: 100,
+      idempotencyKey: "pm-test-wd-001",
+    });
+    const w2 = await W.createWithdrawal(mkCtx(student), {
+      method: "bank",
+      bankId: "telebirr",
+      accountNumber: "0911223344",
+      accountName: "PM Student",
+      amountEtb: 80,
+      idempotencyKey: "pm-test-wd-002",
+    });
+    const wOwn = await W.createWithdrawal(mkCtx(pm), {
+      method: "bank",
+      bankId: "cbe",
+      accountNumber: "1000999888777",
+      accountName: "PM Manager",
+      amountEtb: 50,
+      idempotencyKey: "pm-test-wd-own",
+    });
+    stuWd1 = w1.id;
+    stuWd2 = w2.id;
+    pmOwnWd = wOwn.id;
 
-  // Non-payment roles MUST be rejected.
-  for (const u of [student, author, editor]) {
-    await rejects(() => W.adminListWithdrawals(mkCtx(u)), "forbidden");
-    await rejects(
-      () => W.adminSetWithdrawalStatus(mkCtx(u), { ids: [stuWd1], status: "approved" }),
-      "forbidden",
-    );
-  }
+    // Non-payment roles MUST be rejected.
+    for (const u of [student, author, editor]) {
+      await rejects(() => W.adminListWithdrawals(mkCtx(u)), "forbidden");
+      await rejects(
+        () => W.adminSetWithdrawalStatus(mkCtx(u), { ids: [stuWd1], status: "approved" }),
+        "forbidden",
+      );
+    }
 
-  const listed = await W.adminListWithdrawals(mkCtx(pm));
-  assert(listed.length >= 3, "payment_manager can list withdrawals");
+    const listed = await W.adminListWithdrawals(mkCtx(pm));
+    assert(listed.length >= 3, "payment_manager can list withdrawals");
 
-  const approved = await W.adminSetWithdrawalStatus(mkCtx(pm), {
-    ids: [stuWd1],
-    status: "approved",
-  });
-  eq(approved.updated[0], stuWd1);
+    const approved = await W.adminSetWithdrawalStatus(mkCtx(pm), {
+      ids: [stuWd1],
+      status: "approved",
+    });
+    eq(approved.updated[0], stuWd1);
 
-  const paid = await W.adminSetWithdrawalStatus(mkCtx(pm), {
-    ids: [stuWd1],
-    status: "paid",
-    transactionReference: "FT-TEST-991",
-  });
-  eq(paid.updated[0], stuWd1);
+    const paid = await W.adminSetWithdrawalStatus(mkCtx(pm), {
+      ids: [stuWd1],
+      status: "paid",
+      transactionReference: "FT-TEST-991",
+    });
+    eq(paid.updated[0], stuWd1);
 
-  const rejected = await W.adminSetWithdrawalStatus(mkCtx(pm), {
-    ids: [stuWd2],
-    status: "rejected",
-    note: "Account mismatch",
-  });
-  eq(rejected.updated[0], stuWd2);
+    const rejected = await W.adminSetWithdrawalStatus(mkCtx(pm), {
+      ids: [stuWd2],
+      status: "rejected",
+      note: "Account mismatch",
+    });
+    eq(rejected.updated[0], stuWd2);
 
-  // Self-approval MUST be skipped.
-  const selfTry = await W.adminSetWithdrawalStatus(mkCtx(pm), {
-    ids: [pmOwnWd],
-    status: "approved",
-  });
-  eq(selfTry.updated.length, 0);
-  eq(selfTry.skipped[0], pmOwnWd);
-});
+    // Self-approval MUST be skipped.
+    const selfTry = await W.adminSetWithdrawalStatus(mkCtx(pm), {
+      ids: [pmOwnWd],
+      status: "approved",
+    });
+    eq(selfTry.updated.length, 0);
+    eq(selfTry.skipped[0], pmOwnWd);
+  },
+);
 
 await check("payment_manager is strictly scoped in publish() to payment fields only", async () => {
   // Admin seeds full slices first with non-payment keys.
@@ -343,7 +349,10 @@ await check("student can request payment_manager role and admin can approve it",
   eq(row.role, "payment_manager");
 
   const counts = await R.getRoleCounts(admin);
-  assert(counts.paymentManagers >= 2, `expected >= 2 payment managers, got ${counts.paymentManagers}`);
+  assert(
+    counts.paymentManagers >= 2,
+    `expected >= 2 payment managers, got ${counts.paymentManagers}`,
+  );
 });
 
 finish();

@@ -60,6 +60,7 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { usePlatformSession } from "@/hooks/use-platform-session";
+import { csvCell } from "@/lib/csv";
 import { adminListUsersFn, adminUpdateUserFn } from "@/lib/api/auth.functions";
 import { errorMessage, unwrap } from "@/lib/api/client";
 import {
@@ -406,9 +407,7 @@ export function RolesSection() {
         />
         <AdminKpiCard
           label="Staff & Payment Mgrs"
-          value={
-            counts.editors + counts.authors + counts.paymentManagers + counts.contentManagers
-          }
+          value={counts.editors + counts.authors + counts.paymentManagers + counts.contentManagers}
           sub={`${counts.editors} ed · ${counts.contentManagers} acad · ${counts.paymentManagers} pay · ${counts.authors} auth`}
           icon={UserCog}
           accent="violet"
@@ -498,7 +497,7 @@ export function RolesSection() {
                   size="sm"
                   disabled={requests.length === 0}
                   onClick={() => {
-                    const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+                    const esc = csvCell;
                     const header = [
                       "Ref",
                       "Applicant",

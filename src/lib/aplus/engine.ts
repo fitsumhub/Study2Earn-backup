@@ -57,6 +57,7 @@ import {
   aiReplacedSomething,
 } from "./concurrency";
 import { extractForAplus, ExtractError } from "./extract";
+import { normalizeAiMarkdown, noteMarkdownIssue } from "./markdown";
 import {
   cachedChunks,
   createJob,
@@ -89,6 +90,7 @@ import {
   type Chunk,
   type ChunkField,
   type ChunkResult,
+  type MissingChunkEntry,
   type PipelineStageId,
   type PipelineStageMap,
   type PipelineTimings,
@@ -101,7 +103,9 @@ import {
   cleanNoteRefs,
   cleanQuestions,
   collectMaterials,
+  findMissingChunks,
   keepOwnItems,
+  missingFromCoverage,
   mulberry32,
   normaliseQuestion,
   questionIssue,
@@ -348,6 +352,9 @@ async function syncSetToServer(setId: string) {
 
 /* ── One run per job, across tabs ──────────────────────────── */
 
+/** Browser wait limit per AI request — always above the <=75s server AI budgets. */
+export const CLIENT_AI_TIMEOUT_MS = 90_000;
+
 const LOCK = "study2earn-aplus-job:";
 const locks = () => (typeof navigator === "undefined" ? undefined : navigator.locks);
 
@@ -563,6 +570,22 @@ async function serverJobCopy(jobId: string): Promise<ServerJobCopy | null> {
   return detail.ok ? (detail.data as unknown as ServerJobCopy) : null;
 }
 
+/**
+ * What a set saved before `report.missingChunks` existed is still missing, worked out from its
+ * stored document and results (this browser's, else the account's copy).
+ */
+export async function detectMissingChunks(meta: APlusMeta): Promise<MissingChunkEntry[]> {
+  await mediaReady;
+  const { job, text } = await jobForRerun(meta.jobId, serverJobCopy);
+  if (job && text) {
+    const results = loadResults(job);
+    const analysis = analyzeDocument(text, { plan: job.info?.plan ?? 1 });
+    // No key in common means the results are gone or were cut differently: all would look missing.
+    if (analysis.chunks.some((c) => results[c.key])) return findMissingChunks(analysis, results);
+  }
+  return missingFromCoverage(meta.report?.coverage);
+}
+
 export async function resumeAplus(opts: RunBase & { jobId: string }): Promise<EngineResult> {
   await mediaReady; // right after a reload the stored text may still be loading
   // Cross-browser / cross-session resume: document text and partial chunks come from the account.
@@ -710,6 +733,7 @@ export async function retryAplusSection(
     jobId: string;
     setId?: string;
     chapterId?: string;
+    chunkKeys?: string[];
     target?: APlusTaskKey;
   },
 ): Promise<EngineResult> {
@@ -732,7 +756,9 @@ export async function retryAplusSection(
   const onlyField = opts.target ? fieldForTarget[opts.target] : undefined;
   let cleared = 0;
 
+  const onlyChunks = opts.chunkKeys?.length ? new Set(opts.chunkKeys) : null;
   for (const ch of analysis.chunks) {
+    if (onlyChunks && !onlyChunks.has(ch.key)) continue;
     if (opts.chapterId && ch.chapterId !== opts.chapterId) continue;
     const cur = results[ch.key];
     if (!cur) continue;
@@ -1192,14 +1218,25 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
     const data = { ...creds, chunk, skipCache: Boolean(ctx.skipCache) };
     const cardCount = clamp(Math.round(words / 55), 4, 20);
     const questionCount = clamp(Math.round(words / 70), 5, 16);
+    const onOffline = () => {
+      emit({
+        message:
+          "Connection lost — finished sections are saved. Waiting to reconnect so work can continue…",
+      });
+      log(`Connection paused during ${request} · ${chunk.chapterTitle} — waiting for internet`);
+    };
+    const onOnline = () => {
+      emit({ message: "Back online — continuing where we stopped" });
+    };
     const retry = <T>(fn: () => Promise<T>) =>
       withRetry(fn, {
         signal,
-        // Cap retries at 2 total attempts and 15s HTTP timeouts on the server.
-        // Never re-run a server call after server-side completeJson already exhausted its 2 attempts.
+        // Browser waits 90s so every server AI budget (<=75s) finishes with a real reply first.
         tries: Math.min(2, tries),
-        timeoutMs: 32_000,
+        timeoutMs: CLIENT_AI_TIMEOUT_MS,
         stopIf: (message) => /^AI request failed\b/.test(message),
+        onOffline,
+        onOnline,
         onFail: (attempt, message) => {
           noteFailure(message);
           log(`AI ${request} · ${chunk.chapterTitle} · attempt ${attempt}: ${message}`);
@@ -1291,11 +1328,14 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
                   cacheHit: false,
                 };
               },
-              { signal, tries: 1, timeoutMs: 15_000 },
+              { signal, tries: 1, timeoutMs: CLIENT_AI_TIMEOUT_MS, onOffline, onOnline },
             );
             answered(resp.via, resp.cacheHit);
             emit({ streamingPreview: null });
-            return { notes: cleanNoteRefs(resp.markdown, chunk) };
+            const normalizedStream = normalizeAiMarkdown(resp.markdown);
+            const streamIssue = noteMarkdownIssue(normalizedStream);
+            if (streamIssue) throw new Error(streamIssue);
+            return { notes: cleanNoteRefs(normalizedStream, chunk) };
           } catch {
             emit({ streamingPreview: null });
             // Fall through cleanly to fast structured JSON call (aplusNotesFn)
@@ -1324,7 +1364,7 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
             },
           };
         }
-        return { notes: cleanNoteRefs(r.markdown, chunk) };
+        return { notes: cleanNoteRefs(normalizeAiMarkdown(r.markdown), chunk) };
       }
       if (request === "flashcards") {
         const r = await retry(() => aplusCardsFn({ data: { ...data, count: cardCount } }));
@@ -1385,6 +1425,19 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
         {
           signal,
           tries: 2,
+          // The server may queue this call for its provider's shared slot (up to ~12 s) before it
+          // answers, so the browser waits as long as the other AI calls do.
+          timeoutMs: CLIENT_AI_TIMEOUT_MS,
+          onOffline: () => {
+            emit({
+              message:
+                "Connection lost — finished sections are saved. Waiting to reconnect so work can continue…",
+            });
+            log(`Connection paused during verify · ${chunk.chapterTitle} — waiting for internet`);
+          },
+          onOnline: () => {
+            emit({ message: "Back online — continuing where we stopped" });
+          },
           onFail: (attempt, message) => {
             noteFailure(message);
             log(`AI verify · ${chunk.chapterTitle} · attempt ${attempt}: ${message}`);
@@ -1922,7 +1975,10 @@ function noteChapters(
 ): APlusNoteChapter[] {
   return analysis.chapters.flatMap((ch) => {
     const inChapter = analysis.chunks.filter((c) => c.chapterId === ch.id);
-    const parts = inChapter.map((c) => results[c.key]?.notes).filter(Boolean) as string[];
+    const parts = inChapter
+      .map((c) => results[c.key]?.notes)
+      .filter(Boolean)
+      .map((md) => normalizeAiMarkdown(md as string));
     if (!parts.length) return [];
     // The "offline" flag on a chapter's notes is about its notes, not its flashcards or questions.
     const offline = inChapter.some((c) => offlineFieldsOf(results[c.key]).includes("notes"));

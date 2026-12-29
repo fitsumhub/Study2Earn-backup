@@ -36,7 +36,7 @@ export type Verdict<T> =
 export interface GenerationTuning {
   maxAttempts?: number;
   attemptTimeoutMs?: number;
-  /** Ceiling for all attempts and pauses together: well under the host's function limit (300 s). */
+  /** Ceiling for all attempts and pauses together; never more than HOST_SAFE_BUDGET_MS. */
   budgetMs?: number;
   backoffMs?: number;
 }
@@ -54,7 +54,18 @@ export type Generated<T> =
   | { ok: true; value: T; provider: string; model: string; attempts: AiAttempt[] }
   | { ok: false; problem: AiProblem; reason: string; attempts: AiAttempt[] };
 
-const DEFAULTS = { maxAttempts: 3, attemptTimeoutMs: 30_000, budgetMs: 55_000, backoffMs: 800 };
+/**
+ * Vercel kills a function after `maxDuration` (300 s, vite.config.ts). Keep every on-demand server
+ * AI budget <= 75 s (and under the browser's 90 s wait) so requests always end with a clear reply.
+ */
+export const HOST_SAFE_BUDGET_MS = 50_000;
+
+const DEFAULTS = {
+  maxAttempts: 3,
+  attemptTimeoutMs: 24_000,
+  budgetMs: HOST_SAFE_BUDGET_MS,
+  backoffMs: 800,
+};
 
 /** Asking again can help: the provider's load, the network, or one bad sample from the model. */
 const TEMPORARY: ReadonlySet<AiProblem> = new Set<AiProblem>([
@@ -156,6 +167,8 @@ export async function generateValidated<T>(input: {
   system?: string;
   temperature?: number;
   maxTokens?: number;
+  /** Set false for plain Markdown responses (no JSON response_format). Defaults to true. */
+  json?: boolean;
   parse: (text: string) => Verdict<T>;
   pinModel?: boolean;
   tuning?: GenerationTuning;
@@ -163,7 +176,7 @@ export async function generateValidated<T>(input: {
   const t = { ...DEFAULTS, ...input.tuning };
   const store = context.getStore();
   const pin = input.pinModel ?? store?.pinModel ?? false;
-  const deadline = Date.now() + t.budgetMs;
+  const deadline = Date.now() + Math.min(t.budgetMs, HOST_SAFE_BUDGET_MS);
   /** Not worth starting a request with less time than this. */
   const minLeft = Math.min(3000, t.attemptTimeoutMs / 4);
   const attempts: AiAttempt[] = [];
@@ -217,6 +230,7 @@ export async function generateValidated<T>(input: {
           system: input.system,
           timeoutMs,
           maxTokens: input.maxTokens,
+          json: input.json ?? true,
           temperature,
           task: input.task,
           attempt,

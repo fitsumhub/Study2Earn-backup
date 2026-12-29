@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { getServerConfig } from "../config.server";
 import { AI_UNAVAILABLE_MESSAGE, requireAiResult } from "../ai-result";
+import { AI_TUTOR_MESSAGE_MAX_CHARS } from "../ai-study-limits";
 // Admin-persisted API config — keys saved via admin UI are read from here
 // so they work server-side without requiring .env edits.
 import {
@@ -296,7 +297,7 @@ export const chatWithAiStudy = createServerFn({ method: "POST" })
       messages: z.array(
         z.object({
           role: z.enum(["user", "assistant", "system"]),
-          content: z.string().max(8000),
+          content: z.string().max(AI_TUTOR_MESSAGE_MAX_CHARS),
         }),
       ),
       course: z.string().optional(),

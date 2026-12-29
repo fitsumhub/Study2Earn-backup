@@ -81,7 +81,7 @@ await test("failover reaches Groq and OpenRouter when Gemini fails, and logs eve
       provider: "openrouter",
       apiKey: "or-test",
       baseUrl: "https://or.example",
-      model: "openrouter/free",
+      model: "meta-llama/llama-3.3-70b-instruct:free",
       source: "env",
       rpm: 0,
     },
@@ -1088,7 +1088,7 @@ const makeDue = async (id) => {
 };
 const ageLock = async (id) => {
   const { run } = await import("../src/server/db/client.server.ts");
-  await run(`update ai_study_jobs set locked_at = now() - interval '6 minutes' where id = $1`, [
+  await run(`update ai_study_jobs set locked_at = now() - interval '9 minutes' where id = $1`, [
     id,
   ]);
 };
@@ -1131,13 +1131,13 @@ await test("an AI call never runs past the run deadline, and is not sent when no
 
 await test("two slow chunks: the second is not started, the first is saved, and the lock is released", async () => {
   const { drainQueuedJobs, RUN_LIMIT_MS, DB_RESERVE_MS } = await queue();
-  assert.ok(RUN_LIMIT_MS < 60_000 && DB_RESERVE_MS >= 8_000);
+  assert.ok(RUN_LIMIT_MS < 300_000 && DB_RESERVE_MS >= 8_000);
   await seedQueueJob("job-slow", 2);
   await withFakeClock(async (clock) => {
-    const { calls, deps } = slowDeps(clock, { notesMs: 20_000, itemsMs: 18_000 });
+    const { calls, deps } = slowDeps(clock, { notesMs: 135_000, itemsMs: 120_000 });
     // 5s of the request are already gone when the queue starts: they count too.
     const res = await drainQueuedJobs({ startedAt: clock.start - 5_000, deps });
-    assert.equal(calls.notes.length, 1, "only one 38s section fits");
+    assert.equal(calls.notes.length, 1, "only one 255s section fits");
     assert.equal(res.requeued, 1);
     assert.ok(
       calls.deadlines.every((d) => d === clock.start - 5_000 + RUN_LIMIT_MS - DB_RESERVE_MS),
@@ -1153,7 +1153,7 @@ await test("two slow chunks: the second is not started, the first is saved, and 
 
   await makeDue("job-slow");
   await withFakeClock(async (clock) => {
-    const { calls, deps } = slowDeps(clock, { notesMs: 20_000, itemsMs: 18_000 });
+    const { calls, deps } = slowDeps(clock, { notesMs: 135_000, itemsMs: 120_000 });
     const res = await drainQueuedJobs({ startedAt: clock.start, deps });
     assert.equal(res.succeeded, 1);
     assert.equal(calls.notes.length, 1, "the saved section is not generated again");
@@ -1174,7 +1174,7 @@ await test("a section whose notes use up the run continues with its cards next t
   const { drainQueuedJobs } = await queue();
   await seedQueueJob("job-draft", 1);
   await withFakeClock(async (clock) => {
-    const { calls, deps } = slowDeps(clock, { notesMs: 45_000 });
+    const { calls, deps } = slowDeps(clock, { notesMs: 255_000 });
     const res = await drainQueuedJobs({ startedAt: clock.start, deps });
     assert.equal(res.requeued, 1);
     assert.equal(calls.items.length, 0);
@@ -1186,7 +1186,7 @@ await test("a section whose notes use up the run continues with its cards next t
   assert.equal(Object.keys(paused.results_json.__chunkDrafts).length, 1);
   await makeDue("job-draft");
   await withFakeClock(async (clock) => {
-    const { calls, deps } = slowDeps(clock, { itemsMs: 45_000 });
+    const { calls, deps } = slowDeps(clock, { itemsMs: 255_000 });
     const res = await drainQueuedJobs({ startedAt: clock.start, deps });
     assert.equal(res.succeeded, 1);
     assert.equal(calls.notes.length, 0, "saved notes are reused");

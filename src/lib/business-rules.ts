@@ -38,3 +38,13 @@ export const RULES = {
 export function examPassXp(scorePercent: number): number {
   return Math.round(scorePercent / 10) * RULES.examXpPerTenPercent + RULES.firstPassBonusXp;
 }
+
+/** Hours of verified reading that earn this much XP. */
+export function readingHoursForXp(xp: number): number {
+  return (xp / RULES.readingXpPerBlock) * (RULES.readingBlockMinutes / 60);
+}
+
+/** Fewest chapter exams that earn this much XP: every one passed for the first time with 100%. */
+export function fullScoreExamsForXp(xp: number): number {
+  return Math.ceil(xp / examPassXp(100));
+}

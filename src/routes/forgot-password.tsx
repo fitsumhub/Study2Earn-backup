@@ -27,8 +27,7 @@ const RESEND_COOLDOWN_SEC = 60;
 export const Route = createFileRoute("/forgot-password")({
   validateSearch: (raw: Record<string, unknown>): { from?: "admin"; email?: string } => ({
     from: raw.from === "admin" ? "admin" : undefined,
-    email:
-      typeof raw.email === "string" && raw.email.length <= 254 ? raw.email.trim() : undefined,
+    email: typeof raw.email === "string" && raw.email.length <= 254 ? raw.email.trim() : undefined,
   }),
   head: () =>
     buildSeoHead({
@@ -49,6 +48,11 @@ function ForgotPasswordPage() {
   const [unavailable, setUnavailable] = useState(false);
   const [sent, setSent] = useState<{ email: string; devLink?: string } | null>(null);
   const [cooldown, setCooldown] = useState(0);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -58,9 +62,7 @@ function ForgotPasswordPage() {
 
   const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim());
   const emailError =
-    touched && email.trim().length > 0 && !emailValid
-      ? "Enter a valid email address."
-      : undefined;
+    touched && email.trim().length > 0 && !emailValid ? "Enter a valid email address." : undefined;
 
   const sendRequest = async (targetEmail: string) => {
     setError(null);
@@ -234,7 +236,7 @@ function ForgotPasswordPage() {
             </div>
           )}
 
-          <form onSubmit={handleSubmit} noValidate className="space-y-4">
+          <form method="post" onSubmit={handleSubmit} noValidate className="space-y-4">
             <div className="space-y-1.5">
               <Label
                 htmlFor="fp-email"
@@ -268,15 +270,13 @@ function ForgotPasswordPage() {
                 )}
               </div>
               {emailError && (
-                <p className="text-xs font-medium text-rose-600 dark:text-rose-400">
-                  {emailError}
-                </p>
+                <p className="text-xs font-medium text-rose-600 dark:text-rose-400">{emailError}</p>
               )}
             </div>
 
             <button
               type="submit"
-              disabled={busy || cooldown > 0}
+              disabled={!mounted || busy || cooldown > 0}
               className="group flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-sky-500 via-blue-600 to-indigo-600 text-sm font-bold text-white shadow-lg shadow-sky-600/25 transition hover:brightness-110 active:scale-[0.99] disabled:opacity-60 cursor-pointer"
             >
               {busy ? (

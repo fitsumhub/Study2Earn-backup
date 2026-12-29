@@ -17,7 +17,7 @@ import { useState, type CSSProperties, type PointerEvent } from "react";
 import { BankLogo } from "@/components/bank-logo";
 import { UsdtLogo } from "@/components/usdt-logo";
 import { useLiveRates } from "@/hooks/use-live-rates";
-import { RULES } from "@/lib/business-rules";
+import { fullScoreExamsForXp, readingHoursForXp } from "@/lib/business-rules";
 import { ethiopianBanks, getBankById } from "@/lib/ethiopian-banks";
 import { cn } from "@/lib/utils";
 
@@ -62,8 +62,8 @@ export function EarningsSimulatorCard({
   const unlocked = xp >= minThresholdXp;
   const remainingXp = Math.max(0, minThresholdXp - xp);
 
-  const hoursStudied = (xp / 100).toFixed(1);
-  const examsPassed = Math.max(1, Math.round(xp / 180));
+  const hoursStudied = readingHoursForXp(xp).toFixed(1);
+  const examsPassed = fullScoreExamsForXp(xp);
 
   const presets = isEtb
     ? [
@@ -89,7 +89,7 @@ export function EarningsSimulatorCard({
   };
 
   const trackBg = isEtb
-    ? `linear-gradient(90deg, #0284c7 0%, #38bdf8 ${clampedPct}%, rgba(148,163,184,0.22) ${clampedPct}%, rgba(148,163,184,0.22) 100%)`
+    ? `linear-gradient(90deg, #0369a1 0%, #38bdf8 ${clampedPct}%, rgba(148,163,184,0.22) ${clampedPct}%, rgba(148,163,184,0.22) 100%)`
     : `linear-gradient(90deg, #d97706 0%, #fbbf24 ${clampedPct}%, rgba(148,163,184,0.22) ${clampedPct}%, rgba(148,163,184,0.22) 100%)`;
 
   const miniBanks = MINI_BANK_IDS.map((id) => getBankById(id)).filter((b) => Boolean(b));
@@ -275,11 +275,11 @@ export function EarningsSimulatorCard({
           {/* Light frosted 3D metric cards (MoE Study Time & Mocks Passed) */}
           <div className="s2ec-layer-1 relative mb-3 grid grid-cols-2 gap-2.5">
             <div className="flex items-center gap-2 rounded-2xl border border-white/85 bg-gradient-to-br from-[#f0f9ff] to-[#e0f2fe] p-2.5 sm:p-3 text-slate-900 shadow-[0_10px_22px_-8px_rgba(2,132,199,0.35)] transition-transform duration-200 hover:-translate-y-0.5 dark:border-sky-400/20 dark:from-sky-950/90 dark:to-slate-900/95 dark:text-slate-100 dark:shadow-[0_10px_22px_-8px_rgba(2,132,199,0.2)]">
-              <div className="grid size-9 shrink-0 place-items-center rounded-full bg-sky-500/15 text-sky-600 ring-1 ring-sky-500/25 dark:bg-sky-400/15 dark:text-sky-300 dark:ring-sky-400/30">
+              <div className="hidden size-9 shrink-0 sm:grid place-items-center rounded-full bg-sky-500/15 text-sky-600 ring-1 ring-sky-500/25 dark:bg-sky-400/15 dark:text-sky-300 dark:ring-sky-400/30">
                 <Clock className="size-4.5" />
               </div>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[9px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-sky-200/80">
+                <p className="text-[9px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-sky-200/80">
                   MoE Study Time
                 </p>
                 <p
@@ -296,18 +296,18 @@ export function EarningsSimulatorCard({
                     <CheckCircle2 className="size-3 shrink-0 fill-emerald-600 text-white dark:fill-emerald-500" />
                     <span className="truncate">Verified Reading</span>
                   </span>
-                  <ChevronRight className="size-3 shrink-0 text-slate-400 dark:text-slate-400" />
+                  <ChevronRight className="hidden size-3 sm:block shrink-0 text-slate-400 dark:text-slate-400" />
                 </p>
               </div>
             </div>
 
             <div className="flex items-center gap-2 rounded-2xl border border-white/85 bg-gradient-to-br from-[#fffaf0] to-[#fef3dc] p-2.5 sm:p-3 text-slate-900 shadow-[0_10px_22px_-8px_rgba(245,158,11,0.3)] transition-transform duration-200 hover:-translate-y-0.5 dark:border-amber-400/20 dark:from-amber-950/80 dark:to-slate-900/95 dark:text-slate-100 dark:shadow-[0_10px_22px_-8px_rgba(245,158,11,0.18)]">
-              <div className="grid size-9 shrink-0 place-items-center rounded-full bg-amber-500/18 text-amber-600 ring-1 ring-amber-500/25 dark:bg-amber-400/15 dark:text-amber-300 dark:ring-amber-400/30">
+              <div className="hidden size-9 shrink-0 sm:grid place-items-center rounded-full bg-amber-500/18 text-amber-600 ring-1 ring-amber-500/25 dark:bg-amber-400/15 dark:text-amber-300 dark:ring-amber-400/30">
                 <ClipboardCheck className="size-4.5" />
               </div>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[9px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-amber-200/80">
-                  Mocks Passed
+                <p className="text-[9px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-amber-200/80">
+                  Or Mocks Passed
                 </p>
                 <p
                   key={`e-${examsPassed}`}
@@ -321,9 +321,9 @@ export function EarningsSimulatorCard({
                 <p className="mt-0.5 flex items-center justify-between gap-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
                   <span className="inline-flex items-center gap-1 truncate">
                     <TrendingUp className="size-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                    <span className="truncate">{RULES.examPassPercent}%+ Pass Score</span>
+                    <span className="truncate">At 100% score</span>
                   </span>
-                  <ChevronRight className="size-3 shrink-0 text-slate-400 dark:text-slate-400" />
+                  <ChevronRight className="hidden size-3 sm:block shrink-0 text-slate-400 dark:text-slate-400" />
                 </p>
               </div>
             </div>

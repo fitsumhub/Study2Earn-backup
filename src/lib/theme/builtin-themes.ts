@@ -101,7 +101,7 @@ export const BUILTIN_THEMES: ThemeDefinition[] = [
     description: "The original Study2Earn look: bright azure blue with warm gold.",
     config: config({
       colors: colors({
-        primary: "#0284c7",
+        primary: "#0369a1",
         secondary: "#4f46e5",
         accent: "#d97706",
         button: "#2563eb",

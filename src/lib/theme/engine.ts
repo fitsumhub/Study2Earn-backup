@@ -314,7 +314,7 @@ export const CURATED_PALETTES: CuratedPalette[] = [
     id: "classic",
     name: "Azure & Gold",
     vibe: "Original Study2Earn crisp trust",
-    primary: "#0284c7",
+    primary: "#0369a1",
     secondary: "#4f46e5",
     accent: "#d97706",
   },

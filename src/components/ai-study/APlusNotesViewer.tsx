@@ -50,6 +50,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 
 import { getAiStudySetDetailFn, saveNotesProgressFn } from "@/lib/api/ai-study-db.functions";
 import { getBlob, putBlob } from "@/lib/aplus/blob";
+import { normalizeAiMarkdown } from "@/lib/aplus/markdown";
 import { keyBlocks, sectionFor, weakItems } from "@/lib/aplus/smart-notes";
 import type { APlusNoteChapter, APlusQuestion } from "@/lib/aplus/types";
 import { tidyNotes } from "@/lib/aplus/validate";
@@ -59,7 +60,15 @@ import { getActiveStorageUserId, scopedKey } from "@/lib/user-scope";
 import { cn } from "@/lib/utils";
 import { APlusReportCard } from "./APlusReportCard";
 import { MarkdownRenderer } from "./MarkdownRenderer";
+import { MissingChunksNotice } from "./MissingChunksNotice";
+import {
+  cleanNoteTitle,
+  noteKind,
+  repeatsChapterTitle,
+  stripOuterFence,
+} from "./smart-notes-style";
 import { ChapterTextbookSkeleton } from "./StudySkeletons";
+import "./smart-notes.css";
 
 interface ViewState {
   active: string;
@@ -157,7 +166,7 @@ function blockTitle(block: string, index: number): string {
     .replace(/^#+\s*/, "")
     .replace(/[*_`]/g, "")
     .trim();
-  return line || `Section ${index + 1}`;
+  return cleanNoteTitle(line) || `Section ${index + 1}`;
 }
 
 /** One bookmarkable & highlightable section. Memoised so scrolling never re-renders the markdown. */
@@ -182,6 +191,8 @@ const NoteBlock = memo(function NoteBlock({
     <section
       id={id}
       tabIndex={-1}
+      data-note-kind={content.startsWith("### ") ? noteKind(content.split("\n")[0]) : undefined}
+      data-note-highlighted={highlighted || undefined}
       className={cn(
         "group relative scroll-mt-24 rounded-xl px-1 transition-colors focus:outline-none sm:px-2",
         highlighted &&
@@ -226,7 +237,7 @@ const NoteBlock = memo(function NoteBlock({
           {saved ? <BookmarkCheck className="size-3.5" /> : <Bookmark className="size-3.5" />}
         </button>
       </div>
-      <MarkdownRenderer content={content} highlightKeyPoints={highlighted} hideAnswers />
+      <MarkdownRenderer content={content} highlightKeyPoints={highlighted} hideAnswers noteCards />
     </section>
   );
 });
@@ -251,19 +262,21 @@ export function APlusNotesViewer({
   studySet,
   onUpgrade,
   onRegenerate,
+  onRetryChunks,
   onAskChapter,
 }: {
   studySet: StudySet;
   onUpgrade?: () => void;
   onRegenerate?: () => void;
+  onRetryChunks?: (chunkKeys: string[]) => void;
   onAskChapter?: (chapterTitle: string, excerpt: string) => void;
 }) {
   const meta = studySet.aplus!;
   const [hydratedChapters, setHydratedChapters] = useState<APlusNoteChapter[] | null>(null);
   const [loadingRemote, setLoadingRemote] = useState(false);
 
-  // Callouts a model wrapped over several lines are folded into one so each shows as one box
-  // (search, reading and export all use the tidied text).
+  // Repair double-escaped `\n` breaks and fold multi-line callouts before splitting into sections
+  // (so existing saved sets render cleanly without regenerating; search & export use the repaired text).
   const chapters = useMemo(
     () =>
       (
@@ -272,7 +285,7 @@ export function APlusNotesViewer({
         []
       ).map((c) => ({
         ...c,
-        markdown: tidyNotes(c.markdown),
+        markdown: tidyNotes(normalizeAiMarkdown(stripOuterFence(c.markdown))),
       })),
     [meta.notesRef, hydratedChapters],
   );
@@ -1157,18 +1170,20 @@ export function APlusNotesViewer({
                 Chapter {idx + 1} of {chapters.length} · ~{totalMinutes} min total
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
-              {sectionTitles.map((title, i) => (
-                <DropdownMenuItem
-                  key={`${i}-${title}`}
-                  onSelect={() => jumpToSection(i)}
-                  className={cn(
-                    i === sectionIdx &&
-                      "bg-sky-500/10 font-semibold text-sky-700 dark:text-sky-300",
-                  )}
-                >
-                  <span className="min-w-0 truncate">{title}</span>
-                </DropdownMenuItem>
-              ))}
+              {sectionTitles.map((title, i) =>
+                active && repeatsChapterTitle(blockLists[idx][i], active.title) ? null : (
+                  <DropdownMenuItem
+                    key={`${i}-${title}`}
+                    onSelect={() => jumpToSection(i)}
+                    className={cn(
+                      i === sectionIdx &&
+                        "bg-sky-500/10 font-semibold text-sky-700 dark:text-sky-300",
+                    )}
+                  >
+                    <span className="min-w-0 truncate">{title}</span>
+                  </DropdownMenuItem>
+                ),
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
@@ -1181,6 +1196,11 @@ export function APlusNotesViewer({
       </nav>
 
       {/* Main Digital Textbook Layout: Optional Sticky Desktop Outline + Chapters Stream */}
+      <MissingChunksNotice
+        report={meta.report}
+        field="notes"
+        onRetryChunks={onRetryChunks ? (keys) => onRetryChunks(keys) : undefined}
+      />
       <div
         className={cn(
           "grid items-start gap-6",
@@ -1264,22 +1284,24 @@ export function APlusNotesViewer({
 
                     {isCurrent && subTitles.length > 1 && (
                       <ul className="ml-4 space-y-0.5 border-l border-border pl-2.5 dark:border-white/[0.08]">
-                        {subTitles.slice(0, 12).map((st, si) => (
-                          <li key={`${ci}-${si}`}>
-                            <button
-                              type="button"
-                              onClick={() => jumpToSection(si)}
-                              className={cn(
-                                "block w-full truncate rounded-md px-1.5 py-1 text-left text-[11px] transition cursor-pointer pointer-coarse:min-h-11",
-                                si === sectionIdx
-                                  ? "font-semibold text-sky-600 dark:text-sky-400"
-                                  : "text-muted-foreground hover:text-foreground",
-                              )}
-                            >
-                              {st}
-                            </button>
-                          </li>
-                        ))}
+                        {subTitles.slice(0, 12).map((st, si) =>
+                          repeatsChapterTitle(blockLists[ci][si], c.title) ? null : (
+                            <li key={`${ci}-${si}`}>
+                              <button
+                                type="button"
+                                onClick={() => jumpToSection(si)}
+                                className={cn(
+                                  "block w-full truncate rounded-md px-1.5 py-1 text-left text-[11px] transition cursor-pointer pointer-coarse:min-h-11",
+                                  si === sectionIdx
+                                    ? "font-semibold text-sky-600 dark:text-sky-400"
+                                    : "text-muted-foreground hover:text-foreground",
+                                )}
+                              >
+                                {st}
+                              </button>
+                            </li>
+                          ),
+                        )}
                       </ul>
                     )}
                   </li>
@@ -1447,6 +1469,8 @@ export function APlusNotesViewer({
                         <div className="space-y-3">
                           {blocks.map((b, i) => {
                             if (visibleSet && !visibleSet.has(i)) return null;
+                            // Skipped, not removed, so saved bookmarks keep their section numbers.
+                            if (repeatsChapterTitle(b, c.title)) return null;
                             const key = `${c.chapterId}#${i}`;
                             return (
                               <NoteBlock

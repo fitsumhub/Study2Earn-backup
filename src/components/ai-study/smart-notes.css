@@ -1,0 +1,145 @@
+/* Study2Earn Smart Notes: colour-coded section cards.
+   Needs data-note-kind on each <section> and data-note-row on list rows
+   (see smart-notes-style.ts). Sizes inherit, so Reader settings still apply. */
+
+[data-note-kind] {
+  --k: #4f46e5;
+  --ink: color-mix(in srgb, var(--k) 72%, #0f172a);
+  border: 1px solid color-mix(in srgb, var(--k) 22%, transparent);
+  border-radius: 18px;
+  padding: 0 20px 18px !important;
+  margin-bottom: 20px;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.04),
+    0 6px 18px -12px color-mix(in srgb, var(--k) 45%, transparent);
+}
+.dark [data-note-kind] {
+  --ink: color-mix(in srgb, var(--k) 45%, #fff);
+  border-color: color-mix(in srgb, var(--k) 38%, transparent);
+}
+
+/* Light reading themes keep dark text even when the app is in dark mode */
+:is(.s2e-reader-paper, .s2e-reader-sepia) [data-note-kind] { --ink: color-mix(in srgb, var(--k) 72%, #0f172a); }
+
+/* A highlighted section keeps its amber edge */
+[data-note-kind][data-note-highlighted] { border: 2px solid #fbbf24; }
+
+/* One colour per section type */
+[data-note-kind="objectives"] { --k: #2563eb; }
+[data-note-kind="intro"] { --k: #0284c7; }
+[data-note-kind="explain"] { --k: #4f46e5; }
+[data-note-kind="definitions"] { --k: #7c3aed; }
+[data-note-kind="formulas"] { --k: #d97706; }
+[data-note-kind="examples"] { --k: #059669; }
+[data-note-kind="compare"] { --k: #0891b2; }
+[data-note-kind="mistakes"] { --k: #e11d48; }
+[data-note-kind="diagram"] { --k: #c026d3; }
+[data-note-kind="keypoints"] { --k: #ea580c; }
+[data-note-kind="summary"] { --k: #0d9488; }
+[data-note-kind="exam"] { --k: #dc2626; }
+[data-note-kind="questions"] { --k: #1d4ed8; }
+[data-note-kind="source"] { --k: #64748b; }
+
+/* Header band */
+[data-note-kind] h3 {
+  margin: 0 -20px 16px !important;
+  padding: 13px 112px 13px 18px;
+  min-height: 58px;
+  gap: 12px;
+  color: var(--ink) !important;
+  background: color-mix(in srgb, var(--k) 9%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--k) 16%, transparent);
+}
+.dark [data-note-kind] h3 { background: color-mix(in srgb, var(--k) 20%, transparent); }
+
+/* Icon tile: put a white 18px lucide icon inside the first span */
+[data-note-kind] h3 > span:first-child {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  color: #fff;
+  background: var(--k) !important;
+}
+[data-note-kind] h3 > span:first-child svg { width: 18px; height: 18px; }
+
+/* Highlight and bookmark buttons sit inside the header */
+[data-note-kind] > div:first-child {
+  position: absolute !important;
+  top: 7px !important;
+  right: 8px !important;
+  margin: 0 !important;
+  background: transparent !important;
+  border-color: transparent !important;
+}
+[data-note-kind] .h-2:empty { display: none; }
+
+/* Text */
+[data-note-kind] h4 {
+  margin: 20px 0 8px !important;
+  padding-left: 12px;
+  border-left: 4px solid var(--k);
+  color: var(--ink) !important;
+  font-size: 1.07em !important;
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+}
+[data-note-kind] p,
+[data-note-kind] .flex.items-start { font-size: inherit !important; line-height: 1.7; }
+[data-note-kind] .flex.items-start > span:first-child:empty {
+  width: 7px;
+  height: 7px;
+  margin-top: 10px;
+  background: var(--k) !important;
+}
+[data-note-kind] strong { color: var(--ink) !important; font-weight: 700; }
+[data-note-kind] .s2e-cite {
+  color: var(--ink) !important;
+  background: color-mix(in srgb, var(--k) 10%, transparent) !important;
+  border-color: color-mix(in srgb, var(--k) 28%, transparent) !important;
+}
+
+/* Tables */
+[data-note-kind] thead tr { background: var(--k) !important; border-bottom: 0 !important; }
+[data-note-kind] thead th {
+  color: #fff !important;
+  font-size: 14px !important;
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+}
+[data-note-kind] tbody tr:nth-child(even) {
+  background: color-mix(in srgb, var(--k) 6%, transparent) !important;
+}
+[data-note-kind] tbody td:first-child { font-weight: 700; color: var(--ink); }
+
+/* Tinted rows */
+:is([data-note-kind="objectives"], [data-note-kind="keypoints"], [data-note-kind="exam"]) .flex.items-start {
+  margin: 8px 0 !important;
+  padding: 9px 14px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--k) 5%, transparent);
+}
+[data-note-row] { margin: 8px 0 !important; padding: 10px 14px !important; border-radius: 12px; }
+[data-note-row] > span:first-child:empty { display: none; }
+[data-note-row="question"] { margin-top: 18px !important; background: color-mix(in srgb, var(--k) 8%, transparent); }
+[data-note-row="wrong"] { background: color-mix(in srgb, #e11d48 9%, transparent); }
+[data-note-row="wrong"] strong { color: #be123c !important; }
+[data-note-row="right"] { margin-bottom: 18px !important; background: color-mix(in srgb, #059669 11%, transparent); }
+[data-note-row="right"] :is(em, strong) {
+  color: #047857 !important;
+  font-family: inherit;
+  font-style: normal;
+  font-weight: 700;
+}
+.dark [data-note-row="wrong"] strong { color: #fda4af !important; }
+.dark [data-note-row="right"] :is(em, strong) { color: #6ee7b7 !important; }
+
+/* Row label colours again for the light reading themes in dark mode */
+:is(.s2e-reader-paper, .s2e-reader-sepia) [data-note-row="wrong"] strong { color: #be123c !important; }
+:is(.s2e-reader-paper, .s2e-reader-sepia) [data-note-row="right"] :is(em, strong) { color: #047857 !important; }
+
+@media print {
+  [data-note-kind] { box-shadow: none; overflow: visible; }
+}

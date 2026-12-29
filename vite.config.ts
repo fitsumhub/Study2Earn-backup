@@ -25,7 +25,7 @@ if (!process.env.VITE_SITE_URL && process.env.VERCEL_PROJECT_PRODUCTION_URL)
 // run in Frankfurt (fra1), next to the database. The wrapper passes every Nitro option through,
 // although its type lists only a few.
 const nitro: Record<string, unknown> = {
-  vercel: { functions: { regions: ["fra1"], maxDuration: 60 } },
+  vercel: { functions: { regions: ["fra1"], maxDuration: 300 } },
 };
 
 export default defineConfig({
@@ -51,8 +51,15 @@ export default defineConfig({
           // Split large vendor bundles so the browser can cache them
           // independently and download them in parallel.
           manualChunks(id: string) {
-            // Admin-only heavy chart library
-            if (id.includes("node_modules/recharts")) return "vendor-recharts";
+            // Shared class-name utilities kept in their own chunk so Rollup does not fold clsx into
+            // vendor-pdf and pull heavy admin/reader code onto student pages.
+            if (
+              id.includes("node_modules/clsx") ||
+              id.includes("node_modules/tailwind-merge") ||
+              id.includes("node_modules/class-variance-authority")
+            ) {
+              return "vendor-cn";
+            }
             // PDF reader — only needed in library reading view
             if (id.includes("node_modules/pdfjs-dist") || id.includes("node_modules/react-pdf")) {
               return "vendor-pdf";

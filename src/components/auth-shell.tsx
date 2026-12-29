@@ -616,7 +616,7 @@ export function AuthShell({
                     </p>
                   </div>
 
-                  <form className="space-y-4" onSubmit={handleForgotSubmit}>
+                  <form method="post" className="space-y-4" onSubmit={handleForgotSubmit}>
                     <AuthField
                       label="Account email"
                       name="forgot-email"
@@ -674,7 +674,7 @@ export function AuthShell({
 
                     <button
                       type="submit"
-                      disabled={forgotBusy}
+                      disabled={!mounted || forgotBusy}
                       className="s2e-nav-cta relative flex w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 py-3 text-sm font-bold text-white shadow-lg shadow-sky-500/25 transition-all hover:-translate-y-0.5 hover:brightness-110 active:scale-[0.99] disabled:opacity-70 cursor-pointer"
                     >
                       <span
@@ -764,7 +764,7 @@ export function AuthShell({
                   </div>
 
                   {/* Form */}
-                  <form className="space-y-3" onSubmit={handleSubmit} noValidate>
+                  <form method="post" className="space-y-3" onSubmit={handleSubmit} noValidate>
                     <AuthField
                       inputRef={emailInputRef}
                       label={c.emailLabel}
@@ -861,7 +861,7 @@ export function AuthShell({
 
                     <button
                       type="submit"
-                      disabled={submitting || authSuccess}
+                      disabled={!mounted || submitting || authSuccess}
                       className={cn(
                         "s2e-nav-cta relative flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 overflow-hidden rounded-xl py-3 text-sm font-bold text-white transition-all duration-200 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-80",
                         authSuccess
@@ -1002,6 +1002,10 @@ function SimpleRegisterFlow({
   const [step2Error, setStep2Error] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [createdSuccess, setCreatedSuccess] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const { signUp } = useAuth();
   const navigate = useNavigate();
@@ -1183,7 +1187,7 @@ function SimpleRegisterFlow({
               referralCode={referralCode}
               dividerLabel="or continue with email"
             />
-            <form className="space-y-3" onSubmit={handleStep1Submit} noValidate>
+            <form method="post" className="space-y-3" onSubmit={handleStep1Submit} noValidate>
               <AuthField
                 label="Full Name"
                 name="full-name"
@@ -1269,7 +1273,8 @@ function SimpleRegisterFlow({
 
               <button
                 type="submit"
-                className="s2e-nav-cta relative mt-1 flex w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 py-3 text-sm font-bold text-white shadow-lg shadow-sky-500/25 transition-all hover:-translate-y-0.5 hover:brightness-110 active:scale-[0.99] cursor-pointer"
+                disabled={!mounted}
+                className="s2e-nav-cta relative mt-1 flex w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 py-3 text-sm font-bold text-white shadow-lg shadow-sky-500/25 transition-all hover:-translate-y-0.5 hover:brightness-110 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-70 cursor-pointer"
               >
                 <span
                   aria-hidden="true"
@@ -1296,6 +1301,7 @@ function SimpleRegisterFlow({
         </div>
       ) : (
         <form
+          method="post"
           key="register-step-2"
           className="space-y-3.5 animate-in fade-in slide-in-from-right-2 duration-200"
           onSubmit={handleFinalSubmit}
@@ -1509,7 +1515,7 @@ function SimpleRegisterFlow({
             </button>
             <button
               type="submit"
-              disabled={submitting || createdSuccess}
+              disabled={!mounted || submitting || createdSuccess}
               className={cn(
                 "s2e-nav-cta relative flex-1 overflow-hidden rounded-xl py-2.5 text-xs font-bold text-white transition-all duration-200 active:scale-[0.99] disabled:opacity-90 cursor-pointer",
                 createdSuccess

@@ -175,6 +175,26 @@ function sanitizeAdminData(partial: unknown): AdminStoreData {
   };
 }
 
+/**
+ * A backup file's data, checked the same way as stored data, or null when it holds none of the
+ * lists a backup has. Broken entries are dropped, so a damaged file can never break the console.
+ */
+export function adminDataFromBackup(raw: unknown): AdminStoreData | null {
+  if (!raw || typeof raw !== "object") return null;
+  const source = raw as Record<string, unknown>;
+  const lists = ["exams", "rewards", "referrals", "content", "flags", "activity"] as const;
+  const data: Record<string, unknown> = {};
+  for (const key of lists) {
+    if (Array.isArray(source[key]))
+      data[key] = source[key].filter((item) => item && typeof item === "object");
+  }
+  const settings = source.settings;
+  if (settings && typeof settings === "object" && !Array.isArray(settings))
+    data.settings = settings;
+  if (Object.keys(data).length === 0) return null;
+  return sanitizeAdminData({ ...readAdminData(), ...data });
+}
+
 /** What a browser nobody has edited holds. */
 export const untouchedAdminData = () => sanitizeAdminData(buildDefaultAdminData());
 

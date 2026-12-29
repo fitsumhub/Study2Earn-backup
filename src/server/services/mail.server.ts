@@ -90,7 +90,7 @@ export function buildResetPasswordEmail(opts: { name: string; link: string }) {
       <p style="margin:0 0 22px;font-size:14px;line-height:1.6;color:#334155;">We received a request to reset the password for your Study2Earn account. Click the button below within <strong>1 hour</strong> to choose a new password.</p>
       <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 22px;">
         <tr>
-          <td style="border-radius:10px;background:#0284c7;">
+          <td style="border-radius:10px;background:#0369a1;">
             <a href="${safeLink}" style="display:inline-block;padding:12px 24px;font-size:14px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:10px;">Choose a new password →</a>
           </td>
         </tr>

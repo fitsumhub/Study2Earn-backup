@@ -176,6 +176,10 @@ async function findCourse(
 }
 
 export async function seedPastExams(db: Db): Promise<boolean> {
+  const storage = getStorage();
+  if (storage.kind !== "local") {
+    throw new Error(`Refusing to run seedPastExams with non-local storage ("${storage.kind}").`);
+  }
   let added = false;
   const adminRow = (
     await db.query<{ id: string }>(
@@ -623,18 +627,12 @@ export async function seedPastExams(db: Db): Promise<boolean> {
     });
   }
 
-  // 5. Real PDF + Answer key: Logic and Critical Thinking
+  // 5. Real PDF: Logic and Critical Thinking
   const logicPath = join(
     process.cwd(),
     "public",
     "pdfs",
     "Logic and Critical Thinking (Final) (1)  FINAL.pdf",
-  );
-  const logicAnsPath = join(
-    process.cwd(),
-    "public",
-    "pdfs",
-    "ANSWER_Patrick_Hurley_A_Concise_Introduction_To_Logic_Exercise_Answers.pdf",
   );
   if (existsSync(logicPath)) {
     const bytes = new Uint8Array(readFileSync(logicPath));
@@ -647,19 +645,6 @@ export async function seedPastExams(db: Db): Promise<boolean> {
       pageCount: pages,
       uploadedBy: reviewerId,
     });
-    let ansId: string | null = null;
-    if (existsSync(logicAnsPath)) {
-      const aBytes = new Uint8Array(readFileSync(logicAnsPath));
-      const aPages = await pdfPageCount(aBytes);
-      ansId = await ensureStoredFile(db, {
-        data: aBytes,
-        kind: "pdf",
-        mime: "application/pdf",
-        name: "Logic-Exercise-Answers.pdf",
-        pageCount: aPages,
-        uploadedBy: reviewerId,
-      });
-    }
     await insertExamIfMissing({
       slug: "hu-logic-and-critical-thinking-phil-1012-final-2016",
       title:
@@ -672,10 +657,8 @@ export async function seedPastExams(db: Db): Promise<boolean> {
       semester: "2",
       examType: "final",
       language: "en",
-      description:
-        "Complete Logic and Critical Thinking (Phil 1012) final exam pack paired with Hurley logic exercise answers.",
+      description: "Logic and Critical Thinking (Phil 1012) final exam PDF for local development.",
       fileId: fid,
-      answerFileId: ansId,
       pageCount: pages,
       submittedBy: reviewerId,
       uploaderName: "Study2Earn",

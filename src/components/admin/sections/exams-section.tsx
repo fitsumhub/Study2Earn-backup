@@ -5,6 +5,8 @@
  *
  * URL params: `course` (open course), `status`, `q`, `sort`, `track`, `view`, `tab=models`.
  */
+import { isBuiltInExam } from "@/lib/admin-exam-data";
+import { csvCell } from "@/lib/csv";
 import { examPassXp } from "@/lib/business-rules";
 import {
   AlertTriangle,
@@ -80,6 +82,8 @@ import {
 } from "@/hooks/use-admin-exam-banks";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import type { AdminExam } from "@/lib/admin-types";
+import { editedAgo } from "@/lib/admin-edited-ago";
+import { ExamRewardsPanel } from "@/components/admin/exams/exam-rewards-panel";
 import { examCourses, getCourseById, type ExamCourse } from "@/lib/exam-data";
 import { getMaxChapterXp, summarizeBlockingReasons } from "@/lib/exam-quality";
 import { getExamThumbnail } from "@/lib/exam-thumbnails";
@@ -89,7 +93,7 @@ import { cn } from "@/lib/utils";
 
 type ExamState = "live" | "ready" | "fix" | "archived";
 type StatusFilter = "all" | "ready" | "fix" | "live" | "archived";
-type CourseSort = "default" | "name" | "ready" | "live";
+type CourseSort = "default" | "name" | "ready" | "live" | "recent";
 
 type ExamRow = {
   exam: AdminExam;
@@ -113,6 +117,8 @@ type CourseGroup = {
   live: number;
   ready: number;
   fix: number;
+  /** Newest `updatedAt` (ms) of any chapter exam in the course; 0 when none has one. */
+  lastEdited: number;
 };
 
 type Confirm = {
@@ -144,6 +150,7 @@ const MUTED_CHIP =
   "border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300";
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
 const percent = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : 0);
 
 function trackRank(track: string) {
@@ -192,12 +199,7 @@ function exportExams(rows: ExamRow[], format: "csv" | "json") {
     passPercent: exam.passScore,
     xp: exam.xpReward,
   }));
-  const cell = (value: string | number) => {
-    const text = String(value);
-    // Prefix formula characters so a spreadsheet never runs an exam title as a formula.
-    const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
-    return `"${safe.replace(/"/g, '""')}"`;
-  };
+  const cell = csvCell;
   const body =
     format === "json"
       ? JSON.stringify(records, null, 2)
@@ -477,6 +479,7 @@ export function ExamsSection({
     archiveExam,
     restoreExam,
     normalizeExamsXp,
+    setExamsXp,
     deleteExam,
     bulkPublishExams,
     bulkUnpublishExams,
@@ -504,7 +507,9 @@ export function ExamsSection({
   const isModels = tab === "models" || tab === "modelsn";
   const view = viewRaw === "list" ? "list" : "cards";
   const sort: CourseSort =
-    sortRaw === "name" || sortRaw === "ready" || sortRaw === "live" ? sortRaw : "default";
+    sortRaw === "name" || sortRaw === "ready" || sortRaw === "live" || sortRaw === "recent"
+      ? sortRaw
+      : "default";
   // Older bookmarks used published / draft / attention.
   const status: StatusFilter =
     statusRaw === "published" || statusRaw === "live"
@@ -549,6 +554,10 @@ export function ExamsSection({
         track,
         course,
         rows: list,
+        lastEdited: list.reduce(
+          (max, r) => Math.max(max, Date.parse(r.exam.updatedAt ?? "") || 0),
+          0,
+        ),
         active: active.length,
         live: active.filter((r) => r.state === "live").length,
         ready: active.filter((r) => r.state === "ready").length,
@@ -604,6 +613,9 @@ export function ExamsSection({
     if (sort === "name") return [...list].sort((a, b) => a.name.localeCompare(b.name));
     if (sort === "ready") return [...list].sort((a, b) => b.ready - a.ready);
     if (sort === "live") return [...list].sort((a, b) => b.live - a.live);
+    if (sort === "recent") {
+      return [...list].sort((a, b) => b.lastEdited - a.lastEdited || a.name.localeCompare(b.name));
+    }
     return list;
   }, [groups, trackFilter, status, tokens, sort]);
 
@@ -674,14 +686,19 @@ export function ExamsSection({
       run: () => bulkArchiveExams(ids),
     });
   };
-  const askDelete = (targets: ExamRow[]) =>
+  const askDelete = (targets: ExamRow[]) => {
+    const builtIn = targets.filter((r) => isBuiltInExam(r.exam, admin.exams)).length;
     setConfirm({
       title:
         targets.length === 1
           ? `Delete “${targets[0].title}”?`
           : `Delete ${plural(targets.length, "exam")}?`,
       description:
-        "This permanently removes the exam. Use Archive instead if you only want to hide it from students.",
+        builtIn === 0
+          ? "This permanently removes the exam. Use Archive instead if you only want to hide it from students."
+          : targets.length === 1
+            ? "This is a built-in chapter exam, so it can't be removed for good. It will be archived: hidden from students, and you can restore it."
+            : `${plural(builtIn, "exam")} of these are built in and will be archived (hidden from students) instead. The rest are removed permanently.`,
       action: "Delete",
       destructive: true,
       run: () =>
@@ -689,6 +706,7 @@ export function ExamsSection({
           ? deleteExam(targets[0].exam.id)
           : bulkDeleteExams(targets.map((r) => r.exam.id)),
     });
+  };
   const askCapXp = () =>
     setConfirm({
       title: `Set ${plural(stats.overXpIds.length, "exam")} to ${maxXp} XP?`,
@@ -865,8 +883,80 @@ export function ExamsSection({
     </section>
   );
 
+  // Drafts that cannot publish yet, newest edits first, so the fix work is one click away.
+  const fixQueueRows = rows
+    .filter((r) => r.state === "fix")
+    .sort(
+      (a, b) =>
+        (Date.parse(b.exam.updatedAt ?? "") || 0) - (Date.parse(a.exam.updatedAt ?? "") || 0) ||
+        a.title.localeCompare(b.title),
+    );
+  const fixQueue = !openGroup && fixQueueRows.length > 0 && (
+    <section
+      aria-label="Drafts to fix"
+      className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4 dark:border-amber-900 dark:bg-amber-950/30"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm font-bold text-slate-900 dark:text-white">Drafts to fix</p>
+          <p className="text-xs text-muted-foreground">
+            {plural(fixQueueRows.length, "draft")} can&apos;t publish until the problems below are
+            fixed. Newest edits first.
+          </p>
+        </div>
+        {fixQueueRows.length > 6 && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setStatus("fix")}
+            className={cn(NEUTRAL, "h-8 px-3 text-xs")}
+          >
+            Show all {fixQueueRows.length}
+          </Button>
+        )}
+      </div>
+      <ul className="mt-3 divide-y divide-amber-200/70 dark:divide-amber-900/60">
+        {fixQueueRows.slice(0, 6).map((row) => {
+          const edited = editedAgo(row.exam.updatedAt);
+          return (
+            <li key={row.exam.id} className="flex items-center gap-3 py-2.5">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">
+                  {row.title}
+                </p>
+                <p className="truncate text-xs text-muted-foreground">
+                  {getCourseById(row.exam.courseId)?.name ?? "Other exams"}
+                  {" · "}
+                  {row.fixReason.split("\n")[0] || "Needs a check"}
+                  {edited ? ` · ${edited}` : ""}
+                </p>
+              </div>
+              <Button
+                size="sm"
+                onClick={() => openExamManager(row.exam, undefined, "questions")}
+                className={cn(PRIMARY, "h-8 shrink-0 px-3 text-xs")}
+              >
+                Fix
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+
   const notices = !loading && (
     <>
+      {!openGroup && (
+        <ExamRewardsPanel
+          noun="mock exams"
+          exams={allExams.filter((e) => getCourseById(e.courseId)?.level !== "exit")}
+          maxXp={maxXp}
+          onSetXp={setExamsXp}
+          onCapXp={(ids) => void normalizeExamsXp(ids)}
+        />
+      )}
+      {fixQueue}
       {bankReports.isError && (
         <CmsErrorState
           title="Could not load the question bank checks"
@@ -960,6 +1050,7 @@ export function ExamsSection({
               <SelectItem value="name">Name A–Z</SelectItem>
               <SelectItem value="ready">Most ready</SelectItem>
               <SelectItem value="live">Most live</SelectItem>
+              <SelectItem value="recent">Recently edited</SelectItem>
             </SelectContent>
           </Select>
           <div className="inline-flex h-9 shrink-0 items-center rounded-full border border-slate-200 bg-white p-0.5 dark:border-slate-700 dark:bg-slate-900">
@@ -1145,6 +1236,9 @@ export function ExamsSection({
           </div>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-1.5">
+              {editedAgo(exam.updatedAt) && (
+                <span className="text-xs text-muted-foreground">{editedAgo(exam.updatedAt)}</span>
+              )}
               {state === "live" && (
                 <span
                   className={cn("rounded-full border px-2 py-0.5 text-xs font-bold", LIVE_CHIP)}

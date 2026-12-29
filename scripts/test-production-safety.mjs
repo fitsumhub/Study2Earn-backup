@@ -82,6 +82,86 @@ await check("a dev server pointed at a real database adds no demo data to it", a
   }
 });
 
+await check("dev/test defaults to local storage when remote S3 vars exist", async () => {
+  const adapter = await import("@/server/storage/adapter.server");
+  const prev = {
+    NODE_ENV: process.env.NODE_ENV,
+    S2E_STORAGE: process.env.S2E_STORAGE,
+    S3_ENDPOINT: process.env.S3_ENDPOINT,
+    S3_BUCKET: process.env.S3_BUCKET,
+    S3_ACCESS_KEY_ID: process.env.S3_ACCESS_KEY_ID,
+    S3_SECRET_ACCESS_KEY: process.env.S3_SECRET_ACCESS_KEY,
+  };
+  try {
+    process.env.NODE_ENV = "development";
+    delete process.env.S2E_STORAGE;
+    process.env.S3_ENDPOINT = "https://example-account.r2.cloudflarestorage.com";
+    process.env.S3_BUCKET = "real-bucket-should-not-be-used";
+    process.env.S3_ACCESS_KEY_ID = "test-access-key";
+    process.env.S3_SECRET_ACCESS_KEY = "test-secret-key";
+    adapter.resetStorageForTests();
+    assert.equal(adapter.storageInfo().driver, "local");
+    assert.equal(adapter.getStorage().kind, "local");
+
+    process.env.S2E_STORAGE = "s3";
+    adapter.resetStorageForTests();
+    assert.equal(adapter.storageInfo().driver, "s3");
+    assert.equal(adapter.getStorage().kind, "s3");
+  } finally {
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    adapter.resetStorageForTests();
+  }
+});
+
+await check("seedPastExams refuses to run with a local DB and S3 storage", async () => {
+  const { startFakeS3 } = await import("./lib/fake-s3.mjs");
+  const adapter = await import("@/server/storage/adapter.server");
+  const { seedPastExams } = await import("@/server/db/seed/past-exams");
+  const fakeS3 = await startFakeS3({ bucket: "test-bucket" });
+  const prev = {
+    NODE_ENV: process.env.NODE_ENV,
+    DATABASE_URL: process.env.DATABASE_URL,
+    S2E_DB: process.env.S2E_DB,
+    S2E_STORAGE: process.env.S2E_STORAGE,
+    S3_ENDPOINT: process.env.S3_ENDPOINT,
+    S3_BUCKET: process.env.S3_BUCKET,
+    S3_ACCESS_KEY_ID: process.env.S3_ACCESS_KEY_ID,
+    S3_SECRET_ACCESS_KEY: process.env.S3_SECRET_ACCESS_KEY,
+    S3_PATH_STYLE: process.env.S3_PATH_STYLE,
+  };
+  try {
+    process.env.NODE_ENV = "development";
+    delete process.env.DATABASE_URL;
+    delete process.env.S2E_DB;
+    delete process.env.S2E_STORAGE;
+    process.env.S3_ENDPOINT = fakeS3.url;
+    process.env.S3_BUCKET = "test-bucket";
+    process.env.S3_ACCESS_KEY_ID = "test-access-key";
+    process.env.S3_SECRET_ACCESS_KEY = "test-secret-key";
+    process.env.S3_PATH_STYLE = "true";
+    adapter.resetStorageForTests();
+    assert.equal(adapter.getStorage().kind, "s3", "loopback fake S3 should be allowed in tests");
+
+    const filesBefore = (await q1(`select count(*)::int as n from files`)).n;
+    const examsBefore = await examCount();
+    await assert.rejects(() => seedPastExams(db), /non-local storage/i);
+    await assert.rejects(() => seedIfNeeded(db), /non-local storage/i);
+    assert.equal(fakeS3.store.size, 0, "fake S3 bucket must stay empty");
+    assert.equal((await q1(`select count(*)::int as n from files`)).n, filesBefore);
+    assert.equal(await examCount(), examsBefore);
+  } finally {
+    await fakeS3.close();
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    adapter.resetStorageForTests();
+  }
+});
+
 console.log("[2] Emailed links never come from request headers");
 const { requestPasswordReset } = await import("@/server/services/users.server");
 await db.query(

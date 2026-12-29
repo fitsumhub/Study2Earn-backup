@@ -213,7 +213,7 @@ async function assertNewPublishedExamsValid(db: Db, rawIncoming: string): Promis
     effectiveIncoming.push(raw);
   }
 
-  // Validate numeric rules (`questions`, `duration`, `passScore`) against effective bank size for newly-published exams.
+  // Validate numeric rules (`questions`, `duration`, `passScore`) for newly-published exams.
   const settingsBlocked: { id: string; title: string; reasons: string[] }[] = [];
   for (const raw of effectiveIncoming as (QualityExamInput & {
     duration?: unknown;
@@ -224,12 +224,11 @@ async function assertNewPublishedExamsValid(db: Db, rawIncoming: string): Promis
     }
     const prev = baselineById.get(raw.id);
     if (prev?.published === true) continue;
-    const bankSize = Array.isArray(raw.questionBank) ? raw.questionBank.length : 0;
+    // No bank size here: a bank that is too small is a quality issue, reported below with the rest.
     const check = validateExamSettings({
       questions: raw.questions,
       duration: raw.duration ?? 45,
       passScore: raw.passScore ?? 60,
-      bankSize,
     });
     if (!check.ok) {
       settingsBlocked.push({

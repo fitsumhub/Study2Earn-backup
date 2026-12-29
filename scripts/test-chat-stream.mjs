@@ -10,6 +10,10 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 
+// Its own empty database: failures saved by other suites would block the fake providers here.
+process.env.S2E_DB = "memory";
+// The pacer would make these fast, back-to-back calls wait for provider slots; turn it off here.
+process.env.S2E_DISABLE_AI_PACING = "1";
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "s2e-chat-"));
 process.env.ADMIN_API_CONFIG_PATH = path.join(scratch, "config.json");
 process.env.AI_USAGE_LOG_PATH = path.join(scratch, "usage.json");
@@ -22,6 +26,7 @@ for (const name of Object.keys(process.env))
 const router = await import("../src/lib/ai-router.server.ts");
 const chat = await import("../src/lib/ai-chat-stream.server.ts");
 const admin = await import("../src/lib/ai-providers-admin.server.ts");
+const { getDb } = await import("../src/server/db/client.server.ts");
 const { readAiUsage } = await import("../src/lib/ai-usage.server.ts");
 const gen = await import("../src/lib/ai-study-generation.server.ts");
 const { DEFAULT_AI_SYSTEM_PROMPT } = await import("../src/lib/integrations-store.ts");
@@ -29,7 +34,11 @@ const { buildPolicySystemInstruction, DEFAULT_AI_STUDY_POLICY } =
   await import("../src/server/services/ai-study.server.ts");
 
 let passed = 0;
+const db = await getDb();
 async function test(name, fn) {
+  // Failures and request slots are shared through the database, so each test starts without them.
+  await db.query("delete from ai_usage_events");
+  await db.query("delete from ai_provider_pacing");
   router.resetRouterState();
   chat.resetChatStreamState();
   hits.length = 0;
@@ -695,10 +704,10 @@ await test("while an admin has AI paused the server's providers are not asked", 
 });
 
 await test("AI Tutor strips hallucinated page citations not present in [Page N of M] markers", async () => {
-  const { extractAllowedPages, stripInvalidCitations } = await import(
-    "../src/lib/aplus/citations.ts"
-  );
-  const src = "--- [Page 9 of 20] ---\nNewton's second law states F = ma.\n--- [Page 10 of 20] ---\n";
+  const { extractAllowedPages, stripInvalidCitations } =
+    await import("../src/lib/aplus/citations.ts");
+  const src =
+    "--- [Page 9 of 20] ---\nNewton's second law states F = ma.\n--- [Page 10 of 20] ---\n";
   const pages = extractAllowedPages(src);
   assert.deepEqual(pages, [9, 10]);
   assert.equal(

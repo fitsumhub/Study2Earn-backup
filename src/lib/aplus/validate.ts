@@ -7,8 +7,10 @@ import type {
   Chunk,
   ChunkField,
   ChunkResult,
+  CoverageRow,
   Difficulty,
   ExamQType,
+  MissingChunkEntry,
 } from "./types";
 import { estimateTokens, hashText } from "./analyze";
 import { CHUNK_FIELDS, offlineFieldsOf } from "./concurrency";
@@ -229,17 +231,47 @@ export function cleanQuestions(
   return { kept, removed, reasons };
 }
 
-/** Randomise option order and keep the answer key correct. */
+/** True when shuffling option order would break the question (True/False, All/None/Both of the above). */
+export function shouldSkipOptionShuffle(
+  options: readonly string[] | undefined,
+  type?: string,
+): boolean {
+  if (!options || options.length < 2) return true;
+  if (type === "true-false") return true;
+  if (options.length === 2 && options.every((o) => /^(true|false)$/i.test(o.trim()))) return true;
+  return options.some((o) =>
+    /\b(?:all|none|both|neither)\s+of\s+the\s+above\b|\bboth\s+[a-d]\s+and\s+[a-d]\b/i.test(o),
+  );
+}
+
+/** Build a deterministic/random safe option order and remapped correctIndex for any quiz screen. */
+export function buildShuffledOptionOrder(
+  options: readonly string[],
+  correctIndex: number,
+  type?: string,
+  rng: Rng = Math.random,
+): { order: number[]; options: string[]; correctIndex: number } {
+  const baseOrder = options.map((_, i) => i);
+  if (shouldSkipOptionShuffle(options, type)) {
+    return { order: baseOrder, options: [...options], correctIndex };
+  }
+  const order = shuffle(baseOrder, rng);
+  return {
+    order,
+    options: order.map((i) => options[i]),
+    correctIndex: order.indexOf(correctIndex),
+  };
+}
+
+/** Randomise option order and keep the answer key correct; skip True/False and All/None/Both options. */
 export function shuffleQuestion(q: APlusQuestion, rng: Rng = Math.random): APlusQuestion {
   if ((q.type === "mcq" || q.type === "scenario") && q.options && q.correctIndex !== undefined) {
-    const idx = shuffle(
-      q.options.map((_, i) => i),
-      rng,
-    );
+    if (shouldSkipOptionShuffle(q.options, q.type)) return q;
+    const shuffled = buildShuffledOptionOrder(q.options, q.correctIndex, q.type, rng);
     return {
       ...q,
-      options: idx.map((i) => q.options![i]),
-      correctIndex: idx.indexOf(q.correctIndex),
+      options: shuffled.options,
+      correctIndex: shuffled.correctIndex,
     };
   }
   if (q.type === "matching" && q.pairs) return { ...q, pairs: q.pairs };
@@ -295,6 +327,54 @@ export function balanceDifficulty(qs: APlusQuestion[], rng: Rng = Math.random): 
 
 /* ── Report ───────────────────────────────────────────────── */
 
+/** Every chunk that still lacks notes, cards or questions, with the pages it covers. */
+export function findMissingChunks(
+  analysis: Pick<AnalysisResult, "chunks">,
+  results: Record<string, ChunkResult>,
+): MissingChunkEntry[] {
+  return analysis.chunks.flatMap((c) => {
+    const r = results[c.key];
+    const fields: ChunkField[] = [];
+    if (!r?.notes?.trim()) fields.push("notes");
+    if (!r?.cards?.length) fields.push("cards");
+    if (!r?.questions?.length) fields.push("questions");
+    if (!fields.length) return [];
+    return [
+      {
+        key: c.key,
+        chapterId: c.chapterId,
+        chapterTitle: c.chapterTitle,
+        range: c.range,
+        fields,
+      },
+    ];
+  });
+}
+
+/**
+ * The same for a set whose document is no longer stored: only whole chapters are known. The keys
+ * match no chunk, so a retry answers that the document must be uploaded again.
+ */
+export function missingFromCoverage(coverage: CoverageRow[] | undefined): MissingChunkEntry[] {
+  return (coverage ?? []).flatMap((row) => {
+    const fields: ChunkField[] = [];
+    if (!row.notes) fields.push("notes");
+    if (!row.cards) fields.push("cards");
+    if (!row.questions) fields.push("questions");
+    return fields.length
+      ? [
+          {
+            key: `chapter:${row.chapterId}`,
+            chapterId: row.chapterId,
+            chapterTitle: row.title,
+            range: row.range,
+            fields,
+          },
+        ]
+      : [];
+  });
+}
+
 export function buildReport(params: {
   analysis: AnalysisResult;
   results: Record<string, ChunkResult>;
@@ -315,8 +395,13 @@ export function buildReport(params: {
   }
   const unitsTotal = analysis.units.length;
   const warnings = [...analysis.warnings, ...(params.extraWarnings ?? [])];
+  const missingChunks = findMissingChunks(analysis, results);
+  const missingNotesChunks = missingChunks.filter((m) => m.fields.includes("notes"));
+  if (missingNotesChunks.length) {
+    warnings.push(`Notes missing for ${missingNotesChunks.map((m) => m.range).join(", ")}.`);
+  }
   const missing = analysis.chapters.filter((ch) => !params.notesChapters.has(ch.id));
-  if (missing.length)
+  if (missing.length && !missingNotesChunks.length)
     warnings.push(`Notes missing for: ${missing.map((m) => m.title).join("; ")}.`);
   const failedChunks = analysis.chunks.length - doneChunks.length;
   if (failedChunks > 0)
@@ -352,6 +437,7 @@ export function buildReport(params: {
       cards: params.cards.filter((c) => c.topic === ch.title).length,
       questions: params.questions.filter((q) => q.chapterId === ch.id).length,
     })),
+    missingChunks,
     warnings,
     difficulty: d,
     removed: params.removed,

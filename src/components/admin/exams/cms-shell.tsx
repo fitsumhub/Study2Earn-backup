@@ -92,7 +92,7 @@ export function CmsHeader({
   badge?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-border pb-4">
+    <div className="flex flex-col gap-3 border-b border-border pb-4 min-[1200px]:flex-row min-[1200px]:items-center min-[1200px]:justify-between">
       <div className="min-w-0 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="font-serif text-2xl font-bold tracking-tight text-foreground">{title}</h2>
@@ -100,7 +100,7 @@ export function CmsHeader({
         </div>
         <p className="text-sm text-muted-foreground">{description}</p>
       </div>
-      {action && <div className="flex shrink-0 items-center gap-2">{action}</div>}
+      {action && <div className="flex shrink-0 flex-wrap items-center gap-2">{action}</div>}
     </div>
   );
 }
@@ -147,8 +147,8 @@ export function CmsStatsRow({ items }: { items: CmsStatCard[] }) {
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-medium text-muted-foreground">{item.label}</span>
               {tone === "danger" && Number(item.value) > 0 && (
-                <span className="inline-flex items-center gap-1 rounded bg-rose-500/12 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 dark:text-rose-300">
-                  <AlertTriangle className="size-2.5" />
+                <span className="inline-flex items-center gap-1 rounded bg-rose-500/12 px-1.5 py-0.5 text-xs font-semibold text-rose-700 dark:text-rose-300">
+                  <AlertTriangle className="size-3" />
                   Action
                 </span>
               )}
@@ -159,7 +159,7 @@ export function CmsStatsRow({ items }: { items: CmsStatCard[] }) {
             <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums text-foreground">
               {typeof item.value === "number" ? item.value.toLocaleString() : item.value}
             </p>
-            <p className="mt-0.5 truncate text-xs text-muted-foreground">{item.hint}</p>
+            <p className="mt-0.5 text-xs leading-snug text-muted-foreground">{item.hint}</p>
           </Interactive>
         );
       })}
@@ -303,7 +303,7 @@ export function CmsPagination({
           <ChevronLeft className="size-3.5" />
           Prev
         </Button>
-        <span className="px-2 font-mono text-[11px] tabular-nums text-foreground">
+        <span className="px-2 font-mono text-xs tabular-nums text-foreground">
           {safePage} / {pageCount}
         </span>
         <Button
@@ -399,7 +399,7 @@ export function ExamWorkspaceSwitcher({
         <span>Mock Exams</span>
         <span
           className={cn(
-            "rounded-full px-1.5 py-px font-mono text-[10px] tabular-nums",
+            "rounded-full px-1.5 py-px font-mono text-xs tabular-nums",
             active === "exams" ? "bg-slate-900/10 text-slate-700" : "bg-white/15 text-white/90",
           )}
         >
@@ -421,7 +421,7 @@ export function ExamWorkspaceSwitcher({
         <span>Exit Exams</span>
         <span
           className={cn(
-            "rounded-full px-1.5 py-px font-mono text-[10px] tabular-nums",
+            "rounded-full px-1.5 py-px font-mono text-xs tabular-nums",
             active === "exitExams" ? "bg-slate-900/10 text-slate-700" : "bg-white/15 text-white/90",
           )}
         >

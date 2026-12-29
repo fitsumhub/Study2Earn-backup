@@ -23,6 +23,8 @@ export const isFreeAiProvider = (id: string): boolean =>
 /** Retired provider models replaced automatically if still present in saved configs. */
 export const RETIRED_AI_MODELS: Partial<Record<AiProviderId, readonly string[]>> = {
   groq: ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "mixtral-8x7b-32768"],
+  // openrouter/free frequently hangs 38-49s and returns empty output (finish_reason=length).
+  openrouter: ["openrouter/free"],
 };
 
 export interface AiProviderMeta {
@@ -71,13 +73,17 @@ export const AI_PROVIDERS_META: Record<AiProviderId, AiProviderMeta> = {
   openrouter: {
     id: "openrouter",
     label: "OpenRouter",
-    defaultModel: "openrouter/free",
-    models: ["openrouter/free"],
+    defaultModel: "google/gemma-4-31b-it:free",
+    models: [
+      "google/gemma-4-31b-it:free",
+      "google/gemma-4-26b-a4b-it:free",
+      "nvidia/nemotron-3.5-lightning:free",
+    ],
     baseUrl: "https://openrouter.ai/api/v1",
     envVar: "OPENROUTER_API_KEY",
     keyUrl: "https://openrouter.ai/keys",
     rpm: 20,
-    note: "Free models allow 50 requests a day (1000 after buying 10 credits).",
+    note: "Uses a named :free model by default (reasoning capped). Free models rotate, so use Load models if one stops answering. openrouter/free is disabled because it burns tokens on reasoning and returns empty output.",
   },
   openai: {
     id: "openai",

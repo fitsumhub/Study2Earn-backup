@@ -33,8 +33,8 @@ export async function handleCronAiStudyJobs(
   }
   const { drainQueuedJobs } = await import("../server/services/ai-study-queue.server");
   const result = await drainQueuedJobs({
-    maxJobs: 1,
-    maxChunksPerRun: 2,
+    maxJobs: 2,
+    maxChunksPerRun: 6,
     workerId: "vercel-cron",
     startedAt,
   });

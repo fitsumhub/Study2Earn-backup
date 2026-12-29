@@ -260,7 +260,7 @@ export function harmonizePalette(
   accentSeed?: string,
   secondarySeed?: string,
 ): ThemeColors {
-  const pRaw = isHexColor(primarySeed) ? normalizeHex(primarySeed) : "#0284c7";
+  const pRaw = isHexColor(primarySeed) ? normalizeHex(primarySeed) : "#0369a1";
   const p = hexToOklch(ensureContrastWithWhite(pRaw, 4.5));
   const hue = p.h;
   const secondaryRaw =

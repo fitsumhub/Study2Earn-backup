@@ -93,6 +93,7 @@ import {
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { useAds, type AdInput } from "@/hooks/use-ads";
+import { csvCell } from "@/lib/csv";
 import {
   AD_FORMATS,
   AD_PLACEMENTS,
@@ -425,7 +426,7 @@ export function AdsSection() {
   );
 
   function exportCsv() {
-    const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+    const esc = csvCell;
     const rows = [
       [
         "ID",

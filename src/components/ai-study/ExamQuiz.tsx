@@ -13,6 +13,7 @@ import {
   XCircle,
 } from "lucide-react";
 import React, { useEffect, useMemo } from "react";
+import { buildShuffledOptionOrder, shuffle } from "@/lib/aplus/validate";
 import type { StudySetQuizQuestion } from "@/lib/study-set-store";
 import { cn } from "@/lib/utils";
 import type { QuizSessionProgress } from "./workspace-types";
@@ -40,13 +41,69 @@ export function ExamQuiz({
   onCompleteQuiz,
   onReviewWeakInTutor,
 }: ExamQuizProps) {
+  // Build stable per-attempt question order and safe option shuffles (skipping True/False & All of the above).
   const activeQuestions = useMemo(() => {
     const base =
       progress.retryMissedOnly && progress.missedQuestionIds.length > 0
         ? questions.filter((q) => progress.missedQuestionIds.includes(q.id))
         : questions;
-    return base.slice(0, progress.questionLimit);
-  }, [questions, progress.retryMissedOnly, progress.missedQuestionIds, progress.questionLimit]);
+    const byId = new Map(base.map((q) => [q.id, q]));
+    const orderedIds =
+      progress.questionOrder && progress.questionOrder.length > 0
+        ? progress.questionOrder.filter((id) => byId.has(id))
+        : base.map((q) => q.id);
+    const missingIds = base.map((q) => q.id).filter((id) => !orderedIds.includes(id));
+    const finalList = [...orderedIds, ...missingIds]
+      .slice(0, progress.questionLimit)
+      .map((id) => byId.get(id)!);
+    return finalList.map((q) => {
+      const savedOrder = progress.optionOrders?.[q.id];
+      if (!savedOrder || savedOrder.length !== q.options.length) return q;
+      return {
+        ...q,
+        options: savedOrder.map((oi) => q.options[oi]),
+        correctIndex: savedOrder.indexOf(q.correctIndex),
+      };
+    });
+  }, [
+    questions,
+    progress.retryMissedOnly,
+    progress.missedQuestionIds,
+    progress.questionLimit,
+    progress.questionOrder,
+    progress.optionOrders,
+  ]);
+
+  // Freeze shuffled question & option order once per attempt so it stays stable across switches/reloads.
+  useEffect(() => {
+    if (progress.isFinished || questions.length === 0) return;
+    const base =
+      progress.retryMissedOnly && progress.missedQuestionIds.length > 0
+        ? questions.filter((q) => progress.missedQuestionIds.includes(q.id))
+        : questions;
+    const needsOrder =
+      !progress.questionOrder ||
+      progress.questionOrder.length === 0 ||
+      base.slice(0, progress.questionLimit).some((q) => !progress.optionOrders?.[q.id]);
+    if (!needsOrder) return;
+    const ordered =
+      progress.questionOrder && progress.questionOrder.length > 0
+        ? progress.questionOrder
+        : shuffle(base.map((q) => q.id));
+    const nextOptionOrders: Record<string, number[]> = { ...(progress.optionOrders ?? {}) };
+    for (const q of base) {
+      if (!nextOptionOrders[q.id]) {
+        nextOptionOrders[q.id] = buildShuffledOptionOrder(q.options, q.correctIndex).order;
+      }
+    }
+    onProgressChange({
+      ...progress,
+      questionOrder: ordered,
+      optionOrders: nextOptionOrders,
+      startedAt: progress.startedAt || Date.now(),
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [questions.length, progress.retryMissedOnly, progress.isFinished]);
 
   const total = activeQuestions.length;
   const safeIndex = total > 0 ? Math.min(progress.currentIndex, total - 1) : 0;
@@ -179,17 +236,28 @@ export function ExamQuiz({
     progress.missedQuestionIds.forEach((id) => {
       delete nextAnswers[id];
     });
+    const missedQs = questions.filter((q) => progress.missedQuestionIds.includes(q.id));
+    const nextOptionOrders: Record<string, number[]> = {};
+    for (const q of missedQs) {
+      nextOptionOrders[q.id] = buildShuffledOptionOrder(q.options, q.correctIndex).order;
+    }
     onProgressChange({
       ...progress,
       retryMissedOnly: true,
       currentIndex: 0,
       selectedAnswers: nextAnswers,
+      questionOrder: shuffle(missedQs.map((q) => q.id)),
+      optionOrders: nextOptionOrders,
       isFinished: false,
       startedAt: Date.now(),
     });
   };
 
   const handleRestartAll = () => {
+    const nextOptionOrders: Record<string, number[]> = {};
+    for (const q of questions) {
+      nextOptionOrders[q.id] = buildShuffledOptionOrder(q.options, q.correctIndex).order;
+    }
     onProgressChange({
       ...progress,
       retryMissedOnly: false,
@@ -197,6 +265,8 @@ export function ExamQuiz({
       selectedAnswers: {},
       expandedExplainWhy: {},
       missedQuestionIds: [],
+      questionOrder: shuffle(questions.map((q) => q.id)),
+      optionOrders: nextOptionOrders,
       isFinished: false,
       startedAt: Date.now(),
       completedSeconds: 0,
