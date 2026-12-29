@@ -1974,11 +1974,11 @@ html.dark .s2e-bank-card:hover {
 
 @keyframes adminQueuePulse {
   0% {
-    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.42);
+    box-shadow: 0 0 0 0 rgba(234, 88, 12, 0.42);
   }
   70%,
   100% {
-    box-shadow: 0 0 0 9px rgba(245, 158, 11, 0);
+    box-shadow: 0 0 0 9px rgba(234, 88, 12, 0);
   }
 }
 
@@ -1995,30 +1995,30 @@ html.dark .s2e-bank-card:hover {
 .admin-motion-header {
   position: relative;
   overflow: hidden;
-  border: 1px solid rgba(148, 163, 184, 0.28);
+  border: 1px solid rgba(203, 213, 225, 0.72);
   background: linear-gradient(
     135deg,
-    rgba(255, 255, 255, 0.96) 0%,
-    rgba(248, 250, 252, 0.94) 55%,
-    rgba(240, 249, 255, 0.94) 100%
+    rgba(255, 255, 255, 0.98) 0%,
+    rgba(248, 250, 252, 0.96) 65%,
+    rgba(241, 245, 249, 0.95) 100%
   );
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.9),
-    0 10px 30px -18px rgba(15, 23, 42, 0.22),
-    0 2px 6px -2px rgba(14, 165, 233, 0.08);
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 10px 28px -18px rgba(11, 31, 63, 0.2),
+    0 1px 3px rgba(11, 31, 63, 0.04);
 }
 
 html.dark .admin-motion-header {
-  border-color: rgba(56, 189, 248, 0.2);
+  border-color: rgba(148, 163, 184, 0.16);
   background: linear-gradient(
     135deg,
-    rgba(15, 23, 42, 0.94) 0%,
-    rgba(15, 23, 42, 0.9) 55%,
-    rgba(12, 34, 58, 0.92) 100%
+    rgba(15, 22, 35, 0.96) 0%,
+    rgba(15, 22, 35, 0.94) 60%,
+    rgba(18, 34, 58, 0.94) 100%
   );
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.06),
-    0 12px 32px -16px rgba(0, 0, 0, 0.55);
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 12px 32px -16px rgba(0, 0, 0, 0.58);
 }
 
 .admin-aurora-a {
@@ -2211,29 +2211,29 @@ html.dark .admin-card-sheen::after {
   }
 }
 
-/* ── Admin SaaS Elevation System (Linear / Stripe / Vercel inspired) ──────── */
+/* ── Admin 60-30-10 Elevation System (60% Neutral · 30% Navy · 10% Orange) ─ */
 .admin-canvas-bg {
-  background-color: #f6f8fc;
+  background-color: #f6f7f9;
   background-image:
-    radial-gradient(64rem 38rem at 14% -8%, rgba(56, 189, 248, 0.1), transparent 60%),
-    radial-gradient(52rem 32rem at 92% 4%, rgba(99, 102, 241, 0.08), transparent 58%);
+    radial-gradient(60rem 36rem at 10% -8%, rgba(11, 31, 63, 0.045), transparent 62%),
+    radial-gradient(48rem 28rem at 96% 2%, rgba(234, 88, 12, 0.03), transparent 58%);
 }
 
 html.dark .admin-canvas-bg {
-  background-color: #060a14;
+  background-color: #080c14;
   background-image:
-    radial-gradient(64rem 40rem at 12% -6%, rgba(14, 165, 233, 0.12), transparent 60%),
-    radial-gradient(56rem 34rem at 92% 6%, rgba(99, 102, 241, 0.1), transparent 60%);
+    radial-gradient(64rem 40rem at 12% -6%, rgba(19, 43, 84, 0.24), transparent 62%),
+    radial-gradient(48rem 28rem at 94% 4%, rgba(249, 115, 22, 0.06), transparent 58%);
 }
 
 .admin-hero-panel {
   position: relative;
-  border: 1px solid rgba(56, 189, 248, 0.22);
-  background: linear-gradient(135deg, #071124 0%, #0d2144 52%, #132e5c 100%);
+  border: 1px solid rgba(19, 43, 84, 0.4);
+  background: linear-gradient(135deg, #071124 0%, #0b1f3f 56%, #132b54 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
     0 14px 36px -14px rgba(7, 17, 36, 0.55),
-    0 4px 12px -4px rgba(14, 165, 233, 0.15);
+    0 4px 12px -4px rgba(11, 31, 63, 0.22);
 }
 
 .admin-grid-overlay {
@@ -2257,11 +2257,11 @@ html.dark .admin-canvas-bg {
 
 .admin-3d-card-hover:hover {
   transform: translateY(-2.5px);
-  border-color: rgba(14, 165, 233, 0.42);
+  border-color: rgba(11, 31, 63, 0.26);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.95),
-    0 6px 16px rgba(15, 23, 42, 0.05),
-    0 16px 32px -12px rgba(14, 165, 233, 0.2);
+    0 6px 16px rgba(11, 31, 63, 0.06),
+    0 16px 32px -14px rgba(11, 31, 63, 0.16);
 }
 
 .admin-3d-card-hover:active {

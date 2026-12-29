@@ -46,7 +46,7 @@ export function AdminActionQueue({ admin }: { admin: AdminDashboardState }) {
       count: pendingWithdrawals,
       icon: Banknote,
       section: "withdrawals" as AdminSection,
-      tone: "text-emerald-700 bg-emerald-500/12 border-emerald-500/30 dark:text-emerald-300",
+      tone: "text-[#0b1f3f] bg-slate-50 border-slate-200 dark:text-slate-200 dark:bg-slate-800/80 dark:border-slate-700",
     },
     {
       id: "roleRequests",
@@ -54,7 +54,7 @@ export function AdminActionQueue({ admin }: { admin: AdminDashboardState }) {
       count: navBadges.roleRequests ?? 0,
       icon: UserCheck,
       section: "roles" as AdminSection,
-      tone: "text-sky-700 bg-sky-500/12 border-sky-500/30 dark:text-sky-300",
+      tone: "text-[#0b1f3f] bg-slate-50 border-slate-200 dark:text-slate-200 dark:bg-slate-800/80 dark:border-slate-700",
     },
     {
       id: "inquiries",
@@ -62,7 +62,7 @@ export function AdminActionQueue({ admin }: { admin: AdminDashboardState }) {
       count: navBadges.inquiries ?? 0,
       icon: Mail,
       section: "inquiries" as AdminSection,
-      tone: "text-indigo-700 bg-indigo-500/12 border-indigo-500/30 dark:text-indigo-300",
+      tone: "text-[#0b1f3f] bg-slate-50 border-slate-200 dark:text-slate-200 dark:bg-slate-800/80 dark:border-slate-700",
     },
     {
       id: "moderation",
@@ -70,7 +70,7 @@ export function AdminActionQueue({ admin }: { admin: AdminDashboardState }) {
       count: openFlags,
       icon: Shield,
       section: "moderation" as AdminSection,
-      tone: "text-rose-700 bg-rose-500/12 border-rose-500/30 dark:text-rose-300",
+      tone: "text-rose-700 bg-rose-500/8 border-rose-500/25 dark:text-rose-300",
     },
     {
       id: "content",
@@ -78,7 +78,7 @@ export function AdminActionQueue({ admin }: { admin: AdminDashboardState }) {
       count: unsyncedContent,
       icon: BookOpen,
       section: "content" as AdminSection,
-      tone: "text-amber-700 bg-amber-500/12 border-amber-500/30 dark:text-amber-300",
+      tone: "text-[#0b1f3f] bg-slate-50 border-slate-200 dark:text-slate-200 dark:bg-slate-800/80 dark:border-slate-700",
     },
     {
       id: "exams",
@@ -86,7 +86,7 @@ export function AdminActionQueue({ admin }: { admin: AdminDashboardState }) {
       count: draftExams,
       icon: ClipboardList,
       section: "exams" as AdminSection,
-      tone: "text-violet-700 bg-violet-500/12 border-violet-500/30 dark:text-violet-300",
+      tone: "text-[#0b1f3f] bg-slate-50 border-slate-200 dark:text-slate-200 dark:bg-slate-800/80 dark:border-slate-700",
     },
     {
       id: "exitExams",
@@ -94,7 +94,7 @@ export function AdminActionQueue({ admin }: { admin: AdminDashboardState }) {
       count: navBadges.exitExams ?? 0,
       icon: ClipboardList,
       section: "exitExams" as AdminSection,
-      tone: "text-teal-700 bg-teal-500/12 border-teal-500/30 dark:text-teal-300",
+      tone: "text-[#0b1f3f] bg-slate-50 border-slate-200 dark:text-slate-200 dark:bg-slate-800/80 dark:border-slate-700",
     },
     {
       id: "blog",
@@ -102,7 +102,7 @@ export function AdminActionQueue({ admin }: { admin: AdminDashboardState }) {
       count: navBadges.blog ?? 0,
       icon: Newspaper,
       section: "blog" as AdminSection,
-      tone: "text-cyan-700 bg-cyan-500/12 border-cyan-500/30 dark:text-cyan-300",
+      tone: "text-[#0b1f3f] bg-slate-50 border-slate-200 dark:text-slate-200 dark:bg-slate-800/80 dark:border-slate-700",
     },
     {
       id: "pastExams",
@@ -110,7 +110,7 @@ export function AdminActionQueue({ admin }: { admin: AdminDashboardState }) {
       count: navBadges.pastExams ?? 0,
       icon: FileImage,
       section: "pastExams" as AdminSection,
-      tone: "text-orange-700 bg-orange-500/12 border-orange-500/30 dark:text-orange-300",
+      tone: "text-[#0b1f3f] bg-slate-50 border-slate-200 dark:text-slate-200 dark:bg-slate-800/80 dark:border-slate-700",
     },
   ].filter((q) => canAccess(q.section));
 
@@ -123,35 +123,35 @@ export function AdminActionQueue({ admin }: { admin: AdminDashboardState }) {
       sub: "14 prompts & versions",
       icon: FileCode2,
       onClick: () => jumpToAiTab(setSection, "prompts"),
-      accent: "text-emerald-600 dark:text-emerald-400 bg-emerald-500/10",
+      accent: "text-[#0b1f3f] bg-[#0b1f3f]/6 dark:text-slate-200 dark:bg-slate-800",
     },
     canAccess("aiStudy") && {
       label: "Generation Configs",
       sub: "Notes, cards & exam mixes",
       icon: SlidersHorizontal,
       onClick: () => jumpToAiTab(setSection, "configs"),
-      accent: "text-sky-600 dark:text-sky-400 bg-sky-500/10",
+      accent: "text-[#0b1f3f] bg-[#0b1f3f]/6 dark:text-slate-200 dark:bg-slate-800",
     },
     canAccess("aiStudy") && {
       label: "AI Quality Control",
       sub: "Real SQL telemetry",
       icon: ShieldCheck,
       onClick: () => jumpToAiTab(setSection, "quality"),
-      accent: "text-violet-600 dark:text-violet-400 bg-violet-500/10",
+      accent: "text-[#0b1f3f] bg-[#0b1f3f]/6 dark:text-slate-200 dark:bg-slate-800",
     },
     canAccess("broadcasts") && {
       label: "Broadcast Center",
       sub: "12 templates & popups",
       icon: Radio,
       onClick: () => setSection("broadcasts"),
-      accent: "text-amber-600 dark:text-amber-400 bg-amber-500/10",
+      accent: "text-[#0b1f3f] bg-[#0b1f3f]/6 dark:text-slate-200 dark:bg-slate-800",
     },
     canAccess("integrations") && {
       label: "Cloudflare & DB Health",
       sub: "Live status & keys",
       icon: Sparkles,
       onClick: () => setSection("integrations"),
-      accent: "text-indigo-600 dark:text-indigo-400 bg-indigo-500/10",
+      accent: "text-[#0b1f3f] bg-[#0b1f3f]/6 dark:text-slate-200 dark:bg-slate-800",
     },
   ].filter(Boolean) as Array<{
     label: string;
@@ -170,11 +170,11 @@ export function AdminActionQueue({ admin }: { admin: AdminDashboardState }) {
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-center gap-2.5">
             {totalQueued > 0 ? (
-              <span className="admin-queue-beacon admin-badge-pulse flex size-8 items-center justify-center rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 font-mono text-xs font-bold border border-amber-500/25">
+              <span className="admin-queue-beacon admin-badge-pulse flex size-8 items-center justify-center rounded-xl bg-orange-500/12 text-[#c2410c] dark:text-orange-400 font-mono text-xs font-bold border border-orange-500/25">
                 {totalQueued}
               </span>
             ) : (
-              <span className="flex size-8 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25">
+              <span className="flex size-8 items-center justify-center rounded-xl bg-[#0b1f3f]/6 text-[#0b1f3f] dark:bg-slate-800 dark:text-slate-200 border border-[#0b1f3f]/12 dark:border-slate-700">
                 <CheckCircle2 className="size-4" />
               </span>
             )}
@@ -209,7 +209,10 @@ export function AdminActionQueue({ admin }: { admin: AdminDashboardState }) {
                   <span>{q.label}</span>
                   <Badge
                     variant="secondary"
-                    className="h-4 min-w-4 justify-center px-1 text-[10px] font-mono font-bold bg-background/70"
+                    className={cn(
+                      "h-4 min-w-4 justify-center px-1 text-[10px] font-mono font-bold",
+                      q.id === "moderation" ? "bg-rose-600 text-white" : "bg-[#ea580c] text-white",
+                    )}
                   >
                     {q.count}
                   </Badge>
@@ -228,7 +231,7 @@ export function AdminActionQueue({ admin }: { admin: AdminDashboardState }) {
                 type="button"
                 onClick={op.onClick}
                 style={{ animationDelay: `${120 + idx * 50}ms` }}
-                className="animate-admin-chip admin-card-sheen admin-press group flex items-center gap-2.5 rounded-xl border border-border/70 bg-muted/25 p-2.5 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-sky-500/40 hover:bg-muted/60 hover:shadow-sm cursor-pointer"
+                className="animate-admin-chip admin-card-sheen admin-press group flex items-center gap-2.5 rounded-xl border border-border/70 bg-muted/25 p-2.5 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-orange-500/35 hover:bg-card hover:shadow-sm cursor-pointer"
               >
                 <span
                   className={cn(
@@ -246,7 +249,7 @@ export function AdminActionQueue({ admin }: { admin: AdminDashboardState }) {
                     {op.sub}
                   </span>
                 </span>
-                <ArrowRight className="size-3.5 shrink-0 text-muted-foreground opacity-0 -translate-x-1 transition-all duration-200 group-hover:opacity-100 group-hover:translate-x-0" />
+                <ArrowRight className="size-3.5 shrink-0 text-[#ea580c] dark:text-orange-400 opacity-0 -translate-x-1 transition-all duration-200 group-hover:opacity-100 group-hover:translate-x-0" />
               </button>
             ))}
           </div>

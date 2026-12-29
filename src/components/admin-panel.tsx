@@ -674,7 +674,7 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
       value: `${publishedContentCount}/${content.length}`,
       sub: unsyncedContent > 0 ? `${unsyncedContent} awaiting sync` : "All synced to /library",
       icon: BookOpen,
-      color: "text-sky-600 dark:text-sky-400 bg-sky-500/10",
+      color: "text-[#0b1f3f] dark:text-slate-200 bg-[#0b1f3f]/6 dark:bg-slate-800",
       target: "content" as const,
     },
     {
@@ -682,7 +682,7 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
       value: `${exams.length} Modules`,
       sub: bankQuestions,
       icon: ClipboardList,
-      color: "text-indigo-600 dark:text-indigo-400 bg-indigo-500/10",
+      color: "text-[#0b1f3f] dark:text-slate-200 bg-[#0b1f3f]/6 dark:bg-slate-800",
       target: "exams" as const,
     },
     {
@@ -692,7 +692,7 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
         ? `Auto-credited · ${referralControl.referrerXp} XP each`
         : "Program is switched off",
       icon: GraduationCap,
-      color: "text-emerald-600 dark:text-emerald-400 bg-emerald-500/10",
+      color: "text-[#c2410c] dark:text-orange-300 bg-orange-500/10",
       target: "referrals" as const,
     },
     {
@@ -703,7 +703,7 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
       color:
         openFlags > 0
           ? "text-rose-600 dark:text-rose-400 bg-rose-500/10"
-          : "text-emerald-600 dark:text-emerald-400 bg-emerald-500/10",
+          : "text-[#0b1f3f] dark:text-slate-200 bg-[#0b1f3f]/6 dark:bg-slate-800",
       target: "moderation" as const,
     },
   ];
@@ -892,22 +892,22 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
 
   return (
     <div className="space-y-5">
-      {/* Motion-Graphic Executive Overview Header */}
+      {/* 60-30-10 Executive Overview Header */}
       <div className="admin-motion-header animate-admin-enter rounded-2xl px-5 py-4 sm:px-6 sm:py-5">
-        {/* Top animated shimmer hairline */}
+        {/* Top animated shimmer hairline (30% navy + 10% orange accent) */}
         <div className="pointer-events-none absolute inset-x-0 top-0 h-[2px] overflow-hidden">
-          <div className="admin-shimmer-line h-full w-1/2 bg-gradient-to-r from-transparent via-sky-500/70 to-transparent" />
+          <div className="admin-shimmer-line h-full w-1/2 bg-gradient-to-r from-transparent via-[#ea580c]/65 to-transparent" />
         </div>
 
-        {/* Soft drifting aurora ribbons */}
-        <div className="pointer-events-none absolute -top-20 -right-12 size-64 rounded-full bg-gradient-to-br from-sky-400/20 via-teal-300/15 to-transparent blur-3xl admin-aurora-a" />
-        <div className="pointer-events-none absolute -bottom-24 left-12 size-60 rounded-full bg-gradient-to-tr from-indigo-400/15 via-cyan-300/10 to-transparent blur-3xl admin-aurora-b" />
+        {/* Subtle neutral-navy ambient wash */}
+        <div className="pointer-events-none absolute -top-20 -right-12 size-64 rounded-full bg-[#0b1f3f]/6 dark:bg-slate-400/8 blur-3xl admin-aurora-a" />
+        <div className="pointer-events-none absolute -bottom-24 left-12 size-60 rounded-full bg-orange-500/5 dark:bg-orange-400/6 blur-3xl admin-aurora-b" />
 
         <div className="relative z-10 flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
           {/* Left: Orbital Motion Emblem + Greeting + Interactive Metric Chips */}
           <div className="flex items-start sm:items-center gap-4 min-w-0">
-            {/* Animated Orbital Telemetry Emblem */}
-            <div className="hidden sm:flex relative size-12 shrink-0 items-center justify-center rounded-2xl border border-sky-500/20 bg-white/80 dark:bg-slate-900/80 shadow-sm backdrop-blur-sm">
+            {/* Animated Orbital Telemetry Emblem (30% navy ring + 10% orange beacon) */}
+            <div className="hidden sm:flex relative size-12 shrink-0 items-center justify-center rounded-2xl border border-[#0b1f3f]/15 dark:border-slate-700/80 bg-white dark:bg-slate-900 shadow-sm">
               <svg viewBox="0 0 48 48" className="size-10" aria-hidden="true">
                 <g className="admin-orbit-spin">
                   <circle
@@ -918,9 +918,9 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
                     stroke="currentColor"
                     strokeWidth="1.2"
                     strokeDasharray="4 4"
-                    className="text-sky-500/45"
+                    className="text-[#0b1f3f]/35 dark:text-slate-400/40"
                   />
-                  <circle cx="42" cy="24" r="2.6" className="fill-sky-500" />
+                  <circle cx="42" cy="24" r="2.6" className="fill-[#0b1f3f] dark:fill-slate-200" />
                 </g>
                 <g className="admin-orbit-spin-rev">
                   <circle
@@ -931,12 +931,12 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
                     stroke="currentColor"
                     strokeWidth="1.4"
                     strokeDasharray="16 24"
-                    className="text-teal-500/65"
+                    className="text-[#ea580c]/60"
                   />
-                  <circle cx="24" cy="12.5" r="2" className="fill-emerald-500" />
+                  <circle cx="24" cy="12.5" r="2" className="fill-[#ea580c]" />
                 </g>
-                <circle cx="24" cy="24" r="4.2" className="fill-[#0c4a6e] dark:fill-sky-400" />
-                <circle cx="24" cy="24" r="7" className="fill-sky-400/20 animate-ping" />
+                <circle cx="24" cy="24" r="4.2" className="fill-[#0b1f3f] dark:fill-slate-100" />
+                <circle cx="24" cy="24" r="7" className="fill-orange-500/20 animate-ping" />
               </svg>
             </div>
 
@@ -989,25 +989,25 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
                   >
                     <defs>
                       <linearGradient id="ov-spark-fill" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#0ea5e9" stopOpacity="0.3" />
-                        <stop offset="100%" stopColor="#0ea5e9" stopOpacity="0" />
+                        <stop offset="0%" stopColor="#0b1f3f" stopOpacity="0.22" />
+                        <stop offset="100%" stopColor="#0b1f3f" stopOpacity="0" />
                       </linearGradient>
                     </defs>
                     <path d={sparkPath.area} fill="url(#ov-spark-fill)" />
                     <path
                       d={sparkPath.line}
                       fill="none"
-                      stroke="#0ea5e9"
+                      stroke="#0b1f3f"
                       strokeWidth="1.75"
                       strokeLinecap="round"
                       strokeLinejoin="round"
-                      className="animate-admin-spark"
+                      className="animate-admin-spark dark:stroke-slate-300"
                     />
                     <circle
                       cx={sparkPath.last[0]}
                       cy={sparkPath.last[1]}
                       r="2.4"
-                      className="fill-sky-500"
+                      className="fill-[#ea580c]"
                     />
                   </svg>
                   <span className="text-[10px] font-mono text-muted-foreground whitespace-nowrap">
@@ -1146,7 +1146,7 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
               <Button
                 size="sm"
                 onClick={() => admin.openExamManager()}
-                className="admin-sheen-btn h-9 gap-1.5 rounded-lg bg-[#0c4a6e] hover:bg-[#0e5a85] text-white dark:bg-sky-500 dark:hover:bg-sky-400 dark:text-slate-950 text-xs font-semibold shadow-sm hover:-translate-y-px transition cursor-pointer"
+                className="admin-sheen-btn h-9 gap-1.5 rounded-lg bg-[#ea580c] hover:bg-[#c2410c] text-white text-xs font-semibold shadow-sm shadow-orange-600/20 hover:-translate-y-px transition cursor-pointer"
               >
                 <Plus className="size-3.5" />
                 <span>New Exam</span>
@@ -1157,10 +1157,10 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
 
         {/* Bottom 30s Auto-Refresh Countdown Progress Hairline */}
         {liveMode && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-sky-500/10">
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-[#0b1f3f]/10 dark:bg-slate-700/40">
             <div
               key={liveCycle}
-              className="admin-live-countdown h-full w-full bg-gradient-to-r from-sky-500/60 via-teal-400/80 to-emerald-500/70"
+              className="admin-live-countdown h-full w-full bg-gradient-to-r from-[#0b1f3f]/65 via-[#1e3a5f]/75 to-[#ea580c]/85"
             />
           </div>
         )}
@@ -1386,7 +1386,7 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
                   {tile.sub}
                 </p>
               </div>
-              <ArrowUpRight className="size-3.5 text-slate-400 group-hover:text-sky-600 dark:group-hover:text-sky-400 transition-colors shrink-0" />
+              <ArrowUpRight className="size-3.5 text-slate-400 group-hover:text-[#ea580c] dark:group-hover:text-orange-400 transition-colors shrink-0" />
             </button>
           );
         })}

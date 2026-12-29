@@ -652,7 +652,7 @@ export function AdminShell({
                 <Button
                   size="sm"
                   aria-label="Quick Action"
-                  className="admin-3d-btn hidden sm:inline-flex h-9 gap-1.5 rounded-xl bg-gradient-to-r from-sky-600 to-blue-600 hover:brightness-110 text-white text-xs font-semibold cursor-pointer shadow-sm shadow-sky-600/20"
+                  className="admin-3d-btn admin-sheen-btn hidden sm:inline-flex h-9 gap-1.5 rounded-xl bg-[#ea580c] hover:bg-[#c2410c] text-white text-xs font-semibold cursor-pointer shadow-sm shadow-orange-600/20"
                 >
                   <Plus className="size-3.5" />
                   <span className="hidden xl:inline">Quick Action</span>
@@ -886,9 +886,9 @@ function AdminNavItem({
           className={cn(
             "group relative flex-1 h-8.5 transition-all duration-150 cursor-pointer rounded-xl px-2.5 text-[13px]",
             active
-              ? "bg-gradient-to-r from-sky-500 via-sky-600 to-blue-600 text-white font-semibold shadow-sm shadow-sky-600/25 ring-1 ring-sky-400/30 data-[active=true]:bg-gradient-to-r data-[active=true]:from-sky-500 data-[active=true]:via-sky-600 data-[active=true]:to-blue-600 data-[active=true]:text-white hover:text-white data-[active=true]:hover:text-white"
+              ? "bg-[#0b1f3f] text-white font-semibold shadow-sm shadow-[#0b1f3f]/25 ring-1 ring-[#0b1f3f]/40 before:absolute before:left-1 before:top-2 before:bottom-2 before:w-[3px] before:rounded-full before:bg-[#f97316] data-[active=true]:bg-[#0b1f3f] data-[active=true]:text-white hover:text-white data-[active=true]:hover:text-white dark:bg-[#162d52] dark:ring-slate-700/80"
               : childActive
-                ? "text-sky-700 bg-sky-500/8 hover:bg-sky-500/12 font-semibold dark:text-sky-300"
+                ? "text-[#0b1f3f] bg-[#0b1f3f]/8 hover:bg-[#0b1f3f]/12 font-semibold dark:text-slate-100"
                 : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/75",
           )}
         >
@@ -896,9 +896,9 @@ function AdminNavItem({
             className={cn(
               "size-4 shrink-0 transition-colors",
               active
-                ? "text-white"
+                ? "text-[#fb923c]"
                 : childActive
-                  ? "text-sky-600 dark:text-sky-400"
+                  ? "text-[#0b1f3f] dark:text-slate-200"
                   : "text-slate-400 group-hover:text-slate-700 dark:text-slate-500 dark:group-hover:text-slate-200",
             )}
           />
@@ -1167,14 +1167,16 @@ function AdminMobileBottomNav({
             className={cn(
               "relative flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[10px] font-semibold transition-colors cursor-pointer",
               active
-                ? "text-sky-600 dark:text-sky-400 bg-sky-500/10"
+                ? "text-[#0b1f3f] dark:text-white bg-[#0b1f3f]/8 dark:bg-slate-800/90 before:absolute before:top-0 before:h-[2.5px] before:w-7 before:rounded-full before:bg-[#ea580c]"
                 : "text-slate-500 dark:text-slate-400",
             )}
           >
             <span className="relative">
-              <item.icon className="size-4" />
+              <item.icon
+                className={cn("size-4", active && "text-[#ea580c] dark:text-orange-400")}
+              />
               {item.badge && item.badge > 0 ? (
-                <span className="absolute -right-2 -top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-rose-600 px-1 font-mono text-[8px] font-bold text-white">
+                <span className="absolute -right-2 -top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-[#ea580c] px-1 font-mono text-[8px] font-bold text-white">
                   {item.badge > 9 ? "9+" : item.badge}
                 </span>
               ) : null}

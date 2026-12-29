@@ -12,72 +12,85 @@ import {
 
 import { cn } from "@/lib/utils";
 
+/**
+ * 60-30-10 Admin Palette:
+ * - 60% neutral card/canvas surface (white / obsidian)
+ * - 30% Study2Earn Deep Navy structural chrome (#0b1f3f / #1d3b66)
+ * - 10% Study2Earn Electric Orange accent (#ea580c / #f97316) reserved for focal items
+ * Semantic rose is reserved strictly for critical alert/incident states.
+ */
 export const adminAccentStyles = {
   blue: {
-    topBar: "bg-gradient-to-r from-sky-500 to-blue-600",
-    orbGlow: "bg-sky-500/12 dark:bg-sky-400/16",
+    topBar: "bg-gradient-to-r from-[#0b1f3f] to-[#1e3a5f] dark:from-[#334f7a] dark:to-[#6082b6]",
+    orbGlow: "bg-[#0b1f3f]/6 dark:bg-[#6082b6]/12",
     iconBox:
-      "bg-sky-500/10 text-sky-700 border border-sky-500/20 dark:bg-sky-500/15 dark:text-sky-300 dark:border-sky-500/25",
-    activeRing: "ring-2 ring-sky-500/50 border-sky-500/50",
-    stroke: "#0284c7",
-    fill: "rgba(2, 132, 199, 0.16)",
-    progress: "bg-gradient-to-r from-sky-500 to-blue-600",
-    cue: "text-sky-700 dark:text-sky-300",
+      "bg-[#0b1f3f]/6 text-[#0b1f3f] border border-[#0b1f3f]/12 dark:bg-slate-800/90 dark:text-slate-200 dark:border-slate-700/80",
+    activeRing: "ring-2 ring-[#0b1f3f]/30 border-[#0b1f3f]/40 dark:ring-orange-500/40",
+    sparkTone: "text-[#0b1f3f] dark:text-slate-300",
+    stroke: "#0b1f3f",
+    fill: "rgba(11, 31, 63, 0.12)",
+    progress: "bg-gradient-to-r from-[#0b1f3f] to-[#234572] dark:from-slate-400 dark:to-slate-200",
+    cue: "text-[#0b1f3f] dark:text-slate-200 group-hover:text-[#ea580c] dark:group-hover:text-orange-400",
   },
   violet: {
-    topBar: "bg-gradient-to-r from-indigo-500 to-violet-600",
-    orbGlow: "bg-indigo-500/12 dark:bg-indigo-400/16",
+    topBar: "bg-gradient-to-r from-[#132b54] to-[#254578] dark:from-[#385380] dark:to-[#6b8fc2]",
+    orbGlow: "bg-[#132b54]/6 dark:bg-[#6b8fc2]/12",
     iconBox:
-      "bg-indigo-500/10 text-indigo-700 border border-indigo-500/20 dark:bg-indigo-500/15 dark:text-indigo-300 dark:border-indigo-500/25",
-    activeRing: "ring-2 ring-indigo-500/50 border-indigo-500/50",
-    stroke: "#4f46e5",
-    fill: "rgba(79, 70, 229, 0.16)",
-    progress: "bg-gradient-to-r from-indigo-500 to-violet-600",
-    cue: "text-indigo-700 dark:text-indigo-300",
+      "bg-[#0b1f3f]/6 text-[#132b54] border border-[#0b1f3f]/12 dark:bg-slate-800/90 dark:text-slate-200 dark:border-slate-700/80",
+    activeRing: "ring-2 ring-[#132b54]/30 border-[#132b54]/40 dark:ring-orange-500/40",
+    sparkTone: "text-[#1d3b66] dark:text-slate-300",
+    stroke: "#1d3b66",
+    fill: "rgba(29, 59, 102, 0.12)",
+    progress: "bg-gradient-to-r from-[#132b54] to-[#2d5187] dark:from-slate-400 dark:to-slate-200",
+    cue: "text-[#132b54] dark:text-slate-200 group-hover:text-[#ea580c] dark:group-hover:text-orange-400",
   },
   amber: {
-    topBar: "bg-gradient-to-r from-amber-500 to-orange-500",
-    orbGlow: "bg-amber-500/12 dark:bg-amber-400/16",
+    topBar: "bg-gradient-to-r from-[#ea580c] to-[#f97316]",
+    orbGlow: "bg-orange-500/10 dark:bg-orange-400/14",
     iconBox:
-      "bg-amber-500/10 text-amber-700 border border-amber-500/25 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30",
-    activeRing: "ring-2 ring-amber-500/50 border-amber-500/50",
-    stroke: "#d97706",
-    fill: "rgba(217, 119, 6, 0.16)",
-    progress: "bg-gradient-to-r from-amber-500 to-orange-500",
-    cue: "text-amber-700 dark:text-amber-300",
+      "bg-orange-500/10 text-[#c2410c] border border-orange-500/20 dark:bg-orange-500/15 dark:text-orange-300 dark:border-orange-500/25",
+    activeRing: "ring-2 ring-orange-500/45 border-orange-500/45",
+    sparkTone: "text-[#ea580c] dark:text-orange-400",
+    stroke: "#ea580c",
+    fill: "rgba(234, 88, 12, 0.13)",
+    progress: "bg-gradient-to-r from-[#ea580c] to-[#f97316]",
+    cue: "text-[#c2410c] dark:text-orange-400",
   },
   emerald: {
-    topBar: "bg-gradient-to-r from-emerald-500 to-teal-600",
-    orbGlow: "bg-emerald-500/12 dark:bg-emerald-400/16",
+    topBar: "bg-gradient-to-r from-[#0f294a] to-[#1d456b] dark:from-[#2d4e73] dark:to-[#5b86b0]",
+    orbGlow: "bg-[#0f294a]/6 dark:bg-[#5b86b0]/12",
     iconBox:
-      "bg-emerald-500/10 text-emerald-700 border border-emerald-500/20 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/25",
-    activeRing: "ring-2 ring-emerald-500/50 border-emerald-500/50",
-    stroke: "#059669",
-    fill: "rgba(5, 150, 105, 0.16)",
-    progress: "bg-gradient-to-r from-emerald-500 to-teal-600",
-    cue: "text-emerald-700 dark:text-emerald-300",
+      "bg-[#0b1f3f]/6 text-[#0f294a] border border-[#0b1f3f]/12 dark:bg-slate-800/90 dark:text-slate-200 dark:border-slate-700/80",
+    activeRing: "ring-2 ring-[#0f294a]/30 border-[#0f294a]/40 dark:ring-orange-500/40",
+    sparkTone: "text-[#1b3b5f] dark:text-slate-300",
+    stroke: "#1b3b5f",
+    fill: "rgba(27, 59, 95, 0.12)",
+    progress: "bg-gradient-to-r from-[#0f294a] to-[#26507d] dark:from-slate-400 dark:to-slate-200",
+    cue: "text-[#0f294a] dark:text-slate-200 group-hover:text-[#ea580c] dark:group-hover:text-orange-400",
   },
   rose: {
-    topBar: "bg-gradient-to-r from-rose-500 to-red-600",
-    orbGlow: "bg-rose-500/12 dark:bg-rose-400/16",
+    topBar: "bg-gradient-to-r from-rose-600 to-rose-500",
+    orbGlow: "bg-rose-500/10 dark:bg-rose-400/14",
     iconBox:
       "bg-rose-500/10 text-rose-700 border border-rose-500/20 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/25",
-    activeRing: "ring-2 ring-rose-500/50 border-rose-500/50",
+    activeRing: "ring-2 ring-rose-500/45 border-rose-500/45",
+    sparkTone: "text-rose-600 dark:text-rose-400",
     stroke: "#e11d48",
-    fill: "rgba(225, 29, 72, 0.16)",
-    progress: "bg-gradient-to-r from-rose-500 to-red-600",
+    fill: "rgba(225, 29, 72, 0.14)",
+    progress: "bg-gradient-to-r from-rose-600 to-rose-500",
     cue: "text-rose-700 dark:text-rose-300",
   },
   slate: {
-    topBar: "bg-gradient-to-r from-slate-500 to-slate-700",
-    orbGlow: "bg-slate-500/10 dark:bg-slate-400/14",
+    topBar: "bg-gradient-to-r from-slate-400 to-slate-600 dark:from-slate-500 dark:to-slate-400",
+    orbGlow: "bg-slate-500/8 dark:bg-slate-400/10",
     iconBox:
-      "bg-slate-500/10 text-slate-700 border border-slate-500/20 dark:bg-slate-500/15 dark:text-slate-300 dark:border-slate-500/25",
-    activeRing: "ring-2 ring-slate-500/50 border-slate-500/50",
+      "bg-slate-100 text-slate-700 border border-slate-200/80 dark:bg-slate-800/90 dark:text-slate-300 dark:border-slate-700/80",
+    activeRing: "ring-2 ring-slate-400/40 border-slate-400/40",
+    sparkTone: "text-slate-600 dark:text-slate-400",
     stroke: "#475569",
-    fill: "rgba(71, 85, 105, 0.14)",
-    progress: "bg-slate-600 dark:bg-slate-400",
-    cue: "text-slate-700 dark:text-slate-300",
+    fill: "rgba(71, 85, 105, 0.12)",
+    progress: "bg-slate-500 dark:bg-slate-400",
+    cue: "text-slate-700 dark:text-slate-300 group-hover:text-[#ea580c] dark:group-hover:text-orange-400",
   },
 } as const;
 
@@ -314,9 +327,9 @@ export function AdminKpiCard({
               className={cn(
                 "inline-flex items-center gap-0.5 rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold shrink-0 transition-transform duration-200 group-hover:-translate-y-0.5",
                 trend === "up" &&
-                  "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+                  "border-slate-200/90 bg-slate-50 text-[#0b1f3f] dark:border-slate-700/80 dark:bg-slate-800/80 dark:text-slate-200",
                 trend === "down" &&
-                  "border-amber-500/25 bg-amber-500/10 text-amber-800 dark:text-amber-300",
+                  "border-orange-500/25 bg-orange-500/10 text-[#c2410c] dark:text-orange-300",
                 trend === "neutral" &&
                   "border-slate-500/20 bg-slate-500/10 text-slate-600 dark:text-slate-300",
               )}
@@ -346,19 +359,19 @@ export function AdminKpiCard({
             height="24"
             viewBox="0 0 56 24"
             fill="none"
-            className="shrink-0 mb-0.5 overflow-visible"
+            className={cn("shrink-0 mb-0.5 overflow-visible", style.sparkTone)}
             aria-hidden="true"
           >
             <defs>
               <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor={style.stroke} stopOpacity="0.28" />
-                <stop offset="100%" stopColor={style.stroke} stopOpacity="0.02" />
+                <stop offset="0%" stopColor="currentColor" stopOpacity="0.24" />
+                <stop offset="100%" stopColor="currentColor" stopOpacity="0.02" />
               </linearGradient>
             </defs>
             <polygon points={geom.area} fill={`url(#${gradId})`} className="admin-area-reveal" />
             <polyline
               fill="none"
-              stroke={style.stroke}
+              stroke="currentColor"
               strokeWidth="2"
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -369,11 +382,11 @@ export function AdminKpiCard({
               cx={geom.lastX}
               cy={geom.lastY}
               r="3.2"
-              fill={style.stroke}
+              fill="currentColor"
               fillOpacity="0.35"
               className="admin-spark-beacon"
             />
-            <circle cx={geom.lastX} cy={geom.lastY} r="2.4" fill={style.stroke} />
+            <circle cx={geom.lastX} cy={geom.lastY} r="2.4" fill="currentColor" />
           </svg>
         )}
       </div>
@@ -444,19 +457,19 @@ export function AdminSectionBanner({
     >
       <div
         aria-hidden="true"
-        className="admin-shimmer-line pointer-events-none absolute top-0 left-0 h-[2px] w-1/3 bg-gradient-to-r from-transparent via-sky-400/70 to-transparent"
+        className="admin-shimmer-line pointer-events-none absolute top-0 left-0 h-[2px] w-1/3 bg-gradient-to-r from-transparent via-[#ea580c]/55 to-transparent"
       />
       {isNavy && (
         <>
           <div className="pointer-events-none absolute inset-0 admin-grid-overlay opacity-75" />
-          <div className="admin-aurora-a pointer-events-none absolute -right-16 -top-16 size-64 rounded-full bg-sky-400/20 blur-3xl" />
-          <div className="admin-aurora-b pointer-events-none absolute -left-16 -bottom-16 size-56 rounded-full bg-indigo-500/15 blur-3xl" />
+          <div className="admin-aurora-a pointer-events-none absolute -right-16 -top-16 size-64 rounded-full bg-white/8 blur-3xl" />
+          <div className="admin-aurora-b pointer-events-none absolute -left-16 -bottom-16 size-56 rounded-full bg-orange-500/12 blur-3xl" />
         </>
       )}
       {!isNavy && (
         <>
-          <div className="admin-aurora-a pointer-events-none absolute -right-16 -top-16 size-52 rounded-full bg-sky-500/10 dark:bg-sky-400/12 blur-3xl" />
-          <div className="admin-aurora-b pointer-events-none absolute left-1/3 -bottom-20 size-44 rounded-full bg-indigo-500/8 dark:bg-indigo-400/10 blur-3xl" />
+          <div className="admin-aurora-a pointer-events-none absolute -right-16 -top-16 size-52 rounded-full bg-[#0b1f3f]/6 dark:bg-slate-400/8 blur-3xl" />
+          <div className="admin-aurora-b pointer-events-none absolute left-1/3 -bottom-20 size-44 rounded-full bg-orange-500/5 dark:bg-orange-400/6 blur-3xl" />
         </>
       )}
 
@@ -469,8 +482,8 @@ export function AdminSectionBanner({
                   className={cn(
                     "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider",
                     isNavy
-                      ? "border-sky-400/30 bg-sky-400/15 text-sky-200"
-                      : "border-sky-500/25 bg-sky-500/10 text-sky-700 dark:text-sky-300",
+                      ? "border-orange-400/35 bg-orange-500/15 text-orange-200"
+                      : "border-[#0b1f3f]/15 bg-[#0b1f3f]/6 text-[#0b1f3f] dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200",
                   )}
                 >
                   {EyebrowIcon && <EyebrowIcon className="size-3" />}
