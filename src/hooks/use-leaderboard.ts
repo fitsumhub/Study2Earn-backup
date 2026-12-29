@@ -4,7 +4,11 @@ import { useMemo } from "react";
 
 import { useServerUser } from "@/hooks/use-server-account";
 import { unwrap } from "@/lib/api/client";
-import { leaderboardFn, universityBoardFn } from "@/lib/api/leaderboard.functions";
+import {
+  leaderboardFn,
+  leaderboardHallOfFameFn,
+  universityBoardFn,
+} from "@/lib/api/leaderboard.functions";
 import {
   DEFAULT_LEADERBOARD_CONFIG,
   toPublicLeaderboardConfig,
@@ -34,6 +38,10 @@ export function useLeaderboard(period: LeaderboardCadence) {
     () => (data?.students ?? []).map(toLeaderboardRow),
     [data],
   );
+  const aroundMe: LeaderboardStudent[] = useMemo(
+    () => (data?.aroundMe ?? []).map(toLeaderboardRow),
+    [data],
+  );
   const universities: UniversityRanking[] = data?.universities ?? [];
   const allUniversities: string[] = useMemo(() => {
     const names = new Set<string>(data?.allUniversities ?? []);
@@ -47,6 +55,7 @@ export function useLeaderboard(period: LeaderboardCadence) {
     config: data?.config ?? FALLBACK_PUBLIC_CONFIG,
     students,
     me: data?.me ? toLeaderboardRow(data.me) : null,
+    aroundMe,
     universities,
     allUniversities,
     updatedAt: data?.updatedAt ?? null,
@@ -69,6 +78,21 @@ export function useUniversityBoard(period: LeaderboardCadence, university: strin
     students: (user && university ? (query.data ?? []) : []).map(toLeaderboardRow),
     loading: !!university && query.isPending,
     failed: !!university && query.isError,
+    refetch: query.refetch,
+  };
+}
+
+export function useHallOfFame(enabled = true) {
+  const query = useQuery({
+    queryKey: ["platform", "leaderboard-hall-of-fame"],
+    queryFn: () => unwrap(leaderboardHallOfFameFn()),
+    enabled,
+    staleTime: 120_000,
+  });
+  return {
+    snapshots: query.data ?? [],
+    loading: enabled && query.isPending,
+    failed: enabled && query.isError,
     refetch: query.refetch,
   };
 }

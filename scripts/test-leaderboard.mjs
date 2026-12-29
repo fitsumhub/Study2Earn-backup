@@ -173,7 +173,8 @@ await check("admin overview computes KPIs, zero-filled trends, reason breakdown,
   assert(ov.reasonBreakdown.some((r) => r.reason === "exam_pass" && r.counted));
   assert(ov.reasonBreakdown.some((r) => r.reason === "withdrawal" && !r.counted));
   assert(ov.topMovers.length >= 2 && ov.topMovers[0].name === "Hana");
-  assert(ov.standings.some((s) => s.email === abebe.user.email && s.eligible));
+  assert(ov.xpHistogram.length === 5);
+  eq(ov.xpHistogram.reduce((sum, b) => sum + b.count, 0), 3);
 });
 
 await check("admin controls persist in Postgres: exclude/restore user, mark test, min XP, counted reasons, prizes, and pause", async () => {
@@ -230,6 +231,107 @@ await check("admin controls persist in Postgres: exclude/restore user, mark test
   const previewForAdmin = await board.leaderboard(adminCtx, { period: "weekly" });
   eq(previewForAdmin.enabled, false);
   assert(previewForAdmin.students.length > 0, "admin preview still sees standings");
+
+  // Re-enable for remaining tests
+  await board.adminSaveLeaderboardConfig(adminCtx, {
+    enabled: true,
+    minXpToRank: 0,
+    minUniversityStudents: 1,
+    countedReasons: ["welcome", "exam_pass", "reading", "certificate", "referral", "referral_welcome", "referral_tier", "referral_revoke", "referral_restore"],
+  });
+});
+
+await check("aroundMe, minUniversityStudents, and scheduled announcement banner work", async () => {
+  const adminCtx = ctx({ user: { ...staff.user, role: "admin" }, token: staff.token });
+  const below = await board.leaderboard(ctx(dawit), { period: "weekly", limit: 1 });
+  eq(below.students.length, 1);
+  assert(below.aroundMe.some((s) => s.name === "Dawit" && s.isYou), "aroundMe includes user below limit");
+
+  await board.adminSaveLeaderboardConfig(adminCtx, { minUniversityStudents: 2 });
+  const filteredUnis = await board.leaderboard(ctx(abebe), { period: "weekly" });
+  same(filteredUnis.universities.map((u) => u.name), ["Jimma University"]);
+  await board.adminSaveLeaderboardConfig(adminCtx, { minUniversityStudents: 1 });
+
+  const { isAnnouncementActive } = await import("@/lib/leaderboard-config");
+  const now = new Date("2026-12-29T12:00:00Z");
+  eq(isAnnouncementActive({ announcementBanner: "Hi", announcementStartsAt: "", announcementEndsAt: "" }, now), true);
+  eq(isAnnouncementActive({ announcementBanner: "Hi", announcementStartsAt: "2027-01-01T00:00:00Z", announcementEndsAt: "" }, now), false);
+  eq(isAnnouncementActive({ announcementBanner: "Hi", announcementStartsAt: "", announcementEndsAt: "2026-12-01T00:00:00Z" }, now), false);
+});
+
+await check("standings pagination, bulk moderation, CSV export, student detail, dry-run preview, and reasonBreakdown filter", async () => {
+  const adminCtx = ctx({ user: { ...staff.user, role: "admin" }, token: staff.token });
+  // Ensure suspended/excluded users stay out of reasonBreakdown
+  await board.adminToggleLeaderboardUser(adminCtx, { userId: hana.user.id, action: "exclude" });
+  const ovHidden = await board.adminLeaderboardOverview(adminCtx, { period: "weekly", rangeDays: 7 });
+  const examReason = ovHidden.reasonBreakdown.find((r) => r.reason === "exam_pass");
+  eq(examReason?.netXp, 300, "excluded Hana's 500 XP must not skew reasonBreakdown");
+  await board.adminToggleLeaderboardUser(adminCtx, { userId: hana.user.id, action: "include" });
+
+  // Server-side standings pagination & search
+  const page1 = await board.adminLeaderboardStandings(adminCtx, { period: "weekly", page: 1, pageSize: 5, search: "Abebe" });
+  eq(page1.total, 1);
+  eq(page1.items[0].name, "Abebe");
+
+  // Bulk hide/restore
+  const bulkHide = await board.adminBulkLeaderboardUsers(adminCtx, { userIds: [hana.user.id, dawit.user.id], action: "exclude" });
+  eq(bulkHide.updated, 2);
+  same((await board.leaderboard(ctx(abebe), { period: "weekly" })).students.map((s) => s.name), ["Abebe"]);
+  await board.adminBulkLeaderboardUsers(adminCtx, { userIds: [hana.user.id, dawit.user.id], action: "include" });
+
+  // CSV export includes all matching rows
+  const csvRes = await board.adminExportLeaderboardCsv(adminCtx, { period: "weekly", status: "eligible" });
+  eq(csvRes.rowCount, 3);
+  assert(csvRes.csv.includes("Abebe") && csvRes.csv.includes("Hana"));
+
+  // Dry-run rules preview
+  const prev = await board.adminPreviewLeaderboardRules(adminCtx, { period: "weekly", patch: { minXpToRank: 400 } });
+  eq(prev.currentCount, 3);
+  eq(prev.projectedCount, 1);
+  eq(prev.droppedCount, 2);
+  eq(prev.projectedTop3[0].name, "Hana");
+
+  // Student investigation detail
+  const detail = await board.adminLeaderboardStudentDetail(adminCtx, { userId: abebe.user.id, period: "weekly" });
+  eq(detail.user.name, "Abebe");
+  eq(detail.periodXp, 300);
+  assert(detail.reasons.some((r) => r.reason === "exam_pass"));
+});
+
+await check("season snapshots, prize fulfillment, restore config, Hall of Fame, and audit log", async () => {
+  const adminCtx = ctx({ user: { ...staff.user, role: "admin" }, token: staff.token });
+  const snap = await board.adminCreateLeaderboardSnapshot(adminCtx, {
+    period: "weekly",
+    label: "Test Finals Sprint",
+    topN: 5,
+  });
+  eq(snap.totalRanked, 3);
+  assert(snap.awards.length >= 1, "awards auto-created from configured prize tiers");
+
+  const updatedAward = await board.adminUpdatePrizeAward(adminCtx, {
+    awardId: snap.awards[0].id,
+    status: "fulfilled",
+    reference: "TX-12345",
+    notes: "Delivered",
+  });
+  eq(updatedAward.status, "fulfilled");
+  eq(updatedAward.reference, "TX-12345");
+
+  const snaps = await board.adminListLeaderboardSnapshots(adminCtx);
+  assert(snaps.some((s) => s.id === snap.id));
+
+  const hof = await board.leaderboardHallOfFame();
+  assert(hof.some((s) => s.label === "Test Finals Sprint"));
+  eq("email" in hof[0].topStudents[0], false, "Hall of Fame never leaks email");
+
+  const restored = await board.adminRestoreSnapshotConfig(adminCtx, { snapshotId: snap.id });
+  eq(restored.enabled, true);
+
+  const auditPage = await board.adminLeaderboardAudit(adminCtx, { page: 1, pageSize: 20 });
+  assert(auditPage.total >= 5, "audit trail records leaderboard changes");
+
+  const del = await board.adminDeleteLeaderboardSnapshot(adminCtx, { snapshotId: snap.id });
+  eq(del.deleted, true);
 });
 
 finish(t0);

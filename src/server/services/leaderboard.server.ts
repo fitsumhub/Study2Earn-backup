@@ -1,29 +1,47 @@
 /**
  * The leaderboard: real students, ranked by the XP they earned in a period (spending never lowers a
  * rank), with the reading time the server counted. All controls, exclusions, thresholds, counted
- * XP reasons, and grand prizes are stored in Postgres (`site_settings` key `leaderboard.config`).
+ * XP reasons, scheduled banners, grand prizes, season snapshots, and prize fulfillment records are
+ * stored exclusively in Supabase Postgres.
  */
+import { csvRow } from "../../lib/csv";
 import {
   ALL_XP_REASONS,
+  matchPrizeForRank,
   normalizeLeaderboardConfig,
   toPublicLeaderboardConfig,
   xpReasonLabel,
   type LeaderboardAdminOverview,
   type LeaderboardAdminStanding,
+  type LeaderboardAnomaly,
+  type LeaderboardAuditEntry,
   type LeaderboardConfig,
+  type LeaderboardHistogramBucket,
   type LeaderboardMover,
+  type LeaderboardPrizeAward,
   type LeaderboardRangeDays,
   type LeaderboardReasonBreakdown,
+  type LeaderboardRulesPreview,
+  type LeaderboardSnapshot,
+  type LeaderboardSnapshotStudent,
+  type LeaderboardSnapshotUniversity,
+  type LeaderboardStandingsPage,
+  type LeaderboardStudentDetail,
   type LeaderboardTrendPoint,
   type LeaderboardUniversityStat,
+  type PrizeAwardStatus,
+  type PublicHallOfFameSnapshot,
   type PublicLeaderboardConfig,
+  type StandingsStatusFilter,
 } from "../../lib/leaderboard-config";
 import { addisDate, periodBounds, type LeaderboardCadence } from "../../lib/leaderboard-period";
+import { formatStudyTime } from "../../lib/leaderboard-store";
 import { ApiError, roleCan } from "../../lib/platform/constants";
 import { requirePerm, requireUser, type Ctx } from "../auth/ctx.server";
-import { q, q1, run } from "../db/client.server";
+import { getDb, q, q1, run } from "../db/client.server";
 import { enforceRate } from "../security/ratelimit.server";
-import { audit } from "./audit.server";
+import { audit, listAudit } from "./audit.server";
+import { balanceOf, withdrawableBalanceOf } from "./ledger.server";
 import { getSetting, setSetting } from "./settings.server";
 
 export type BoardStudent = {
@@ -151,7 +169,7 @@ async function fetchCandidateRows(
   const reasons = cfg.countedReasons;
   const includeClause = includeAllSpecial
     ? `and (
-         coalesce(x.xp, 0) > 0
+         coalesce(x.xp, 0) <> 0
          or coalesce(r.seconds, 0) > 0
          or coalesce(u.is_test, false) = true
          or u.id::text = any($4::text[])
@@ -186,6 +204,58 @@ async function fetchCandidateRows(
   );
 }
 
+function buildAdminStandings(
+  rows: RawRankRow[],
+  cfg: LeaderboardConfig,
+): LeaderboardAdminStanding[] {
+  const excludedSet = new Set(cfg.excludedUserIds);
+  let nextRank = 1;
+  return rows.map((row) => {
+    const ineligibleReason = evaluateEligibility(row, cfg, excludedSet);
+    const eligible = ineligibleReason === null;
+    const rank = eligible ? nextRank++ : null;
+    return {
+      id: row.id,
+      rank,
+      name: row.name,
+      email: row.email,
+      role: row.role,
+      status: row.status,
+      university: (row.university ?? "").trim(),
+      department: (row.department ?? "").trim(),
+      xp: Number(row.xp),
+      seconds: Number(row.seconds),
+      isTest: Boolean(row.is_test),
+      isExcluded: excludedSet.has(row.id),
+      eligible,
+      ineligibleReason,
+    };
+  });
+}
+
+function filterAdminStandings(
+  standings: LeaderboardAdminStanding[],
+  search: string,
+  status: StandingsStatusFilter,
+): LeaderboardAdminStanding[] {
+  const needle = search.trim().toLowerCase();
+  return standings.filter((s) => {
+    if (status === "eligible" && !s.eligible) return false;
+    if (status === "excluded" && !s.isExcluded) return false;
+    if (status === "test" && !s.isTest) return false;
+    if (status === "ineligible" && s.eligible) return false;
+    if (status === "missing_uni" && s.university.length > 0) return false;
+    if (status === "missing_dept" && s.department.length > 0) return false;
+    if (!needle) return true;
+    return (
+      s.name.toLowerCase().includes(needle) ||
+      s.email.toLowerCase().includes(needle) ||
+      s.university.toLowerCase().includes(needle) ||
+      s.department.toLowerCase().includes(needle)
+    );
+  });
+}
+
 async function ranked(
   ctx: Ctx,
   period: LeaderboardCadence,
@@ -216,6 +286,7 @@ export async function leaderboard(
   enabled: boolean;
   students: BoardStudent[];
   me: BoardStudent | null;
+  aroundMe: BoardStudent[];
   universities: BoardUniversity[];
   allUniversities: string[];
   config: PublicLeaderboardConfig;
@@ -231,6 +302,7 @@ export async function leaderboard(
       enabled: false,
       students: [],
       me: null,
+      aroundMe: [],
       universities: [],
       allUniversities: [],
       config: publicCfg,
@@ -263,6 +335,7 @@ export async function leaderboard(
   }
 
   const universities: BoardUniversity[] = [...byUniversity.entries()]
+    .filter(([, members]) => members.length >= cfg.minUniversityStudents)
     .map(([key, members]) => {
       const totalXp = members.reduce((sum, s) => sum + s.xp, 0);
       return {
@@ -279,11 +352,18 @@ export async function leaderboard(
     .map((u, i) => ({ rank: i + 1, ...u }));
 
   const effectiveLimit = Math.min(input.limit ?? cfg.maxRows, cfg.maxRows);
+  const meIndex = all.findIndex((s) => s.isYou);
+  const me = meIndex >= 0 ? all[meIndex] : null;
+  const aroundMe =
+    meIndex >= effectiveLimit
+      ? all.slice(Math.max(0, meIndex - 3), Math.min(all.length, meIndex + 4))
+      : [];
 
   return {
     enabled: cfg.enabled,
     students: all.slice(0, effectiveLimit),
-    me: all.find((s) => s.isYou) ?? null,
+    me,
+    aroundMe,
     universities,
     allUniversities: [...allUniNames].sort((a, b) => a.localeCompare(b)),
     config: publicCfg,
@@ -305,6 +385,20 @@ export async function universityStudents(
     .map((s, i) => ({ ...s, rank: i + 1 }));
 }
 
+function buildXpHistogram(xpList: number[]): LeaderboardHistogramBucket[] {
+  const buckets: [string, number, number][] = [
+    ["1–99", 1, 99],
+    ["100–499", 100, 499],
+    ["500–999", 500, 999],
+    ["1k–2.4k", 1000, 2499],
+    ["2.5k+", 2500, Number.MAX_SAFE_INTEGER],
+  ];
+  return buckets.map(([label, min, max]) => ({
+    label,
+    count: xpList.filter((xp) => xp >= min && xp <= max).length,
+  }));
+}
+
 export async function adminLeaderboardOverview(
   ctx: Ctx,
   input: { period?: LeaderboardCadence; rangeDays?: LeaderboardRangeDays } = {},
@@ -314,36 +408,13 @@ export async function adminLeaderboardOverview(
   const rangeDays: LeaderboardRangeDays = input.rangeDays ?? 30;
   const now = new Date();
   const cfg = await getLeaderboardConfig();
-  const excludedSet = new Set(cfg.excludedUserIds);
   const reasons = cfg.countedReasons;
   const bounds = addisDayBounds(rangeDays, now);
 
-  // 1) Full standings (includes test / excluded / staff / ineligible accounts for 1-click control).
   const candidateRows = await fetchCandidateRows(period, cfg, true);
-  let nextRank = 1;
-  const standings: LeaderboardAdminStanding[] = candidateRows.map((row) => {
-    const ineligibleReason = evaluateEligibility(row, cfg, excludedSet);
-    const eligible = ineligibleReason === null;
-    const rank = eligible ? nextRank++ : null;
-    return {
-      id: row.id,
-      rank,
-      name: row.name,
-      email: row.email,
-      role: row.role,
-      status: row.status,
-      university: (row.university ?? "").trim(),
-      department: row.department ?? "",
-      xp: Number(row.xp),
-      seconds: Number(row.seconds),
-      isTest: Boolean(row.is_test),
-      isExcluded: excludedSet.has(row.id),
-      eligible,
-      ineligibleReason,
-    };
-  });
-
+  const standings = buildAdminStandings(candidateRows, cfg);
   const eligibleStandings = standings.filter((s) => s.eligible);
+
   const xpValues = eligibleStandings.map((s) => s.xp).sort((a, b) => a - b);
   const avgXp =
     eligibleStandings.length > 0
@@ -356,7 +427,7 @@ export async function adminLeaderboardOverview(
         ? xpValues[Math.floor(xpValues.length / 2)]
         : Math.round((xpValues[xpValues.length / 2 - 1] + xpValues[xpValues.length / 2]) / 2);
 
-  // 2) University stats from eligible students.
+  // University stats from eligible students.
   const uniRows = await q<{ name: string; city: string | null }>(
     `select name, city from universities`,
   );
@@ -386,9 +457,10 @@ export async function adminLeaderboardOverview(
     .sort((a, b) => b.totalXp - a.totalXp || a.name.localeCompare(b.name))
     .map((u, i) => ({ rank: i + 1, ...u }));
 
-  // 3) Daily XP trends (Addis Ababa date) for `rangeDays`.
+  // Consistent eligibility filters across every analytics query (matches public rankings).
   const filterTestSql = cfg.excludeTestAccounts ? `and coalesce(u.is_test, false) = false` : ``;
   const filterStaffSql = cfg.excludeStaff ? `and u.role = 'student'` : ``;
+  const activeUserSql = `and u.status = 'active' and not (u.id::text = any($4::text[])) ${filterTestSql} ${filterStaffSql}`;
 
   const dailyXpRows = await q<{
     day: string;
@@ -398,26 +470,27 @@ export async function adminLeaderboardOverview(
     reading_xp: number;
     referral_xp: number;
     other_xp: number;
+    debited_xp: number;
   }>(
     `select to_char(((l.created_at + interval '3 hours') at time zone 'UTC')::date, 'YYYY-MM-DD') as day,
             coalesce(sum(l.amount), 0)::int as xp_earned,
             count(distinct l.user_id)::int as active_earners,
-            coalesce(sum(l.amount) filter (where l.reason = 'exam_pass'), 0)::int as exam_pass_xp,
-            coalesce(sum(l.amount) filter (where l.reason = 'reading'), 0)::int as reading_xp,
-            coalesce(sum(l.amount) filter (where l.reason like 'referral%'), 0)::int as referral_xp,
+            coalesce(sum(l.amount) filter (where l.reason = 'exam_pass' and l.amount > 0), 0)::int as exam_pass_xp,
+            coalesce(sum(l.amount) filter (where l.reason = 'reading' and l.amount > 0), 0)::int as reading_xp,
+            coalesce(sum(l.amount) filter (where l.reason like 'referral%' and l.amount > 0), 0)::int as referral_xp,
             coalesce(sum(l.amount) filter (
               where l.reason <> 'exam_pass'
                 and l.reason <> 'reading'
                 and l.reason not like 'referral%'
-            ), 0)::int as other_xp
+                and l.amount > 0
+            ), 0)::int as other_xp,
+            coalesce(sum(abs(l.amount)) filter (where l.amount < 0), 0)::int as debited_xp
        from xp_ledger l
        join users u on u.id = l.user_id
       where l.created_at >= $1
         and l.created_at < $2
         and l.reason = any($3::text[])
-        and not (u.id::text = any($4::text[]))
-        ${filterTestSql}
-        ${filterStaffSql}
+        ${activeUserSql}
       group by 1
       order by 1`,
     [bounds.start.toISOString(), bounds.end.toISOString(), reasons, cfg.excludedUserIds],
@@ -430,6 +503,7 @@ export async function adminLeaderboardOverview(
        join users u on u.id = r.user_id
       where r.day >= $1::date
         and r.day <= $2::date
+        and u.status = 'active'
         and not (u.id::text = any($3::text[]))
         ${filterTestSql}
         ${filterStaffSql}
@@ -449,14 +523,15 @@ export async function adminLeaderboardOverview(
       xpEarned: Number(x?.xp_earned ?? 0),
       activeEarners: Number(x?.active_earners ?? 0),
       readingMinutes: Math.round((readByDay.get(day) ?? 0) / 60),
-      examPassXp: Number(x?.exam_pass_xp ?? 0),
-      readingXp: Number(x?.reading_xp ?? 0),
-      referralXp: Number(x?.referral_xp ?? 0),
-      otherXp: Number(x?.other_xp ?? 0),
+      examPassXp: Math.max(0, Number(x?.exam_pass_xp ?? 0)),
+      readingXp: Math.max(0, Number(x?.reading_xp ?? 0)),
+      referralXp: Math.max(0, Number(x?.referral_xp ?? 0)),
+      otherXp: Math.max(0, Number(x?.other_xp ?? 0)),
+      debitedXp: Math.max(0, Number(x?.debited_xp ?? 0)),
     };
   });
 
-  // 4) Period-over-period KPI totals (current `rangeDays` vs previous `rangeDays`).
+  // Period-over-period KPI totals (current `rangeDays` vs previous `rangeDays`).
   const currAgg = await q1<{ xp: number; earners: number }>(
     `select coalesce(sum(l.amount), 0)::int as xp,
             count(distinct l.user_id)::int as earners
@@ -465,9 +540,7 @@ export async function adminLeaderboardOverview(
       where l.created_at >= $1
         and l.created_at < $2
         and l.reason = any($3::text[])
-        and not (u.id::text = any($4::text[]))
-        ${filterTestSql}
-        ${filterStaffSql}`,
+        ${activeUserSql}`,
     [bounds.start.toISOString(), bounds.end.toISOString(), reasons, cfg.excludedUserIds],
   );
   const prevAgg = await q1<{ xp: number; earners: number }>(
@@ -478,9 +551,7 @@ export async function adminLeaderboardOverview(
       where l.created_at >= $1
         and l.created_at < $2
         and l.reason = any($3::text[])
-        and not (u.id::text = any($4::text[]))
-        ${filterTestSql}
-        ${filterStaffSql}`,
+        ${activeUserSql}`,
     [bounds.prevStart.toISOString(), bounds.start.toISOString(), reasons, cfg.excludedUserIds],
   );
   const currRead = await q1<{ seconds: number }>(
@@ -489,6 +560,7 @@ export async function adminLeaderboardOverview(
        join users u on u.id = r.user_id
       where r.day >= $1::date
         and r.day <= $2::date
+        and u.status = 'active'
         and not (u.id::text = any($3::text[]))
         ${filterTestSql}
         ${filterStaffSql}`,
@@ -500,13 +572,14 @@ export async function adminLeaderboardOverview(
        join users u on u.id = r.user_id
       where r.day >= $1::date
         and r.day < $2::date
+        and u.status = 'active'
         and not (u.id::text = any($3::text[]))
         ${filterTestSql}
         ${filterStaffSql}`,
     [bounds.prevStartDay, bounds.startDay, cfg.excludedUserIds],
   );
 
-  // 5) XP reason breakdown over `rangeDays` (shows all reasons so admin can inspect counted vs excluded).
+  // XP reason breakdown (now consistently filters active, non-excluded, non-test, non-staff users!).
   const countedSet = new Set(reasons);
   const reasonRows = await q<{
     reason: string;
@@ -522,11 +595,13 @@ export async function adminLeaderboardOverview(
        join users u on u.id = l.user_id
       where l.created_at >= $1
         and l.created_at < $2
+        and u.status = 'active'
+        and not (u.id::text = any($3::text[]))
         ${filterTestSql}
         ${filterStaffSql}
       group by l.reason
       order by total_abs desc`,
-    [bounds.start.toISOString(), bounds.end.toISOString()],
+    [bounds.start.toISOString(), bounds.end.toISOString(), cfg.excludedUserIds],
   );
   const sumPositiveCounted = reasonRows
     .filter((r) => countedSet.has(r.reason) && Number(r.net_xp) > 0)
@@ -549,45 +624,131 @@ export async function adminLeaderboardOverview(
     };
   });
 
-  // 6) Top gainers (last 7d counted XP vs previous 7d counted XP).
-  const last7Start = new Date(now.getTime() - 7 * DAY_MS);
-  const prev7Start = new Date(now.getTime() - 14 * DAY_MS);
+  // Top gainers respect `rangeDays` (current `rangeDays` vs previous `rangeDays`).
   const moverRows = await q<{
     id: string;
     name: string;
     university: string | null;
-    last7: number;
-    prev7: number;
+    curr_xp: number;
+    prev_xp: number;
   }>(
     `select u.id, u.name, u.university,
-            coalesce(sum(l.amount) filter (where l.created_at >= $2), 0)::int as last7,
-            coalesce(sum(l.amount) filter (where l.created_at >= $1 and l.created_at < $2), 0)::int as prev7
+            coalesce(sum(l.amount) filter (where l.created_at >= $2 and l.created_at < $3), 0)::int as curr_xp,
+            coalesce(sum(l.amount) filter (where l.created_at >= $1 and l.created_at < $2), 0)::int as prev_xp
        from xp_ledger l
        join users u on u.id = l.user_id
       where l.created_at >= $1
-        and l.reason = any($3::text[])
-        and not (u.id::text = any($4::text[]))
+        and l.created_at < $3
+        and l.reason = any($4::text[])
         and u.status = 'active'
+        and not (u.id::text = any($5::text[]))
         ${filterTestSql}
         ${filterStaffSql}
       group by u.id, u.name, u.university
-     having coalesce(sum(l.amount) filter (where l.created_at >= $2), 0) > 0
-      order by (coalesce(sum(l.amount) filter (where l.created_at >= $2), 0)
+     having coalesce(sum(l.amount) filter (where l.created_at >= $2 and l.created_at < $3), 0) > 0
+      order by (coalesce(sum(l.amount) filter (where l.created_at >= $2 and l.created_at < $3), 0)
               - coalesce(sum(l.amount) filter (where l.created_at >= $1 and l.created_at < $2), 0)) desc,
-               last7 desc
+               curr_xp desc
       limit 10`,
-    [prev7Start.toISOString(), last7Start.toISOString(), reasons, cfg.excludedUserIds],
+    [
+      bounds.prevStart.toISOString(),
+      bounds.start.toISOString(),
+      bounds.end.toISOString(),
+      reasons,
+      cfg.excludedUserIds,
+    ],
   );
   const periodXpByUser = new Map(standings.map((s) => [s.id, s.xp]));
   const topMovers: LeaderboardMover[] = moverRows.map((m) => ({
     id: m.id,
     name: m.name,
     university: (m.university ?? "").trim(),
-    last7dXp: Number(m.last7),
-    prev7dXp: Number(m.prev7),
-    deltaXp: Number(m.last7) - Number(m.prev7),
+    currentXp: Number(m.curr_xp),
+    prevXp: Number(m.prev_xp),
+    deltaXp: Number(m.curr_xp) - Number(m.prev_xp),
     totalPeriodXp: periodXpByUser.get(m.id) ?? 0,
   }));
+
+  // Anomaly & duplicate-account detection.
+  const anomalies: LeaderboardAnomaly[] = [];
+  const nameGroups = new Map<string, LeaderboardAdminStanding[]>();
+  for (const s of eligibleStandings) {
+    const key = s.name.trim().toLowerCase().replace(/\s+/g, " ");
+    if (!key) continue;
+    const list = nameGroups.get(key);
+    if (list) list.push(s);
+    else nameGroups.set(key, [s]);
+  }
+  for (const [, group] of nameGroups) {
+    if (group.length >= 2) {
+      for (const s of group) {
+        anomalies.push({
+          kind: "duplicate_name",
+          severity: "high",
+          userId: s.id,
+          userName: s.name,
+          university: s.university,
+          detail: `${group.length} ranked accounts share the name "${s.name}"`,
+          value: group.length,
+        });
+      }
+    }
+  }
+  const spikeThreshold = Math.max(500, medianXp * 3);
+  const spikeRows = await q<{
+    id: string;
+    name: string;
+    university: string | null;
+    day_xp: number;
+    day: string;
+  }>(
+    `select u.id, u.name, u.university,
+            to_char(((l.created_at + interval '3 hours') at time zone 'UTC')::date, 'YYYY-MM-DD') as day,
+            coalesce(sum(l.amount), 0)::int as day_xp
+       from xp_ledger l
+       join users u on u.id = l.user_id
+      where l.created_at >= $1
+        and l.amount > 0
+        and l.reason = any($2::text[])
+        and u.status = 'active'
+        and not (u.id::text = any($3::text[]))
+        ${filterTestSql}
+        ${filterStaffSql}
+      group by u.id, u.name, u.university, day
+     having coalesce(sum(l.amount), 0) >= $4
+      order by day_xp desc
+      limit 15`,
+    [
+      new Date(now.getTime() - 7 * DAY_MS).toISOString(),
+      reasons,
+      cfg.excludedUserIds,
+      spikeThreshold,
+    ],
+  );
+  for (const sp of spikeRows) {
+    anomalies.push({
+      kind: "xp_spike",
+      severity: sp.day_xp >= spikeThreshold * 2 ? "high" : "medium",
+      userId: sp.id,
+      userName: sp.name,
+      university: (sp.university ?? "").trim(),
+      detail: `Earned +${Number(sp.day_xp).toLocaleString()} XP on ${sp.day}`,
+      value: Number(sp.day_xp),
+    });
+  }
+  for (const s of eligibleStandings.slice(0, 20)) {
+    if (!s.university) {
+      anomalies.push({
+        kind: "missing_university",
+        severity: "low",
+        userId: s.id,
+        userName: s.name,
+        university: "",
+        detail: `Ranked #${s.rank} without a university set`,
+        value: s.xp,
+      });
+    }
+  }
 
   const testRow = await q1<{ n: number }>(
     `select count(*)::int as n from users where coalesce(is_test, false) = true`,
@@ -622,13 +783,115 @@ export async function adminLeaderboardOverview(
       excludedCount: cfg.excludedUserIds.length,
       testAccountsCount: Number(testRow?.n ?? 0),
       totalAccountsWithActivity: standings.filter((s) => s.xp > 0 || s.seconds > 0).length,
+      anomaliesCount: anomalies.length,
     },
     dailyTrends,
+    xpHistogram: buildXpHistogram(xpValues),
     reasonBreakdown,
     universities,
     topMovers,
-    standings: standings.slice(0, 500),
+    anomalies,
     availableReasons: [...ALL_XP_REASONS],
+  };
+}
+
+/** Server-side search, filter, sort, and pagination with NO 500-row cap. */
+export async function adminLeaderboardStandings(
+  ctx: Ctx,
+  input: {
+    period?: LeaderboardCadence;
+    search?: string;
+    status?: StandingsStatusFilter;
+    page?: number;
+    pageSize?: number;
+    sortBy?: "rank" | "xp" | "seconds" | "name";
+    sortDir?: "asc" | "desc";
+  } = {},
+): Promise<LeaderboardStandingsPage> {
+  requirePerm(ctx, "settings.manage");
+  const period: LeaderboardCadence = input.period ?? "weekly";
+  const cfg = await getLeaderboardConfig();
+  const rows = await fetchCandidateRows(period, cfg, true);
+  const all = buildAdminStandings(rows, cfg);
+  const filtered = filterAdminStandings(all, input.search ?? "", input.status ?? "all");
+
+  const sortBy = input.sortBy ?? "rank";
+  const dir = input.sortDir === "asc" ? 1 : -1;
+  filtered.sort((a, b) => {
+    if (sortBy === "name") return a.name.localeCompare(b.name) * dir;
+    if (sortBy === "xp") return (a.xp - b.xp) * dir;
+    if (sortBy === "seconds") return (a.seconds - b.seconds) * dir;
+    const ar = a.rank ?? Number.MAX_SAFE_INTEGER;
+    const br = b.rank ?? Number.MAX_SAFE_INTEGER;
+    if (ar !== br) return (ar - br) * (input.sortDir === "desc" ? -1 : 1);
+    return b.xp - a.xp;
+  });
+
+  const pageSize = Math.max(5, Math.min(100, input.pageSize ?? 25));
+  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const page = Math.max(1, Math.min(pageCount, input.page ?? 1));
+  const start = (page - 1) * pageSize;
+
+  return {
+    items: filtered.slice(start, start + pageSize),
+    total: filtered.length,
+    page,
+    pageSize,
+    pageCount,
+  };
+}
+
+export async function adminExportLeaderboardCsv(
+  ctx: Ctx,
+  input: { period?: LeaderboardCadence; search?: string; status?: StandingsStatusFilter } = {},
+): Promise<{ filename: string; csv: string; rowCount: number }> {
+  requirePerm(ctx, "settings.manage");
+  const period: LeaderboardCadence = input.period ?? "weekly";
+  const cfg = await getLeaderboardConfig();
+  const rows = await fetchCandidateRows(period, cfg, true);
+  const filtered = filterAdminStandings(
+    buildAdminStandings(rows, cfg),
+    input.search ?? "",
+    input.status ?? "all",
+  );
+  const header = csvRow([
+    "Rank",
+    "Name",
+    "Email",
+    "University",
+    "Department",
+    "Role",
+    "Status",
+    "XP",
+    "Reading Seconds",
+    "Reading Time",
+    "Test Account",
+    "Hidden By Admin",
+    "Eligible",
+    "Note",
+  ]);
+  const lines = filtered.map((s) =>
+    csvRow([
+      s.rank ?? "",
+      s.name,
+      s.email,
+      s.university,
+      s.department,
+      s.role,
+      s.status,
+      s.xp,
+      s.seconds,
+      formatStudyTime(s.seconds),
+      s.isTest ? "yes" : "no",
+      s.isExcluded ? "yes" : "no",
+      s.eligible ? "yes" : "no",
+      s.ineligibleReason ?? "",
+    ]),
+  );
+  return {
+    filename: `study2earn-leaderboard-${period}-${new Date().toISOString().slice(0, 10)}.csv`,
+    csv: [header, ...lines].join("\n"),
+    rowCount: filtered.length,
   };
 }
 
@@ -654,12 +917,13 @@ export async function adminSaveLeaderboardConfig(
     ctx,
     "leaderboard.config.update",
     { type: "setting", id: "leaderboard.config" },
-    `Updated leaderboard settings (enabled=${merged.enabled}, maxRows=${merged.maxRows}, minXp=${merged.minXpToRank}, prizes=${merged.prizes.prizes.length})`,
+    `Updated leaderboard settings (enabled=${merged.enabled}, maxRows=${merged.maxRows}, minXp=${merged.minXpToRank}, minUni=${merged.minUniversityStudents}, prizes=${merged.prizes.prizes.length})`,
     {
       enabled: merged.enabled,
       maxRows: merged.maxRows,
       minXpToRank: merged.minXpToRank,
       minReadingSecondsToRank: merged.minReadingSecondsToRank,
+      minUniversityStudents: merged.minUniversityStudents,
       countedReasonsCount: merged.countedReasons.length,
       excludedUsersCount: merged.excludedUserIds.length,
       prizesCount: merged.prizes.prizes.length,
@@ -718,4 +982,638 @@ export async function adminToggleLeaderboardUser(
     isTest: nextIsTest,
     config: nextCfg,
   };
+}
+
+export async function adminBulkLeaderboardUsers(
+  ctx: Ctx,
+  input: { userIds: string[]; action: "exclude" | "include" | "mark_test" | "unmark_test" },
+): Promise<{ updated: number; config: LeaderboardConfig }> {
+  const actor = requirePerm(ctx, "settings.manage");
+  const ids = [...new Set(input.userIds)];
+  const current = await getLeaderboardConfig();
+  let nextCfg = current;
+  let updated = 0;
+
+  if (input.action === "exclude" || input.action === "include") {
+    const excludedSet = new Set(current.excludedUserIds);
+    for (const id of ids) {
+      if (input.action === "exclude") excludedSet.add(id);
+      else excludedSet.delete(id);
+      updated++;
+    }
+    nextCfg = normalizeLeaderboardConfig({ ...current, excludedUserIds: [...excludedSet] });
+    await setSetting("leaderboard.config", nextCfg, actor.id);
+  } else {
+    const flag = input.action === "mark_test";
+    const rows = await q<{ id: string }>(
+      `update users set is_test = $1 where id::text = any($2::text[]) returning id`,
+      [flag, ids],
+    );
+    updated = rows.length;
+  }
+
+  await audit(
+    ctx,
+    `leaderboard.bulk.${input.action}`,
+    { type: "setting", id: "leaderboard.config" },
+    `Bulk ${input.action} on ${updated} account(s)`,
+    { action: input.action, count: updated, userIds: ids.slice(0, 50) },
+  );
+  return { updated, config: nextCfg };
+}
+
+export async function adminLeaderboardStudentDetail(
+  ctx: Ctx,
+  input: { userId: string; period?: LeaderboardCadence },
+): Promise<LeaderboardStudentDetail> {
+  requirePerm(ctx, "settings.manage");
+  const period: LeaderboardCadence = input.period ?? "weekly";
+  const cfg = await getLeaderboardConfig();
+  const excludedSet = new Set(cfg.excludedUserIds);
+  const countedSet = new Set(cfg.countedReasons);
+
+  const u = await q1<{
+    id: string;
+    name: string;
+    email: string;
+    role: string;
+    status: string;
+    university: string | null;
+    department: string | null;
+    created_at: Date | string;
+    is_test: boolean;
+  }>(
+    `select id, name, email, role, status, university, department, created_at,
+            coalesce(is_test, false) as is_test
+       from users where id = $1`,
+    [input.userId],
+  );
+  if (!u) throw new ApiError(404, "not_found", "Student not found.");
+
+  const db = await getDb();
+  const [
+    balance,
+    withdrawableBalance,
+    standingsRows,
+    reasonRows,
+    withheldRows,
+    dupRows,
+    dailyRows,
+  ] = await Promise.all([
+    balanceOf(db, u.id),
+    withdrawableBalanceOf(db, u.id),
+    fetchCandidateRows(period, cfg, true),
+    q<{ reason: string; net_xp: number; events: number }>(
+      `select reason, coalesce(sum(amount), 0)::int as net_xp, count(*)::int as events
+           from xp_ledger where user_id = $1 group by reason order by abs(sum(amount)) desc`,
+      [u.id],
+    ),
+    q<{
+      id: string;
+      course_id: string;
+      chapter_id: string;
+      score: number;
+      xp_reason: string;
+      submitted_at: Date | string;
+    }>(
+      `select id, course_id, chapter_id, coalesce(score, 0)::int as score,
+                coalesce(xp_reason, '') as xp_reason, submitted_at
+           from mock_exam_attempts
+          where user_id = $1 and xp_reason in ('too_fast', 'tab_switches')
+          order by submitted_at desc limit 20`,
+      [u.id],
+    ),
+    q<{ id: string; name: string; email: string; university: string | null; status: string }>(
+      `select id, name, email, university, status from users
+          where id <> $1 and lower(trim(name)) = lower(trim($2))
+          order by created_at desc limit 10`,
+      [u.id, u.name],
+    ),
+    q<{ day: string; xp: number }>(
+      `select to_char(((created_at + interval '3 hours') at time zone 'UTC')::date, 'YYYY-MM-DD') as day,
+                coalesce(sum(amount), 0)::int as xp
+           from xp_ledger
+          where user_id = $1 and created_at >= now() - interval '30 days' and amount > 0
+          group by 1 order by 1`,
+      [u.id],
+    ),
+  ]);
+
+  const standing = buildAdminStandings(standingsRows, cfg).find((s) => s.id === u.id);
+
+  return {
+    user: {
+      id: u.id,
+      name: u.name,
+      email: u.email,
+      role: u.role,
+      status: u.status,
+      university: (u.university ?? "").trim(),
+      department: (u.department ?? "").trim(),
+      createdAt: new Date(u.created_at).toISOString(),
+      isTest: Boolean(u.is_test),
+      isExcluded: excludedSet.has(u.id),
+    },
+    balance,
+    withdrawableBalance,
+    periodXp: standing?.xp ?? 0,
+    periodSeconds: standing?.seconds ?? 0,
+    rank: standing?.rank ?? null,
+    reasons: reasonRows.map((r) => ({
+      reason: r.reason,
+      label: xpReasonLabel(r.reason),
+      netXp: Number(r.net_xp),
+      events: Number(r.events),
+      counted: countedSet.has(r.reason),
+    })),
+    withheldExams: withheldRows.map((w) => ({
+      id: w.id,
+      courseId: w.course_id,
+      chapterId: w.chapter_id,
+      score: Number(w.score),
+      reason: w.xp_reason,
+      at: new Date(w.submitted_at).toISOString(),
+    })),
+    duplicateAccounts: dupRows.map((d) => ({
+      id: d.id,
+      name: d.name,
+      email: d.email,
+      university: (d.university ?? "").trim(),
+      status: d.status,
+    })),
+    recentDailyXp: dailyRows.map((d) => ({
+      day: d.day,
+      label: shortDayLabel(d.day),
+      xp: Number(d.xp),
+    })),
+  };
+}
+
+export async function adminPreviewLeaderboardRules(
+  ctx: Ctx,
+  input: { period?: LeaderboardCadence; patch: Partial<LeaderboardConfig> },
+): Promise<LeaderboardRulesPreview> {
+  requirePerm(ctx, "settings.manage");
+  const period: LeaderboardCadence = input.period ?? "weekly";
+  const currentCfg = await getLeaderboardConfig();
+  const projectedCfg = normalizeLeaderboardConfig({
+    ...currentCfg,
+    ...input.patch,
+    visiblePeriods: input.patch.visiblePeriods
+      ? { ...currentCfg.visiblePeriods, ...input.patch.visiblePeriods }
+      : currentCfg.visiblePeriods,
+    countedReasons: input.patch.countedReasons ?? currentCfg.countedReasons,
+    excludedUserIds: input.patch.excludedUserIds ?? currentCfg.excludedUserIds,
+  });
+
+  const [currRows, projRows] = await Promise.all([
+    fetchCandidateRows(period, currentCfg, false),
+    fetchCandidateRows(period, projectedCfg, false),
+  ]);
+  const currExcluded = new Set(currentCfg.excludedUserIds);
+  const projExcluded = new Set(projectedCfg.excludedUserIds);
+
+  const currEligible = currRows.filter(
+    (r) => evaluateEligibility(r, currentCfg, currExcluded) === null,
+  );
+  const projEligible = projRows.filter(
+    (r) => evaluateEligibility(r, projectedCfg, projExcluded) === null,
+  );
+
+  const currIds = new Set(currEligible.map((r) => r.id));
+  const projIds = new Set(projEligible.map((r) => r.id));
+  let enteredCount = 0;
+  let droppedCount = 0;
+  for (const id of projIds) if (!currIds.has(id)) enteredCount++;
+  for (const id of currIds) if (!projIds.has(id)) droppedCount++;
+
+  const countUnis = (list: RawRankRow[], minStudents: number) => {
+    const m = new Map<string, number>();
+    for (const r of list) {
+      const uni = (r.university ?? "").trim().toLowerCase();
+      if (!uni) continue;
+      m.set(uni, (m.get(uni) ?? 0) + 1);
+    }
+    return [...m.values()].filter((c) => c >= minStudents).length;
+  };
+
+  return {
+    currentCount: currEligible.length,
+    projectedCount: projEligible.length,
+    enteredCount,
+    droppedCount,
+    currentTop3: currEligible
+      .slice(0, 3)
+      .map((r) => ({ id: r.id, name: r.name, xp: Number(r.xp) })),
+    projectedTop3: projEligible
+      .slice(0, 3)
+      .map((r) => ({ id: r.id, name: r.name, xp: Number(r.xp) })),
+    currentUniversitiesCount: countUnis(currEligible, currentCfg.minUniversityStudents),
+    projectedUniversitiesCount: countUnis(projEligible, projectedCfg.minUniversityStudents),
+  };
+}
+
+export async function adminLeaderboardAudit(
+  ctx: Ctx,
+  input: { page?: number; pageSize?: number } = {},
+): Promise<{
+  items: LeaderboardAuditEntry[];
+  total: number;
+  page: number;
+  pageSize: number;
+  pageCount: number;
+}> {
+  requirePerm(ctx, "settings.manage");
+  const res = await listAudit({
+    action: "leaderboard.",
+    page: input.page ?? 1,
+    pageSize: input.pageSize ?? 25,
+  });
+  return {
+    total: res.total,
+    page: res.page,
+    pageSize: res.pageSize,
+    pageCount: res.pageCount,
+    items: res.items.map((r) => ({
+      id: Number(r.id),
+      actorLabel: r.actor_label ?? "system",
+      action: r.action,
+      entityType: r.entity_type,
+      entityId: r.entity_id,
+      summary: r.summary ?? "",
+      metadataJson: JSON.stringify(r.metadata ?? {}),
+      createdAt: new Date(r.created_at).toISOString(),
+    })),
+  };
+}
+
+export async function adminListLeaderboardSnapshots(ctx: Ctx): Promise<LeaderboardSnapshot[]> {
+  requirePerm(ctx, "settings.manage");
+  const [snapRows, awardRows] = await Promise.all([
+    q<{
+      id: string;
+      period: LeaderboardCadence;
+      label: string;
+      period_start: Date | string;
+      period_end: Date | string;
+      top_students: LeaderboardSnapshotStudent[];
+      top_universities: LeaderboardSnapshotUniversity[];
+      total_ranked: number;
+      created_at: Date | string;
+    }>(
+      `select id, period, label, period_start, period_end, top_students, top_universities, total_ranked, created_at
+         from leaderboard_snapshots order by created_at desc limit 40`,
+    ),
+    q<{
+      id: string;
+      snapshot_id: string;
+      user_id: string | null;
+      rank: number;
+      user_name: string;
+      university: string;
+      xp: number;
+      prize_label: string;
+      prize_title: string;
+      status: PrizeAwardStatus;
+      reference: string;
+      notes: string;
+      updated_at: Date | string;
+    }>(
+      `select id, snapshot_id, user_id, rank, user_name, university, xp, prize_label, prize_title, status, reference, notes, updated_at
+         from leaderboard_prize_awards order by rank asc`,
+    ),
+  ]);
+
+  const awardsBySnap = new Map<string, LeaderboardPrizeAward[]>();
+  for (const a of awardRows) {
+    const mapped: LeaderboardPrizeAward = {
+      id: a.id,
+      snapshotId: a.snapshot_id,
+      userId: a.user_id,
+      rank: Number(a.rank),
+      userName: a.user_name,
+      university: a.university,
+      xp: Number(a.xp),
+      prizeLabel: a.prize_label,
+      prizeTitle: a.prize_title,
+      status: a.status,
+      reference: a.reference,
+      notes: a.notes,
+      updatedAt: new Date(a.updated_at).toISOString(),
+    };
+    const list = awardsBySnap.get(a.snapshot_id);
+    if (list) list.push(mapped);
+    else awardsBySnap.set(a.snapshot_id, [mapped]);
+  }
+
+  return snapRows.map((s) => ({
+    id: s.id,
+    period: s.period,
+    label: s.label,
+    periodStart: new Date(s.period_start).toISOString(),
+    periodEnd: new Date(s.period_end).toISOString(),
+    totalRanked: Number(s.total_ranked),
+    topStudents: Array.isArray(s.top_students) ? s.top_students : [],
+    topUniversities: Array.isArray(s.top_universities) ? s.top_universities : [],
+    awards: awardsBySnap.get(s.id) ?? [],
+    createdAt: new Date(s.created_at).toISOString(),
+  }));
+}
+
+export async function adminCreateLeaderboardSnapshot(
+  ctx: Ctx,
+  input: { period: LeaderboardCadence; label: string; topN?: number },
+): Promise<LeaderboardSnapshot> {
+  const actor = requirePerm(ctx, "settings.manage");
+  const cfg = await getLeaderboardConfig();
+  const { start, end } = periodBounds(input.period);
+  const topN = Math.max(3, Math.min(50, input.topN ?? 10));
+
+  const rows = await fetchCandidateRows(input.period, cfg, false);
+  const excludedSet = new Set(cfg.excludedUserIds);
+  const eligible = rows.filter((r) => evaluateEligibility(r, cfg, excludedSet) === null);
+
+  const topStudents: LeaderboardSnapshotStudent[] = eligible.slice(0, topN).map((r, i) => ({
+    id: r.id,
+    rank: i + 1,
+    name: r.name,
+    university: (r.university ?? "").trim(),
+    department: (r.department ?? "").trim(),
+    xp: Number(r.xp),
+    seconds: Number(r.seconds),
+  }));
+
+  const uniRows = await q<{ name: string; city: string | null }>(
+    `select name, city from universities`,
+  );
+  const cities = new Map(uniRows.map((u) => [u.name.toLowerCase(), u.city ?? ""]));
+  const byUni = new Map<string, typeof eligible>();
+  for (const r of eligible) {
+    const u = (r.university ?? "").trim();
+    if (!u) continue;
+    const key = u.toLowerCase();
+    const list = byUni.get(key);
+    if (list) list.push(r);
+    else byUni.set(key, [r]);
+  }
+  const topUniversities: LeaderboardSnapshotUniversity[] = [...byUni.entries()]
+    .filter(([, members]) => members.length >= cfg.minUniversityStudents)
+    .map(([key, members]) => {
+      const totalXp = members.reduce((sum, m) => sum + Number(m.xp), 0);
+      return {
+        name: (members[0].university ?? "").trim(),
+        city: cities.get(key) ?? "",
+        students: members.length,
+        totalXp,
+        avgXp: Math.round(totalXp / members.length),
+        topStudent: members[0].name,
+      };
+    })
+    .sort((a, b) => b.totalXp - a.totalXp || a.name.localeCompare(b.name))
+    .slice(0, 20)
+    .map((u, i) => ({ rank: i + 1, ...u }));
+
+  const inserted = await q1<{ id: string; created_at: Date | string }>(
+    `insert into leaderboard_snapshots
+       (period, label, period_start, period_end, config_snapshot, top_students, top_universities, total_ranked, created_by)
+     values ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8, $9)
+     returning id, created_at`,
+    [
+      input.period,
+      input.label,
+      start.toISOString(),
+      end.toISOString(),
+      JSON.stringify(cfg),
+      JSON.stringify(topStudents),
+      JSON.stringify(topUniversities),
+      eligible.length,
+      actor.id,
+    ],
+  );
+  if (!inserted) throw new ApiError(500, "db_error", "Could not create season snapshot.");
+
+  const awards: LeaderboardPrizeAward[] = [];
+  for (const s of topStudents) {
+    const matchedPrize = matchPrizeForRank(cfg.prizes.prizes, s.rank);
+    if (!matchedPrize) continue;
+    const awardRow = await q1<{ id: string; updated_at: Date | string }>(
+      `insert into leaderboard_prize_awards
+         (snapshot_id, user_id, rank, user_name, university, xp, prize_label, prize_title, status, updated_by)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, 'pending', $9)
+       on conflict (snapshot_id, rank) do nothing
+       returning id, updated_at`,
+      [
+        inserted.id,
+        s.id,
+        s.rank,
+        s.name,
+        s.university,
+        s.xp,
+        matchedPrize.rankLabel,
+        matchedPrize.title,
+        actor.id,
+      ],
+    );
+    if (awardRow) {
+      awards.push({
+        id: awardRow.id,
+        snapshotId: inserted.id,
+        userId: s.id,
+        rank: s.rank,
+        userName: s.name,
+        university: s.university,
+        xp: s.xp,
+        prizeLabel: matchedPrize.rankLabel,
+        prizeTitle: matchedPrize.title,
+        status: "pending",
+        reference: "",
+        notes: "",
+        updatedAt: new Date(awardRow.updated_at).toISOString(),
+      });
+    }
+  }
+
+  await audit(
+    ctx,
+    "leaderboard.snapshot.create",
+    { type: "leaderboard_snapshot", id: inserted.id },
+    `Frozen ${input.period} snapshot "${input.label}" (${eligible.length} ranked, ${awards.length} prize awards)`,
+    {
+      period: input.period,
+      label: input.label,
+      totalRanked: eligible.length,
+      awards: awards.length,
+    },
+  );
+
+  return {
+    id: inserted.id,
+    period: input.period,
+    label: input.label,
+    periodStart: start.toISOString(),
+    periodEnd: end.toISOString(),
+    totalRanked: eligible.length,
+    topStudents,
+    topUniversities,
+    awards,
+    createdAt: new Date(inserted.created_at).toISOString(),
+  };
+}
+
+export async function adminUpdatePrizeAward(
+  ctx: Ctx,
+  input: { awardId: string; status: PrizeAwardStatus; reference?: string; notes?: string },
+): Promise<LeaderboardPrizeAward> {
+  const actor = requirePerm(ctx, "settings.manage");
+  const updated = await q1<{
+    id: string;
+    snapshot_id: string;
+    user_id: string | null;
+    rank: number;
+    user_name: string;
+    university: string;
+    xp: number;
+    prize_label: string;
+    prize_title: string;
+    status: PrizeAwardStatus;
+    reference: string;
+    notes: string;
+    updated_at: Date | string;
+  }>(
+    `update leaderboard_prize_awards
+        set status = $2,
+            reference = coalesce($3, reference),
+            notes = coalesce($4, notes),
+            updated_by = $5,
+            updated_at = now()
+      where id = $1
+      returning id, snapshot_id, user_id, rank, user_name, university, xp, prize_label, prize_title, status, reference, notes, updated_at`,
+    [
+      input.awardId,
+      input.status,
+      input.reference !== undefined ? input.reference : null,
+      input.notes !== undefined ? input.notes : null,
+      actor.id,
+    ],
+  );
+  if (!updated) throw new ApiError(404, "not_found", "Prize award record not found.");
+
+  await audit(
+    ctx,
+    "leaderboard.prize.update",
+    { type: "leaderboard_prize_award", id: updated.id },
+    `Updated #${updated.rank} ${updated.user_name} prize (${updated.prize_title}) → ${updated.status}`,
+    { status: updated.status, reference: updated.reference },
+  );
+
+  return {
+    id: updated.id,
+    snapshotId: updated.snapshot_id,
+    userId: updated.user_id,
+    rank: Number(updated.rank),
+    userName: updated.user_name,
+    university: updated.university,
+    xp: Number(updated.xp),
+    prizeLabel: updated.prize_label,
+    prizeTitle: updated.prize_title,
+    status: updated.status,
+    reference: updated.reference,
+    notes: updated.notes,
+    updatedAt: new Date(updated.updated_at).toISOString(),
+  };
+}
+
+export async function adminRestoreSnapshotConfig(
+  ctx: Ctx,
+  input: { snapshotId: string },
+): Promise<LeaderboardConfig> {
+  const actor = requirePerm(ctx, "settings.manage");
+  const snap = await q1<{ id: string; label: string; config_snapshot: unknown }>(
+    `select id, label, config_snapshot from leaderboard_snapshots where id = $1`,
+    [input.snapshotId],
+  );
+  if (!snap) throw new ApiError(404, "not_found", "Snapshot not found.");
+  const restored = normalizeLeaderboardConfig(snap.config_snapshot);
+  await setSetting("leaderboard.config", restored, actor.id);
+  await audit(
+    ctx,
+    "leaderboard.config.restore",
+    { type: "leaderboard_snapshot", id: snap.id },
+    `Restored leaderboard config from snapshot "${snap.label}"`,
+    { snapshotId: snap.id, label: snap.label },
+  );
+  return restored;
+}
+
+export async function adminDeleteLeaderboardSnapshot(
+  ctx: Ctx,
+  input: { snapshotId: string },
+): Promise<{ deleted: true }> {
+  requirePerm(ctx, "settings.manage");
+  const snap = await q1<{ id: string; label: string }>(
+    `delete from leaderboard_snapshots where id = $1 returning id, label`,
+    [input.snapshotId],
+  );
+  if (!snap) throw new ApiError(404, "not_found", "Snapshot not found.");
+  await audit(
+    ctx,
+    "leaderboard.snapshot.delete",
+    { type: "leaderboard_snapshot", id: snap.id },
+    `Deleted season snapshot "${snap.label}"`,
+  );
+  return { deleted: true };
+}
+
+/** Public Hall of Fame (no emails or internal config/notes). */
+export async function leaderboardHallOfFame(): Promise<PublicHallOfFameSnapshot[]> {
+  const cfg = await getLeaderboardConfig();
+  if (!cfg.hallOfFameEnabled) return [];
+  const [snapRows, awardRows] = await Promise.all([
+    q<{
+      id: string;
+      period: LeaderboardCadence;
+      label: string;
+      period_start: Date | string;
+      period_end: Date | string;
+      top_students: LeaderboardSnapshotStudent[];
+      top_universities: LeaderboardSnapshotUniversity[];
+      total_ranked: number;
+      created_at: Date | string;
+    }>(
+      `select id, period, label, period_start, period_end, top_students, top_universities, total_ranked, created_at
+         from leaderboard_snapshots order by created_at desc limit 12`,
+    ),
+    q<{ snapshot_id: string; rank: number; prize_title: string }>(
+      `select snapshot_id, rank, prize_title from leaderboard_prize_awards`,
+    ),
+  ]);
+  const prizeMap = new Map<string, string>();
+  for (const a of awardRows) {
+    prizeMap.set(`${a.snapshot_id}:${a.rank}`, a.prize_title);
+  }
+  return snapRows.map((s) => ({
+    id: s.id,
+    period: s.period,
+    label: s.label,
+    periodStart: new Date(s.period_start).toISOString(),
+    periodEnd: new Date(s.period_end).toISOString(),
+    totalRanked: Number(s.total_ranked),
+    topStudents: (Array.isArray(s.top_students) ? s.top_students : []).slice(0, 10).map((st) => ({
+      rank: st.rank,
+      name: st.name,
+      university: st.university,
+      xp: st.xp,
+      seconds: st.seconds,
+      prizeTitle: prizeMap.get(`${s.id}:${st.rank}`) ?? null,
+    })),
+    topUniversities: (Array.isArray(s.top_universities) ? s.top_universities : [])
+      .slice(0, 5)
+      .map((u) => ({
+        rank: u.rank,
+        name: u.name,
+        students: u.students,
+        totalXp: u.totalXp,
+      })),
+    createdAt: new Date(s.created_at).toISOString(),
+  }));
 }

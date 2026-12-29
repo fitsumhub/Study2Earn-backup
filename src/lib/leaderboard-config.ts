@@ -201,12 +201,19 @@ export type LeaderboardVisiblePeriods = {
   university: boolean;
 };
 
+export type AnnouncementSeverity = "info" | "promo" | "warning";
+
 export type LeaderboardConfig = {
   enabled: boolean;
   maintenanceMessage: string;
   seasonTitle: string;
   seasonSubtitle: string;
   announcementBanner: string;
+  announcementSeverity: AnnouncementSeverity;
+  announcementLinkUrl: string;
+  announcementStartsAt: string;
+  announcementEndsAt: string;
+  hallOfFameEnabled: boolean;
   visiblePeriods: LeaderboardVisiblePeriods;
   showPrizes: boolean;
   showReadingTime: boolean;
@@ -216,6 +223,7 @@ export type LeaderboardConfig = {
   maxRows: number;
   minXpToRank: number;
   minReadingSecondsToRank: number;
+  minUniversityStudents: number;
   excludeStaff: boolean;
   excludeTestAccounts: boolean;
   countedReasons: string[];
@@ -231,6 +239,11 @@ export const DEFAULT_LEADERBOARD_CONFIG: LeaderboardConfig = {
   seasonSubtitle:
     "See how exam practice, reading hours and earned XP add up, and where you stand as you study.",
   announcementBanner: "",
+  announcementSeverity: "info",
+  announcementLinkUrl: "",
+  announcementStartsAt: "",
+  announcementEndsAt: "",
+  hallOfFameEnabled: true,
   visiblePeriods: {
     weekly: true,
     monthly: true,
@@ -245,6 +258,7 @@ export const DEFAULT_LEADERBOARD_CONFIG: LeaderboardConfig = {
   maxRows: 100,
   minXpToRank: 0,
   minReadingSecondsToRank: 0,
+  minUniversityStudents: 1,
   excludeStaff: true,
   excludeTestAccounts: true,
   countedReasons: [...DEFAULT_COUNTED_XP_REASONS],
@@ -262,6 +276,11 @@ export function toPublicLeaderboardConfig(cfg: LeaderboardConfig): PublicLeaderb
     seasonTitle: cfg.seasonTitle,
     seasonSubtitle: cfg.seasonSubtitle,
     announcementBanner: cfg.announcementBanner,
+    announcementSeverity: cfg.announcementSeverity,
+    announcementLinkUrl: cfg.announcementLinkUrl,
+    announcementStartsAt: cfg.announcementStartsAt,
+    announcementEndsAt: cfg.announcementEndsAt,
+    hallOfFameEnabled: cfg.hallOfFameEnabled,
     visiblePeriods: { ...cfg.visiblePeriods },
     showPrizes: cfg.showPrizes,
     showReadingTime: cfg.showReadingTime,
@@ -271,11 +290,32 @@ export function toPublicLeaderboardConfig(cfg: LeaderboardConfig): PublicLeaderb
     maxRows: cfg.maxRows,
     minXpToRank: cfg.minXpToRank,
     minReadingSecondsToRank: cfg.minReadingSecondsToRank,
+    minUniversityStudents: cfg.minUniversityStudents,
     excludeStaff: cfg.excludeStaff,
     excludeTestAccounts: cfg.excludeTestAccounts,
     countedReasons: [...cfg.countedReasons],
     prizes: cfg.prizes,
   };
+}
+
+export function isAnnouncementActive(
+  cfg: Pick<
+    LeaderboardConfig,
+    "announcementBanner" | "announcementStartsAt" | "announcementEndsAt"
+  >,
+  now: Date = new Date(),
+): boolean {
+  if (!cfg.announcementBanner || !cfg.announcementBanner.trim()) return false;
+  const nowMs = now.getTime();
+  if (cfg.announcementStartsAt) {
+    const startMs = Date.parse(cfg.announcementStartsAt);
+    if (Number.isFinite(startMs) && nowMs < startMs) return false;
+  }
+  if (cfg.announcementEndsAt) {
+    const endMs = Date.parse(cfg.announcementEndsAt);
+    if (Number.isFinite(endMs) && nowMs > endMs) return false;
+  }
+  return true;
 }
 
 function isPrize(value: unknown): value is LeaderboardPrize {
@@ -338,6 +378,24 @@ function clampInt(value: unknown, min: number, max: number, fallback: number): n
   return Math.max(min, Math.min(max, Math.round(n)));
 }
 
+function cleanIsoDate(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  const ms = Date.parse(trimmed);
+  return Number.isFinite(ms) ? trimmed : "";
+}
+
+function cleanLinkUrl(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const trimmed = value.trim().slice(0, 300);
+  if (!trimmed) return "";
+  if (trimmed.startsWith("/") || trimmed.startsWith("https://") || trimmed.startsWith("http://")) {
+    return trimmed;
+  }
+  return "";
+}
+
 export function normalizeLeaderboardConfig(raw: unknown): LeaderboardConfig {
   const r = raw && typeof raw === "object" ? (raw as Partial<LeaderboardConfig>) : {};
   const vp =
@@ -365,6 +423,9 @@ export function normalizeLeaderboardConfig(raw: unknown): LeaderboardConfig {
         ),
       ]
     : [];
+  const sev = r.announcementSeverity;
+  const announcementSeverity: AnnouncementSeverity =
+    sev === "promo" || sev === "warning" || sev === "info" ? sev : "info";
 
   return {
     enabled: typeof r.enabled === "boolean" ? r.enabled : DEFAULT_LEADERBOARD_CONFIG.enabled,
@@ -382,6 +443,11 @@ export function normalizeLeaderboardConfig(raw: unknown): LeaderboardConfig {
         : DEFAULT_LEADERBOARD_CONFIG.seasonSubtitle,
     announcementBanner:
       typeof r.announcementBanner === "string" ? r.announcementBanner.trim().slice(0, 280) : "",
+    announcementSeverity,
+    announcementLinkUrl: cleanLinkUrl(r.announcementLinkUrl),
+    announcementStartsAt: cleanIsoDate(r.announcementStartsAt),
+    announcementEndsAt: cleanIsoDate(r.announcementEndsAt),
+    hallOfFameEnabled: typeof r.hallOfFameEnabled === "boolean" ? r.hallOfFameEnabled : true,
     visiblePeriods: {
       weekly: typeof vp.weekly === "boolean" ? vp.weekly : true,
       monthly: typeof vp.monthly === "boolean" ? vp.monthly : true,
@@ -397,6 +463,7 @@ export function normalizeLeaderboardConfig(raw: unknown): LeaderboardConfig {
     maxRows: clampInt(r.maxRows, 10, 500, DEFAULT_LEADERBOARD_CONFIG.maxRows),
     minXpToRank: clampInt(r.minXpToRank, 0, 1_000_000, 0),
     minReadingSecondsToRank: clampInt(r.minReadingSecondsToRank, 0, 3_600_000, 0),
+    minUniversityStudents: clampInt(r.minUniversityStudents, 1, 100, 1),
     excludeStaff: typeof r.excludeStaff === "boolean" ? r.excludeStaff : true,
     excludeTestAccounts: typeof r.excludeTestAccounts === "boolean" ? r.excludeTestAccounts : true,
     countedReasons: reasons,
@@ -407,6 +474,24 @@ export function normalizeLeaderboardConfig(raw: unknown): LeaderboardConfig {
 
 export function xpReasonLabel(reason: string): string {
   return ALL_XP_REASONS.find((r) => r.reason === reason)?.label ?? reason.replace(/_/g, " ");
+}
+
+/** Matches a human prize rank label like "#1", "#2", or "#4 – #10" against an integer rank. */
+export function matchPrizeForRank(
+  prizes: LeaderboardPrize[],
+  rank: number,
+): LeaderboardPrize | null {
+  for (const p of prizes) {
+    const nums = p.rankLabel.match(/\d+/g)?.map(Number) ?? [];
+    if (nums.length === 1 && rank === nums[0]) return p;
+    if (
+      nums.length >= 2 &&
+      rank >= Math.min(nums[0], nums[1]) &&
+      rank <= Math.max(nums[0], nums[1])
+    )
+      return p;
+  }
+  return null;
 }
 
 export type LeaderboardRangeDays = 7 | 30 | 90;
@@ -421,6 +506,7 @@ export type LeaderboardTrendPoint = {
   readingXp: number;
   referralXp: number;
   otherXp: number;
+  debitedXp: number;
 };
 
 export type LeaderboardReasonBreakdown = {
@@ -448,10 +534,25 @@ export type LeaderboardMover = {
   id: string;
   name: string;
   university: string;
-  last7dXp: number;
-  prev7dXp: number;
+  currentXp: number;
+  prevXp: number;
   deltaXp: number;
   totalPeriodXp: number;
+};
+
+export type LeaderboardHistogramBucket = {
+  label: string;
+  count: number;
+};
+
+export type LeaderboardAnomaly = {
+  kind: "duplicate_name" | "xp_spike" | "missing_university";
+  severity: "high" | "medium" | "low";
+  userId: string;
+  userName: string;
+  university: string;
+  detail: string;
+  value: number;
 };
 
 export type LeaderboardAdminStanding = {
@@ -471,6 +572,23 @@ export type LeaderboardAdminStanding = {
   ineligibleReason: string | null;
 };
 
+export type StandingsStatusFilter =
+  | "all"
+  | "eligible"
+  | "excluded"
+  | "test"
+  | "ineligible"
+  | "missing_uni"
+  | "missing_dept";
+
+export type LeaderboardStandingsPage = {
+  items: LeaderboardAdminStanding[];
+  total: number;
+  page: number;
+  pageSize: number;
+  pageCount: number;
+};
+
 export type LeaderboardAdminKpis = {
   activeRanked: number;
   totalXpInRange: number;
@@ -488,6 +606,7 @@ export type LeaderboardAdminKpis = {
   excludedCount: number;
   testAccountsCount: number;
   totalAccountsWithActivity: number;
+  anomaliesCount: number;
 };
 
 export type LeaderboardAdminOverview = {
@@ -497,9 +616,144 @@ export type LeaderboardAdminOverview = {
   config: LeaderboardConfig;
   kpis: LeaderboardAdminKpis;
   dailyTrends: LeaderboardTrendPoint[];
+  xpHistogram: LeaderboardHistogramBucket[];
   reasonBreakdown: LeaderboardReasonBreakdown[];
   universities: LeaderboardUniversityStat[];
   topMovers: LeaderboardMover[];
-  standings: LeaderboardAdminStanding[];
+  anomalies: LeaderboardAnomaly[];
   availableReasons: XpReasonMeta[];
+};
+
+export type LeaderboardStudentDetail = {
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    role: string;
+    status: string;
+    university: string;
+    department: string;
+    createdAt: string;
+    isTest: boolean;
+    isExcluded: boolean;
+  };
+  balance: number;
+  withdrawableBalance: number;
+  periodXp: number;
+  periodSeconds: number;
+  rank: number | null;
+  reasons: { reason: string; label: string; netXp: number; events: number; counted: boolean }[];
+  withheldExams: {
+    id: string;
+    courseId: string;
+    chapterId: string;
+    score: number;
+    reason: string;
+    at: string;
+  }[];
+  duplicateAccounts: {
+    id: string;
+    name: string;
+    email: string;
+    university: string;
+    status: string;
+  }[];
+  recentDailyXp: { day: string; label: string; xp: number }[];
+};
+
+export type LeaderboardRulesPreview = {
+  currentCount: number;
+  projectedCount: number;
+  enteredCount: number;
+  droppedCount: number;
+  currentTop3: { id: string; name: string; xp: number }[];
+  projectedTop3: { id: string; name: string; xp: number }[];
+  currentUniversitiesCount: number;
+  projectedUniversitiesCount: number;
+};
+
+export type PrizeAwardStatus = "pending" | "contacted" | "fulfilled" | "forfeited";
+
+export type LeaderboardSnapshotStudent = {
+  id: string;
+  rank: number;
+  name: string;
+  university: string;
+  department: string;
+  xp: number;
+  seconds: number;
+};
+
+export type LeaderboardSnapshotUniversity = {
+  rank: number;
+  name: string;
+  city: string;
+  students: number;
+  totalXp: number;
+  avgXp: number;
+  topStudent: string;
+};
+
+export type LeaderboardPrizeAward = {
+  id: string;
+  snapshotId: string;
+  userId: string | null;
+  rank: number;
+  userName: string;
+  university: string;
+  xp: number;
+  prizeLabel: string;
+  prizeTitle: string;
+  status: PrizeAwardStatus;
+  reference: string;
+  notes: string;
+  updatedAt: string;
+};
+
+export type LeaderboardSnapshot = {
+  id: string;
+  period: LeaderboardCadence;
+  label: string;
+  periodStart: string;
+  periodEnd: string;
+  totalRanked: number;
+  topStudents: LeaderboardSnapshotStudent[];
+  topUniversities: LeaderboardSnapshotUniversity[];
+  awards: LeaderboardPrizeAward[];
+  createdAt: string;
+};
+
+export type PublicHallOfFameSnapshot = {
+  id: string;
+  period: LeaderboardCadence;
+  label: string;
+  periodStart: string;
+  periodEnd: string;
+  totalRanked: number;
+  topStudents: {
+    rank: number;
+    name: string;
+    university: string;
+    xp: number;
+    seconds: number;
+    prizeTitle: string | null;
+  }[];
+  topUniversities: {
+    rank: number;
+    name: string;
+    students: number;
+    totalXp: number;
+  }[];
+  createdAt: string;
+};
+
+export type LeaderboardAuditEntry = {
+  id: number;
+  actorLabel: string;
+  action: string;
+  entityType: string | null;
+  entityId: string | null;
+  summary: string;
+  metadataJson: string;
+  createdAt: string;
 };

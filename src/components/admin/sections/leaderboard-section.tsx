@@ -1,22 +1,29 @@
 /**
- * Admin Leaderboard Management console: real Postgres-backed analytics & trends, live standings
- * moderation (exclude/restore, mark/unmark test accounts), full visibility & threshold controls,
- * XP scoring rules, and grand prize management. Zero localStorage.
+ * Admin Leaderboard Management console: real Postgres-backed analytics & trends, XP distribution
+ * histogram, anomaly & duplicate detection, server-paginated standings with bulk moderation and
+ * student investigation drawer, scheduled rich announcements, dry-run rules simulator, prize editor
+ * with image uploads, season snapshots & fulfillment tracking, and audit log. Zero localStorage.
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
+  AlertTriangle,
+  Archive,
   ArrowDown,
   ArrowUp,
   Award,
   BarChart3,
   BookOpen,
   Building2,
+  ChevronLeft,
+  ChevronRight,
   Download,
   ExternalLink,
   Eye,
   EyeOff,
   FlaskConical,
+  History,
+  ImagePlus,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -31,7 +38,7 @@ import {
   Users,
   Zap,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Area,
   AreaChart,
@@ -46,6 +53,12 @@ import {
 import { toast } from "sonner";
 
 import { AdminKpiCard, AdminSectionBanner } from "@/components/admin/admin-ui";
+import {
+  AnomalySeverityBadge,
+  LeaderboardAuditTab,
+  LeaderboardSnapshotsTab,
+  StudentInvestigationDrawer,
+} from "@/components/admin/sections/leaderboard-panels";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -56,6 +69,7 @@ import {
   ChartTooltip,
   ChartTooltipContent,
 } from "@/components/ui/chart";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -79,16 +93,23 @@ import { Textarea } from "@/components/ui/textarea";
 import { LEADERBOARD_CONFIG_QUERY_KEY } from "@/hooks/use-leaderboard-prizes";
 import { errorMessage, unwrap } from "@/lib/api/client";
 import {
+  adminBulkLeaderboardUsersFn,
+  adminExportLeaderboardCsvFn,
   adminLeaderboardOverviewFn,
+  adminLeaderboardStandingsFn,
+  adminPreviewLeaderboardRulesFn,
   adminSaveLeaderboardConfigFn,
   adminToggleLeaderboardUserFn,
 } from "@/lib/api/leaderboard.functions";
-import { csvRow } from "@/lib/csv";
+import { uploadFile } from "@/lib/api/upload-client";
 import {
   DEFAULT_LEADERBOARD_REWARDS,
+  type AnnouncementSeverity,
   type LeaderboardConfig,
   type LeaderboardPrize,
   type LeaderboardRangeDays,
+  type LeaderboardRulesPreview,
+  type StandingsStatusFilter,
 } from "@/lib/leaderboard-config";
 import type { LeaderboardCadence } from "@/lib/leaderboard-period";
 import {
@@ -116,6 +137,10 @@ const uniChartConfig = {
   totalXp: { label: "Total XP", color: "#f59e0b" },
 };
 
+const histChartConfig = {
+  count: { label: "Scholars", color: "#6366f1" },
+};
+
 function deltaBadge(pct: number | null): { change: string; trend: "up" | "down" | "neutral" } {
   if (pct === null) return { change: "New", trend: "up" };
   if (pct > 0) return { change: `+${pct}%`, trend: "up" };
@@ -137,24 +162,66 @@ export function LeaderboardSection() {
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
+  const [uploadingPrizeId, setUploadingPrizeId] = useState<string | null>(null);
 
+  // String states for numeric inputs so admins can clear & retype freely without mid-typing jumps.
+  const [maxRowsText, setMaxRowsText] = useState("100");
+  const [minXpText, setMinXpText] = useState("0");
+  const [minMinsText, setMinMinsText] = useState("0");
+  const [minUniText, setMinUniText] = useState("1");
+
+  // Standings server-side pagination & bulk selection.
   const [userSearch, setUserSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<
-    "all" | "eligible" | "excluded" | "test" | "ineligible"
-  >("all");
+  const [statusFilter, setStatusFilter] = useState<StandingsStatusFilter>("all");
+  const [standingsPage, setStandingsPage] = useState(1);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [inspectedUserId, setInspectedUserId] = useState<string | null>(null);
 
-  const queryKey = ["admin", "leaderboard-overview", period, rangeDays] as const;
+  // Dry-run rules preview.
+  const [preview, setPreview] = useState<LeaderboardRulesPreview | null>(null);
+  const [previewing, setPreviewing] = useState(false);
+
   const overviewQuery = useQuery({
-    queryKey,
+    queryKey: ["admin", "leaderboard-overview", period, rangeDays],
     queryFn: () => unwrap(adminLeaderboardOverviewFn({ data: { period, rangeDays } })),
     staleTime: 30_000,
   });
 
+  const standingsQuery = useQuery({
+    queryKey: ["admin", "leaderboard-standings", period, userSearch, statusFilter, standingsPage],
+    queryFn: () =>
+      unwrap(
+        adminLeaderboardStandingsFn({
+          data: {
+            period,
+            search: userSearch,
+            status: statusFilter,
+            page: standingsPage,
+            pageSize: 25,
+            sortBy: "rank",
+            sortDir: "asc",
+          },
+        }),
+      ),
+    enabled: activeTab === "users",
+    staleTime: 15_000,
+  });
+
   const data = overviewQuery.data;
+
+  const syncNumericText = (cfg: LeaderboardConfig) => {
+    setMaxRowsText(String(cfg.maxRows));
+    setMinXpText(String(cfg.minXpToRank));
+    setMinMinsText(String(Math.round(cfg.minReadingSecondsToRank / 60)));
+    setMinUniText(String(cfg.minUniversityStudents));
+  };
 
   useEffect(() => {
     if (data?.config && !dirty) {
       setDraft(data.config);
+      syncNumericText(data.config);
     }
   }, [data?.config, dirty]);
 
@@ -163,6 +230,8 @@ export function LeaderboardSection() {
   const invalidateAll = async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["admin", "leaderboard-overview"] }),
+      queryClient.invalidateQueries({ queryKey: ["admin", "leaderboard-standings"] }),
+      queryClient.invalidateQueries({ queryKey: ["admin", "leaderboard-audit"] }),
       queryClient.invalidateQueries({ queryKey: ["platform", "leaderboard"] }),
       queryClient.invalidateQueries({ queryKey: LEADERBOARD_CONFIG_QUERY_KEY }),
     ]);
@@ -174,13 +243,26 @@ export function LeaderboardSection() {
     setDraft({ ...cfg, ...patch });
   };
 
+  const resolvedDraft = (): LeaderboardConfig | null => {
+    if (!cfg) return null;
+    const maxRows = Math.max(10, Math.min(500, Math.round(Number(maxRowsText) || 100)));
+    const minXpToRank = Math.max(0, Math.min(1_000_000, Math.round(Number(minXpText) || 0)));
+    const minReadingSecondsToRank =
+      Math.max(0, Math.min(60_000, Math.round(Number(minMinsText) || 0))) * 60;
+    const minUniversityStudents = Math.max(1, Math.min(100, Math.round(Number(minUniText) || 1)));
+    return { ...cfg, maxRows, minXpToRank, minReadingSecondsToRank, minUniversityStudents };
+  };
+
   const handleSave = async () => {
-    if (!draft) return;
+    const payload = resolvedDraft();
+    if (!payload) return;
     setSaving(true);
     try {
-      const saved = await unwrap(adminSaveLeaderboardConfigFn({ data: draft }));
+      const saved = await unwrap(adminSaveLeaderboardConfigFn({ data: payload }));
       setDraft(saved);
+      syncNumericText(saved);
       setDirty(false);
+      setPreview(null);
       await invalidateAll();
       toast.success("Leaderboard settings saved to database.");
     } catch (err) {
@@ -193,7 +275,25 @@ export function LeaderboardSection() {
   const handleDiscard = () => {
     if (data?.config) {
       setDraft(data.config);
+      syncNumericText(data.config);
       setDirty(false);
+      setPreview(null);
+    }
+  };
+
+  const handlePreviewRules = async () => {
+    const payload = resolvedDraft();
+    if (!payload) return;
+    setPreviewing(true);
+    try {
+      const res = await unwrap(
+        adminPreviewLeaderboardRulesFn({ data: { period, patch: payload } }),
+      );
+      setPreview(res);
+    } catch (err) {
+      toast.error(errorMessage(err, "Could not simulate rules impact."));
+    } finally {
+      setPreviewing(false);
     }
   };
 
@@ -205,11 +305,8 @@ export function LeaderboardSection() {
     setBusyUserId(userId);
     try {
       const res = await unwrap(adminToggleLeaderboardUserFn({ data: { userId, action } }));
-      if (!dirty) {
-        setDraft(res.config);
-      } else if (draft) {
-        setDraft({ ...draft, excludedUserIds: res.config.excludedUserIds });
-      }
+      if (!dirty) setDraft(res.config);
+      else if (draft) setDraft({ ...draft, excludedUserIds: res.config.excludedUserIds });
       await invalidateAll();
       const labels: Record<typeof action, string> = {
         exclude: `${userName} hidden from leaderboard`,
@@ -225,68 +322,45 @@ export function LeaderboardSection() {
     }
   };
 
-  const filteredStandings = useMemo(() => {
-    const list = data?.standings ?? [];
-    const q = userSearch.trim().toLowerCase();
-    return list.filter((s) => {
-      if (statusFilter === "eligible" && !s.eligible) return false;
-      if (statusFilter === "excluded" && !s.isExcluded) return false;
-      if (statusFilter === "test" && !s.isTest) return false;
-      if (statusFilter === "ineligible" && s.eligible) return false;
-      if (!q) return true;
-      return (
-        s.name.toLowerCase().includes(q) ||
-        s.email.toLowerCase().includes(q) ||
-        s.university.toLowerCase().includes(q) ||
-        s.department.toLowerCase().includes(q)
-      );
-    });
-  }, [data?.standings, userSearch, statusFilter]);
+  const handleBulk = async (action: "exclude" | "include" | "mark_test" | "unmark_test") => {
+    const ids = [...selectedIds];
+    if (ids.length === 0) return;
+    setBulkBusy(true);
+    try {
+      const res = await unwrap(adminBulkLeaderboardUsersFn({ data: { userIds: ids, action } }));
+      if (!dirty) setDraft(res.config);
+      else if (draft) setDraft({ ...draft, excludedUserIds: res.config.excludedUserIds });
+      setSelectedIds(new Set());
+      await invalidateAll();
+      toast.success(`Updated ${res.updated} account(s) (${action.replace("_", " ")}).`);
+    } catch (err) {
+      toast.error(errorMessage(err, "Bulk action failed."));
+    } finally {
+      setBulkBusy(false);
+    }
+  };
 
-  const handleExportCsv = () => {
-    if (!data) return;
-    const header = csvRow([
-      "Rank",
-      "Name",
-      "Email",
-      "University",
-      "Department",
-      "Role",
-      "Status",
-      "XP",
-      "Reading Seconds",
-      "Reading Time",
-      "Test Account",
-      "Hidden By Admin",
-      "Eligible",
-      "Note",
-    ]);
-    const rows = filteredStandings.map((s) =>
-      csvRow([
-        s.rank ?? "",
-        s.name,
-        s.email,
-        s.university,
-        s.department,
-        s.role,
-        s.status,
-        s.xp,
-        s.seconds,
-        formatStudyTime(s.seconds),
-        s.isTest ? "yes" : "no",
-        s.isExcluded ? "yes" : "no",
-        s.eligible ? "yes" : "no",
-        s.ineligibleReason ?? "",
-      ]),
-    );
-    const blob = new Blob([[header, ...rows].join("\n")], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `study2earn-leaderboard-${period}-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast.success(`Exported ${filteredStandings.length} rows to CSV.`);
+  const handleExportCsv = async () => {
+    setExporting(true);
+    try {
+      const res = await unwrap(
+        adminExportLeaderboardCsvFn({
+          data: { period, search: userSearch, status: statusFilter },
+        }),
+      );
+      const blob = new Blob([res.csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = res.filename;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.success(`Exported all ${res.rowCount} matching row(s) to CSV.`);
+    } catch (err) {
+      toast.error(errorMessage(err, "CSV export failed."));
+    } finally {
+      setExporting(false);
+    }
   };
 
   const handleToggleReason = (reason: string, checked: boolean) => {
@@ -319,6 +393,20 @@ export function LeaderboardSection() {
     });
   };
 
+  const handlePrizeImageUpload = async (prizeId: string, file: File | undefined) => {
+    if (!file) return;
+    setUploadingPrizeId(prizeId);
+    try {
+      const done = await uploadFile(file, "media-image", { alt: "Leaderboard prize" });
+      updatePrize(prizeId, { image: done.url });
+      toast.success("Prize image uploaded. Click Save Prizes to publish.");
+    } catch (err) {
+      toast.error(errorMessage(err, "Image upload failed."));
+    } finally {
+      setUploadingPrizeId(null);
+    }
+  };
+
   const removePrize = (id: string) => {
     if (!cfg || cfg.prizes.prizes.length <= 1) {
       toast.error("Keep at least one prize tier.");
@@ -346,6 +434,8 @@ export function LeaderboardSection() {
   const xpDelta = deltaBadge(kpis?.xpDeltaPct ?? 0);
   const earnersDelta = deltaBadge(kpis?.earnersDeltaPct ?? 0);
   const readDelta = deltaBadge(kpis?.readingDeltaPct ?? 0);
+  const pageItems = standingsQuery.data?.items ?? [];
+  const allPageSelected = pageItems.length > 0 && pageItems.every((s) => selectedIds.has(s.id));
 
   return (
     <div className="space-y-6">
@@ -353,8 +443,8 @@ export function LeaderboardSection() {
         variant="navy"
         eyebrow="Leaderboard Control Center"
         eyebrowIcon={Trophy}
-        title="Rankings, Controls & Analytics"
-        description="Control every visibility rule, XP scoring source, exclusion, and prize directly in Postgres — and track real trends across Ethiopia."
+        title="Rankings, Operations & Analytics"
+        description="Full Postgres-backed control: analytics, anomalies, bulk moderation, student investigation, dry-run rules simulation, scheduled banners, prizes, snapshots, and audit history."
         badges={
           <>
             <Badge
@@ -368,10 +458,18 @@ export function LeaderboardSection() {
             >
               {cfg?.enabled ? "Live" : "Paused"}
             </Badge>
-            {dirty && (
+            {(kpis?.anomaliesCount ?? 0) > 0 && (
               <Badge
                 variant="outline"
                 className="border-amber-400/40 bg-amber-500/20 text-amber-200 text-[11px]"
+              >
+                {kpis?.anomaliesCount} flag{kpis?.anomaliesCount === 1 ? "" : "s"}
+              </Badge>
+            )}
+            {dirty && (
+              <Badge
+                variant="outline"
+                className="border-sky-400/40 bg-sky-500/20 text-sky-200 text-[11px]"
               >
                 Unsaved changes
               </Badge>
@@ -408,7 +506,7 @@ export function LeaderboardSection() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => void overviewQuery.refetch()}
+              onClick={() => void invalidateAll()}
               disabled={overviewQuery.isFetching}
               className="h-9 bg-white/10 border-white/20 text-white hover:bg-white/20 gap-1.5"
             >
@@ -481,7 +579,7 @@ export function LeaderboardSection() {
             </TabsTrigger>
             <TabsTrigger value="users" className="gap-1.5 text-xs">
               <Users className="size-3.5" />
-              Standings & Users ({data?.standings.length ?? 0})
+              Standings & Users
             </TabsTrigger>
             <TabsTrigger value="controls" className="gap-1.5 text-xs">
               <Settings className="size-3.5" />
@@ -493,7 +591,15 @@ export function LeaderboardSection() {
             </TabsTrigger>
             <TabsTrigger value="rules" className="gap-1.5 text-xs">
               <Zap className="size-3.5" />
-              XP Scoring Rules ({cfg?.countedReasons.length ?? 0})
+              XP Rules ({cfg?.countedReasons.length ?? 0})
+            </TabsTrigger>
+            <TabsTrigger value="snapshots" className="gap-1.5 text-xs">
+              <Archive className="size-3.5" />
+              Seasons & Prizes
+            </TabsTrigger>
+            <TabsTrigger value="audit" className="gap-1.5 text-xs">
+              <History className="size-3.5" />
+              Audit Log
             </TabsTrigger>
           </TabsList>
 
@@ -553,6 +659,55 @@ export function LeaderboardSection() {
               />
             </div>
 
+            {(data?.anomalies.length ?? 0) > 0 && (
+              <Card className="admin-3d-card rounded-2xl border-amber-500/35">
+                <CardHeader>
+                  <CardTitle className="font-serif text-base flex items-center gap-2">
+                    <AlertTriangle className="size-4 text-amber-500" />
+                    Anomaly & Duplicate Account Flags ({data?.anomalies.length})
+                  </CardTitle>
+                  <CardDescription>
+                    Auto-detected duplicate display names, unusual 24h XP spikes, and missing
+                    universities among top scholars.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-2 max-h-72 overflow-y-auto">
+                  {(data?.anomalies ?? []).map((a, idx) => (
+                    <div
+                      key={`${a.kind}-${a.userId}-${idx}`}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border px-3 py-2 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center gap-2 min-w-0">
+                        <AnomalySeverityBadge severity={a.severity} />
+                        <span className="font-semibold">{a.userName}</span>
+                        <span className="text-muted-foreground">{a.detail}</span>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="h-7 px-2 text-[11px]"
+                          onClick={() => setInspectedUserId(a.userId)}
+                        >
+                          Investigate
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="h-7 px-2 text-[11px]"
+                          disabled={busyUserId === a.userId}
+                          onClick={() => void handleToggleUser(a.userId, a.userName, "exclude")}
+                        >
+                          <EyeOff className="size-3 mr-1" />
+                          Hide
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </CardContent>
+              </Card>
+            )}
+
             <div className="grid gap-6 lg:grid-cols-2">
               <Card className="admin-3d-card rounded-2xl">
                 <CardHeader>
@@ -561,7 +716,8 @@ export function LeaderboardSection() {
                     Daily XP Trend by Source ({rangeDays}d)
                   </CardTitle>
                   <CardDescription>
-                    Counted leaderboard XP earned per day (Addis Ababa time)
+                    Positive counted XP earned per day (active, non-excluded students, EAT). Debits
+                    tracked separately so stacked areas never distort.
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
@@ -616,7 +772,7 @@ export function LeaderboardSection() {
                     Active Earners & Reading Time ({rangeDays}d)
                   </CardTitle>
                   <CardDescription>
-                    Daily unique students earning XP alongside verified reading minutes
+                    Daily unique active students earning XP alongside verified reading minutes
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
@@ -664,112 +820,147 @@ export function LeaderboardSection() {
             </div>
 
             <div className="grid gap-6 lg:grid-cols-2">
-              <Card className="admin-3d-card rounded-2xl">
-                <CardHeader>
-                  <CardTitle className="font-serif text-base flex items-center gap-2">
-                    <Building2 className="size-4 text-indigo-500" />
-                    Top Universities ({period})
-                  </CardTitle>
-                  <CardDescription>Total XP earned by ranked students per campus</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  {(data?.universities.length ?? 0) === 0 ? (
-                    <p className="py-10 text-center text-xs text-muted-foreground">
-                      No ranked university data in this period yet.
-                    </p>
-                  ) : (
-                    <>
-                      <ChartContainer config={uniChartConfig} className="h-[220px] w-full">
-                        <BarChart
-                          data={(data?.universities ?? []).slice(0, 8).map((u) => ({
-                            ...u,
-                            shortName: u.name.replace(" University", ""),
-                          }))}
-                          layout="vertical"
-                          margin={{ left: 10, right: 16 }}
-                        >
-                          <CartesianGrid strokeDasharray="3 3" horizontal={false} />
-                          <XAxis type="number" fontSize={11} tickLine={false} axisLine={false} />
-                          <YAxis
-                            type="category"
-                            dataKey="shortName"
-                            width={130}
-                            fontSize={11}
-                            tickLine={false}
-                            axisLine={false}
-                          />
-                          <ChartTooltip content={<ChartTooltipContent />} />
-                          <Bar dataKey="totalXp" fill="#f59e0b" radius={[0, 6, 6, 0]} />
-                        </BarChart>
-                      </ChartContainer>
+              <div className="space-y-6">
+                <Card className="admin-3d-card rounded-2xl">
+                  <CardHeader>
+                    <CardTitle className="font-serif text-base flex items-center gap-2">
+                      <BarChart3 className="size-4 text-indigo-500" />
+                      XP Distribution Histogram ({period})
+                    </CardTitle>
+                    <CardDescription>
+                      How ranked scholars are distributed across XP brackets
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <ChartContainer config={histChartConfig} className="h-[190px] w-full">
+                      <BarChart data={data?.xpHistogram ?? []}>
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                        <XAxis dataKey="label" fontSize={11} tickLine={false} axisLine={false} />
+                        <YAxis
+                          allowDecimals={false}
+                          fontSize={11}
+                          tickLine={false}
+                          axisLine={false}
+                          width={34}
+                        />
+                        <ChartTooltip content={<ChartTooltipContent />} />
+                        <Bar dataKey="count" fill="#6366f1" radius={[6, 6, 0, 0]} />
+                      </BarChart>
+                    </ChartContainer>
+                  </CardContent>
+                </Card>
 
-                      <div className="overflow-x-auto">
-                        <Table>
-                          <TableHeader>
-                            <TableRow>
-                              <TableHead>#</TableHead>
-                              <TableHead>University</TableHead>
-                              <TableHead className="text-right">Students</TableHead>
-                              <TableHead className="text-right">Total XP</TableHead>
-                              <TableHead className="text-right">Avg XP</TableHead>
-                            </TableRow>
-                          </TableHeader>
-                          <TableBody>
-                            {(data?.universities ?? []).slice(0, 10).map((u) => (
-                              <TableRow key={u.name}>
-                                <TableCell className="font-mono text-xs">{u.rank}</TableCell>
-                                <TableCell className="text-xs font-medium">
-                                  <div>{u.name}</div>
-                                  <div className="text-[10px] text-muted-foreground">
-                                    {u.city ? `${u.city} · ` : ""}Top: {u.topStudent}
-                                  </div>
-                                </TableCell>
-                                <TableCell className="text-right font-mono text-xs">
-                                  {u.students}
-                                </TableCell>
-                                <TableCell className="text-right font-mono text-xs font-semibold">
-                                  {u.totalXp.toLocaleString()}
-                                </TableCell>
-                                <TableCell className="text-right font-mono text-xs">
-                                  {u.avgXp.toLocaleString()}
-                                </TableCell>
+                <Card className="admin-3d-card rounded-2xl">
+                  <CardHeader>
+                    <CardTitle className="font-serif text-base flex items-center gap-2">
+                      <Building2 className="size-4 text-indigo-500" />
+                      Top Universities ({period})
+                    </CardTitle>
+                    <CardDescription>Total XP earned by ranked students per campus</CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    {(data?.universities.length ?? 0) === 0 ? (
+                      <p className="py-10 text-center text-xs text-muted-foreground">
+                        No ranked university data in this period yet.
+                      </p>
+                    ) : (
+                      <>
+                        <ChartContainer config={uniChartConfig} className="h-[200px] w-full">
+                          <BarChart
+                            data={(data?.universities ?? []).slice(0, 8).map((u) => ({
+                              ...u,
+                              shortName: u.name.replace(" University", ""),
+                            }))}
+                            layout="vertical"
+                            margin={{ left: 10, right: 16 }}
+                          >
+                            <CartesianGrid strokeDasharray="3 3" horizontal={false} />
+                            <XAxis type="number" fontSize={11} tickLine={false} axisLine={false} />
+                            <YAxis
+                              type="category"
+                              dataKey="shortName"
+                              width={130}
+                              fontSize={11}
+                              tickLine={false}
+                              axisLine={false}
+                            />
+                            <ChartTooltip content={<ChartTooltipContent />} />
+                            <Bar dataKey="totalXp" fill="#f59e0b" radius={[0, 6, 6, 0]} />
+                          </BarChart>
+                        </ChartContainer>
+
+                        <div className="overflow-x-auto">
+                          <Table>
+                            <TableHeader>
+                              <TableRow>
+                                <TableHead>#</TableHead>
+                                <TableHead>University</TableHead>
+                                <TableHead className="text-right">Students</TableHead>
+                                <TableHead className="text-right">Total XP</TableHead>
+                                <TableHead className="text-right">Avg XP</TableHead>
                               </TableRow>
-                            ))}
-                          </TableBody>
-                        </Table>
-                      </div>
-                    </>
-                  )}
-                </CardContent>
-              </Card>
+                            </TableHeader>
+                            <TableBody>
+                              {(data?.universities ?? []).slice(0, 10).map((u) => (
+                                <TableRow key={u.name}>
+                                  <TableCell className="font-mono text-xs">{u.rank}</TableCell>
+                                  <TableCell className="text-xs font-medium">
+                                    <div>{u.name}</div>
+                                    <div className="text-[10px] text-muted-foreground">
+                                      {u.city ? `${u.city} · ` : ""}Top: {u.topStudent}
+                                    </div>
+                                  </TableCell>
+                                  <TableCell className="text-right font-mono text-xs">
+                                    {u.students}
+                                  </TableCell>
+                                  <TableCell className="text-right font-mono text-xs font-semibold">
+                                    {u.totalXp.toLocaleString()}
+                                  </TableCell>
+                                  <TableCell className="text-right font-mono text-xs">
+                                    {u.avgXp.toLocaleString()}
+                                  </TableCell>
+                                </TableRow>
+                              ))}
+                            </TableBody>
+                          </Table>
+                        </div>
+                      </>
+                    )}
+                  </CardContent>
+                </Card>
+              </div>
 
               <div className="space-y-6">
                 <Card className="admin-3d-card rounded-2xl">
                   <CardHeader>
                     <CardTitle className="font-serif text-base flex items-center gap-2">
                       <TrendingUp className="size-4 text-emerald-500" />
-                      Top Gainers (Last 7d vs Prior 7d)
+                      Top Gainers ({rangeDays}d vs Prior {rangeDays}d)
                     </CardTitle>
                     <CardDescription>Fastest-climbing students by counted XP</CardDescription>
                   </CardHeader>
                   <CardContent>
                     {(data?.topMovers.length ?? 0) === 0 ? (
                       <p className="py-6 text-center text-xs text-muted-foreground">
-                        No XP gains recorded in the last 7 days.
+                        No XP gains recorded in the last {rangeDays} days.
                       </p>
                     ) : (
                       <Table>
                         <TableHeader>
                           <TableRow>
                             <TableHead>Student</TableHead>
-                            <TableHead className="text-right">Last 7d</TableHead>
-                            <TableHead className="text-right">Prior 7d</TableHead>
+                            <TableHead className="text-right">Last {rangeDays}d</TableHead>
+                            <TableHead className="text-right">Prior</TableHead>
                             <TableHead className="text-right">Delta</TableHead>
                           </TableRow>
                         </TableHeader>
                         <TableBody>
                           {(data?.topMovers ?? []).map((m) => (
-                            <TableRow key={m.id}>
+                            <TableRow
+                              key={m.id}
+                              className="cursor-pointer hover:bg-muted/40"
+                              onClick={() => setInspectedUserId(m.id)}
+                            >
                               <TableCell className="text-xs">
                                 <div className="font-medium">{m.name}</div>
                                 <div className="text-[10px] text-muted-foreground">
@@ -777,10 +968,10 @@ export function LeaderboardSection() {
                                 </div>
                               </TableCell>
                               <TableCell className="text-right font-mono text-xs font-semibold">
-                                +{m.last7dXp.toLocaleString()}
+                                +{m.currentXp.toLocaleString()}
                               </TableCell>
                               <TableCell className="text-right font-mono text-xs text-muted-foreground">
-                                +{m.prev7dXp.toLocaleString()}
+                                +{m.prevXp.toLocaleString()}
                               </TableCell>
                               <TableCell className="text-right">
                                 <Badge
@@ -811,7 +1002,7 @@ export function LeaderboardSection() {
                       XP Source Breakdown ({rangeDays}d)
                     </CardTitle>
                     <CardDescription>
-                      Every ledger reason, showing whether it counts toward rankings
+                      Filtered identically to rankings (active, non-excluded students)
                     </CardDescription>
                   </CardHeader>
                   <CardContent>
@@ -874,25 +1065,32 @@ export function LeaderboardSection() {
             </div>
           </TabsContent>
 
-          {/* ════════════════════ TAB 2: STANDINGS & USERS ════════════════════ */}
+          {/* ════════════════════ TAB 2: STANDINGS & USERS (PAGINATED + BULK) ════════════════════ */}
           <TabsContent value="users" className="space-y-4">
             <Card className="admin-3d-card rounded-2xl">
               <CardHeader>
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <CardTitle className="font-serif text-base">
-                      Standings & Account Moderation
+                      Standings, Investigation & Bulk Moderation
                     </CardTitle>
                     <CardDescription>
-                      Hide/restore duplicate or flagged accounts, or mark test accounts — changes
-                      take effect immediately in Postgres.
+                      Server-paginated (no 500-row cap). Click any student row to investigate XP
+                      ledger, anti-cheat signals, adjust XP, or send a direct notification.
                     </CardDescription>
                   </div>
-                  <Button variant="outline" size="sm" className="gap-1.5" onClick={handleExportCsv}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="gap-1.5"
+                    disabled={exporting}
+                    onClick={() => void handleExportCsv()}
+                  >
                     <Download className="size-3.5" />
-                    Export CSV
+                    {exporting ? "Exporting…" : "Export All Filtered CSV"}
                   </Button>
                 </div>
+
                 <div className="flex flex-wrap items-center gap-2 pt-3">
                   <div className="relative flex-1 min-w-[220px]">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
@@ -900,16 +1098,22 @@ export function LeaderboardSection() {
                       id="admin-lb-search"
                       name="adminLbSearch"
                       value={userSearch}
-                      onChange={(e) => setUserSearch(e.target.value)}
+                      onChange={(e) => {
+                        setUserSearch(e.target.value);
+                        setStandingsPage(1);
+                      }}
                       placeholder="Search by name, email, university, or department…"
                       className="pl-8 h-9 text-xs"
                     />
                   </div>
                   <Select
                     value={statusFilter}
-                    onValueChange={(v) => setStatusFilter(v as typeof statusFilter)}
+                    onValueChange={(v) => {
+                      setStatusFilter(v as StandingsStatusFilter);
+                      setStandingsPage(1);
+                    }}
                   >
-                    <SelectTrigger className="h-9 w-40 text-xs">
+                    <SelectTrigger className="h-9 w-44 text-xs">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -918,15 +1122,85 @@ export function LeaderboardSection() {
                       <SelectItem value="excluded">Hidden by Admin</SelectItem>
                       <SelectItem value="test">Test Accounts</SelectItem>
                       <SelectItem value="ineligible">Other Ineligible</SelectItem>
+                      <SelectItem value="missing_uni">Missing University</SelectItem>
+                      <SelectItem value="missing_dept">Missing Department</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
+
+                {selectedIds.size > 0 && (
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs">
+                    <span className="font-semibold">
+                      {selectedIds.size} account{selectedIds.size === 1 ? "" : "s"} selected
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 text-[11px]"
+                        disabled={bulkBusy}
+                        onClick={() => void handleBulk("exclude")}
+                      >
+                        Bulk Hide
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 text-[11px]"
+                        disabled={bulkBusy}
+                        onClick={() => void handleBulk("include")}
+                      >
+                        Bulk Restore
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 text-[11px]"
+                        disabled={bulkBusy}
+                        onClick={() => void handleBulk("mark_test")}
+                      >
+                        Bulk Mark Test
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 text-[11px]"
+                        disabled={bulkBusy}
+                        onClick={() => void handleBulk("unmark_test")}
+                      >
+                        Bulk Unmark Test
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 text-[11px]"
+                        onClick={() => setSelectedIds(new Set())}
+                      >
+                        Clear
+                      </Button>
+                    </div>
+                  </div>
+                )}
               </CardHeader>
-              <CardContent>
+              <CardContent className="space-y-4">
                 <div className="overflow-x-auto">
                   <Table>
                     <TableHeader>
                       <TableRow>
+                        <TableHead className="w-8">
+                          <Checkbox
+                            aria-label="Select page"
+                            checked={allPageSelected}
+                            onCheckedChange={(checked) => {
+                              const next = new Set(selectedIds);
+                              for (const s of pageItems) {
+                                if (checked) next.add(s.id);
+                                else next.delete(s.id);
+                              }
+                              setSelectedIds(next);
+                            }}
+                          />
+                        </TableHead>
                         <TableHead>Rank</TableHead>
                         <TableHead>Student</TableHead>
                         <TableHead>University</TableHead>
@@ -937,28 +1211,59 @@ export function LeaderboardSection() {
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {filteredStandings.length === 0 ? (
+                      {standingsQuery.isPending ? (
                         <TableRow>
                           <TableCell
-                            colSpan={7}
+                            colSpan={8}
+                            className="py-10 text-center text-xs text-muted-foreground"
+                          >
+                            Loading standings from Postgres…
+                          </TableCell>
+                        </TableRow>
+                      ) : pageItems.length === 0 ? (
+                        <TableRow>
+                          <TableCell
+                            colSpan={8}
                             className="py-10 text-center text-xs text-muted-foreground"
                           >
                             No accounts match your search or filter.
                           </TableCell>
                         </TableRow>
                       ) : (
-                        filteredStandings.map((s) => {
+                        pageItems.map((s) => {
                           const busy = busyUserId === s.id;
+                          const checked = selectedIds.has(s.id);
                           return (
-                            <TableRow key={s.id}>
-                              <TableCell className="font-mono text-xs font-bold">
+                            <TableRow key={s.id} className="hover:bg-muted/30">
+                              <TableCell onClick={(e) => e.stopPropagation()}>
+                                <Checkbox
+                                  aria-label={`Select ${s.name}`}
+                                  checked={checked}
+                                  onCheckedChange={(val) => {
+                                    const next = new Set(selectedIds);
+                                    if (val) next.add(s.id);
+                                    else next.delete(s.id);
+                                    setSelectedIds(next);
+                                  }}
+                                />
+                              </TableCell>
+                              <TableCell
+                                className="font-mono text-xs font-bold cursor-pointer"
+                                onClick={() => setInspectedUserId(s.id)}
+                              >
                                 {s.rank !== null ? `#${s.rank}` : "—"}
                               </TableCell>
-                              <TableCell className="text-xs">
-                                <div className="font-semibold">{s.name}</div>
+                              <TableCell
+                                className="text-xs cursor-pointer"
+                                onClick={() => setInspectedUserId(s.id)}
+                              >
+                                <div className="font-semibold hover:underline">{s.name}</div>
                                 <div className="text-[10px] text-muted-foreground">{s.email}</div>
                               </TableCell>
-                              <TableCell className="text-xs">
+                              <TableCell
+                                className="text-xs cursor-pointer"
+                                onClick={() => setInspectedUserId(s.id)}
+                              >
                                 <div>{s.university || "University not set"}</div>
                                 {s.department && (
                                   <div className="text-[10px] text-muted-foreground">
@@ -1000,6 +1305,14 @@ export function LeaderboardSection() {
                                   <Button
                                     variant="outline"
                                     size="sm"
+                                    className="h-7 px-2 text-[11px]"
+                                    onClick={() => setInspectedUserId(s.id)}
+                                  >
+                                    Inspect
+                                  </Button>
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
                                     disabled={busy}
                                     onClick={() =>
                                       void handleToggleUser(
@@ -1036,7 +1349,7 @@ export function LeaderboardSection() {
                                     className="h-7 px-2 text-[11px] gap-1"
                                   >
                                     <FlaskConical className="size-3" />
-                                    {s.isTest ? "Unmark Test" : "Mark Test"}
+                                    {s.isTest ? "Unmark" : "Test"}
                                   </Button>
                                 </div>
                               </TableCell>
@@ -1047,6 +1360,35 @@ export function LeaderboardSection() {
                     </TableBody>
                   </Table>
                 </div>
+
+                {standingsQuery.data && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 text-xs">
+                    <span className="text-muted-foreground">
+                      Showing page {standingsQuery.data.page} of {standingsQuery.data.pageCount} (
+                      {standingsQuery.data.total.toLocaleString()} matching accounts)
+                    </span>
+                    <div className="flex gap-1.5">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={standingsPage <= 1}
+                        onClick={() => setStandingsPage((p) => p - 1)}
+                      >
+                        <ChevronLeft className="size-3.5" />
+                        Prev
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={standingsPage >= standingsQuery.data.pageCount}
+                        onClick={() => setStandingsPage((p) => p + 1)}
+                      >
+                        Next
+                        <ChevronRight className="size-3.5" />
+                      </Button>
+                    </div>
+                  </div>
+                )}
               </CardContent>
             </Card>
           </TabsContent>
@@ -1058,9 +1400,11 @@ export function LeaderboardSection() {
                 <div className="grid gap-6 lg:grid-cols-2">
                   <Card className="admin-3d-card rounded-2xl">
                     <CardHeader>
-                      <CardTitle className="font-serif text-base">Availability & Copy</CardTitle>
+                      <CardTitle className="font-serif text-base">
+                        Availability & Scheduled Banner
+                      </CardTitle>
                       <CardDescription>
-                        Pause the public leaderboard, customize the hero, or broadcast a banner
+                        Pause the public leaderboard, edit hero copy, or schedule a timed banner
                       </CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-4">
@@ -1109,14 +1453,70 @@ export function LeaderboardSection() {
                         />
                       </div>
 
-                      <div className="grid gap-1.5">
-                        <Label htmlFor="lb-banner">Announcement Banner (optional)</Label>
+                      <div className="rounded-xl border border-border p-3 space-y-3">
+                        <p className="text-xs font-semibold">Announcement Banner (optional)</p>
                         <Input
                           id="lb-banner"
                           value={cfg.announcementBanner}
                           onChange={(e) => patchDraft({ announcementBanner: e.target.value })}
-                          placeholder="e.g. Finals Sprint ends Sunday at midnight — double verify your reading!"
+                          placeholder="e.g. Finals Sprint ends Monday 00:00 EAT!"
                         />
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div className="grid gap-1">
+                            <Label className="text-[11px]">Style</Label>
+                            <Select
+                              value={cfg.announcementSeverity}
+                              onValueChange={(v) =>
+                                patchDraft({ announcementSeverity: v as AnnouncementSeverity })
+                              }
+                            >
+                              <SelectTrigger className="h-8 text-xs">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="info">Info (Blue)</SelectItem>
+                                <SelectItem value="promo">Promo (Gold)</SelectItem>
+                                <SelectItem value="warning">Warning (Amber/Rose)</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </div>
+                          <div className="grid gap-1">
+                            <Label htmlFor="lb-banner-link" className="text-[11px]">
+                              Link URL (optional)
+                            </Label>
+                            <Input
+                              id="lb-banner-link"
+                              value={cfg.announcementLinkUrl}
+                              onChange={(e) => patchDraft({ announcementLinkUrl: e.target.value })}
+                              placeholder="/exams or https://..."
+                              className="h-8 text-xs"
+                            />
+                          </div>
+                          <div className="grid gap-1">
+                            <Label htmlFor="lb-banner-start" className="text-[11px]">
+                              Starts At (ISO, optional)
+                            </Label>
+                            <Input
+                              id="lb-banner-start"
+                              value={cfg.announcementStartsAt}
+                              onChange={(e) => patchDraft({ announcementStartsAt: e.target.value })}
+                              placeholder="2026-12-29T00:00:00Z"
+                              className="h-8 text-xs font-mono"
+                            />
+                          </div>
+                          <div className="grid gap-1">
+                            <Label htmlFor="lb-banner-end" className="text-[11px]">
+                              Ends At (ISO, optional)
+                            </Label>
+                            <Input
+                              id="lb-banner-end"
+                              value={cfg.announcementEndsAt}
+                              onChange={(e) => patchDraft({ announcementEndsAt: e.target.value })}
+                              placeholder="2027-01-05T00:00:00Z"
+                              className="h-8 text-xs font-mono"
+                            />
+                          </div>
+                        </div>
                       </div>
                     </CardContent>
                   </Card>
@@ -1154,6 +1554,7 @@ export function LeaderboardSection() {
                         <div className="my-3 border-t border-border" />
                         {(
                           [
+                            ["hallOfFameEnabled", "Show Past Season Hall of Fame"],
                             ["showPrizes", "Show Grand Prizes Showcase"],
                             ["showReadingTime", "Show Verified Reading Time"],
                             ["showEtbEstimate", "Show Approximate ETB Value"],
@@ -1175,29 +1576,32 @@ export function LeaderboardSection() {
 
                     <Card className="admin-3d-card rounded-2xl">
                       <CardHeader>
-                        <CardTitle className="font-serif text-base">Eligibility & Limits</CardTitle>
+                        <CardTitle className="font-serif text-base">
+                          Eligibility, Limits & Rules Simulator
+                        </CardTitle>
                         <CardDescription>
-                          Control who qualifies for public rankings and how many rows are returned
+                          Edit freely and preview exact impact before saving to production
                         </CardDescription>
                       </CardHeader>
                       <CardContent className="space-y-4">
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                           <div className="grid gap-1.5">
                             <Label htmlFor="lb-max-rows">Max Rows</Label>
                             <Input
                               id="lb-max-rows"
                               type="number"
-                              min={10}
-                              max={500}
-                              value={cfg.maxRows}
-                              onChange={(e) =>
-                                patchDraft({
-                                  maxRows: Math.max(
-                                    10,
-                                    Math.min(500, Number(e.target.value) || 100),
-                                  ),
-                                })
-                              }
+                              value={maxRowsText}
+                              onChange={(e) => {
+                                setMaxRowsText(e.target.value);
+                                setDirty(true);
+                              }}
+                              onBlur={() => {
+                                const clamped = Math.max(
+                                  10,
+                                  Math.min(500, Math.round(Number(maxRowsText) || 100)),
+                                );
+                                setMaxRowsText(String(clamped));
+                              }}
                             />
                           </div>
                           <div className="grid gap-1.5">
@@ -1205,28 +1609,56 @@ export function LeaderboardSection() {
                             <Input
                               id="lb-min-xp"
                               type="number"
-                              min={0}
-                              value={cfg.minXpToRank}
-                              onChange={(e) =>
-                                patchDraft({
-                                  minXpToRank: Math.max(0, Number(e.target.value) || 0),
-                                })
-                              }
+                              value={minXpText}
+                              onChange={(e) => {
+                                setMinXpText(e.target.value);
+                                setDirty(true);
+                              }}
+                              onBlur={() => {
+                                const clamped = Math.max(
+                                  0,
+                                  Math.min(1_000_000, Math.round(Number(minXpText) || 0)),
+                                );
+                                setMinXpText(String(clamped));
+                              }}
                             />
                           </div>
                           <div className="grid gap-1.5">
-                            <Label htmlFor="lb-min-mins">Min Reading (min)</Label>
+                            <Label htmlFor="lb-min-mins">Min Read (m)</Label>
                             <Input
                               id="lb-min-mins"
                               type="number"
-                              min={0}
-                              value={Math.round(cfg.minReadingSecondsToRank / 60)}
-                              onChange={(e) =>
-                                patchDraft({
-                                  minReadingSecondsToRank:
-                                    Math.max(0, Number(e.target.value) || 0) * 60,
-                                })
-                              }
+                              value={minMinsText}
+                              onChange={(e) => {
+                                setMinMinsText(e.target.value);
+                                setDirty(true);
+                              }}
+                              onBlur={() => {
+                                const clamped = Math.max(
+                                  0,
+                                  Math.min(60_000, Math.round(Number(minMinsText) || 0)),
+                                );
+                                setMinMinsText(String(clamped));
+                              }}
+                            />
+                          </div>
+                          <div className="grid gap-1.5">
+                            <Label htmlFor="lb-min-uni">Min Uni Size</Label>
+                            <Input
+                              id="lb-min-uni"
+                              type="number"
+                              value={minUniText}
+                              onChange={(e) => {
+                                setMinUniText(e.target.value);
+                                setDirty(true);
+                              }}
+                              onBlur={() => {
+                                const clamped = Math.max(
+                                  1,
+                                  Math.min(100, Math.round(Number(minUniText) || 1)),
+                                );
+                                setMinUniText(String(clamped));
+                              }}
                             />
                           </div>
                         </div>
@@ -1246,6 +1678,62 @@ export function LeaderboardSection() {
                             onCheckedChange={(v) => patchDraft({ excludeTestAccounts: v })}
                           />
                         </div>
+
+                        <div className="pt-2 flex flex-wrap gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={previewing}
+                            onClick={() => void handlePreviewRules()}
+                            className="gap-1.5"
+                          >
+                            <Sparkles className="size-3.5" />
+                            {previewing ? "Simulating…" : "Preview Impact (Dry Run)"}
+                          </Button>
+                        </div>
+
+                        {preview && (
+                          <div className="rounded-xl border border-sky-500/30 bg-sky-500/5 p-3 text-xs space-y-2">
+                            <div className="flex flex-wrap gap-3 font-mono">
+                              <span>
+                                Ranked: {preview.currentCount} →{" "}
+                                <strong>{preview.projectedCount}</strong>
+                              </span>
+                              <span className="text-emerald-600">
+                                +{preview.enteredCount} enter
+                              </span>
+                              <span className="text-rose-600">-{preview.droppedCount} drop</span>
+                              <span>
+                                Unis: {preview.currentUniversitiesCount} →{" "}
+                                <strong>{preview.projectedUniversitiesCount}</strong>
+                              </span>
+                            </div>
+                            <div className="grid sm:grid-cols-2 gap-2 text-[11px]">
+                              <div>
+                                <p className="text-muted-foreground font-semibold">Current Top 3</p>
+                                <p>
+                                  {preview.currentTop3.length
+                                    ? preview.currentTop3
+                                        .map((s, i) => `#${i + 1} ${s.name} (${s.xp})`)
+                                        .join(" · ")
+                                    : "None"}
+                                </p>
+                              </div>
+                              <div>
+                                <p className="text-muted-foreground font-semibold">
+                                  Projected Top 3
+                                </p>
+                                <p>
+                                  {preview.projectedTop3.length
+                                    ? preview.projectedTop3
+                                        .map((s, i) => `#${i + 1} ${s.name} (${s.xp})`)
+                                        .join(" · ")
+                                    : "None"}
+                                </p>
+                              </div>
+                            </div>
+                          </div>
+                        )}
                       </CardContent>
                     </Card>
                   </div>
@@ -1268,7 +1756,7 @@ export function LeaderboardSection() {
             )}
           </TabsContent>
 
-          {/* ════════════════════ TAB 4: GRAND PRIZES ════════════════════ */}
+          {/* ════════════════════ TAB 4: GRAND PRIZES (UPLOAD + URL) ════════════════════ */}
           <TabsContent value="prizes" className="space-y-4">
             {cfg && (
               <Card className="admin-3d-card rounded-2xl">
@@ -1277,11 +1765,11 @@ export function LeaderboardSection() {
                     <div>
                       <CardTitle className="font-serif text-base flex items-center gap-2">
                         <Trophy className="size-4 text-amber-500" />
-                        Grand Prizes (Postgres-backed)
+                        Grand Prizes (Single Source of Truth)
                       </CardTitle>
                       <CardDescription>
-                        Shown on /leaderboard — synced across every student device via Supabase
-                        Postgres
+                        Upload real prize photos or paste a URL. Stored exclusively in Supabase
+                        Postgres.
                       </CardDescription>
                     </div>
                     <div className="flex items-center gap-2">
@@ -1334,6 +1822,7 @@ export function LeaderboardSection() {
                   <div className="space-y-3">
                     {cfg.prizes.prizes.map((prize, index) => {
                       const Icon = PRIZE_ICON_MAP[prize.icon];
+                      const uploading = uploadingPrizeId === prize.id;
                       return (
                         <div
                           key={prize.id}
@@ -1364,7 +1853,7 @@ export function LeaderboardSection() {
                           <Input
                             value={prize.title}
                             onChange={(e) => updatePrize(prize.id, { title: e.target.value })}
-                            className="min-w-[10rem] flex-1 text-xs"
+                            className="min-w-[9rem] flex-1 text-xs"
                             placeholder="Prize name"
                           />
                           <Input
@@ -1372,9 +1861,24 @@ export function LeaderboardSection() {
                             onChange={(e) =>
                               updatePrize(prize.id, { image: e.target.value.trim() || undefined })
                             }
-                            className="w-44 text-xs font-mono"
+                            className="w-40 text-xs font-mono"
                             placeholder="/prizes/... or https://"
                           />
+                          <label className="inline-flex h-9 cursor-pointer items-center gap-1 rounded-md border border-input bg-background px-2.5 text-xs font-medium hover:bg-muted">
+                            <ImagePlus className="size-3.5" />
+                            {uploading ? "Uploading…" : "Upload"}
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp,image/gif"
+                              className="sr-only"
+                              disabled={uploading}
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                e.target.value = "";
+                                void handlePrizeImageUpload(prize.id, file);
+                              }}
+                            />
+                          </label>
                           <Select
                             value={prize.icon}
                             onValueChange={(v) =>
@@ -1468,22 +1972,43 @@ export function LeaderboardSection() {
                         Counted XP Ledger Reasons
                       </CardTitle>
                       <CardDescription>
-                        Choose which XP ledger events count toward leaderboard rank and trends. Keep
-                        spend reasons off so withdrawing XP never lowers a student&apos;s rank.
+                        Choose which XP ledger events count toward rankings and trends. Keep spend
+                        reasons off so withdrawing XP never lowers rank.
                       </CardDescription>
                     </div>
-                    <Button
-                      size="sm"
-                      disabled={!dirty || saving}
-                      onClick={() => void handleSave()}
-                      className="gap-1.5"
-                    >
-                      <Save className="size-3.5" />
-                      {saving ? "Saving…" : "Save Rules"}
-                    </Button>
+                    <div className="flex gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={previewing}
+                        onClick={() => void handlePreviewRules()}
+                        className="gap-1.5"
+                      >
+                        <Sparkles className="size-3.5" />
+                        {previewing ? "Simulating…" : "Preview Impact"}
+                      </Button>
+                      <Button
+                        size="sm"
+                        disabled={!dirty || saving}
+                        onClick={() => void handleSave()}
+                        className="gap-1.5"
+                      >
+                        <Save className="size-3.5" />
+                        {saving ? "Saving…" : "Save Rules"}
+                      </Button>
+                    </div>
                   </div>
                 </CardHeader>
                 <CardContent className="space-y-2.5">
+                  {preview && (
+                    <div className="rounded-xl border border-sky-500/30 bg-sky-500/5 p-3 text-xs font-mono flex flex-wrap gap-3">
+                      <span>
+                        Ranked: {preview.currentCount} → <strong>{preview.projectedCount}</strong>
+                      </span>
+                      <span className="text-emerald-600">+{preview.enteredCount} enter</span>
+                      <span className="text-rose-600">-{preview.droppedCount} drop</span>
+                    </div>
+                  )}
                   {(data?.availableReasons ?? []).map((meta) => {
                     const checked = cfg.countedReasons.includes(meta.reason);
                     return (
@@ -1522,8 +2047,30 @@ export function LeaderboardSection() {
               </Card>
             )}
           </TabsContent>
+
+          {/* ════════════════════ TAB 6: SEASONS & PRIZES ════════════════════ */}
+          <TabsContent value="snapshots">
+            <LeaderboardSnapshotsTab
+              period={period}
+              topUniversity={data?.universities[0] ?? null}
+              onConfigRestored={invalidateAll}
+            />
+          </TabsContent>
+
+          {/* ════════════════════ TAB 7: AUDIT LOG ════════════════════ */}
+          <TabsContent value="audit">
+            <LeaderboardAuditTab />
+          </TabsContent>
         </Tabs>
       )}
+
+      <StudentInvestigationDrawer
+        userId={inspectedUserId}
+        period={period}
+        onClose={() => setInspectedUserId(null)}
+        onToggleUser={handleToggleUser}
+        onInvalidate={invalidateAll}
+      />
     </div>
   );
 }

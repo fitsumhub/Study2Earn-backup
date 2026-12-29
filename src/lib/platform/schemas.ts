@@ -479,6 +479,19 @@ export const leaderboardConfigPatchSchema = z.object({
   seasonTitle: z.string().trim().min(1).max(120).optional(),
   seasonSubtitle: z.string().trim().min(1).max(260).optional(),
   announcementBanner: z.string().trim().max(280).optional(),
+  announcementSeverity: z.enum(["info", "promo", "warning"]).optional(),
+  announcementLinkUrl: z
+    .string()
+    .trim()
+    .max(300)
+    .optional()
+    .refine(
+      (v) => !v || v.startsWith("/") || v.startsWith("https://") || v.startsWith("http://"),
+      "Banner link must start with /, https://, or http://.",
+    ),
+  announcementStartsAt: z.string().trim().max(64).optional(),
+  announcementEndsAt: z.string().trim().max(64).optional(),
+  hallOfFameEnabled: z.boolean().optional(),
   visiblePeriods: z
     .object({
       weekly: z.boolean(),
@@ -495,6 +508,7 @@ export const leaderboardConfigPatchSchema = z.object({
   maxRows: z.number().int().min(10).max(500).optional(),
   minXpToRank: z.number().int().min(0).max(1_000_000).optional(),
   minReadingSecondsToRank: z.number().int().min(0).max(3_600_000).optional(),
+  minUniversityStudents: z.number().int().min(1).max(100).optional(),
   excludeStaff: z.boolean().optional(),
   excludeTestAccounts: z.boolean().optional(),
   countedReasons: z
@@ -517,4 +531,52 @@ export const adminLeaderboardOverviewSchema = z.object({
 export const adminToggleLeaderboardUserSchema = z.object({
   userId: z.string().trim().min(1).max(120),
   action: z.enum(["exclude", "include", "mark_test", "unmark_test"]),
+});
+export const adminLeaderboardStandingsSchema = z.object({
+  period: z.enum(["weekly", "monthly", "yearly"]).optional(),
+  search: z.string().trim().max(120).optional(),
+  status: z
+    .enum(["all", "eligible", "excluded", "test", "ineligible", "missing_uni", "missing_dept"])
+    .optional(),
+  page: z.number().int().min(1).max(1000).optional(),
+  pageSize: z.number().int().min(5).max(100).optional(),
+  sortBy: z.enum(["rank", "xp", "seconds", "name"]).optional(),
+  sortDir: z.enum(["asc", "desc"]).optional(),
+});
+export const adminBulkLeaderboardUsersSchema = z.object({
+  userIds: z.array(z.string().trim().min(1).max(120)).min(1).max(200),
+  action: z.enum(["exclude", "include", "mark_test", "unmark_test"]),
+});
+export const adminExportLeaderboardCsvSchema = z.object({
+  period: z.enum(["weekly", "monthly", "yearly"]).optional(),
+  search: z.string().trim().max(120).optional(),
+  status: z
+    .enum(["all", "eligible", "excluded", "test", "ineligible", "missing_uni", "missing_dept"])
+    .optional(),
+});
+export const adminLeaderboardStudentDetailSchema = z.object({
+  userId: z.string().trim().min(1).max(120),
+  period: z.enum(["weekly", "monthly", "yearly"]).optional(),
+});
+export const adminPreviewLeaderboardRulesSchema = z.object({
+  period: z.enum(["weekly", "monthly", "yearly"]).optional(),
+  patch: leaderboardConfigPatchSchema,
+});
+export const adminLeaderboardAuditSchema = z.object({
+  page: z.number().int().min(1).max(1000).optional(),
+  pageSize: z.number().int().min(5).max(100).optional(),
+});
+export const adminCreateLeaderboardSnapshotSchema = z.object({
+  period: z.enum(["weekly", "monthly", "yearly"]),
+  label: z.string().trim().min(2).max(120),
+  topN: z.number().int().min(3).max(50).optional(),
+});
+export const adminUpdatePrizeAwardSchema = z.object({
+  awardId: z.string().uuid(),
+  status: z.enum(["pending", "contacted", "fulfilled", "forfeited"]),
+  reference: z.string().trim().max(120).optional(),
+  notes: z.string().trim().max(500).optional(),
+});
+export const adminSnapshotIdSchema = z.object({
+  snapshotId: z.string().uuid(),
 });

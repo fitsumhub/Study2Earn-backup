@@ -60,10 +60,11 @@ import {
 } from "@/components/ui/select";
 import { useAuth } from "@/hooks/use-auth";
 import { useFrames } from "@/hooks/use-frames";
-import { useLeaderboard, useUniversityBoard } from "@/hooks/use-leaderboard";
+import { useHallOfFame, useLeaderboard, useUniversityBoard } from "@/hooks/use-leaderboard";
+import { isAnnouncementActive } from "@/lib/leaderboard-config";
 import { PRIZE_ICON_MAP, PRIZE_TINT_MAP, isExamplePrizes } from "@/lib/leaderboard-prizes-store";
 import { getEthiopianYear } from "@/lib/ethiopian-calendar";
-import { periodBounds } from "@/lib/leaderboard-period";
+import { periodBounds, type LeaderboardCadence } from "@/lib/leaderboard-period";
 import type { LeaderboardStudent, UniversityStudent } from "@/lib/leaderboard-store";
 import { getUniversityLogo } from "@/lib/platform/university-logo";
 import { resolveMediaUrl } from "@/lib/media-store";
@@ -97,7 +98,7 @@ const TABS: {
     label: "Weekly Sprint",
     icon: Clock3,
     description: "Current week's highest study hours & XP",
-    cadence: "Resets Sunday at midnight",
+    cadence: "Resets Monday 00:00 EAT (Sunday midnight)",
   },
   {
     id: "monthly",
@@ -319,10 +320,13 @@ function LeaderboardContent() {
   }
 
   const isUniversity = activeTab === "university";
-  const period = activeTab === "university" ? "yearly" : activeTab;
+  const [uniPeriod, setUniPeriod] = useState<LeaderboardCadence>("yearly");
+  const [uniSortBy, setUniSortBy] = useState<"totalXp" | "avgXp">("totalXp");
+  const period: LeaderboardCadence = isUniversity ? uniPeriod : activeTab;
   const board = useLeaderboard(period);
   const cfg = board.config;
   const prizesConfig = cfg.prizes;
+  const hallOfFame = useHallOfFame(cfg.hallOfFameEnabled);
 
   const visibleTabs = useMemo(
     () => TABS.filter((t) => cfg.visiblePeriods[t.id] !== false),
@@ -348,19 +352,35 @@ function LeaderboardContent() {
     () => (isUniversity ? [] : board.students),
     [isUniversity, board.students],
   );
-  const uniData = isUniversity ? board.universities : [];
+  const uniData = useMemo(() => {
+    if (!isUniversity) return [];
+    const list = [...board.universities];
+    if (uniSortBy === "avgXp") {
+      list.sort(
+        (a, b) => b.avgXp - a.avgXp || b.totalXp - a.totalXp || a.name.localeCompare(b.name),
+      );
+      return list.map((u, i) => ({ ...u, rank: i + 1 }));
+    }
+    return list;
+  }, [isUniversity, board.universities, uniSortBy]);
 
   const uniBoard = useUniversityBoard(period, selectedUniversity);
   const uniStudents = uniBoard.students;
   const uniInfo = uniData.find((u) => u.name === selectedUniversity);
+  const myUniLower = (user?.university ?? "").trim().toLowerCase();
 
   // Filter student dataset based on search, university dropdown, quick filter, and track
   const studentData = useMemo(() => {
     if (isUniversity) return [];
     return rawStudentData.filter((s) => {
       if (quickFilter === "top10" && s.rank > 10) return false;
-      if (quickFilter === "myUni" && user?.university && s.uni !== user.university) return false;
-      if (filterUniversity !== "All Universities" && s.uni !== filterUniversity) return false;
+      if (quickFilter === "myUni" && myUniLower && s.uni.trim().toLowerCase() !== myUniLower)
+        return false;
+      if (
+        filterUniversity !== "All Universities" &&
+        s.uni.trim().toLowerCase() !== filterUniversity.trim().toLowerCase()
+      )
+        return false;
       if (filterTrack !== "all") {
         const d = (s.department || "").toLowerCase();
         if (
@@ -396,9 +416,9 @@ function LeaderboardContent() {
       }
       return true;
     });
-  }, [rawStudentData, filterUniversity, filterTrack, quickFilter, user?.university, isUniversity]);
+  }, [rawStudentData, filterUniversity, filterTrack, quickFilter, myUniLower, isUniversity]);
 
-  // The podium needs three students and is hidden while searching so matches aren't duplicated.
+  // Hide the "#1 National Champion" podium whenever any narrowing filter/search is active.
   const [first, second, third] = studentData;
   const [firstUni, secondUni, thirdUni] = uniData;
   const myEntry = board.me;
@@ -407,7 +427,13 @@ function LeaderboardContent() {
   const tabInfo = visibleTabs.find((t) => t.id === activeTab) ?? TABS[0];
 
   const query = searchQuery.trim().toLowerCase();
-  const showStudentPodium = !isUniversity && !query && Boolean(first && second && third);
+  const hasNarrowingFilter =
+    Boolean(query) ||
+    filterUniversity !== "All Universities" ||
+    filterTrack !== "all" ||
+    quickFilter !== "all";
+  const showStudentPodium =
+    !isUniversity && !hasNarrowingFilter && Boolean(first && second && third);
   const rest = showStudentPodium ? studentData.slice(3) : studentData;
   const filteredRest = query
     ? studentData.filter(
@@ -961,11 +987,41 @@ function LeaderboardContent() {
         key={`${activeTab}-${selectedUniversity || "all"}`}
         className="mx-auto max-w-5xl px-4 sm:px-6 py-8 space-y-8 animate-in fade-in-0 duration-300"
       >
-        {/* ── Admin Announcement Banner ── */}
-        {cfg.announcementBanner && (
-          <div className="flex items-start gap-3 rounded-2xl border border-sky-300/60 dark:border-sky-500/30 bg-sky-50/90 dark:bg-sky-950/40 px-4 py-3 text-sm text-sky-900 dark:text-sky-100 shadow-xs">
-            <Megaphone className="size-4.5 mt-0.5 shrink-0 text-sky-600 dark:text-sky-400" />
-            <p className="leading-snug">{cfg.announcementBanner}</p>
+        {/* ── Scheduled Admin Announcement Banner ── */}
+        {isAnnouncementActive(cfg) && (
+          <div
+            className={cn(
+              "flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-sm shadow-xs",
+              cfg.announcementSeverity === "promo" &&
+                "border-amber-400/60 bg-amber-50/90 text-amber-950 dark:bg-amber-950/40 dark:text-amber-100",
+              cfg.announcementSeverity === "warning" &&
+                "border-rose-400/60 bg-rose-50/90 text-rose-950 dark:bg-rose-950/40 dark:text-rose-100",
+              cfg.announcementSeverity === "info" &&
+                "border-sky-300/60 bg-sky-50/90 text-sky-900 dark:border-sky-500/30 dark:bg-sky-950/40 dark:text-sky-100",
+            )}
+          >
+            <div className="flex items-start gap-3">
+              <Megaphone className="size-4.5 mt-0.5 shrink-0" />
+              <p className="leading-snug">{cfg.announcementBanner}</p>
+            </div>
+            {cfg.announcementLinkUrl &&
+              (cfg.announcementLinkUrl.startsWith("/") ? (
+                <Link
+                  to={cfg.announcementLinkUrl}
+                  className="text-xs font-bold underline underline-offset-2 shrink-0"
+                >
+                  Learn more →
+                </Link>
+              ) : (
+                <a
+                  href={cfg.announcementLinkUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-xs font-bold underline underline-offset-2 shrink-0"
+                >
+                  Learn more →
+                </a>
+              ))}
           </div>
         )}
 
@@ -1098,7 +1154,7 @@ function LeaderboardContent() {
                       Your Standing
                     </span>
                     <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                      {user.university}
+                      {user.university || "University not set"}
                     </span>
                   </div>
                   <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white mt-0.5">
@@ -1381,14 +1437,14 @@ function LeaderboardContent() {
           <>
             {/* Complete Top Scholars Roster */}
             <div className="rounded-3xl bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm dark:shadow-2xl backdrop-blur-xl">
-              <div className="px-6 py-4 border-b border-slate-200 dark:border-white/10 flex items-center justify-between">
+              <div className="px-6 py-4 border-b border-slate-200 dark:border-white/10 flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="font-serif text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
                     <Trophy className="size-4.5 text-amber-500 dark:text-amber-400" />
                     National Roster Standings
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Click a student to see their details.
+                    Click a student to see details · Tie-breaker: XP → Reading time → Join date
                   </p>
                 </div>
                 <span className="text-xs font-mono text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-white/5 px-3 py-1 rounded-full border border-slate-200 dark:border-white/10">
@@ -1574,6 +1630,56 @@ function LeaderboardContent() {
                 )}
               </div>
             </div>
+
+            {/* ── Around Me (shown when signed-in student ranks beyond maxRows) ── */}
+            {board.aroundMe.length > 0 && !hasNarrowingFilter && (
+              <div className="rounded-3xl bg-white dark:bg-slate-900/90 border border-amber-400/40 overflow-hidden shadow-sm">
+                <div className="px-6 py-4 border-b border-slate-200 dark:border-white/10 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="font-serif text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                      <Target className="size-4 text-amber-500" />
+                      Your Nearby Rankings
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Scholars immediately around your current rank (#{myEntry?.rank}).
+                    </p>
+                  </div>
+                </div>
+                <div className="divide-y divide-slate-100 dark:divide-white/5">
+                  {board.aroundMe.map((s) => (
+                    <div
+                      key={s.id}
+                      onClick={() => setInspectedStudent(s)}
+                      className={cn(
+                        "flex items-center justify-between gap-3 px-6 py-3 cursor-pointer hover:bg-slate-50 dark:hover:bg-white/5",
+                        s.isYou && "bg-amber-500/10 ring-1 ring-inset ring-amber-400/50",
+                      )}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <RankBadge rank={s.rank} showIcon={false} />
+                        <div className="min-w-0">
+                          <p className="text-xs sm:text-sm font-bold truncate">
+                            {s.name}{" "}
+                            {s.isYou && (
+                              <span className="ml-1 text-[9px] font-black uppercase bg-amber-400 text-slate-950 px-1.5 py-0.5 rounded">
+                                You
+                              </span>
+                            )}
+                          </p>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                            {s.uni || "University not set"}
+                            {cfg.showReadingTime ? ` · ${s.hours}` : ""}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="font-mono text-xs font-bold shrink-0">
+                        {s.xp.toLocaleString()} XP
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </>
         )}
 
@@ -1582,23 +1688,65 @@ function LeaderboardContent() {
           <div className="space-y-6">
             {/* University Table */}
             <div className="rounded-3xl bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm dark:shadow-2xl backdrop-blur-xl">
-              <div className="px-6 py-4 border-b border-slate-200 dark:border-white/10 flex items-center justify-between">
+              <div className="px-6 py-4 border-b border-slate-200 dark:border-white/10 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h3 className="font-serif text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
                     <Building2 className="size-5 text-amber-500 dark:text-amber-400" />
                     University Leaderboard Standings
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    XP earned this academic year, added up by university.
+                    Ranked by {uniSortBy === "avgXp" ? "average XP per student" : "total campus XP"}{" "}
+                    ({uniPeriod}).
+                    {cfg.minUniversityStudents > 1
+                      ? ` Minimum ${cfg.minUniversityStudents} ranked students.`
+                      : ""}
                   </p>
                 </div>
-                <span className="text-xs text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-400/10 px-3 py-1 rounded-full border border-amber-300 dark:border-amber-400/30">
-                  Click university for campus rankings →
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Select
+                    value={uniPeriod}
+                    onValueChange={(v) => setUniPeriod(v as LeaderboardCadence)}
+                  >
+                    <SelectTrigger className="h-8 w-28 text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="weekly">Weekly</SelectItem>
+                      <SelectItem value="monthly">Monthly</SelectItem>
+                      <SelectItem value="yearly">Yearly</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <div className="inline-flex rounded-lg border border-slate-200 dark:border-white/15 p-0.5 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setUniSortBy("totalXp")}
+                      className={cn(
+                        "rounded-md px-2.5 py-1 font-semibold transition cursor-pointer",
+                        uniSortBy === "totalXp"
+                          ? "bg-brand-navy text-white dark:bg-amber-400 dark:text-slate-950"
+                          : "text-slate-600 dark:text-slate-300",
+                      )}
+                    >
+                      Total XP
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setUniSortBy("avgXp")}
+                      className={cn(
+                        "rounded-md px-2.5 py-1 font-semibold transition cursor-pointer",
+                        uniSortBy === "avgXp"
+                          ? "bg-brand-navy text-white dark:bg-amber-400 dark:text-slate-950"
+                          : "text-slate-600 dark:text-slate-300",
+                      )}
+                    >
+                      Avg XP
+                    </button>
+                  </div>
+                </div>
               </div>
 
-              {/* Table Headers */}
-              <div className="grid grid-cols-12 px-6 py-3 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-950/60 border-b border-slate-200 dark:border-white/10">
+              {/* Desktop Table Headers */}
+              <div className="hidden sm:grid grid-cols-12 px-6 py-3 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-950/60 border-b border-slate-200 dark:border-white/10">
                 <span className="col-span-1">#</span>
                 <span className="col-span-5">University Campus</span>
                 <span className="col-span-2 text-center">Students ranked</span>
@@ -1610,81 +1758,113 @@ function LeaderboardContent() {
               <div className="divide-y divide-slate-100 dark:divide-white/5">
                 {filteredUniData.length === 0 ? (
                   <div className="px-6 py-12 text-center text-slate-500 dark:text-slate-400 text-sm">
-                    No universities match "{searchQuery}"
+                    {searchQuery
+                      ? `No universities match "${searchQuery}"`
+                      : "No qualifying universities ranked for this period yet."}
                   </div>
                 ) : (
                   filteredUniData.map((u) => {
-                    const isMyUni = u.name === user?.university;
+                    const isMyUni =
+                      myUniLower.length > 0 && u.name.trim().toLowerCase() === myUniLower;
                     return (
                       <button
                         key={u.rank}
                         type="button"
                         onClick={() => selectUniversity(u.name)}
                         className={cn(
-                          "grid grid-cols-12 items-center w-full px-6 py-4 text-left transition-all duration-200 ease-out hover:bg-slate-50/80 dark:hover:bg-white/5 hover:translate-x-0.5 cursor-pointer group",
+                          "w-full px-4 sm:px-6 py-4 text-left transition-all duration-200 ease-out hover:bg-slate-50/80 dark:hover:bg-white/5 cursor-pointer group",
                           isMyUni &&
                             "bg-amber-500/10 dark:bg-amber-500/15 ring-1 ring-inset ring-amber-400/50 shadow-sm",
                         )}
                       >
-                        <span className="col-span-1">
+                        {/* Desktop Grid */}
+                        <div className="hidden sm:grid grid-cols-12 items-center">
+                          <span className="col-span-1">
+                            <span
+                              className={cn(
+                                "flex size-7 items-center justify-center rounded-lg font-mono font-bold text-xs",
+                                TIER_STYLES[getRankTier(u.rank)].badge,
+                              )}
+                            >
+                              {String(u.rank).padStart(2, "0")}
+                            </span>
+                          </span>
+
+                          <div className="col-span-5 flex min-w-0 items-center gap-3 pr-2">
+                            <UniLogo name={u.name} className="size-10 border-slate-200" />
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <p className="font-bold text-xs sm:text-sm text-slate-900 dark:text-white truncate group-hover:text-amber-600 dark:group-hover:text-amber-300 transition">
+                                  {u.name}
+                                </p>
+                                {isMyUni && (
+                                  <span className="text-[9px] font-black uppercase text-slate-950 bg-amber-400 px-1.5 py-0.5 rounded shrink-0 shadow-xs">
+                                    Your Uni
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                                {u.city ? `${u.city} · ` : ""}Top Scholar:{" "}
+                                <strong className="text-slate-700 dark:text-slate-300">
+                                  {u.topStudent}
+                                </strong>
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="col-span-2 text-center">
+                            <span className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200">
+                              {u.students.toLocaleString()}
+                            </span>
+                            <p className="text-[10px] text-slate-400">
+                              {u.students === 1 ? "student" : "students"}
+                            </p>
+                          </div>
+
+                          <div className="col-span-2 text-center">
+                            <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white font-mono">
+                              {u.totalXp.toLocaleString()}{" "}
+                              <span className="text-[10px] text-amber-600 dark:text-amber-400 font-bold">
+                                XP
+                              </span>
+                            </span>
+                          </div>
+
+                          <div className="col-span-1 text-center">
+                            <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 font-mono">
+                              {u.avgXp}
+                            </span>
+                          </div>
+
+                          <div className="col-span-1 flex items-center justify-end gap-1">
+                            <ChevronRight className="size-4 text-slate-400 group-hover:text-amber-600 dark:group-hover:text-amber-400 group-hover:translate-x-1 transition-transform duration-200" />
+                          </div>
+                        </div>
+
+                        {/* Mobile Card */}
+                        <div className="flex sm:hidden items-center gap-3">
                           <span
                             className={cn(
-                              "flex size-7 items-center justify-center rounded-lg font-mono font-bold text-xs",
+                              "flex size-8 shrink-0 items-center justify-center rounded-lg font-mono font-bold text-xs",
                               TIER_STYLES[getRankTier(u.rank)].badge,
                             )}
                           >
                             {String(u.rank).padStart(2, "0")}
                           </span>
-                        </span>
-
-                        <div className="col-span-5 flex min-w-0 items-center gap-3 pr-2">
-                          <UniLogo name={u.name} className="size-10 border-slate-200" />
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <p className="font-bold text-xs sm:text-sm text-slate-900 dark:text-white truncate group-hover:text-amber-600 dark:group-hover:text-amber-300 transition">
-                                {u.name}
-                              </p>
-                              {isMyUni && (
-                                <span className="text-[9px] font-black uppercase text-slate-950 bg-amber-400 px-1.5 py-0.5 rounded shrink-0 shadow-xs">
-                                  Your Uni
-                                </span>
-                              )}
-                            </div>
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                              {u.city ? `${u.city} · ` : ""}Top Scholar:{" "}
-                              <strong className="text-slate-700 dark:text-slate-300">
-                                {u.topStudent}
-                              </strong>
+                          <UniLogo name={u.name} className="size-9 border-slate-200" />
+                          <div className="flex-1 min-w-0">
+                            <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                              {u.name}
+                            </p>
+                            <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                              {plural(u.students, "student")} · Avg {u.avgXp} XP
                             </p>
                           </div>
-                        </div>
-
-                        <div className="col-span-2 text-center">
-                          <span className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200">
-                            {u.students.toLocaleString()}
-                          </span>
-                          <p className="text-[10px] text-slate-400">
-                            {u.students === 1 ? "student" : "students"}
-                          </p>
-                        </div>
-
-                        <div className="col-span-2 text-center">
-                          <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white font-mono">
-                            {u.totalXp.toLocaleString()}{" "}
-                            <span className="text-[10px] text-amber-600 dark:text-amber-400 font-bold">
-                              XP
-                            </span>
-                          </span>
-                        </div>
-
-                        <div className="col-span-1 text-center">
-                          <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 font-mono">
-                            {u.avgXp}
-                          </span>
-                        </div>
-
-                        <div className="col-span-1 flex items-center justify-end gap-1">
-                          <ChevronRight className="size-4 text-slate-400 group-hover:text-amber-600 dark:group-hover:text-amber-400 group-hover:translate-x-1 transition-transform duration-200" />
+                          <div className="text-right shrink-0">
+                            <p className="text-xs font-bold font-mono text-slate-900 dark:text-white">
+                              {u.totalXp.toLocaleString()} XP
+                            </p>
+                          </div>
                         </div>
                       </button>
                     );
@@ -1840,6 +2020,65 @@ function LeaderboardContent() {
               </div>
             </div>
           </div>
+        )}
+
+        {/* ── Past Seasons Hall of Fame (frozen Postgres snapshots) ── */}
+        {cfg.hallOfFameEnabled && hallOfFame.snapshots.length > 0 && (
+          <section className="rounded-3xl border border-amber-400/35 bg-gradient-to-br from-amber-50/40 via-white to-sky-50/30 dark:from-slate-900 dark:via-slate-900/90 dark:to-indigo-950/60 p-6 sm:p-8 space-y-5 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-serif text-xl sm:text-2xl font-bold flex items-center gap-2 text-slate-900 dark:text-white">
+                  <Crown className="size-5 text-amber-500" />
+                  Hall of Fame — Past Seasons
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Official frozen standings and champions preserved permanently in our database.
+                </p>
+              </div>
+            </div>
+            <div className="grid gap-4 md:grid-cols-2">
+              {hallOfFame.snapshots.slice(0, 4).map((snap) => (
+                <div
+                  key={snap.id}
+                  className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white/90 dark:bg-slate-950/50 p-4 space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="font-bold text-sm text-slate-900 dark:text-white truncate">
+                      {snap.label}
+                    </h3>
+                    <Badge variant="outline" className="text-[10px] uppercase shrink-0">
+                      {snap.period}
+                    </Badge>
+                  </div>
+                  <div className="space-y-1.5">
+                    {snap.topStudents.slice(0, 3).map((w) => (
+                      <div
+                        key={`${snap.id}-${w.rank}`}
+                        className="flex items-center justify-between text-xs"
+                      >
+                        <div className="min-w-0 truncate">
+                          <span className="font-mono font-bold text-amber-600 mr-1.5">
+                            #{w.rank}
+                          </span>
+                          <span className="font-semibold text-slate-900 dark:text-white">
+                            {w.name}
+                          </span>
+                          {w.prizeTitle && (
+                            <span className="ml-1.5 text-[10px] text-emerald-700 dark:text-emerald-300">
+                              ({w.prizeTitle})
+                            </span>
+                          )}
+                        </div>
+                        <span className="font-mono text-[11px] text-slate-500 shrink-0 ml-2">
+                          {w.xp.toLocaleString()} XP
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
         )}
       </div>
 

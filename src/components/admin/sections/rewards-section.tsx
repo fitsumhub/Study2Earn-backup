@@ -1408,33 +1408,15 @@ export function RewardsSection({ admin }: { admin: AdminDashboardState }) {
       )}
 
       {/* ════════════════════ TAB 5: GRAND PRIZES ════════════════════ */}
-      {activeTab === "prizes" && <LeaderboardPrizesCard />}
+      {activeTab === "prizes" && (
+        <LeaderboardPrizesSummaryCard onManage={() => admin.setSection("leaderboard")} />
+      )}
     </div>
   );
 }
 
-function LeaderboardPrizesCard() {
-  const {
-    config,
-    dirty,
-    saving,
-    updateMeta,
-    addPrize,
-    updatePrize,
-    removePrize,
-    movePrize,
-    resetToDefaults,
-    save,
-  } = useLeaderboardPrizes();
-
-  const handleSave = async () => {
-    try {
-      await save();
-      toast.success("Grand prizes saved to database.");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not save grand prizes.");
-    }
-  };
+function LeaderboardPrizesSummaryCard({ onManage }: { onManage: () => void }) {
+  const { config, loading } = useLeaderboardPrizes();
 
   return (
     <Card className="admin-3d-card bg-card rounded-2xl">
@@ -1446,156 +1428,54 @@ function LeaderboardPrizesCard() {
               Leaderboard grand prizes
             </CardTitle>
             <CardDescription>
-              Stored in Supabase Postgres — updates the public Leaderboard page immediately after
-              saving
+              Managed from a single Postgres-backed editor inside Leaderboard Management so prize
+              images, defaults, and rankings never drift.
             </CardDescription>
           </div>
-          <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" className="gap-1.5" onClick={resetToDefaults}>
-              <RotateCcw className="size-3.5" />
-              Reset to defaults
-            </Button>
-            <Button size="sm" className="gap-1.5" disabled={!dirty || saving} onClick={handleSave}>
-              {saving ? "Saving…" : dirty ? "Save prizes" : "Saved"}
-            </Button>
-          </div>
+          <Button size="sm" className="gap-1.5" onClick={onManage}>
+            Open Leaderboard Prizes Editor
+          </Button>
         </div>
       </CardHeader>
-      <CardContent className="space-y-5">
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="grid gap-1.5">
-            <Label htmlFor="prizes-tagline">Banner tagline</Label>
-            <Input
-              id="prizes-tagline"
-              value={config.tagline}
-              onChange={(e) => updateMeta({ tagline: e.target.value })}
-            />
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="prizes-description">Banner description</Label>
-            <Textarea
-              id="prizes-description"
-              value={config.description}
-              onChange={(e) => updateMeta({ description: e.target.value })}
-              rows={1}
-            />
-          </div>
+      <CardContent className="space-y-4">
+        <div className="rounded-xl border border-border bg-muted/20 p-3.5 text-sm">
+          <p className="font-semibold text-slate-900 dark:text-white">{config.tagline}</p>
+          <p className="text-xs text-muted-foreground mt-0.5">{config.description}</p>
         </div>
-
-        <div className="space-y-3">
-          {config.prizes.map((prize, index) => {
-            const Icon = PRIZE_ICON_MAP[prize.icon];
-            return (
-              <div
-                key={prize.id}
-                className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-muted/20 p-3"
-              >
+        {loading ? (
+          <p className="text-xs text-muted-foreground">Loading prizes from Postgres…</p>
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {config.prizes.map((prize) => {
+              const Icon = PRIZE_ICON_MAP[prize.icon];
+              return (
                 <div
-                  className={cn(
-                    "flex size-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br text-white overflow-hidden p-1",
-                    PRIZE_TINT_MAP[prize.tint],
-                  )}
+                  key={prize.id}
+                  className="flex items-center gap-3 rounded-xl border border-border bg-card p-3"
                 >
-                  {prize.image ? (
-                    <img src={prize.image} alt={prize.title} className="size-8 object-contain" />
-                  ) : (
-                    <Icon className="size-5" />
-                  )}
-                </div>
-                <Input
-                  value={prize.rankLabel}
-                  onChange={(e) => updatePrize(prize.id, { rankLabel: e.target.value })}
-                  className="w-24 shrink-0 font-mono text-xs"
-                  placeholder="#1"
-                />
-                <Input
-                  value={prize.title}
-                  onChange={(e) => updatePrize(prize.id, { title: e.target.value })}
-                  className="min-w-[10rem] flex-1"
-                  placeholder="Prize name"
-                />
-                <Select
-                  value={prize.icon}
-                  onValueChange={(v) => updatePrize(prize.id, { icon: v as typeof prize.icon })}
-                >
-                  <SelectTrigger className="w-36 shrink-0">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {PRIZE_ICON_OPTIONS.map((opt) => (
-                      <SelectItem key={opt.value} value={opt.value}>
-                        <div className="flex items-center gap-2">
-                          <opt.icon className="size-3.5" />
-                          {opt.label}
-                        </div>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <div className="flex shrink-0 items-center gap-1">
-                  {PRIZE_TINT_OPTIONS.map((tint) => (
-                    <button
-                      key={tint.value}
-                      type="button"
-                      title={tint.label}
-                      onClick={() => updatePrize(prize.id, { tint: tint.value })}
-                      className={cn(
-                        "size-5 rounded-full bg-gradient-to-br transition",
-                        tint.gradient,
-                        prize.tint === tint.value
-                          ? "ring-2 ring-offset-2 ring-brand-navy"
-                          : "opacity-60 hover:opacity-100",
-                      )}
-                    />
-                  ))}
-                </div>
-                <div className="ml-auto flex shrink-0 items-center gap-1">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="size-7 cursor-pointer"
-                    disabled={index === 0}
-                    aria-label={`Move ${prize.title} up`}
-                    onClick={() => movePrize(prize.id, "up")}
+                  <div
+                    className={cn(
+                      "flex size-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br text-white overflow-hidden p-1",
+                      PRIZE_TINT_MAP[prize.tint],
+                    )}
                   >
-                    <ArrowUp className="size-3.5" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="size-7 cursor-pointer"
-                    disabled={index === config.prizes.length - 1}
-                    aria-label={`Move ${prize.title} down`}
-                    onClick={() => movePrize(prize.id, "down")}
-                  >
-                    <ArrowDown className="size-3.5" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="size-7 text-destructive hover:bg-destructive/10 cursor-pointer"
-                    aria-label={`Delete ${prize.title}`}
-                    onClick={() => removePrize(prize.id)}
-                  >
-                    <Trash2 className="size-3.5" />
-                  </Button>
+                    {prize.image ? (
+                      <img src={prize.image} alt={prize.title} className="size-8 object-contain" />
+                    ) : (
+                      <Icon className="size-5" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-mono text-[10px] font-bold text-amber-600 dark:text-amber-400">
+                      {prize.rankLabel}
+                    </p>
+                    <p className="text-xs font-semibold truncate">{prize.title}</p>
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Button variant="outline" className="gap-2" onClick={addPrize}>
-            <Plus className="size-4" />
-            Add prize tier
-          </Button>
-          {dirty && (
-            <span className="text-xs text-amber-600 dark:text-amber-400 font-medium">
-              Unsaved changes — click &ldquo;Save prizes&rdquo; to publish.
-            </span>
-          )}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </CardContent>
     </Card>
   );
