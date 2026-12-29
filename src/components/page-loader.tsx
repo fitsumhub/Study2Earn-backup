@@ -1,3 +1,4 @@
+import { BrandMark, BrandWordmark } from "@/components/brand-logo";
 import { cn } from "@/lib/utils";
 
 /**
@@ -49,13 +50,14 @@ export function PageLoader({
         </svg>
 
         {/* Breathing brand mark */}
-        <div className="loader-pulse relative flex size-14 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-navy to-[#162042] shadow-xl shadow-brand-navy/30">
-          <span className="font-serif text-2xl font-bold text-brand-gold">S</span>
-        </div>
+        <BrandMark
+          variant="app-icon"
+          className="loader-pulse relative size-14 rounded-2xl shadow-xl shadow-sky-600/30"
+        />
       </div>
 
       <div className="mt-6 text-center">
-        <p className="font-serif text-lg font-bold tracking-tight text-brand-navy">Study2Earn</p>
+        <BrandWordmark className="text-lg" />
         <p className="mt-1 text-sm text-slate-500">{label}</p>
       </div>
 

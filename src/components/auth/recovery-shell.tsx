@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { BrandMark, BrandWordmark } from "@/components/brand-logo";
 import { ArrowLeft, Check, KeyRound, Lock, Mail, ShieldCheck } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -84,11 +85,15 @@ export function RecoveryShell({
         {/* Brand header */}
         <div className="relative flex items-center justify-between gap-4">
           <Link to="/" className="group flex items-center gap-3">
-            <div className="relative grid size-11 place-items-center rounded-2xl bg-gradient-to-br from-sky-400 via-sky-500 to-blue-600 font-serif text-xl font-bold text-white shadow-lg shadow-sky-500/25 ring-1 ring-white/30 transition-transform duration-300 group-hover:scale-105 group-hover:-rotate-3">
-              S
-            </div>
+            <BrandMark
+              variant="app-icon"
+              className="size-11 rounded-2xl shadow-lg shadow-sky-500/25 transition-transform duration-300 group-hover:scale-105 group-hover:-rotate-3"
+            />
             <div className="flex flex-col leading-tight">
-              <span className="font-serif text-lg font-bold tracking-tight">Study2Earn</span>
+              <span className="font-sans text-lg font-extrabold tracking-tight text-white">
+                Study<span className="text-[#FF8C1A]">2</span>
+                <span className="text-[#3B8BFF]">Earn</span>
+              </span>
               <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-sky-700 dark:text-amber-300/90">
                 Account Recovery
               </span>
@@ -245,10 +250,8 @@ export function RecoveryShell({
           </Link>
 
           <Link to="/" className="flex items-center gap-2 lg:hidden">
-            <span className="grid size-8 place-items-center rounded-xl bg-gradient-to-br from-sky-400 to-blue-600 font-serif text-base font-bold text-white shadow-sm">
-              S
-            </span>
-            <span className="font-serif text-base font-bold">Study2Earn</span>
+            <BrandMark variant="app-icon" className="size-8 rounded-xl shadow-sm" />
+            <BrandWordmark className="text-base" />
           </Link>
 
           <span

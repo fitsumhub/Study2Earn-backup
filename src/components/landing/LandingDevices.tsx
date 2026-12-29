@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { BrandMark, BrandWordmark } from "@/components/brand-logo";
 import {
   ArrowLeft,
   ArrowLeftRight,
@@ -118,17 +119,8 @@ function formatEvent(
 function MiniBrandCrest({ showWordmark = false }: { showWordmark?: boolean }) {
   return (
     <span className="inline-flex shrink-0 items-center gap-1.5">
-      <span
-        aria-hidden="true"
-        className="grid size-4 shrink-0 place-items-center rounded-[5px] bg-linear-to-br from-sky-500 to-blue-600 font-serif text-[8.5px] font-bold text-white shadow-xs"
-      >
-        S
-      </span>
-      {showWordmark ? (
-        <span className="font-serif text-[10.5px] leading-none font-bold tracking-tight text-foreground">
-          Study<span className="text-brand-gold">2</span>Earn
-        </span>
-      ) : null}
+      <BrandMark variant="app-icon" className="size-4 rounded-[5px] shadow-xs" />
+      {showWordmark ? <BrandWordmark className="text-[10.5px]" /> : null}
     </span>
   );
 }

@@ -1,4 +1,5 @@
 import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
+import { BrandMark, BrandWordmark } from "@/components/brand-logo";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -190,16 +191,13 @@ function PortalBrandCrest() {
       to="/"
       className="group inline-flex min-h-10 items-center gap-2.5 rounded-xl focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:outline-none"
     >
-      <div className="relative grid size-9.5 shrink-0 place-items-center overflow-hidden rounded-xl bg-gradient-to-br from-sky-500 via-sky-600 to-blue-700 font-serif text-lg font-bold text-white shadow-lg shadow-sky-500/30 ring-1 ring-white/40 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105 group-hover:-rotate-3">
-        <span aria-hidden="true" className="s2e-nav-sheen pointer-events-none absolute inset-0" />
-        <span className="relative z-10">S</span>
+      <div className="relative size-9.5 shrink-0 overflow-hidden rounded-xl shadow-lg shadow-sky-500/25 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105 group-hover:-rotate-3">
+        <BrandMark variant="app-icon" className="size-full rounded-xl" />
         <span className="absolute right-1 bottom-1 size-1.5 rounded-full bg-emerald-300 ring-1 ring-sky-700" />
       </div>
       <div className="leading-none">
-        <span className="flex items-center gap-1.5 font-serif text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white">
-          <span>
-            Study<span className="text-brand-gold">2</span>Earn
-          </span>
+        <span className="flex items-center gap-1.5">
+          <BrandWordmark className="text-lg sm:text-xl" />
           <span className="rounded-md border border-sky-500/25 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-sky-700 dark:border-sky-400/30 dark:bg-sky-400/15 dark:text-sky-300">
             OS
           </span>

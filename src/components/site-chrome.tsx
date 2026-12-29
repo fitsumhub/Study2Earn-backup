@@ -1,4 +1,5 @@
 import { Link, useRouterState } from "@tanstack/react-router";
+import { BrandMark, BrandWordmark } from "@/components/brand-logo";
 import { useLiveRates } from "@/hooks/use-live-rates";
 import {
   ArrowRight,
@@ -330,17 +331,11 @@ export function SiteHeader() {
               <Menu className="size-4 sm:size-5 transition-transform duration-200 active:rotate-12" />
             </button>
             <Link to="/" className="flex items-center gap-1.5 sm:gap-2 group">
-              <div className="relative size-7 sm:size-8 overflow-hidden rounded-lg bg-gradient-to-br from-sky-500 to-blue-600 grid place-items-center text-white font-serif font-bold text-lg sm:text-xl transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-110 group-hover:-rotate-6 group-hover:shadow-md group-hover:shadow-sky-500/40 group-active:scale-95 shadow-sm shadow-sky-500/25">
-                <span
-                  aria-hidden="true"
-                  className="s2e-nav-sheen pointer-events-none absolute inset-0"
-                />
-                <span className="relative z-10">S</span>
+              <div className="relative size-7 sm:size-8 overflow-hidden rounded-lg transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-110 group-hover:-rotate-3 group-hover:shadow-md group-hover:shadow-sky-500/35 group-active:scale-95 shadow-sm shadow-sky-500/20">
+                <BrandMark variant="app-icon" className="size-full rounded-lg" />
                 <ThemeLogoMark />
               </div>
-              <span className="font-serif text-base min-[380px]:text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white transition-all duration-200 group-hover:text-sky-600 dark:group-hover:text-sky-300 group-hover:translate-x-0.5">
-                Study2Earn
-              </span>
+              <BrandWordmark className="text-base min-[380px]:text-lg sm:text-xl transition-transform duration-200 group-hover:translate-x-0.5" />
             </Link>
           </div>
 
@@ -657,7 +652,10 @@ export function SiteHeader() {
         <SheetContent side="left" className="w-[min(100vw-2rem,320px)] overflow-y-auto p-0">
           <SheetHeader className="border-b border-slate-100 p-4 text-left">
             <div className="flex items-center justify-between">
-              <SheetTitle className="font-serif text-brand-navy">Study2Earn</SheetTitle>
+              <SheetTitle className="flex items-center gap-2">
+                <BrandMark variant="app-icon" className="size-7 rounded-lg" />
+                <BrandWordmark className="text-lg" />
+              </SheetTitle>
               <Button variant="ghost" size="icon" onClick={closeMobile} aria-label="Close menu">
                 <X className="size-4" />
               </Button>
@@ -1022,12 +1020,11 @@ export function SiteFooter() {
           <div className="min-w-0 lg:col-span-4 space-y-4">
             <div className="flex flex-wrap items-center gap-2.5">
               <Link to="/" className="inline-flex items-center gap-2 group">
-                <div className="size-8 rounded-lg bg-gradient-to-br from-sky-500 to-blue-600 border border-white/20 grid place-items-center text-white font-serif font-black text-base shadow-sm shadow-sky-500/20 transition-transform group-hover:scale-105">
-                  S
-                </div>
-                <span className="font-serif text-lg font-bold tracking-tight text-slate-900 dark:text-white group-hover:text-sky-600 dark:group-hover:text-sky-300 transition-colors">
-                  Study2Earn
-                </span>
+                <BrandMark
+                  variant="app-icon"
+                  className="size-8 rounded-lg shadow-sm shadow-sky-500/20 transition-transform group-hover:scale-105"
+                />
+                <BrandWordmark className="text-lg" />
               </Link>
 
               <button

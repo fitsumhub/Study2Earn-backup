@@ -12,6 +12,7 @@ import {
 import { memo, useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
+import { BrandLogo } from "../components/brand-logo";
 import { AdSenseLoader } from "../components/adsense-loader";
 import { NotificationWatcher } from "../components/notification-watcher";
 import { AuthDialogHost } from "../components/platform/auth-dialog";
@@ -58,12 +59,7 @@ function NotFoundComponent() {
       {/* Minimal inline header */}
       <div className="border-b border-slate-200 dark:border-slate-800 bg-white/90 dark:bg-slate-900/90 px-6 py-4">
         <Link to="/" className="flex w-fit items-center gap-2">
-          <div className="grid size-8 place-items-center rounded bg-brand-navy font-serif text-xl font-bold text-white">
-            S
-          </div>
-          <span className="font-serif text-xl font-bold tracking-tight text-brand-navy">
-            Study2Earn
-          </span>
+          <BrandLogo iconClassName="size-8 rounded-lg" wordmarkClassName="text-xl" />
         </Link>
       </div>
 
@@ -305,6 +301,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         // No canonical or language alternates here: these links would be added to every page.
         // Each page sets its own through buildSeoHead.
         { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },
+        { rel: "icon", type: "image/png", sizes: "32x32", href: "/brand/png/favicon-32.png" },
+        { rel: "icon", type: "image/png", sizes: "16x16", href: "/brand/png/favicon-16.png" },
         { rel: "apple-touch-icon", href: "/icons/apple-touch-icon.png" },
         { rel: "manifest", href: "/manifest.json" },
         { rel: "stylesheet", href: appCss },

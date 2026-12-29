@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { BrandMark } from "@/components/brand-logo";
 import { Moon, Sun } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
@@ -87,12 +88,10 @@ export function LandingTopBar({
           >
             {logo}
           </button>
-          <span
-            aria-hidden="true"
-            className="grid size-8 shrink-0 place-items-center rounded-xl bg-primary font-serif text-sm font-bold text-primary-foreground shadow-md shadow-primary/30 sm:hidden"
-          >
-            S
-          </span>
+          <BrandMark
+            variant="app-icon"
+            className="size-8 rounded-xl shadow-md shadow-sky-500/25 sm:hidden"
+          />
 
           <nav aria-label={t(nav.ariaLabel)} className="hidden items-center gap-0.5 lg:flex">
             {nav.links.map((link) => {

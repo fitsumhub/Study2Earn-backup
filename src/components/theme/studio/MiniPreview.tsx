@@ -3,6 +3,7 @@
  * box. It is not a screenshot, so customisations show up in it immediately.
  */
 import type { CSSProperties } from "react";
+import { BrandMark } from "@/components/brand-logo";
 
 import { scopedVars } from "@/lib/theme/engine";
 import type { ThemeConfig, ThemeMode } from "@/lib/theme/types";
@@ -68,13 +69,8 @@ export function MiniPreview({
           borderColor: "var(--border)",
         }}
       >
-        <span
-          className="relative grid size-4 shrink-0 place-items-center rounded-[5px] text-[9px] font-bold text-white shadow-2xs"
-          style={{
-            background: "linear-gradient(135deg, var(--color-sky-500), var(--color-blue-600))",
-          }}
-        >
-          S
+        <span className="relative inline-flex size-4 shrink-0">
+          <BrandMark variant="app-icon" className="size-4 rounded-[5px] shadow-2xs" />
           {tibeb && (
             <span
               className="absolute -right-0.5 -top-0.5 size-1.5 rounded-full ring-1 ring-white/80"

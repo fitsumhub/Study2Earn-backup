@@ -2598,11 +2598,11 @@ export function AIStudyWorkspace({
         open={extraToolOpen !== null}
         onOpenChange={(open) => !open && setExtraToolOpen(null)}
       >
-        <DialogContent className="sm:max-w-4xl max-h-[85vh] overflow-y-auto rounded-2xl border border-border bg-card">
-          <DialogHeader>
+        <DialogContent className="sm:max-w-5xl max-h-[85vh] overflow-y-auto overflow-x-hidden rounded-2xl border border-border bg-card">
+          <DialogHeader className="min-w-0">
             <DialogTitle className="flex flex-wrap items-center justify-between gap-2 pr-9 text-base font-semibold text-foreground">
               <span>Extended Study Tools & Library</span>
-              <div className="inline-flex flex-wrap rounded-xl border border-border bg-muted/50 p-0.5">
+              <div className="inline-flex max-w-full flex-wrap rounded-xl border border-border bg-muted/50 p-0.5">
                 {(
                   [
                     { id: "library", label: "Library", icon: LayoutGrid },
@@ -2647,7 +2647,7 @@ export function AIStudyWorkspace({
             </DialogDescription>
           </DialogHeader>
 
-          <div className="pt-2">
+          <div className="min-w-0 pt-2">
             <Suspense fallback={<StudyPanelSkeleton variant="list" />}>
               {extraToolOpen === "library" && (
                 <StudySetLibrary

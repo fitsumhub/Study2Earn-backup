@@ -1,4 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router";
+import { BrandMark, BrandWordmark } from "@/components/brand-logo";
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -324,15 +325,13 @@ export function AdminShell({
       >
         <SidebarHeader className="border-b border-slate-200/75 dark:border-slate-800/75 px-3.5 py-3.5 group-data-[collapsible=icon]:px-2">
           <Link to="/" className="flex items-center gap-2.5 group overflow-hidden">
-            <div className="relative flex size-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500 via-blue-600 to-indigo-600 font-serif text-base font-bold text-white shadow-md shadow-sky-600/25 ring-1 ring-white/25 transition-transform duration-200 group-hover:scale-105">
-              <span>S</span>
+            <div className="relative flex size-9 shrink-0 items-center justify-center rounded-xl shadow-md shadow-sky-600/25 transition-transform duration-200 group-hover:scale-105">
+              <BrandMark variant="app-icon" className="size-full rounded-xl" />
               <span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full border-2 border-white dark:border-[#080e1c] bg-emerald-400" />
             </div>
             <div className="flex min-w-0 flex-col leading-tight group-data-[collapsible=icon]:hidden">
               <div className="flex items-center gap-1.5">
-                <span className="font-serif text-base font-bold text-slate-900 dark:text-white tracking-tight truncate">
-                  Study2Earn
-                </span>
+                <BrandWordmark className="text-base truncate" />
                 <span className="rounded-md bg-sky-500/12 dark:bg-sky-500/20 px-1.5 py-0.2 font-mono text-[9px] font-bold uppercase tracking-wider text-sky-700 dark:text-sky-300 border border-sky-500/20">
                   OS
                 </span>

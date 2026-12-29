@@ -24,6 +24,7 @@ import {
 import React, { lazy, Suspense, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Link } from "@tanstack/react-router";
+import { BrandMark, BrandWordmark } from "@/components/brand-logo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useNotesReadPct } from "@/lib/aplus/notes-progress";
@@ -425,12 +426,11 @@ export function StudySetDetailWorkspace({
               className="flex items-center gap-2 group mr-0.5 sm:mr-1 text-slate-900 dark:text-white shrink-0"
               title="Study2Earn Home"
             >
-              <div className="size-7 rounded-lg bg-brand-navy dark:bg-indigo-600 grid place-items-center text-white font-serif font-bold text-xs transition-transform group-hover:scale-105 shadow-2xs">
-                S
-              </div>
-              <span className="hidden lg:inline font-serif text-sm font-bold tracking-tight">
-                Study2Earn
-              </span>
+              <BrandMark
+                variant="app-icon"
+                className="size-7 rounded-lg transition-transform group-hover:scale-105 shadow-2xs"
+              />
+              <BrandWordmark className="hidden lg:inline text-sm" />
             </Link>
 
             <div className="hidden lg:block h-4 w-px bg-slate-200 dark:bg-slate-700 shrink-0" />

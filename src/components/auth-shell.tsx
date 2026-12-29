@@ -1,4 +1,5 @@
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
+import { BrandMark, BrandWordmark } from "@/components/brand-logo";
 import {
   AlertCircle,
   ArrowDown,
@@ -91,22 +92,14 @@ function BrandCrest({ compact = false }: { compact?: boolean }) {
     >
       <div
         className={cn(
-          "relative grid shrink-0 place-items-center overflow-hidden rounded-xl bg-gradient-to-br from-sky-500 to-blue-600 font-serif font-bold text-white shadow-md shadow-sky-500/30 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105 group-hover:-rotate-3",
-          compact ? "size-8 text-base" : "size-8.5 text-base sm:size-9.5 sm:text-lg",
+          "relative grid shrink-0 place-items-center overflow-hidden rounded-xl shadow-md shadow-sky-500/25 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105 group-hover:-rotate-3",
+          compact ? "size-8" : "size-8.5 sm:size-9.5",
         )}
       >
-        <span aria-hidden="true" className="s2e-nav-sheen pointer-events-none absolute inset-0" />
-        <span className="relative z-10">S</span>
+        <BrandMark variant="app-icon" className="size-full rounded-xl" />
       </div>
       <div>
-        <span
-          className={cn(
-            "block font-serif font-bold tracking-tight text-slate-900 dark:text-white leading-none transition-colors group-hover:text-sky-600 dark:group-hover:text-sky-300",
-            compact ? "text-base" : "text-[15px] sm:text-xl",
-          )}
-        >
-          Study<span className="text-brand-gold">2</span>Earn
-        </span>
+        <BrandWordmark className={cn("block", compact ? "text-base" : "text-[15px] sm:text-xl")} />
         <span className="mt-0.5 hidden text-[9.5px] font-bold uppercase tracking-[0.14em] text-slate-600 sm:block dark:text-slate-300">
           Ethiopia · MoE Exit Prep
         </span>
