@@ -13,6 +13,7 @@ import {
 } from "../../lib/exam-quality";
 import { LIBRARY_EXTENSIONS, LIBRARY_MAX_BYTES, mimeOfExt } from "../../lib/library-upload";
 import { ApiError, roleCan } from "../../lib/platform/constants";
+import { framesCatalogSchema } from "../../lib/platform/schemas";
 import { SHARED_FILE_PREFIX, SLICE_IDS } from "../../lib/publish-keys";
 import { requirePerm, requireUser, type Ctx } from "../auth/ctx.server";
 import { q, q1, run, tx, type Db } from "../db/client.server";
@@ -370,6 +371,26 @@ export async function getAdminPublished(ctx: Ctx): Promise<Published> {
 
 export type Change = { id: string; value: string; baseRevision: number };
 
+function validateFramesSlice(rawJson: string): string {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    throw new ApiError(400, "bad_frames", "Profile frames payload must be valid JSON.");
+  }
+  const result = framesCatalogSchema.safeParse(parsed);
+  if (!result.success) {
+    const first = result.error.issues[0];
+    const where = first?.path?.length ? ` (${first.path.join(".")})` : "";
+    throw new ApiError(
+      400,
+      "bad_frames",
+      `${first?.message ?? "Invalid profile frames catalog."}${where}`,
+    );
+  }
+  return JSON.stringify(result.data);
+}
+
 export async function publish(ctx: Ctx, changes: Change[]): Promise<Record<string, number>> {
   const user = requireUser(ctx);
   const fullSettings = roleCan(user.role, "settings.manage");
@@ -406,6 +427,7 @@ export async function publish(ctx: Ctx, changes: Change[]): Promise<Record<strin
         valueToSave = JSON.stringify(scopePaymentSlice(c.id, prev, incoming));
       }
       if (c.id === "rewards-control") valueToSave = await keepUsdtRate(db, valueToSave);
+      if (c.id === "frames") valueToSave = validateFramesSlice(valueToSave);
       if (c.id === "admin.exams") await assertNewPublishedExamsValid(db, valueToSave);
       // Refused when someone else published since this editor last loaded it.
       const saved = await db.query<{ revision: number }>(

@@ -15,7 +15,13 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 
-import { getFrameById, RARITY_META, type Rarity } from "@/lib/frame-data";
+import {
+  getFrameById,
+  RARITY_META,
+  withHexAlpha,
+  type ProfileFrame,
+  type Rarity,
+} from "@/lib/frame-data";
 import { frameAudio } from "@/lib/frame-audio";
 import { Education3DIcon } from "@/components/frames/Education3DIcon";
 import { DefaultStudentAvatar } from "@/components/frames/DefaultStudentAvatar";
@@ -335,6 +341,8 @@ interface Metallic3DFrameRingProps {
   rarity: Rarity;
   equipped: boolean;
   reducedMotion: boolean;
+  accentGlow?: string;
+  accentAura?: string;
 }
 
 function Metallic3DFrameRing({
@@ -344,6 +352,8 @@ function Metallic3DFrameRing({
   rarity,
   equipped,
   reducedMotion,
+  accentGlow,
+  accentAura,
 }: Metallic3DFrameRingProps) {
   const {
     innerRadius,
@@ -358,6 +368,8 @@ function Metallic3DFrameRing({
   } = metrics;
 
   const meta = RARITY_META[rarity];
+  const glowColor = accentGlow ?? meta.glowColor;
+  const auraColor = accentAura ?? meta.auraColor;
   const gradId = `mf-grad-${instanceId}`;
   const rivetId = `mf-rivet-${instanceId}`;
   const maskId = `aperture-cutout-${instanceId}`;
@@ -406,11 +418,51 @@ function Metallic3DFrameRing({
           cy={c}
           r={outerRadius + bw * 0.25}
           fill="none"
-          stroke={meta.glowColor}
+          stroke={glowColor}
           strokeWidth={bw * 1.4}
           opacity={equipped ? 0.9 : 0.7}
           filter={`url(#${blurId})`}
         />
+
+        {/* ── 1b. SSR Starlight Astral Orbit Ring (Outer Precision Halo) ── */}
+        {rarity === "SSR" && (
+          <g
+            style={
+              reducedMotion
+                ? undefined
+                : {
+                    transformOrigin: `${c}px ${c}px`,
+                    animation: "frameAuraRotate 18s linear infinite",
+                  }
+            }
+          >
+            <circle
+              cx={c}
+              cy={c}
+              r={outerRadius + bw * 0.55}
+              fill="none"
+              stroke={auraColor}
+              strokeWidth={Math.max(0.7, bw * 0.09)}
+              strokeDasharray="2.5 5.5"
+              opacity={0.85}
+            />
+            {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => {
+              const rad = (deg * Math.PI) / 180;
+              const rx = c + Math.cos(rad) * (outerRadius + bw * 0.55);
+              const ry = c + Math.sin(rad) * (outerRadius + bw * 0.55);
+              return (
+                <circle
+                  key={`ssr-star-${deg}`}
+                  cx={rx}
+                  cy={ry}
+                  r={Math.max(0.9, bw * 0.11)}
+                  fill="#ffffff"
+                  opacity={deg % 90 === 0 ? 0.95 : 0.65}
+                />
+              );
+            })}
+          </g>
+        )}
 
         {/* ── 2. Deep 3D Drop Shadow Ring behind the chassis ── */}
         <circle
@@ -572,12 +624,12 @@ function Metallic3DFrameRing({
               cy={c}
               r={midRadius}
               fill="none"
-              stroke={meta.glowColor}
+              stroke={glowColor}
               strokeWidth={bw * 0.5}
               strokeDasharray={`${tailLen.toFixed(1)} ${tailGap.toFixed(1)}`}
               strokeLinecap="round"
               opacity={0.85}
-              style={{ filter: `drop-shadow(0 0 4px ${meta.glowColor})` }}
+              style={{ filter: `drop-shadow(0 0 4px ${glowColor})` }}
             />
             {/* White-hot laser head */}
             <circle
@@ -608,7 +660,7 @@ function Metallic3DFrameRing({
               cy={c}
               r={midRadius}
               fill="none"
-              stroke={meta.auraColor}
+              stroke={auraColor}
               strokeWidth={bw * 0.22}
               strokeDasharray={`${(headLen * 0.7).toFixed(1)} ${(headGap + headLen * 0.3).toFixed(1)}`}
               strokeLinecap="round"
@@ -827,12 +879,14 @@ function animName(b: ParticleConfig["behavior"]) {
 
 function FrameParticles({
   rarity,
-  meta,
+  glowColor,
+  auraColor,
   containerSize,
   orbit,
 }: {
   rarity: Rarity;
-  meta: (typeof RARITY_META)[Rarity];
+  glowColor: string;
+  auraColor: string;
   containerSize: number;
   orbit: number;
 }) {
@@ -846,7 +900,7 @@ function FrameParticles({
   );
   const cfg = PARTICLE_CFG[rarity];
   if (!mounted || !cfg || !specs.length) return null;
-  const colors = [meta.glowColor, meta.auraColor];
+  const colors = [glowColor, auraColor];
 
   return (
     <>
@@ -867,7 +921,7 @@ function FrameParticles({
             animationIterationCount: "infinite",
             animationDelay: `${p.delay.toFixed(2)}s`,
             filter: `blur(${p.size > 3.5 ? 0.7 : 0}px)`,
-            boxShadow: `0 0 ${cfg.glowBlur}px ${meta.glowColor}`,
+            boxShadow: `0 0 ${cfg.glowBlur}px ${glowColor}`,
             willChange: "transform, opacity",
           }}
         />
@@ -940,6 +994,8 @@ export interface ProfileFrameAvatarProps {
   initials: string;
   avatarUrl?: string;
   frameId?: string | null;
+  /** Optional live frame override used by Admin Studio & previews without mutating catalog state. */
+  previewFrame?: Partial<ProfileFrame> | null;
   size?: AvatarSize;
   className?: string;
   avatarClassName?: string;
@@ -953,6 +1009,7 @@ export function ProfileFrameAvatar({
   initials,
   avatarUrl,
   frameId,
+  previewFrame,
   size = "md",
   className,
   avatarClassName,
@@ -962,7 +1019,10 @@ export function ProfileFrameAvatar({
   const rawId = useId();
   const instanceId = useMemo(() => `pfa-${rawId.replace(/[^a-zA-Z0-9_-]/g, "")}`, [rawId]);
 
-  const frame = frameId ? getFrameById(frameId) : null;
+  const storedFrame = frameId ? getFrameById(frameId) : null;
+  const frame: Partial<ProfileFrame> | null = previewFrame
+    ? { ...(storedFrame ?? {}), ...previewFrame }
+    : (storedFrame ?? null);
   const rarity = frame?.rarity ?? null;
   const meta = rarity ? RARITY_META[rarity] : null;
   const s = SIZE_MAP[size];
@@ -970,6 +1030,11 @@ export function ProfileFrameAvatar({
   const hasFrame = !!(frame && meta);
   const isEpicPlus = hasFrame && HOLO_RARITIES.includes(rarity!);
   const isRainbow = hasFrame && RAINBOW_RARITIES.includes(rarity!);
+
+  // Per-frame accent color lighting (harmonizes with rarity metal & falls back cleanly)
+  const glowColor = meta ? withHexAlpha(frame?.accentHex, 0.94, meta.glowColor) : "";
+  const auraColor = meta ? withHexAlpha(frame?.accentHex, 0.74, meta.auraColor) : "";
+  const haloColor = meta ? withHexAlpha(frame?.accentHex, 0.48, meta.haloColor) : "";
 
   // ── prefers-reduced-motion Detection ──────────────────────────────────────
   const [reducedMotion, setReducedMotion] = useState(false);
@@ -1053,9 +1118,9 @@ export function ProfileFrameAvatar({
     if (!hasFrame) return undefined;
     return {
       animation: `frameAuraRotate ${meta!.rotationSecs}s linear infinite`,
-      background: `conic-gradient(from 0deg, transparent 0%, ${meta!.auraColor} 25%, transparent 50%, ${meta!.glowColor} 75%, transparent 100%)`,
+      background: `conic-gradient(from 0deg, transparent 0%, ${auraColor} 25%, transparent 50%, ${glowColor} 75%, transparent 100%)`,
     };
-  }, [hasFrame, meta]);
+  }, [hasFrame, meta, auraColor, glowColor]);
 
   const tiltStyle = useMemo<React.CSSProperties>(() => {
     if (reducedMotion) return { width: "100%", height: "100%" };
@@ -1113,7 +1178,7 @@ export function ProfileFrameAvatar({
             className="absolute rounded-full pointer-events-none z-0"
             style={{
               inset: -s.border * 1.5,
-              background: `radial-gradient(circle, ${meta!.glowColor} 0%, ${meta!.auraColor} 45%, ${meta!.haloColor} 70%, transparent 100%)`,
+              background: `radial-gradient(circle, ${glowColor} 0%, ${auraColor} 45%, ${haloColor} 70%, transparent 100%)`,
               opacity: equipped ? 0.95 : 0.75,
               filter: `blur(${Math.max(6, s.border * 0.85)}px)`,
               animation: reducedMotion
@@ -1165,7 +1230,7 @@ export function ProfileFrameAvatar({
             className="absolute rounded-full pointer-events-none z-[1]"
             style={{
               inset: -s.border * 0.45,
-              background: `conic-gradient(from 180deg, transparent 0%, ${meta!.glowColor} 25%, transparent 55%, ${meta!.auraColor} 75%, transparent 100%)`,
+              background: `conic-gradient(from 180deg, transparent 0%, ${glowColor} 25%, transparent 55%, ${auraColor} 75%, transparent 100%)`,
               animation: reducedMotion
                 ? undefined
                 : `frameAuraRotateReverse ${(meta!.rotationSecs * 1.4).toFixed(1)}s linear infinite`,
@@ -1230,6 +1295,8 @@ export function ProfileFrameAvatar({
             rarity={rarity!}
             equipped={equipped}
             reducedMotion={reducedMotion}
+            accentGlow={glowColor}
+            accentAura={auraColor}
           />
         )}
 
@@ -1252,7 +1319,7 @@ export function ProfileFrameAvatar({
               right: m.glintRight1,
               animation: "frameGlintStar 3.8s cubic-bezier(0.4, 0, 0.2, 1) infinite",
               animationDelay: "1.2s",
-              filter: `drop-shadow(0 0 8px rgba(255,255,255,1)) drop-shadow(0 0 14px ${meta!.glowColor})`,
+              filter: `drop-shadow(0 0 8px rgba(255,255,255,1)) drop-shadow(0 0 14px ${glowColor})`,
               willChange: "transform, opacity",
             }}
           >
@@ -1271,7 +1338,7 @@ export function ProfileFrameAvatar({
               left: m.glintLeft2,
               animation: "frameGlintStar 3.8s cubic-bezier(0.4, 0, 0.2, 1) infinite",
               animationDelay: "3.1s",
-              filter: `drop-shadow(0 0 8px rgba(255,255,255,1)) drop-shadow(0 0 14px ${meta!.auraColor})`,
+              filter: `drop-shadow(0 0 8px rgba(255,255,255,1)) drop-shadow(0 0 14px ${auraColor})`,
               willChange: "transform, opacity",
             }}
           >
@@ -1292,7 +1359,7 @@ export function ProfileFrameAvatar({
                 animation: reducedMotion
                   ? undefined
                   : "frameCrestLevitate 3.2s cubic-bezier(0.4, 0, 0.2, 1) infinite",
-                filter: `drop-shadow(0 0 ${equipped ? 14 : 8}px ${meta!.glowColor}) drop-shadow(0 4px 6px rgba(0,0,0,0.5))`,
+                filter: `drop-shadow(0 0 ${equipped ? 14 : 8}px ${glowColor}) drop-shadow(0 4px 6px rgba(0,0,0,0.5))`,
                 willChange: "transform",
               }}
             >
@@ -1305,8 +1372,8 @@ export function ProfileFrameAvatar({
                 width: Math.max(12, s.crestSize * 0.48),
                 height: 2.5,
                 marginTop: -1,
-                background: meta!.glowColor,
-                boxShadow: `0 0 6px ${meta!.glowColor}`,
+                background: glowColor,
+                boxShadow: `0 0 6px ${glowColor}`,
                 border: "0.5px solid rgba(255,255,255,0.8)",
               }}
             />
@@ -1315,14 +1382,15 @@ export function ProfileFrameAvatar({
 
         {/* ── 11. Corner Laurel Ornaments (EPIC+) ── */}
         {hasFrame && ORNAMENT_RARITIES.includes(rarity!) && (
-          <CornerDecorations size={s.outer} rarity={rarity!} color={meta!.glowColor} />
+          <CornerDecorations size={s.outer} rarity={rarity!} color={glowColor} />
         )}
 
         {/* ── 12. Orbital Energy Particle Engine (Perimeter Only) ── */}
         {hasFrame && meta!.particles && !reducedMotion && (
           <FrameParticles
             rarity={rarity!}
-            meta={meta!}
+            glowColor={glowColor}
+            auraColor={auraColor}
             containerSize={s.outer}
             orbit={m.particleOrbit}
           />
@@ -1333,8 +1401,8 @@ export function ProfileFrameAvatar({
           <div
             className="absolute inset-0 rounded-full pointer-events-none z-[1]"
             style={{
-              border: `3px solid ${meta!.glowColor}`,
-              boxShadow: `0 0 18px 6px ${meta!.glowColor}, inset 0 0 10px 2px ${meta!.glowColor}`,
+              border: `3px solid ${glowColor}`,
+              boxShadow: `0 0 18px 6px ${glowColor}, inset 0 0 10px 2px ${glowColor}`,
               animation: reducedMotion
                 ? undefined
                 : "frameEquippedPulse 2s cubic-bezier(0.4, 0, 0.2, 1) infinite",
@@ -1344,7 +1412,7 @@ export function ProfileFrameAvatar({
         )}
 
         {/* ── 14. Equip Shockwave Ring ── */}
-        {hasFrame && <ShockwaveRing active={shockwave} glowColor={meta!.glowColor} />}
+        {hasFrame && <ShockwaveRing active={shockwave} glowColor={glowColor} />}
       </div>
     </div>
   );

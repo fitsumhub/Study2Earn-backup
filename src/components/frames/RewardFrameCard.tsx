@@ -5,7 +5,7 @@ import { Education3DIcon } from "@/components/frames/Education3DIcon";
 import { RarityBadge } from "@/components/frames/RarityBadge";
 import { FrameProgress } from "@/components/frames/FrameProgress";
 import { useRewardsControl } from "@/hooks/use-rewards-control";
-import { RARITY_META, type ProfileFrame } from "@/lib/frame-data";
+import { getCollectionMeta, RARITY_META, withHexAlpha, type ProfileFrame } from "@/lib/frame-data";
 import { calcXpToEtb } from "@/lib/rewards-control-store";
 import { cn } from "@/lib/utils";
 
@@ -32,6 +32,9 @@ export function RewardFrameCard({
 }: RewardFrameCardProps) {
   const { config: rewardsControl } = useRewardsControl();
   const meta = RARITY_META[frame.rarity];
+  const collectionMeta = getCollectionMeta(frame.collection);
+  const accentGlow = withHexAlpha(frame.accentHex, 0.85, meta.glowColor);
+  const accentAura = withHexAlpha(frame.accentHex, 0.55, meta.auraColor);
   const isXpFrame = frame.type === "xp";
   const canAfford = isXpFrame && !!frame.price && userXp >= frame.price;
   const isLocked = !owned;
@@ -90,7 +93,7 @@ export function RewardFrameCard({
       <div
         className="pointer-events-none absolute -right-12 -top-12 h-40 w-40 rounded-full blur-3xl transition-opacity duration-300 group-hover:opacity-100"
         style={{
-          background: `radial-gradient(circle, ${meta.auraColor} 0%, transparent 70%)`,
+          background: `radial-gradient(circle, ${accentAura} 0%, transparent 70%)`,
           opacity: equipped ? 0.9 : canAfford ? 0.6 : 0.3,
         }}
       />
@@ -109,14 +112,7 @@ export function RewardFrameCard({
       <div
         className="pointer-events-none absolute inset-x-0 top-0 h-1.5 rounded-t-2xl"
         style={{
-          background:
-            frame.rarity === "SSR"
-              ? "linear-gradient(90deg, #f59e0b, #fbbf24, #06b6d4, #ec4899, #f59e0b)"
-              : frame.rarity === "MYTHIC"
-                ? "linear-gradient(90deg, #06b6d4, #a855f7, #06b6d4)"
-                : frame.rarity === "LEGENDARY"
-                  ? "linear-gradient(90deg, #fef08a, #f59e0b, #b45309)"
-                  : `linear-gradient(90deg, ${meta.glowColor}, ${meta.auraColor})`,
+          background: meta.gradientBar,
         }}
       />
 
@@ -156,7 +152,7 @@ export function RewardFrameCard({
           <div
             className="pointer-events-none absolute bottom-1 h-3.5 w-24 rounded-full blur-xs opacity-40 transition-all duration-300 group-hover:w-28 group-hover:opacity-70"
             style={{
-              background: `radial-gradient(ellipse at center, ${meta.glowColor} 0%, rgba(15,23,42,0.3) 60%, transparent 100%)`,
+              background: `radial-gradient(ellipse at center, ${accentGlow} 0%, rgba(15,23,42,0.3) 60%, transparent 100%)`,
             }}
           />
 
@@ -165,6 +161,7 @@ export function RewardFrameCard({
               initials={initials}
               avatarUrl={avatarUrl}
               frameId={frame.id}
+              previewFrame={frame}
               size="md"
               equipped={equipped}
             />
@@ -179,14 +176,24 @@ export function RewardFrameCard({
         </div>
 
         {/* ── 3D Theme Insignia Pill ── */}
-        <div className="mb-2.5 flex items-center gap-1.5 rounded-xl bg-white/80 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 border border-slate-200/80 shadow-2xs backdrop-blur-xs">
-          <Education3DIcon theme={frame.theme} size={16} className="shrink-0" />
-          <span className="truncate">{frame.themeLabel}</span>
+        <div className="mb-2.5 flex items-center justify-between gap-1.5 rounded-xl bg-white/80 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 border border-slate-200/80 shadow-2xs backdrop-blur-xs">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <Education3DIcon theme={frame.theme} size={16} className="shrink-0" />
+            <span className="truncate">{frame.themeLabel}</span>
+          </span>
+          {(frame.editionLabel || collectionMeta) && (
+            <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-slate-600">
+              {frame.editionLabel || collectionMeta?.shortLabel}
+            </span>
+          )}
         </div>
 
         {/* ── Frame Info ── */}
         <div className="space-y-1">
           <h3 className="font-bold leading-snug text-slate-900 text-sm">{frame.name}</h3>
+          {frame.tagline && (
+            <p className="text-[10px] font-semibold text-slate-600">{frame.tagline}</p>
+          )}
           <p className="line-clamp-2 text-[11px] leading-relaxed text-slate-500">
             {frame.description}
           </p>

@@ -606,3 +606,106 @@ export const adminAwardSnapshotBonusSchema = z.object({
   awardId: z.string().uuid(),
   amount: z.number().int().min(1).max(RULES.maxAdminAdjustXp),
 });
+
+// ── Profile Frames Catalog ──────────────────────────────────────────────────
+
+export const FRAME_RARITIES = ["COMMON", "RARE", "EPIC", "LEGENDARY", "MYTHIC", "SSR"] as const;
+export const FRAME_THEMES = [
+  "seedling",
+  "compass",
+  "lightning",
+  "mortarboard",
+  "diploma",
+  "tome",
+  "crown",
+  "platinum-cap",
+  "phoenix-sun",
+  "shield",
+  "sword-quill",
+  "diamond-star",
+  "quantum-brain",
+  "eternal-torch",
+  "trophy-cup",
+  "laurel-crown",
+] as const;
+export const FRAME_COLLECTIONS_ENUM = [
+  "foundations",
+  "honors",
+  "ethiopian-royal",
+  "celestial",
+  "achievement-exclusives",
+  "apex",
+] as const;
+
+export const frameHexColorSchema = z
+  .string()
+  .trim()
+  .regex(/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/, "Use a valid hex color like #f59e0b.");
+
+export const profileFrameSchema = z
+  .object({
+    id: z
+      .string()
+      .trim()
+      .min(2, "Frame ID must be at least 2 characters.")
+      .max(64, "Frame ID must be 64 characters or fewer.")
+      .regex(
+        /^[a-z0-9][a-z0-9-]*$/,
+        "Frame ID may only contain lowercase letters, numbers, and hyphens.",
+      ),
+    name: z.string().trim().min(2, "Enter a frame name.").max(80),
+    rarity: z.enum(FRAME_RARITIES),
+    description: z.string().trim().max(400),
+    type: z.enum(["xp", "achievement"]),
+    theme: z.enum(FRAME_THEMES),
+    themeLabel: z.string().trim().min(2, "Enter an insignia subtitle.").max(100),
+    price: z.number().int().min(100).max(5_000_000).optional(),
+    requirement: z
+      .object({
+        label: z.string().trim().min(2, "Enter a requirement label.").max(120),
+        description: z.string().trim().min(2, "Enter requirement details.").max(300),
+      })
+      .optional(),
+    active: z.boolean().optional(),
+    collection: z.enum(FRAME_COLLECTIONS_ENUM).optional(),
+    tagline: z.string().trim().max(120).optional(),
+    editionLabel: z.string().trim().max(40).optional(),
+    accentHex: frameHexColorSchema.optional(),
+    featured: z.boolean().optional(),
+    sortOrder: z.number().int().min(0).max(10_000).optional(),
+  })
+  .superRefine((frame, ctx) => {
+    if (frame.type === "xp") {
+      if (typeof frame.price !== "number" || !Number.isFinite(frame.price) || frame.price < 100) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["price"],
+          message: "XP frames require a price of at least 100 XP.",
+        });
+      }
+    } else if (!frame.requirement) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["requirement"],
+        message: "Achievement frames require a milestone label and description.",
+      });
+    }
+  });
+
+export const framesCatalogSchema = z
+  .array(profileFrameSchema)
+  .min(1, "Keep at least one profile frame in the catalog.")
+  .max(200, "Maximum of 200 profile frames allowed.")
+  .superRefine((items, ctx) => {
+    const seen = new Set<string>();
+    items.forEach((item, idx) => {
+      if (seen.has(item.id)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [idx, "id"],
+          message: `Duplicate frame ID "${item.id}".`,
+        });
+      }
+      seen.add(item.id);
+    });
+  });
