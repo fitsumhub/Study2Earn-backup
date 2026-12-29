@@ -27,6 +27,7 @@ const needAdmin = (user: SessionUser) => {
 function buildAudienceWhere(
   audience: BroadcastAudience,
   targetValue: string | null | undefined,
+  targetUserIds?: string[],
 ): { sql: string; params: unknown[] } {
   const clean = (targetValue ?? "").trim();
   switch (audience) {
@@ -52,6 +53,13 @@ function buildAudienceWhere(
         sql: `status = 'active' and lower(coalesce(university, '')) = lower($1)`,
         params: [clean],
       };
+    case "user_ids": {
+      const ids = [...new Set((targetUserIds ?? []).filter(Boolean))];
+      if (ids.length === 0) {
+        throw new ApiError(400, "bad_target", "Provide at least one target user ID.");
+      }
+      return { sql: `status = 'active' and id::text = any($1::text[])`, params: [ids] };
+    }
   }
 }
 
@@ -78,7 +86,10 @@ export async function previewBroadcastAudience(
 ): Promise<{ count: number }> {
   needAdmin(user);
   const w = buildAudienceWhere(v.audience, v.targetValue);
-  const row = await q1<{ n: number }>(`select count(*)::int as n from users where ${w.sql}`, w.params);
+  const row = await q1<{ n: number }>(
+    `select count(*)::int as n from users where ${w.sql}`,
+    w.params,
+  );
   return { count: row?.n ?? 0 };
 }
 
@@ -117,13 +128,15 @@ export async function sendBroadcast(
     category: BroadcastCategory;
     audience: BroadcastAudience;
     targetValue?: string | null;
+    targetUserIds?: string[];
   },
 ): Promise<BroadcastDto> {
   needAdmin(actor);
   const title = plainText(v.title, 120);
   const body = plainText(v.body, 600);
   if (title.length < 3) throw new ApiError(400, "bad_title", "Enter a short headline.");
-  if (body.length < 10) throw new ApiError(400, "bad_body", "Write a message of at least 10 characters.");
+  if (body.length < 10)
+    throw new ApiError(400, "bad_body", "Write a message of at least 10 characters.");
 
   let link: string | null = null;
   if (v.link) {
@@ -140,8 +153,10 @@ export async function sendBroadcast(
   const targetValue =
     v.audience === "role" || v.audience === "university"
       ? (v.targetValue ?? "").trim() || null
-      : null;
-  const w = buildAudienceWhere(v.audience, targetValue);
+      : v.audience === "user_ids"
+        ? `${(v.targetUserIds ?? []).length} selected`
+        : null;
+  const w = buildAudienceWhere(v.audience, targetValue, v.targetUserIds);
 
   const countRow = await q1<{ n: number }>(
     `select count(*)::int as n from users where ${w.sql}`,
@@ -149,11 +164,7 @@ export async function sendBroadcast(
   );
   const recipientCount = countRow?.n ?? 0;
   if (recipientCount === 0) {
-    throw new ApiError(
-      400,
-      "no_recipients",
-      "No active accounts match that audience filter.",
-    );
+    throw new ApiError(400, "no_recipients", "No active accounts match that audience filter.");
   }
 
   const created = await q1(
@@ -166,8 +177,7 @@ export async function sendBroadcast(
   if (!created) throw new ApiError(500, "insert_failed", "Could not create broadcast.");
 
   // Single set-based INSERT ... SELECT fan-out inside Postgres.
-  const shiftSql = (sql: string) =>
-    sql.replace(/\$(\d+)/g, (_, num) => `$${Number(num) + 5}`);
+  const shiftSql = (sql: string) => sql.replace(/\$(\d+)/g, (_, num) => `$${Number(num) + 5}`);
 
   const delivered = await q1<{ n: number }>(
     `with inserted as (
@@ -198,11 +208,7 @@ export async function sendBroadcast(
   return toDto({ ...created, recipient_count: exactCount, read_count: 0 });
 }
 
-export async function deleteBroadcast(
-  ctx: Ctx,
-  actor: SessionUser,
-  id: string,
-): Promise<void> {
+export async function deleteBroadcast(ctx: Ctx, actor: SessionUser, id: string): Promise<void> {
   needAdmin(actor);
   const row = await q1<{ title: string; recipient_count: number }>(
     `delete from broadcast_notifications where id = $1 returning title, recipient_count`,

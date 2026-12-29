@@ -252,11 +252,19 @@ await check("aroundMe, minUniversityStudents, and scheduled announcement banner 
   same(filteredUnis.universities.map((u) => u.name), ["Jimma University"]);
   await board.adminSaveLeaderboardConfig(adminCtx, { minUniversityStudents: 1 });
 
-  const { isAnnouncementActive } = await import("@/lib/leaderboard-config");
+  const { isAnnouncementActive, matchDepartmentTrack, DEFAULT_LEADERBOARD_TRACKS, parseAddisTimestamp } = await import("@/lib/leaderboard-config");
   const now = new Date("2026-12-29T12:00:00Z");
   eq(isAnnouncementActive({ announcementBanner: "Hi", announcementStartsAt: "", announcementEndsAt: "" }, now), true);
   eq(isAnnouncementActive({ announcementBanner: "Hi", announcementStartsAt: "2027-01-01T00:00:00Z", announcementEndsAt: "" }, now), false);
   eq(isAnnouncementActive({ announcementBanner: "Hi", announcementStartsAt: "", announcementEndsAt: "2026-12-01T00:00:00Z" }, now), false);
+  // Naive timestamp interpreted as Africa/Addis_Ababa (UTC+3): 15:00 EAT === 12:00 UTC
+  eq(parseAddisTimestamp("2026-12-29T15:00"), Date.parse("2026-12-29T12:00:00Z"));
+  eq(isAnnouncementActive({ announcementBanner: "EAT", announcementStartsAt: "2026-12-29T14:59", announcementEndsAt: "2026-12-29T15:01" }, now), true);
+  eq(isAnnouncementActive({ announcementBanner: "EAT", announcementStartsAt: "2026-12-29T15:05", announcementEndsAt: "2026-12-29T16:00" }, now), false);
+  // Configurable track mapping
+  eq(matchDepartmentTrack("Software Engineering", "tech", DEFAULT_LEADERBOARD_TRACKS), true);
+  eq(matchDepartmentTrack("Law", "tech", DEFAULT_LEADERBOARD_TRACKS), false);
+  eq(matchDepartmentTrack("Law", "law", [{ id: "law", label: "Law", keywords: ["law", "legal"] }]), true);
 });
 
 await check("standings pagination, bulk moderation, CSV export, student detail, dry-run preview, and reasonBreakdown filter", async () => {
@@ -290,6 +298,9 @@ await check("standings pagination, bulk moderation, CSV export, student detail, 
   eq(prev.projectedCount, 1);
   eq(prev.droppedCount, 2);
   eq(prev.projectedTop3[0].name, "Hana");
+  eq(prev.currentTop10.length, 3);
+  eq(prev.projectedTop10.length, 1);
+  eq(prev.projectedTop10[0].prevRank, 1);
 
   // Student investigation detail
   const detail = await board.adminLeaderboardStudentDetail(adminCtx, { userId: abebe.user.id, period: "weekly" });
@@ -316,6 +327,41 @@ await check("season snapshots, prize fulfillment, restore config, Hall of Fame, 
   });
   eq(updatedAward.status, "fulfilled");
   eq(updatedAward.reference, "TX-12345");
+
+  // Duplicate snapshot guard
+  await rejects(
+    () => board.adminCreateLeaderboardSnapshot(adminCtx, { period: "weekly", label: "test finals sprint" }),
+    "duplicate_snapshot",
+  );
+
+  // Idempotent bonus XP grant (calling twice credits only once!)
+  const bonus1 = await board.adminAwardSnapshotBonus(adminCtx, { awardId: snap.awards[0].id, amount: 250 });
+  eq(bonus1.alreadyGranted, false);
+  eq(bonus1.xpBonus, 250);
+  const bonus2 = await board.adminAwardSnapshotBonus(adminCtx, { awardId: snap.awards[0].id, amount: 250 });
+  eq(bonus2.alreadyGranted, true);
+  eq(bonus2.balance, bonus1.balance);
+
+  // Audit action filter
+  const prizeAudit = await board.adminLeaderboardAudit(adminCtx, { page: 1, pageSize: 20, action: "prize" });
+  assert(prizeAudit.items.length >= 2 && prizeAudit.items.every((i) => i.action.startsWith("leaderboard.prize.")));
+
+  // Top scholars targeted broadcast via existing sendBroadcast service
+  const bcast = await import("@/server/services/broadcasts.server");
+  const sent = await bcast.sendBroadcast(adminCtx, adminCtx.user, {
+    title: "Congrats Top Scholars",
+    body: "You finished on top of the weekly Study2Earn leaderboard!",
+    category: "reward",
+    audience: "user_ids",
+    targetUserIds: [hana.user.id, abebe.user.id],
+  });
+  eq(sent.recipientCount, 2);
+
+  // Suspended user excluded from analytics KPIs / reasonBreakdown
+  await run(`update users set status = 'suspended' where id = $1`, [dawit.user.id]);
+  const ovSuspended = await board.adminLeaderboardOverview(adminCtx, { period: "weekly", rangeDays: 7 });
+  eq(ovSuspended.kpis.activeRanked, 2);
+  await run(`update users set status = 'active' where id = $1`, [dawit.user.id]);
 
   const snaps = await board.adminListLeaderboardSnapshots(adminCtx);
   assert(snaps.some((s) => s.id === snap.id));

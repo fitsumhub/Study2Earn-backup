@@ -142,7 +142,16 @@ export const adminPreviewLeaderboardRulesFn = createServerFn({ method: "POST" })
   });
 
 export const adminLeaderboardAuditFn = createServerFn({ method: "POST" })
-  .validator(input<{ page?: number; pageSize?: number } | undefined>())
+  .validator(
+    input<
+      | {
+          page?: number;
+          pageSize?: number;
+          action?: "all" | "config" | "user" | "bulk" | "snapshot" | "prize";
+        }
+      | undefined
+    >(),
+  )
   .handler(async ({ data }) => {
     const { apiRun, parse, schemas } = await mods();
     const { adminLeaderboardAudit } = await import("../../server/services/leaderboard.server");
@@ -204,5 +213,15 @@ export const adminDeleteLeaderboardSnapshotFn = createServerFn({ method: "POST" 
       await import("../../server/services/leaderboard.server");
     return apiRun((ctx) =>
       adminDeleteLeaderboardSnapshot(ctx, parse(schemas.adminSnapshotIdSchema, data)),
+    );
+  });
+
+export const adminAwardSnapshotBonusFn = createServerFn({ method: "POST" })
+  .validator(input<{ awardId: string; amount: number }>())
+  .handler(async ({ data }) => {
+    const { apiRun, parse, schemas } = await mods();
+    const { adminAwardSnapshotBonus } = await import("../../server/services/leaderboard.server");
+    return apiRun((ctx) =>
+      adminAwardSnapshotBonus(ctx, parse(schemas.adminAwardSnapshotBonusSchema, data)),
     );
   });

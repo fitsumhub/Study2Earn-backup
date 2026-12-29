@@ -38,10 +38,10 @@ import { addisDate, periodBounds, type LeaderboardCadence } from "../../lib/lead
 import { formatStudyTime } from "../../lib/leaderboard-store";
 import { ApiError, roleCan } from "../../lib/platform/constants";
 import { requirePerm, requireUser, type Ctx } from "../auth/ctx.server";
-import { getDb, q, q1, run } from "../db/client.server";
+import { getDb, q, q1, run, tx } from "../db/client.server";
 import { enforceRate } from "../security/ratelimit.server";
 import { audit, listAudit } from "./audit.server";
-import { balanceOf, withdrawableBalanceOf } from "./ledger.server";
+import { balanceOf, credit, lockUser, withdrawableBalanceOf } from "./ledger.server";
 import { getSetting, setSetting } from "./settings.server";
 
 export type BoardStudent = {
@@ -908,6 +908,7 @@ export async function adminSaveLeaderboardConfig(
       ? { ...current.visiblePeriods, ...patch.visiblePeriods }
       : current.visiblePeriods,
     prizes: patch.prizes ?? current.prizes,
+    tracks: patch.tracks ?? current.tracks,
     countedReasons: patch.countedReasons ?? current.countedReasons,
     excludedUserIds: patch.excludedUserIds ?? current.excludedUserIds,
   });
@@ -1002,23 +1003,43 @@ export async function adminBulkLeaderboardUsers(
       updated++;
     }
     nextCfg = normalizeLeaderboardConfig({ ...current, excludedUserIds: [...excludedSet] });
-    await setSetting("leaderboard.config", nextCfg, actor.id);
+    await tx(async (db) => {
+      await db.query(
+        `insert into site_settings (key, value, updated_by, updated_at)
+         values ('leaderboard.config', $1::jsonb, $2, now())
+         on conflict (key) do update set value = excluded.value, updated_by = excluded.updated_by, updated_at = now()`,
+        [JSON.stringify(nextCfg), actor.id],
+      );
+      await audit(
+        ctx,
+        `leaderboard.bulk.${input.action}`,
+        { type: "setting", id: "leaderboard.config" },
+        `Bulk ${input.action} on ${updated} account(s)`,
+        { action: input.action, count: updated, userIds: ids.slice(0, 50) },
+        db,
+      );
+    });
+    const { dropCachedSetting } = await import("./settings.server");
+    dropCachedSetting("leaderboard.config");
   } else {
     const flag = input.action === "mark_test";
-    const rows = await q<{ id: string }>(
-      `update users set is_test = $1 where id::text = any($2::text[]) returning id`,
-      [flag, ids],
-    );
-    updated = rows.length;
+    await tx(async (db) => {
+      const res = await db.query<{ id: string }>(
+        `update users set is_test = $1 where id::text = any($2::text[]) returning id`,
+        [flag, ids],
+      );
+      updated = res.rows.length;
+      await audit(
+        ctx,
+        `leaderboard.bulk.${input.action}`,
+        { type: "setting", id: "leaderboard.config" },
+        `Bulk ${input.action} on ${updated} account(s)`,
+        { action: input.action, count: updated, userIds: ids.slice(0, 50) },
+        db,
+      );
+    });
   }
 
-  await audit(
-    ctx,
-    `leaderboard.bulk.${input.action}`,
-    { type: "setting", id: "leaderboard.config" },
-    `Bulk ${input.action} on ${updated} account(s)`,
-    { action: input.action, count: updated, userIds: ids.slice(0, 50) },
-  );
   return { updated, config: nextCfg };
 }
 
@@ -1197,6 +1218,8 @@ export async function adminPreviewLeaderboardRules(
     return [...m.values()].filter((c) => c >= minStudents).length;
   };
 
+  const currRankMap = new Map(currEligible.map((r, i) => [r.id, i + 1]));
+
   return {
     currentCount: currEligible.length,
     projectedCount: projEligible.length,
@@ -1208,6 +1231,16 @@ export async function adminPreviewLeaderboardRules(
     projectedTop3: projEligible
       .slice(0, 3)
       .map((r) => ({ id: r.id, name: r.name, xp: Number(r.xp) })),
+    currentTop10: currEligible
+      .slice(0, 10)
+      .map((r, i) => ({ id: r.id, rank: i + 1, name: r.name, xp: Number(r.xp) })),
+    projectedTop10: projEligible.slice(0, 10).map((r, i) => ({
+      id: r.id,
+      rank: i + 1,
+      prevRank: currRankMap.get(r.id) ?? null,
+      name: r.name,
+      xp: Number(r.xp),
+    })),
     currentUniversitiesCount: countUnis(currEligible, currentCfg.minUniversityStudents),
     projectedUniversitiesCount: countUnis(projEligible, projectedCfg.minUniversityStudents),
   };
@@ -1215,7 +1248,11 @@ export async function adminPreviewLeaderboardRules(
 
 export async function adminLeaderboardAudit(
   ctx: Ctx,
-  input: { page?: number; pageSize?: number } = {},
+  input: {
+    page?: number;
+    pageSize?: number;
+    action?: "all" | "config" | "user" | "bulk" | "snapshot" | "prize";
+  } = {},
 ): Promise<{
   items: LeaderboardAuditEntry[];
   total: number;
@@ -1224,8 +1261,10 @@ export async function adminLeaderboardAudit(
   pageCount: number;
 }> {
   requirePerm(ctx, "settings.manage");
+  const prefix =
+    input.action && input.action !== "all" ? `leaderboard.${input.action}.` : "leaderboard.";
   const res = await listAudit({
-    action: "leaderboard.",
+    action: prefix,
     page: input.page ?? 1,
     pageSize: input.pageSize ?? 25,
   });
@@ -1275,11 +1314,14 @@ export async function adminListLeaderboardSnapshots(ctx: Ctx): Promise<Leaderboa
       prize_label: string;
       prize_title: string;
       status: PrizeAwardStatus;
+      xp_bonus: number;
+      xp_bonus_granted_at: Date | string | null;
       reference: string;
       notes: string;
       updated_at: Date | string;
     }>(
-      `select id, snapshot_id, user_id, rank, user_name, university, xp, prize_label, prize_title, status, reference, notes, updated_at
+      `select id, snapshot_id, user_id, rank, user_name, university, xp, prize_label, prize_title, status,
+              coalesce(xp_bonus, 0)::int as xp_bonus, xp_bonus_granted_at, reference, notes, updated_at
          from leaderboard_prize_awards order by rank asc`,
     ),
   ]);
@@ -1297,6 +1339,10 @@ export async function adminListLeaderboardSnapshots(ctx: Ctx): Promise<Leaderboa
       prizeLabel: a.prize_label,
       prizeTitle: a.prize_title,
       status: a.status,
+      xpBonus: Number(a.xp_bonus ?? 0),
+      xpBonusGrantedAt: a.xp_bonus_granted_at
+        ? new Date(a.xp_bonus_granted_at).toISOString()
+        : null,
       reference: a.reference,
       notes: a.notes,
       updatedAt: new Date(a.updated_at).toISOString(),
@@ -1373,23 +1419,36 @@ export async function adminCreateLeaderboardSnapshot(
     .slice(0, 20)
     .map((u, i) => ({ rank: i + 1, ...u }));
 
-  const inserted = await q1<{ id: string; created_at: Date | string }>(
-    `insert into leaderboard_snapshots
-       (period, label, period_start, period_end, config_snapshot, top_students, top_universities, total_ranked, created_by)
-     values ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8, $9)
-     returning id, created_at`,
-    [
-      input.period,
-      input.label,
-      start.toISOString(),
-      end.toISOString(),
-      JSON.stringify(cfg),
-      JSON.stringify(topStudents),
-      JSON.stringify(topUniversities),
-      eligible.length,
-      actor.id,
-    ],
-  );
+  let inserted: { id: string; created_at: Date | string } | null = null;
+  try {
+    inserted = await q1<{ id: string; created_at: Date | string }>(
+      `insert into leaderboard_snapshots
+         (period, label, period_start, period_end, config_snapshot, top_students, top_universities, total_ranked, created_by)
+       values ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8, $9)
+       returning id, created_at`,
+      [
+        input.period,
+        input.label,
+        start.toISOString(),
+        end.toISOString(),
+        JSON.stringify(cfg),
+        JSON.stringify(topStudents),
+        JSON.stringify(topUniversities),
+        eligible.length,
+        actor.id,
+      ],
+    );
+  } catch (err) {
+    const pgCode = (err as { code?: string })?.code;
+    if (pgCode === "23505") {
+      throw new ApiError(
+        409,
+        "duplicate_snapshot",
+        `A ${input.period} snapshot named "${input.label}" already exists.`,
+      );
+    }
+    throw err;
+  }
   if (!inserted) throw new ApiError(500, "db_error", "Could not create season snapshot.");
 
   const awards: LeaderboardPrizeAward[] = [];
@@ -1426,6 +1485,8 @@ export async function adminCreateLeaderboardSnapshot(
         prizeLabel: matchedPrize.rankLabel,
         prizeTitle: matchedPrize.title,
         status: "pending",
+        xpBonus: 0,
+        xpBonusGrantedAt: null,
         reference: "",
         notes: "",
         updatedAt: new Date(awardRow.updated_at).toISOString(),
@@ -1476,6 +1537,8 @@ export async function adminUpdatePrizeAward(
     prize_label: string;
     prize_title: string;
     status: PrizeAwardStatus;
+    xp_bonus: number;
+    xp_bonus_granted_at: Date | string | null;
     reference: string;
     notes: string;
     updated_at: Date | string;
@@ -1487,7 +1550,8 @@ export async function adminUpdatePrizeAward(
             updated_by = $5,
             updated_at = now()
       where id = $1
-      returning id, snapshot_id, user_id, rank, user_name, university, xp, prize_label, prize_title, status, reference, notes, updated_at`,
+      returning id, snapshot_id, user_id, rank, user_name, university, xp, prize_label, prize_title, status,
+                coalesce(xp_bonus, 0)::int as xp_bonus, xp_bonus_granted_at, reference, notes, updated_at`,
     [
       input.awardId,
       input.status,
@@ -1517,9 +1581,106 @@ export async function adminUpdatePrizeAward(
     prizeLabel: updated.prize_label,
     prizeTitle: updated.prize_title,
     status: updated.status,
+    xpBonus: Number(updated.xp_bonus ?? 0),
+    xpBonusGrantedAt: updated.xp_bonus_granted_at
+      ? new Date(updated.xp_bonus_granted_at).toISOString()
+      : null,
     reference: updated.reference,
     notes: updated.notes,
     updatedAt: new Date(updated.updated_at).toISOString(),
+  };
+}
+
+/**
+ * Idempotently grant non-withdrawable bonus XP for a frozen season prize award.
+ * Uses `lb-award:<awardId>` as the `xp_ledger` reference ID inside a transaction so duplicate
+ * clicks can never double-credit.
+ */
+export async function adminAwardSnapshotBonus(
+  ctx: Ctx,
+  input: { awardId: string; amount: number },
+): Promise<{ alreadyGranted: boolean; balance: number; xpBonus: number }> {
+  requirePerm(ctx, "settings.manage");
+  const actor = requirePerm(ctx, "users.manage");
+  const amount = Math.round(Number(input.amount));
+  if (!Number.isInteger(amount) || amount < 1) {
+    throw new ApiError(400, "bad_amount", "Bonus XP must be a positive whole number.");
+  }
+
+  const refKey = `lb-award:${input.awardId}`;
+  const result = await tx(async (db) => {
+    const awardRes = await db.query<{
+      id: string;
+      user_id: string | null;
+      rank: number;
+      user_name: string;
+      prize_title: string;
+      xp_bonus: number;
+      xp_bonus_granted_at: Date | string | null;
+    }>(
+      `select id, user_id, rank, user_name, prize_title, coalesce(xp_bonus, 0)::int as xp_bonus, xp_bonus_granted_at
+         from leaderboard_prize_awards where id = $1 for update`,
+      [input.awardId],
+    );
+    const award = awardRes.rows[0];
+    if (!award) throw new ApiError(404, "not_found", "Prize award record not found.");
+    if (!award.user_id) {
+      throw new ApiError(400, "no_user", "This winner account no longer exists.");
+    }
+
+    await lockUser(db, award.user_id);
+    if (award.xp_bonus_granted_at) {
+      return {
+        alreadyGranted: true,
+        balance: await balanceOf(db, award.user_id),
+        xpBonus: Number(award.xp_bonus),
+        userId: award.user_id,
+        userName: award.user_name,
+        rank: Number(award.rank),
+        prizeTitle: award.prize_title,
+      };
+    }
+
+    const row = await credit(
+      db,
+      award.user_id,
+      amount,
+      "admin_adjust",
+      refKey,
+      `Season prize bonus (#${award.rank}: ${award.prize_title})`,
+      { withdrawable: false },
+    );
+    await db.query(
+      `update leaderboard_prize_awards
+          set xp_bonus = $2, xp_bonus_granted_at = coalesce(xp_bonus_granted_at, now()),
+              updated_by = $3, updated_at = now()
+        where id = $1`,
+      [award.id, amount, actor.id],
+    );
+    return {
+      alreadyGranted: row === null,
+      balance: await balanceOf(db, award.user_id),
+      xpBonus: amount,
+      userId: award.user_id,
+      userName: award.user_name,
+      rank: Number(award.rank),
+      prizeTitle: award.prize_title,
+    };
+  });
+
+  if (!result.alreadyGranted) {
+    await audit(
+      ctx,
+      "leaderboard.prize.bonus_xp",
+      { type: "leaderboard_prize_award", id: input.awardId },
+      `Granted +${result.xpBonus} non-withdrawable bonus XP to #${result.rank} ${result.userName}`,
+      { userId: result.userId, amount: result.xpBonus, refKey },
+    );
+  }
+  return {
+    alreadyGranted: result.alreadyGranted,
+    balance: result.balance,
+    xpBonus: result.xpBonus,
   };
 }
 

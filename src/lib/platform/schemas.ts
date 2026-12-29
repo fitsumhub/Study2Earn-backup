@@ -516,6 +516,16 @@ export const leaderboardConfigPatchSchema = z.object({
     .max(50)
     .optional(),
   excludedUserIds: z.array(z.string().trim().min(1).max(120)).max(1000).optional(),
+  tracks: z
+    .array(
+      z.object({
+        id: z.string().trim().min(1).max(40),
+        label: z.string().trim().min(1).max(60),
+        keywords: z.array(z.string().trim().min(1).max(40)).max(20),
+      }),
+    )
+    .max(12)
+    .optional(),
   prizes: z
     .object({
       tagline: z.string().trim().min(1).max(140),
@@ -565,6 +575,7 @@ export const adminPreviewLeaderboardRulesSchema = z.object({
 export const adminLeaderboardAuditSchema = z.object({
   page: z.number().int().min(1).max(1000).optional(),
   pageSize: z.number().int().min(5).max(100).optional(),
+  action: z.enum(["all", "config", "user", "bulk", "snapshot", "prize"]).optional(),
 });
 export const adminCreateLeaderboardSnapshotSchema = z.object({
   period: z.enum(["weekly", "monthly", "yearly"]),
@@ -579,4 +590,8 @@ export const adminUpdatePrizeAwardSchema = z.object({
 });
 export const adminSnapshotIdSchema = z.object({
   snapshotId: z.string().uuid(),
+});
+export const adminAwardSnapshotBonusSchema = z.object({
+  awardId: z.string().uuid(),
+  amount: z.number().int().min(1).max(RULES.maxAdminAdjustXp),
 });

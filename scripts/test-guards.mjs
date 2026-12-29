@@ -373,6 +373,7 @@ const EXPECT = {
     adminUpdatePrizeAwardFn: ["staff", { awardId: uuid, status: "contacted" }],
     adminRestoreSnapshotConfigFn: ["staff", { snapshotId: uuid }],
     adminDeleteLeaderboardSnapshotFn: ["staff", { snapshotId: uuid }],
+    adminAwardSnapshotBonusFn: ["staff", { awardId: uuid, amount: 50 }],
   },
   money: {
     getWalletFn: "user",

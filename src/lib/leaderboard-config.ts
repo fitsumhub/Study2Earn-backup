@@ -203,6 +203,31 @@ export type LeaderboardVisiblePeriods = {
 
 export type AnnouncementSeverity = "info" | "promo" | "warning";
 
+export type LeaderboardTrackRule = {
+  id: string;
+  label: string;
+  keywords: string[];
+};
+
+export const DEFAULT_LEADERBOARD_TRACKS: LeaderboardTrackRule[] = [
+  { id: "tech", label: "Engineering & CS", keywords: ["computer", "software", "eng"] },
+  { id: "med", label: "Health & Medicine", keywords: ["med", "health", "pharm", "nurs"] },
+  { id: "natural", label: "Natural Science", keywords: ["phys", "chem", "bio", "math"] },
+  { id: "business", label: "Business & Econ", keywords: ["econ", "mgmt", "acc", "biz", "finance"] },
+];
+
+export function matchDepartmentTrack(
+  department: string | undefined | null,
+  trackId: string,
+  tracks: LeaderboardTrackRule[],
+): boolean {
+  if (!trackId || trackId === "all") return true;
+  const rule = tracks.find((t) => t.id === trackId);
+  if (!rule || rule.keywords.length === 0) return true;
+  const hay = (department ?? "").trim().toLowerCase();
+  return rule.keywords.some((kw) => kw && hay.includes(kw.toLowerCase()));
+}
+
 export type LeaderboardConfig = {
   enabled: boolean;
   maintenanceMessage: string;
@@ -228,6 +253,7 @@ export type LeaderboardConfig = {
   excludeTestAccounts: boolean;
   countedReasons: string[];
   excludedUserIds: string[];
+  tracks: LeaderboardTrackRule[];
   prizes: LeaderboardRewardsConfig;
 };
 
@@ -263,6 +289,7 @@ export const DEFAULT_LEADERBOARD_CONFIG: LeaderboardConfig = {
   excludeTestAccounts: true,
   countedReasons: [...DEFAULT_COUNTED_XP_REASONS],
   excludedUserIds: [],
+  tracks: DEFAULT_LEADERBOARD_TRACKS.map((t) => ({ ...t, keywords: [...t.keywords] })),
   prizes: DEFAULT_LEADERBOARD_REWARDS,
 };
 
@@ -294,8 +321,25 @@ export function toPublicLeaderboardConfig(cfg: LeaderboardConfig): PublicLeaderb
     excludeStaff: cfg.excludeStaff,
     excludeTestAccounts: cfg.excludeTestAccounts,
     countedReasons: [...cfg.countedReasons],
+    tracks: cfg.tracks.map((t) => ({ ...t, keywords: [...t.keywords] })),
     prizes: cfg.prizes,
   };
+}
+
+/**
+ * Parse a timestamp honoring Africa/Addis_Ababa (UTC+3) when no timezone offset is supplied
+ * (for example, values from `<input type="datetime-local">` like `2026-12-30T09:00`).
+ */
+export function parseAddisTimestamp(value: string | undefined | null): number | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const hasZone = /Z$|[+-]\d{2}:\d{2}$/i.test(trimmed);
+  const candidate = hasZone
+    ? trimmed
+    : `${trimmed.length === 16 ? `${trimmed}:00` : trimmed}+03:00`;
+  const ms = Date.parse(candidate);
+  return Number.isFinite(ms) ? ms : null;
 }
 
 export function isAnnouncementActive(
@@ -307,14 +351,10 @@ export function isAnnouncementActive(
 ): boolean {
   if (!cfg.announcementBanner || !cfg.announcementBanner.trim()) return false;
   const nowMs = now.getTime();
-  if (cfg.announcementStartsAt) {
-    const startMs = Date.parse(cfg.announcementStartsAt);
-    if (Number.isFinite(startMs) && nowMs < startMs) return false;
-  }
-  if (cfg.announcementEndsAt) {
-    const endMs = Date.parse(cfg.announcementEndsAt);
-    if (Number.isFinite(endMs) && nowMs > endMs) return false;
-  }
+  const startMs = parseAddisTimestamp(cfg.announcementStartsAt);
+  if (startMs !== null && nowMs < startMs) return false;
+  const endMs = parseAddisTimestamp(cfg.announcementEndsAt);
+  if (endMs !== null && nowMs > endMs) return false;
   return true;
 }
 
@@ -382,8 +422,7 @@ function cleanIsoDate(value: unknown): string {
   if (typeof value !== "string") return "";
   const trimmed = value.trim();
   if (!trimmed) return "";
-  const ms = Date.parse(trimmed);
-  return Number.isFinite(ms) ? trimmed : "";
+  return parseAddisTimestamp(trimmed) !== null ? trimmed : "";
 }
 
 function cleanLinkUrl(value: unknown): string {
@@ -427,6 +466,39 @@ export function normalizeLeaderboardConfig(raw: unknown): LeaderboardConfig {
   const announcementSeverity: AnnouncementSeverity =
     sev === "promo" || sev === "warning" || sev === "info" ? sev : "info";
 
+  const tracks: LeaderboardTrackRule[] = Array.isArray(r.tracks)
+    ? r.tracks
+        .filter(
+          (t): t is LeaderboardTrackRule =>
+            !!t &&
+            typeof t === "object" &&
+            typeof t.id === "string" &&
+            t.id.trim().length > 0 &&
+            typeof t.label === "string" &&
+            t.label.trim().length > 0 &&
+            Array.isArray(t.keywords),
+        )
+        .map((t) => ({
+          id:
+            t.id
+              .trim()
+              .toLowerCase()
+              .replace(/[^a-z0-9_-]/g, "")
+              .slice(0, 40) || "track",
+          label: t.label.trim().slice(0, 60),
+          keywords: [
+            ...new Set(
+              t.keywords
+                .filter((k): k is string => typeof k === "string")
+                .map((k) => k.trim().toLowerCase())
+                .filter((k) => k.length > 0)
+                .slice(0, 20),
+            ),
+          ],
+        }))
+        .slice(0, 12)
+    : DEFAULT_LEADERBOARD_TRACKS.map((t) => ({ ...t, keywords: [...t.keywords] }));
+
   return {
     enabled: typeof r.enabled === "boolean" ? r.enabled : DEFAULT_LEADERBOARD_CONFIG.enabled,
     maintenanceMessage:
@@ -468,6 +540,10 @@ export function normalizeLeaderboardConfig(raw: unknown): LeaderboardConfig {
     excludeTestAccounts: typeof r.excludeTestAccounts === "boolean" ? r.excludeTestAccounts : true,
     countedReasons: reasons,
     excludedUserIds: excluded.slice(0, 1000),
+    tracks:
+      tracks.length > 0
+        ? tracks
+        : DEFAULT_LEADERBOARD_TRACKS.map((t) => ({ ...t, keywords: [...t.keywords] })),
     prizes: normalizeLeaderboardRewards(r.prizes),
   };
 }
@@ -668,6 +744,8 @@ export type LeaderboardRulesPreview = {
   droppedCount: number;
   currentTop3: { id: string; name: string; xp: number }[];
   projectedTop3: { id: string; name: string; xp: number }[];
+  currentTop10: { id: string; rank: number; name: string; xp: number }[];
+  projectedTop10: { id: string; rank: number; prevRank: number | null; name: string; xp: number }[];
   currentUniversitiesCount: number;
   projectedUniversitiesCount: number;
 };
@@ -705,6 +783,8 @@ export type LeaderboardPrizeAward = {
   prizeLabel: string;
   prizeTitle: string;
   status: PrizeAwardStatus;
+  xpBonus: number;
+  xpBonusGrantedAt: string | null;
   reference: string;
   notes: string;
   updatedAt: string;

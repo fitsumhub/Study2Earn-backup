@@ -19,6 +19,7 @@ export const BROADCAST_AUDIENCES = [
   "staff",
   "role",
   "university",
+  "user_ids",
 ] as const;
 export type BroadcastAudience = (typeof BROADCAST_AUDIENCES)[number];
 
@@ -53,15 +54,13 @@ export const BROADCAST_CATEGORY_META: Record<
   },
 };
 
-export const BROADCAST_AUDIENCE_META: Record<
-  BroadcastAudience,
-  { label: string; desc: string }
-> = {
+export const BROADCAST_AUDIENCE_META: Record<BroadcastAudience, { label: string; desc: string }> = {
   all: { label: "All active users", desc: "Every active student, contributor, and staff account" },
   students: { label: "Students only", desc: "Active student accounts only" },
   staff: { label: "Staff & Admins", desc: "Active administrators, editors, and authors" },
   role: { label: "Specific role", desc: "Target one exact platform role" },
   university: { label: "Specific university", desc: "Target students registered at one campus" },
+  user_ids: { label: "Selected accounts", desc: "Target specific user IDs (e.g. Top Scholars)" },
 };
 
 const optionalText = (max: number) =>
@@ -93,6 +92,7 @@ export const sendBroadcastSchema = z.object({
   category: z.enum(BROADCAST_CATEGORIES).default("announcement"),
   audience: z.enum(BROADCAST_AUDIENCES),
   targetValue: optionalText(140),
+  targetUserIds: z.array(z.string().trim().min(1).max(120)).max(200).optional(),
 });
 
 export type SendBroadcastInput = z.input<typeof sendBroadcastSchema>;

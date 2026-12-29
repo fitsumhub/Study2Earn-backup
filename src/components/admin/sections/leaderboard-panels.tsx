@@ -61,6 +61,7 @@ import { adminMessageStudentFn } from "@/lib/api/admin-stats.functions";
 import { sendBroadcastFn } from "@/lib/api/broadcasts.functions";
 import { errorMessage, unwrap } from "@/lib/api/client";
 import {
+  adminAwardSnapshotBonusFn,
   adminCreateLeaderboardSnapshotFn,
   adminDeleteLeaderboardSnapshotFn,
   adminLeaderboardAuditFn,
@@ -436,6 +437,7 @@ const AWARD_STATUS_STYLES: Record<PrizeAwardStatus, string> = {
 function AwardRow({
   award,
   onSave,
+  onGrantBonus,
 }: {
   award: LeaderboardPrizeAward;
   onSave: (
@@ -444,11 +446,14 @@ function AwardRow({
     reference: string,
     notes: string,
   ) => Promise<void>;
+  onGrantBonus: (awardId: string, amount: number) => Promise<void>;
 }) {
   const [status, setStatus] = useState<PrizeAwardStatus>(award.status);
   const [reference, setReference] = useState(award.reference);
   const [notes, setNotes] = useState(award.notes);
+  const [bonusInput, setBonusInput] = useState("100");
   const [saving, setSaving] = useState(false);
+  const [granting, setGranting] = useState(false);
 
   const changed = status !== award.status || reference !== award.reference || notes !== award.notes;
 
@@ -479,11 +484,48 @@ function AwardRow({
         </Select>
       </TableCell>
       <TableCell>
+        {award.xpBonusGrantedAt ? (
+          <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 font-mono text-[10px]">
+            +{award.xpBonus} XP sent
+          </Badge>
+        ) : award.userId ? (
+          <div className="flex items-center gap-1">
+            <Input
+              type="number"
+              min={1}
+              value={bonusInput}
+              onChange={(e) => setBonusInput(e.target.value)}
+              className="h-7 w-16 text-[11px] font-mono"
+            />
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-7 px-2 text-[10px]"
+              disabled={granting}
+              onClick={async () => {
+                const amount = Math.round(Number(bonusInput));
+                if (!Number.isInteger(amount) || amount < 1) return;
+                setGranting(true);
+                try {
+                  await onGrantBonus(award.id, amount);
+                } finally {
+                  setGranting(false);
+                }
+              }}
+            >
+              {granting ? "…" : "Grant"}
+            </Button>
+          </div>
+        ) : (
+          <span className="text-[10px] text-muted-foreground">—</span>
+        )}
+      </TableCell>
+      <TableCell>
         <Input
           value={reference}
           onChange={(e) => setReference(e.target.value)}
           placeholder="Receipt / Ref"
-          className="h-7 w-28 text-[11px]"
+          className="h-7 w-24 text-[11px]"
         />
       </TableCell>
       <TableCell>
@@ -491,7 +533,7 @@ function AwardRow({
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
           placeholder="Notes"
-          className="h-7 min-w-[120px] text-[11px]"
+          className="h-7 min-w-[100px] text-[11px]"
         />
       </TableCell>
       <TableCell className="text-right">
@@ -578,6 +620,49 @@ export function LeaderboardSnapshotsTab({
       toast.success("Prize award updated.");
     } catch (err) {
       toast.error(errorMessage(err, "Could not update prize award."));
+    }
+  };
+
+  const handleGrantBonus = async (awardId: string, amount: number) => {
+    try {
+      const res = await unwrap(adminAwardSnapshotBonusFn({ data: { awardId, amount } }));
+      await snapsQuery.refetch();
+      toast.success(
+        res.alreadyGranted
+          ? "Bonus XP was already granted for this award."
+          : `Granted +${res.xpBonus} non-withdrawable bonus XP!`,
+      );
+    } catch (err) {
+      toast.error(errorMessage(err, "Could not grant bonus XP."));
+    }
+  };
+
+  const handleNotifyTopScholars = async (snap: {
+    label: string;
+    period: LeaderboardCadence;
+    topStudents: { id: string; rank: number }[];
+  }) => {
+    const ids = snap.topStudents.map((s) => s.id).filter(Boolean);
+    if (ids.length === 0) return;
+    setBroadcasting(true);
+    try {
+      await unwrap(
+        sendBroadcastFn({
+          data: {
+            title: `Congratulations — Top Scholars of ${snap.label}!`,
+            body: `You placed in the official Top ${ids.length} of the Study2Earn ${snap.period} leaderboard (${snap.label}). Your achievement is now immortalized in the Hall of Fame!`,
+            link: "/leaderboard",
+            category: "reward",
+            audience: "user_ids",
+            targetUserIds: ids,
+          },
+        }),
+      );
+      toast.success(`Congratulation broadcast sent to ${ids.length} top scholar(s).`);
+    } catch (err) {
+      toast.error(errorMessage(err, "Could not broadcast to top scholars."));
+    } finally {
+      setBroadcasting(false);
     }
   };
 
@@ -713,7 +798,17 @@ export function LeaderboardSnapshotsTab({
                     {new Date(snap.createdAt).toLocaleString()}
                   </CardDescription>
                 </div>
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-7 text-[11px] gap-1"
+                    disabled={broadcasting || snap.topStudents.length === 0}
+                    onClick={() => void handleNotifyTopScholars(snap)}
+                  >
+                    <Radio className="size-3" />
+                    Notify Top {snap.topStudents.length}
+                  </Button>
                   <Button
                     variant="outline"
                     size="sm"
@@ -745,6 +840,7 @@ export function LeaderboardSnapshotsTab({
                         <TableHead>Winner</TableHead>
                         <TableHead>Prize</TableHead>
                         <TableHead>Status</TableHead>
+                        <TableHead>Bonus XP</TableHead>
                         <TableHead>Ref</TableHead>
                         <TableHead>Notes</TableHead>
                         <TableHead />
@@ -752,7 +848,12 @@ export function LeaderboardSnapshotsTab({
                     </TableHeader>
                     <TableBody>
                       {snap.awards.map((award) => (
-                        <AwardRow key={award.id} award={award} onSave={handleAwardSave} />
+                        <AwardRow
+                          key={award.id}
+                          award={award}
+                          onSave={handleAwardSave}
+                          onGrantBonus={handleGrantBonus}
+                        />
                       ))}
                     </TableBody>
                   </Table>
@@ -776,11 +877,15 @@ export function LeaderboardSnapshotsTab({
 
 export function LeaderboardAuditTab() {
   const [page, setPage] = useState(1);
+  const [actionFilter, setActionFilter] = useState<
+    "all" | "config" | "user" | "bulk" | "snapshot" | "prize"
+  >("all");
   const [expandedId, setExpandedId] = useState<number | null>(null);
 
   const auditQuery = useQuery({
-    queryKey: ["admin", "leaderboard-audit", page],
-    queryFn: () => unwrap(adminLeaderboardAuditFn({ data: { page, pageSize: 20 } })),
+    queryKey: ["admin", "leaderboard-audit", page, actionFilter],
+    queryFn: () =>
+      unwrap(adminLeaderboardAuditFn({ data: { page, pageSize: 20, action: actionFilter } })),
   });
   const data = auditQuery.data;
 
@@ -798,9 +903,30 @@ export function LeaderboardAuditTab() {
               and prize fulfillment update.
             </CardDescription>
           </div>
-          <Badge variant="outline" className="font-mono text-[11px]">
-            {data?.total ?? 0} entries
-          </Badge>
+          <div className="flex items-center gap-2">
+            <Select
+              value={actionFilter}
+              onValueChange={(v) => {
+                setActionFilter(v as typeof actionFilter);
+                setPage(1);
+              }}
+            >
+              <SelectTrigger className="h-8 w-36 text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Actions</SelectItem>
+                <SelectItem value="config">Config Changes</SelectItem>
+                <SelectItem value="user">User Visibility</SelectItem>
+                <SelectItem value="bulk">Bulk Actions</SelectItem>
+                <SelectItem value="snapshot">Snapshots</SelectItem>
+                <SelectItem value="prize">Prize Awards</SelectItem>
+              </SelectContent>
+            </Select>
+            <Badge variant="outline" className="font-mono text-[11px]">
+              {data?.total ?? 0} entries
+            </Badge>
+          </div>
         </div>
       </CardHeader>
       <CardContent className="space-y-4">

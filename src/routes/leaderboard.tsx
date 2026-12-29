@@ -18,6 +18,7 @@ import {
   Flame,
   Gem,
   GraduationCap,
+  Info,
   Medal,
   Megaphone,
   PauseCircle,
@@ -58,10 +59,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useAuth } from "@/hooks/use-auth";
 import { useFrames } from "@/hooks/use-frames";
 import { useHallOfFame, useLeaderboard, useUniversityBoard } from "@/hooks/use-leaderboard";
-import { isAnnouncementActive } from "@/lib/leaderboard-config";
+import { isAnnouncementActive, matchDepartmentTrack } from "@/lib/leaderboard-config";
 import { PRIZE_ICON_MAP, PRIZE_TINT_MAP, isExamplePrizes } from "@/lib/leaderboard-prizes-store";
 import { getEthiopianYear } from "@/lib/ethiopian-calendar";
 import { periodBounds, type LeaderboardCadence } from "@/lib/leaderboard-period";
@@ -381,42 +383,19 @@ function LeaderboardContent() {
         s.uni.trim().toLowerCase() !== filterUniversity.trim().toLowerCase()
       )
         return false;
-      if (filterTrack !== "all") {
-        const d = (s.department || "").toLowerCase();
-        if (
-          filterTrack === "tech" &&
-          !d.includes("computer") &&
-          !d.includes("software") &&
-          !d.includes("eng")
-        )
-          return false;
-        if (
-          filterTrack === "med" &&
-          !d.includes("med") &&
-          !d.includes("health") &&
-          !d.includes("pharm")
-        )
-          return false;
-        if (
-          filterTrack === "natural" &&
-          !d.includes("phys") &&
-          !d.includes("chem") &&
-          !d.includes("bio") &&
-          !d.includes("math")
-        )
-          return false;
-        if (
-          filterTrack === "business" &&
-          !d.includes("econ") &&
-          !d.includes("mgmt") &&
-          !d.includes("acc") &&
-          !d.includes("biz")
-        )
-          return false;
-      }
+      if (filterTrack !== "all" && !matchDepartmentTrack(s.department, filterTrack, cfg.tracks))
+        return false;
       return true;
     });
-  }, [rawStudentData, filterUniversity, filterTrack, quickFilter, myUniLower, isUniversity]);
+  }, [
+    rawStudentData,
+    filterUniversity,
+    filterTrack,
+    cfg.tracks,
+    quickFilter,
+    myUniLower,
+    isUniversity,
+  ]);
 
   // Hide the "#1 National Champion" podium whenever any narrowing filter/search is active.
   const [first, second, third] = studentData;
@@ -1305,30 +1284,15 @@ function LeaderboardContent() {
                       >
                         All Academic Tracks
                       </SelectItem>
-                      <SelectItem
-                        value="tech"
-                        className="text-xs focus:bg-slate-100 dark:focus:bg-white/10 focus:text-slate-900 dark:focus:text-white"
-                      >
-                        Engineering & CS
-                      </SelectItem>
-                      <SelectItem
-                        value="med"
-                        className="text-xs focus:bg-slate-100 dark:focus:bg-white/10 focus:text-slate-900 dark:focus:text-white"
-                      >
-                        Health & Medicine
-                      </SelectItem>
-                      <SelectItem
-                        value="natural"
-                        className="text-xs focus:bg-slate-100 dark:focus:bg-white/10 focus:text-slate-900 dark:focus:text-white"
-                      >
-                        Natural Science
-                      </SelectItem>
-                      <SelectItem
-                        value="business"
-                        className="text-xs focus:bg-slate-100 dark:focus:bg-white/10 focus:text-slate-900 dark:focus:text-white"
-                      >
-                        Business & Econ
-                      </SelectItem>
+                      {cfg.tracks.map((track) => (
+                        <SelectItem
+                          key={track.id}
+                          value={track.id}
+                          className="text-xs focus:bg-slate-100 dark:focus:bg-white/10 focus:text-slate-900 dark:focus:text-white"
+                        >
+                          {track.label}
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 )}
@@ -1443,8 +1407,24 @@ function LeaderboardContent() {
                     <Trophy className="size-4.5 text-amber-500 dark:text-amber-400" />
                     National Roster Standings
                   </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Click a student to see details · Tie-breaker: XP → Reading time → Join date
+                  <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                    <span>Click a student to see details.</span>
+                    <TooltipProvider>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <button
+                            type="button"
+                            className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 cursor-help"
+                          >
+                            <Info className="size-3.5" />
+                            <span>Tie-breaker</span>
+                          </button>
+                        </TooltipTrigger>
+                        <TooltipContent>
+                          <p className="text-xs">Tie-breaker: XP → Reading time → Join date</p>
+                        </TooltipContent>
+                      </Tooltip>
+                    </TooltipProvider>
                   </p>
                 </div>
                 <span className="text-xs font-mono text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-white/5 px-3 py-1 rounded-full border border-slate-200 dark:border-white/10">

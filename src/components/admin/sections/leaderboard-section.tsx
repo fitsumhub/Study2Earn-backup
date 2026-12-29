@@ -1494,25 +1494,25 @@ export function LeaderboardSection() {
                           </div>
                           <div className="grid gap-1">
                             <Label htmlFor="lb-banner-start" className="text-[11px]">
-                              Starts At (ISO, optional)
+                              Starts At (EAT / UTC+3, or ISO)
                             </Label>
                             <Input
                               id="lb-banner-start"
                               value={cfg.announcementStartsAt}
                               onChange={(e) => patchDraft({ announcementStartsAt: e.target.value })}
-                              placeholder="2026-12-29T00:00:00Z"
+                              placeholder="2026-12-30T09:00"
                               className="h-8 text-xs font-mono"
                             />
                           </div>
                           <div className="grid gap-1">
                             <Label htmlFor="lb-banner-end" className="text-[11px]">
-                              Ends At (ISO, optional)
+                              Ends At (EAT / UTC+3, or ISO)
                             </Label>
                             <Input
                               id="lb-banner-end"
                               value={cfg.announcementEndsAt}
                               onChange={(e) => patchDraft({ announcementEndsAt: e.target.value })}
-                              placeholder="2027-01-05T00:00:00Z"
+                              placeholder="2027-01-05T23:59"
                               className="h-8 text-xs font-mono"
                             />
                           </div>
@@ -1710,30 +1710,130 @@ export function LeaderboardSection() {
                             </div>
                             <div className="grid sm:grid-cols-2 gap-2 text-[11px]">
                               <div>
-                                <p className="text-muted-foreground font-semibold">Current Top 3</p>
-                                <p>
-                                  {preview.currentTop3.length
-                                    ? preview.currentTop3
-                                        .map((s, i) => `#${i + 1} ${s.name} (${s.xp})`)
-                                        .join(" · ")
-                                    : "None"}
+                                <p className="text-muted-foreground font-semibold">
+                                  Current Top 10
                                 </p>
+                                <div className="space-y-0.5 mt-1">
+                                  {preview.currentTop10.length
+                                    ? preview.currentTop10.map((s) => (
+                                        <p key={s.id} className="truncate font-mono">
+                                          #{s.rank} {s.name} ({s.xp})
+                                        </p>
+                                      ))
+                                    : "None"}
+                                </div>
                               </div>
                               <div>
                                 <p className="text-muted-foreground font-semibold">
-                                  Projected Top 3
+                                  Projected Top 10
                                 </p>
-                                <p>
-                                  {preview.projectedTop3.length
-                                    ? preview.projectedTop3
-                                        .map((s, i) => `#${i + 1} ${s.name} (${s.xp})`)
-                                        .join(" · ")
+                                <div className="space-y-0.5 mt-1">
+                                  {preview.projectedTop10.length
+                                    ? preview.projectedTop10.map((s) => (
+                                        <p key={s.id} className="truncate font-mono">
+                                          #{s.rank} {s.name} ({s.xp}){" "}
+                                          <span className="text-muted-foreground">
+                                            {s.prevRank === null
+                                              ? "[NEW]"
+                                              : s.prevRank !== s.rank
+                                                ? `[was #${s.prevRank}]`
+                                                : ""}
+                                          </span>
+                                        </p>
+                                      ))
                                     : "None"}
-                                </p>
+                                </div>
                               </div>
                             </div>
                           </div>
                         )}
+                      </CardContent>
+                    </Card>
+
+                    <Card className="admin-3d-card rounded-2xl">
+                      <CardHeader>
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <CardTitle className="font-serif text-base">
+                              Configurable Academic Tracks
+                            </CardTitle>
+                            <CardDescription>
+                              Department keyword mappings powering the Track filter on /leaderboard
+                            </CardDescription>
+                          </div>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-7 text-xs gap-1"
+                            onClick={() =>
+                              patchDraft({
+                                tracks: [
+                                  ...cfg.tracks,
+                                  {
+                                    id: `track-${Date.now().toString(36)}`,
+                                    label: "New Track",
+                                    keywords: [],
+                                  },
+                                ],
+                              })
+                            }
+                          >
+                            <Plus className="size-3" />
+                            Add
+                          </Button>
+                        </div>
+                      </CardHeader>
+                      <CardContent className="space-y-2.5">
+                        {cfg.tracks.map((track) => (
+                          <div
+                            key={track.id}
+                            className="flex flex-wrap items-center gap-2 rounded-lg border p-2"
+                          >
+                            <Input
+                              value={track.label}
+                              onChange={(e) =>
+                                patchDraft({
+                                  tracks: cfg.tracks.map((t) =>
+                                    t.id === track.id ? { ...t, label: e.target.value } : t,
+                                  ),
+                                })
+                              }
+                              className="h-8 w-40 text-xs font-medium"
+                              placeholder="Track name"
+                            />
+                            <Input
+                              value={track.keywords.join(", ")}
+                              onChange={(e) =>
+                                patchDraft({
+                                  tracks: cfg.tracks.map((t) =>
+                                    t.id === track.id
+                                      ? {
+                                          ...t,
+                                          keywords: e.target.value
+                                            .split(",")
+                                            .map((k) => k.trim().toLowerCase())
+                                            .filter(Boolean),
+                                        }
+                                      : t,
+                                  ),
+                                })
+                              }
+                              className="h-8 flex-1 min-w-[160px] text-xs font-mono"
+                              placeholder="computer, software, eng"
+                            />
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="size-7 text-destructive"
+                              onClick={() =>
+                                patchDraft({ tracks: cfg.tracks.filter((t) => t.id !== track.id) })
+                              }
+                              title="Remove track"
+                            >
+                              <Trash2 className="size-3.5" />
+                            </Button>
+                          </div>
+                        ))}
                       </CardContent>
                     </Card>
                   </div>
