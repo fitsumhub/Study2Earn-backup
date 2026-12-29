@@ -30,6 +30,7 @@ export const Route = createFileRoute("/api/aplus-stream")({
         const { loadAiSettings } = await import("../lib/ai-settings-store.server");
         const { resolveAiRoutes } = await import("../lib/ai-call-params.server");
         const { genNotesStream } = await import("../lib/aplus/aplus.server");
+        const { normalizeAiMarkdown } = await import("../lib/aplus/markdown");
 
         const ctx = await ctxFromRequest(request);
         if (!ctx.user) {
@@ -77,7 +78,7 @@ export const Route = createFileRoute("/api/aplus-stream")({
                 if (step.done) {
                   send({
                     type: "done",
-                    markdown: fullText,
+                    markdown: normalizeAiMarkdown(fullText),
                     model: step.value.model,
                     provider: step.value.provider,
                   });

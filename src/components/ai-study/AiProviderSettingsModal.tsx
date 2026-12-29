@@ -36,7 +36,11 @@ import {
 } from "@/components/ui/select";
 import { useIntegrations } from "@/hooks/use-integrations";
 import { getAiStudyStatus, testAiConnection } from "@/lib/api/ai-study.functions";
-import { detectProviderFromKey, type AiStudyProvider } from "@/lib/integrations-store";
+import {
+  detectProviderFromKey,
+  validateProviderApiKey,
+  type AiStudyProvider,
+} from "@/lib/integrations-store";
 import { cn } from "@/lib/utils";
 
 interface AiProviderSettingsModalProps {
@@ -143,6 +147,7 @@ export function AiProviderSettingsModal({ isOpen, onClose }: AiProviderSettingsM
   } | null>(null);
 
   const selectedProviderMeta = PROVIDERS.find((p) => p.id === provider) || PROVIDERS[0];
+  const keyValidation = validateProviderApiKey(provider, apiKey);
 
   // Ask only whether the site already has its own key for this provider — the
   // answer is a yes/no, so no key material ever reaches the browser.
@@ -207,6 +212,10 @@ export function AiProviderSettingsModal({ isOpen, onClose }: AiProviderSettingsM
       toast.error("Please enter an API key first.");
       return;
     }
+    if (!keyValidation.ok) {
+      toast.error(keyValidation.error);
+      return;
+    }
     setTesting(true);
     setTestResult(null);
 
@@ -241,6 +250,11 @@ export function AiProviderSettingsModal({ isOpen, onClose }: AiProviderSettingsM
   // requests. The site-wide keys are managed by admins in Admin → Integrations.
   const handleSave = () => {
     const cleanKey = apiKey.trim();
+    const check = validateProviderApiKey(provider, cleanKey);
+    if (!check.ok) {
+      toast.error(check.error);
+      return;
+    }
     setAiStudy({ enabled: true, provider, apiKey: cleanKey });
     setAiStudyProviderSettings(provider, {
       apiKey: cleanKey,
@@ -387,10 +401,16 @@ export function AiProviderSettingsModal({ isOpen, onClose }: AiProviderSettingsM
             <div className="relative">
               <Key className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
               <input
+                name="ai-provider-api-key"
                 type={showKey ? "text" : "password"}
+                autoComplete="new-password"
+                spellCheck={false}
+                data-lpignore="true"
+                data-1p-ignore="true"
                 value={apiKey}
                 onChange={(e) => handleKeyChange(e.target.value)}
                 placeholder={selectedProviderMeta.keyPlaceholder}
+                aria-invalid={!keyValidation.ok}
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-24 text-xs font-mono outline-none focus:border-blue-600 focus:bg-white dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
               />
               <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
@@ -421,19 +441,26 @@ export function AiProviderSettingsModal({ isOpen, onClose }: AiProviderSettingsM
                 : "Your key stays only in this browser and is never stored on our servers."}
             </p>
 
-            {/* Auto-detected signature indicator */}
+            {/* Auto-detected signature / validation error */}
             {apiKey.trim() && (
               <div className="mt-1 flex items-center gap-1.5 text-[10px] text-slate-500">
                 {(() => {
+                  if (!keyValidation.ok) {
+                    return (
+                      <span role="alert" className="font-semibold text-rose-600 dark:text-rose-400">
+                        {keyValidation.error}
+                      </span>
+                    );
+                  }
                   const det = detectProviderFromKey(apiKey);
-                  if (det) {
+                  if (det && det.confidence !== "low") {
                     return (
                       <span className="text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1">
                         <CheckCircle2 className="size-3" /> Auto-detected: {det.name} ({det.hint})
                       </span>
                     );
                   }
-                  return <span>Key format not recognised — use Test Connection to check it.</span>;
+                  return <span>Key format looks valid — use Test Connection to verify it.</span>;
                 })()}
               </div>
             )}
@@ -527,7 +554,7 @@ export function AiProviderSettingsModal({ isOpen, onClose }: AiProviderSettingsM
               type="button"
               variant="outline"
               size="sm"
-              disabled={testing || (!apiKey.trim() && provider !== "custom")}
+              disabled={testing || !keyValidation.ok || (!apiKey.trim() && provider !== "custom")}
               onClick={handleTestConnection}
               className="rounded-xl text-xs"
             >
@@ -557,8 +584,9 @@ export function AiProviderSettingsModal({ isOpen, onClose }: AiProviderSettingsM
               <Button
                 type="button"
                 size="sm"
+                disabled={!keyValidation.ok}
                 onClick={handleSave}
-                className="rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 font-bold text-white hover:from-blue-700 hover:to-indigo-700 text-xs shadow-xs"
+                className="rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 font-bold text-white hover:from-blue-700 hover:to-indigo-700 text-xs shadow-xs disabled:opacity-50"
               >
                 <Check className="mr-1.5 size-3.5" />
                 Save & Activate

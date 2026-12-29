@@ -44,6 +44,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useIntegrations } from "@/hooks/use-integrations";
 import { persistNotesReadPct, readNotesReadPct } from "@/lib/aplus/notes-progress";
+import { normalizeAiMarkdown } from "@/lib/aplus/markdown";
 import { summarizeNotesFn } from "@/lib/api/ai-study.functions";
 import { getEthiopianYear } from "@/lib/ethiopian-calendar";
 import { updateStudySet, type StudySet, type StudySetNotes } from "@/lib/study-set-store";
@@ -70,9 +71,9 @@ export function buildChatGPTStyleNotesMarkdown(studySet: StudySet): string {
     studyTips: [],
   };
 
-  // If the user already saved custom raw markdown, preserve it
+  // If the user already saved custom raw markdown, repair escaped newlines and preserve it
   if (notes.rawMarkdown && notes.rawMarkdown.trim().length > 50) {
-    return notes.rawMarkdown;
+    return normalizeAiMarkdown(notes.rawMarkdown);
   }
 
   const sections: string[] = [];
@@ -1130,7 +1131,9 @@ export function StudySetNotesTab({
 
       for (const h of headings) {
         const top = container
-          ? h.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop
+          ? h.getBoundingClientRect().top -
+            container.getBoundingClientRect().top +
+            container.scrollTop
           : h.getBoundingClientRect().top + window.scrollY;
         if (top <= triggerY) {
           const text = (h.textContent || "").toLowerCase();

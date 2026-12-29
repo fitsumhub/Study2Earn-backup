@@ -21,7 +21,14 @@ import React, { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useIntegrations } from "@/hooks/use-integrations";
+import { buildShuffledOptionOrder, shuffle } from "@/lib/aplus/validate";
 import { generateMoreQuizQuestionsFn } from "@/lib/api/ai-study.functions";
+import {
+  clearSimpleQuizAttempt,
+  loadSimpleQuizAttempt,
+  remainingSeconds,
+  saveSimpleQuizAttempt,
+} from "@/lib/quiz-attempt";
 import {
   recordQuizAttempt,
   updateStudySet,
@@ -43,14 +50,30 @@ export function StudySetQuizTab({
   onNavigateTab,
   onStudySetUpdated,
 }: StudySetQuizTabProps) {
+  const savedAttempt = React.useMemo(() => loadSimpleQuizAttempt(studySet.id), [studySet.id]);
   const [filterDifficulty, setFilterDifficulty] = useState<"all" | "easy" | "medium" | "hard">(
     "all",
   );
   const [focusWeakOnly, setFocusWeakOnly] = useState(initialFocusWeak);
-  const [feedbackMode, setFeedbackMode] = useState<"immediate" | "end_of_test">("immediate");
-  const [retryMissedOnly, setRetryMissedOnly] = useState(false);
+  const [feedbackMode, setFeedbackMode] = useState<"immediate" | "end_of_test">(
+    () => savedAttempt?.mode ?? "immediate",
+  );
+  const [retryMissedOnly, setRetryMissedOnly] = useState(
+    () => savedAttempt?.retryMissedOnly ?? false,
+  );
   const [missedIndices, setMissedIndices] = useState<number[]>([]);
   const [timeSpentSeconds, setTimeSpentSeconds] = useState(0);
+  const [questionOrder, setQuestionOrder] = useState<string[]>(
+    () => savedAttempt?.questionOrder ?? [],
+  );
+  const [optionOrders, setOptionOrders] = useState<Record<string, number[]>>(
+    () => savedAttempt?.optionOrders ?? {},
+  );
+  const [startedAt, setStartedAt] = useState<number>(() => savedAttempt?.startedAt ?? Date.now());
+  const [endsAt, setEndsAt] = useState<number | null>(() => savedAttempt?.endsAt ?? null);
+  const [flaggedIds, setFlaggedIds] = useState<Record<string, boolean>>(
+    () => savedAttempt?.flaggedIds ?? {},
+  );
 
   // Question count selection: 5, 10, 20, 25, or all
   const [quizCountOption, setQuizCountOption] = useState<5 | 10 | 20 | 25 | "all">("all");
@@ -83,17 +106,59 @@ export function StudySetQuizTab({
     missedIndices,
   ]);
 
-  // Sliced questions based on chosen question count (5, 10, 20, 25, or all)
+  // Sliced questions with stable per-attempt shuffled option order (skipping T/F & All of the above).
   const questions = React.useMemo(() => {
-    if (quizCountOption === "all") return basePool;
-    return basePool.slice(0, quizCountOption);
-  }, [basePool, quizCountOption]);
+    const byId = new Map(basePool.map((q) => [q.id, q]));
+    const orderedIds =
+      questionOrder.length > 0
+        ? questionOrder.filter((id) => byId.has(id))
+        : basePool.map((q) => q.id);
+    const extraIds = basePool.map((q) => q.id).filter((id) => !orderedIds.includes(id));
+    const ordered = [...orderedIds, ...extraIds].map((id) => byId.get(id)!);
+    const sliced = quizCountOption === "all" ? ordered : ordered.slice(0, quizCountOption);
+    return sliced.map((q) => {
+      const ord = optionOrders[q.id];
+      if (!ord || ord.length !== q.options.length) return q;
+      return {
+        ...q,
+        options: ord.map((oi) => q.options[oi]),
+        correctIndex: ord.indexOf(q.correctIndex),
+      };
+    });
+  }, [basePool, quizCountOption, questionOrder, optionOrders]);
 
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [selectedAnswers, setSelectedAnswers] = useState<Record<number, number>>({});
-  const [showExplanation, setShowExplanation] = useState<Record<number, boolean>>({});
+  // Initialize stable option shuffling once when an attempt starts.
+  useEffect(() => {
+    if (basePool.length === 0) return;
+    const missingOrder = questionOrder.length === 0 || basePool.some((q) => !optionOrders[q.id]);
+    if (!missingOrder) return;
+    const nextOrder = questionOrder.length > 0 ? questionOrder : shuffle(basePool.map((q) => q.id));
+    const nextOpts: Record<string, number[]> = { ...optionOrders };
+    for (const q of basePool) {
+      if (!nextOpts[q.id]) {
+        nextOpts[q.id] = buildShuffledOptionOrder(q.options, q.correctIndex).order;
+      }
+    }
+    setQuestionOrder(nextOrder);
+    setOptionOrders(nextOpts);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [basePool.length]);
+
+  const [currentIndex, setCurrentIndex] = useState(() => savedAttempt?.currentIndex ?? 0);
+  const [selectedAnswers, setSelectedAnswers] = useState<Record<number, number>>(() => {
+    if (!savedAttempt) return {};
+    const out: Record<number, number> = {};
+    for (const [k, v] of Object.entries(savedAttempt.selectedAnswers)) out[Number(k)] = v;
+    return out;
+  });
+  const [showExplanation, setShowExplanation] = useState<Record<number, boolean>>(() => {
+    if (!savedAttempt) return {};
+    const out: Record<number, boolean> = {};
+    for (const [k, v] of Object.entries(savedAttempt.expandedExplainWhy)) out[Number(k)] = v;
+    return out;
+  });
   const [explainDifferently, setExplainDifferently] = useState<Record<number, boolean>>({});
-  const [isFinished, setIsFinished] = useState(false);
+  const [isFinished, setIsFinished] = useState(() => savedAttempt?.isFinished ?? false);
 
   // Time tracker
   useEffect(() => {
@@ -160,23 +225,78 @@ export function StudySetQuizTab({
     }
   };
 
-  // Optional Timer
-  const [timerEnabled, setTimerEnabled] = useState(false);
-  const [timeLeft, setTimeLeft] = useState(60);
+  // Optional wall-clock Timer (keeps running accurately across tab switches & refreshes)
+  const [timerEnabled, setTimerEnabled] = useState(() => savedAttempt?.timed ?? false);
+  const [timeLeft, setTimeLeft] = useState(() =>
+    savedAttempt?.endsAt ? remainingSeconds(savedAttempt.endsAt) : 60,
+  );
+
+  // Persist active attempt per user and study set
+  useEffect(() => {
+    if (questions.length === 0) return;
+    if (isFinished) {
+      clearSimpleQuizAttempt(studySet.id);
+      return;
+    }
+    const serializedAnswers: Record<string, number> = {};
+    for (const [k, v] of Object.entries(selectedAnswers)) serializedAnswers[k] = v;
+    const serializedExplain: Record<string, boolean> = {};
+    for (const [k, v] of Object.entries(showExplanation)) serializedExplain[k] = v;
+    saveSimpleQuizAttempt(studySet.id, {
+      questionOrder,
+      optionOrders,
+      selectedAnswers: serializedAnswers,
+      expandedExplainWhy: serializedExplain,
+      flaggedIds,
+      missedQuestionIds: missedIndices.map((idx) => questions[idx]?.id).filter(Boolean),
+      retryMissedOnly,
+      mode: feedbackMode,
+      currentIndex,
+      startedAt,
+      endsAt: timerEnabled ? endsAt : null,
+      timed: timerEnabled,
+      isFinished: false,
+    });
+  }, [
+    studySet.id,
+    questions,
+    questionOrder,
+    optionOrders,
+    selectedAnswers,
+    showExplanation,
+    flaggedIds,
+    missedIndices,
+    retryMissedOnly,
+    feedbackMode,
+    currentIndex,
+    startedAt,
+    endsAt,
+    timerEnabled,
+    isFinished,
+  ]);
 
   useEffect(() => {
     if (!timerEnabled || isFinished) return;
-    const interval = setInterval(() => {
-      setTimeLeft((prev) => {
-        if (prev <= 1) {
-          handleFinish();
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [timerEnabled, isFinished]);
+    const effectiveEnd = endsAt ?? Date.now() + Math.max(1, timeLeft) * 1000;
+    if (!endsAt) setEndsAt(effectiveEnd);
+    const tick = () => {
+      const rem = remainingSeconds(effectiveEnd);
+      setTimeLeft(rem);
+      if (rem <= 0) handleFinish();
+    };
+    tick();
+    const interval = setInterval(tick, 1000);
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("beforeunload", onBeforeUnload);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [timerEnabled, isFinished, endsAt]);
 
   const currentQ = questions[currentIndex] || questions[0];
   const total = questions.length;
@@ -236,6 +356,8 @@ export function StudySetQuizTab({
     setMissedIndices(missed);
 
     const scorePct = total > 0 ? Math.round((correct / total) * 100) : 0;
+    clearSimpleQuizAttempt(studySet.id);
+    setEndsAt(null);
     recordQuizAttempt(studySet.id, {
       scorePct,
       weakTopics: Array.from(new Set(missedTopics)),
@@ -244,23 +366,45 @@ export function StudySetQuizTab({
   };
 
   const handleRestart = () => {
+    const nextOrder = shuffle(studySet.quizzes.map((q) => q.id));
+    const nextOpts: Record<string, number[]> = {};
+    for (const q of studySet.quizzes) {
+      nextOpts[q.id] = buildShuffledOptionOrder(q.options, q.correctIndex).order;
+    }
+    const now = Date.now();
+    clearSimpleQuizAttempt(studySet.id);
     setRetryMissedOnly(false);
     setSelectedAnswers({});
     setShowExplanation({});
     setExplainDifferently({});
+    setFlaggedIds({});
+    setQuestionOrder(nextOrder);
+    setOptionOrders(nextOpts);
     setCurrentIndex(0);
     setIsFinished(false);
+    setStartedAt(now);
+    setEndsAt(timerEnabled ? now + total * 45 * 1000 : null);
     setTimeLeft(total * 45);
     setTimeSpentSeconds(0);
   };
 
   const handleRetryMissed = () => {
+    const missedQs = missedIndices.map((idx) => questions[idx]).filter(Boolean);
+    const nextOpts: Record<string, number[]> = {};
+    for (const q of missedQs) {
+      nextOpts[q.id] = buildShuffledOptionOrder(q.options, q.correctIndex).order;
+    }
+    const now = Date.now();
     setRetryMissedOnly(true);
     setSelectedAnswers({});
     setShowExplanation({});
     setExplainDifferently({});
+    setQuestionOrder(shuffle(missedQs.map((q) => q.id)));
+    setOptionOrders(nextOpts);
     setCurrentIndex(0);
     setIsFinished(false);
+    setStartedAt(now);
+    setEndsAt(timerEnabled ? now + missedIndices.length * 45 * 1000 : null);
     setTimeLeft(missedIndices.length * 45);
     setTimeSpentSeconds(0);
   };
@@ -400,24 +544,26 @@ export function StudySetQuizTab({
           </div>
 
           {/* Identified Knowledge Gaps Banner */}
-          {studySet.weakTopics && studySet.weakTopics.length > 0 && Boolean(studySet.lastStudiedAt) && (
-            <div className="mt-6 rounded-2xl border border-rose-200 bg-rose-50/60 p-4 text-left dark:border-rose-900/40 dark:bg-rose-950/20">
-              <div className="flex items-center gap-2 text-rose-700 dark:text-rose-400 font-bold text-xs">
-                <AlertCircle className="size-4" />
-                Identified Knowledge Gaps for Remediation:
+          {studySet.weakTopics &&
+            studySet.weakTopics.length > 0 &&
+            Boolean(studySet.lastStudiedAt) && (
+              <div className="mt-6 rounded-2xl border border-rose-200 bg-rose-50/60 p-4 text-left dark:border-rose-900/40 dark:bg-rose-950/20">
+                <div className="flex items-center gap-2 text-rose-700 dark:text-rose-400 font-bold text-xs">
+                  <AlertCircle className="size-4" />
+                  Identified Knowledge Gaps for Remediation:
+                </div>
+                <div className="flex flex-wrap gap-1.5 mt-2">
+                  {studySet.weakTopics.map((wt, i) => (
+                    <span
+                      key={i}
+                      className="rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-rose-700 border border-rose-200 dark:bg-slate-900 dark:text-rose-300 dark:border-rose-900/60 shadow-2xs"
+                    >
+                      {wt}
+                    </span>
+                  ))}
+                </div>
               </div>
-              <div className="flex flex-wrap gap-1.5 mt-2">
-                {studySet.weakTopics.map((wt, i) => (
-                  <span
-                    key={i}
-                    className="rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-rose-700 border border-rose-200 dark:bg-slate-900 dark:text-rose-300 dark:border-rose-900/60 shadow-2xs"
-                  >
-                    {wt}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
+            )}
         </div>
 
         {/* Detailed Question Review */}
@@ -538,21 +684,23 @@ export function StudySetQuizTab({
           </div>
 
           {/* Mistake notebook toggle */}
-          {studySet.weakTopics && studySet.weakTopics.length > 0 && Boolean(studySet.lastStudiedAt) && (
-            <button
-              type="button"
-              onClick={() => setFocusWeakOnly(!focusWeakOnly)}
-              className={cn(
-                "flex items-center gap-1.5 rounded-xl px-2.5 py-1 text-xs font-bold transition cursor-pointer border",
-                focusWeakOnly
-                  ? "bg-rose-50 text-rose-700 border-rose-300 dark:bg-rose-950/60 dark:text-rose-300 shadow-2xs"
-                  : "text-slate-500 border-slate-200 dark:border-slate-800 hover:text-slate-700 dark:hover:text-slate-200",
-              )}
-            >
-              <AlertCircle className="size-3.5 text-rose-500" />
-              Mistake Notebook ({studySet.weakTopics.length})
-            </button>
-          )}
+          {studySet.weakTopics &&
+            studySet.weakTopics.length > 0 &&
+            Boolean(studySet.lastStudiedAt) && (
+              <button
+                type="button"
+                onClick={() => setFocusWeakOnly(!focusWeakOnly)}
+                className={cn(
+                  "flex items-center gap-1.5 rounded-xl px-2.5 py-1 text-xs font-bold transition cursor-pointer border",
+                  focusWeakOnly
+                    ? "bg-rose-50 text-rose-700 border-rose-300 dark:bg-rose-950/60 dark:text-rose-300 shadow-2xs"
+                    : "text-slate-500 border-slate-200 dark:border-slate-800 hover:text-slate-700 dark:hover:text-slate-200",
+                )}
+              >
+                <AlertCircle className="size-3.5 text-rose-500" />
+                Mistake Notebook ({studySet.weakTopics.length})
+              </button>
+            )}
 
           {/* AI Question Generation button */}
           <Button
@@ -578,7 +726,12 @@ export function StudySetQuizTab({
           {/* Optional Timer toggle */}
           <button
             type="button"
-            onClick={() => setTimerEnabled((prev) => !prev)}
+            onClick={() =>
+              setTimerEnabled((prev) => {
+                if (prev) setEndsAt(null);
+                return !prev;
+              })
+            }
             className={cn(
               "flex items-center gap-1.5 rounded-xl px-2.5 py-1 text-xs font-bold transition cursor-pointer border",
               timerEnabled

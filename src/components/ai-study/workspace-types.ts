@@ -78,7 +78,12 @@ export interface QuizSessionProgress {
   retryMissedOnly: boolean;
   missedQuestionIds: string[];
   questionLimit: 5 | 8 | 10;
+  /** Optional per-attempt shuffled question & option order (persisted across tab switches & reloads). */
+  questionOrder?: string[];
+  optionOrders?: Record<string, number[]>;
+  flaggedIds?: Record<string, boolean>;
   startedAt: number;
+  endsAt?: number | null;
   completedSeconds: number;
 }
 

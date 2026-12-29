@@ -202,6 +202,8 @@ export function StudySidebar({
             id="sidebar-filter-input"
             name="sidebarFilter"
             type="text"
+            autoComplete="off"
+            spellCheck={false}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Filter courses or history..."

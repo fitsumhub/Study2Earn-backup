@@ -33,10 +33,17 @@ import {
   shuffle,
   shuffleQuestion,
 } from "@/lib/aplus/validate";
+import {
+  clearAPlusAttempt,
+  loadAPlusAttempt,
+  remainingSeconds,
+  saveAPlusAttempt,
+} from "@/lib/quiz-attempt";
 import { logActivity } from "@/lib/study-coach-store";
 import { recordQuizAttempt, updateStudySet, type StudySet } from "@/lib/study-set-store";
 import { getActiveStorageUserId, scopedKey } from "@/lib/user-scope";
 import { cn } from "@/lib/utils";
+import { MissingChunksNotice } from "./MissingChunksNotice";
 import { OfflineChip, OfflineNotice } from "./OfflineNotice";
 
 type Mode = "practice" | "exam" | "chapter" | "final" | "weakness";
@@ -185,13 +192,19 @@ export function APlusExam({
   studySet,
   onRegenerate,
   onRetryWithAi,
+  onRetryChunks,
   onPracticeWeakWithAi,
+  onTimedActiveChange,
 }: {
   studySet: StudySet;
   onRegenerate?: () => void;
   /** Rewrite what was built offline (asks first). */
   onRetryWithAi?: () => void;
+  /** Retry only failed/missing chunks for this study set. */
+  onRetryChunks?: (chunkKeys: string[]) => void;
   onPracticeWeakWithAi?: (topics: string[]) => void;
+  /** Lets the workspace warn before leaving a timed exam attempt. */
+  onTimedActiveChange?: (active: boolean) => void;
 }) {
   const meta = studySet.aplus!;
   const [remoteQuestions, setRemoteQuestions] = useState<APlusQuestion[] | null>(null);
@@ -241,23 +254,31 @@ export function APlusExam({
   const bank = useMemo(() => stored.filter((q) => q.verification !== "review"), [stored]);
   const flagged = useMemo(() => stored.filter((q) => q.verification === "review"), [stored]);
   const [history, setHistory] = useState<History>(() => loadHistory(studySet.id));
+  const savedAttempt = useMemo(() => loadAPlusAttempt<Mode>(studySet.id), [studySet.id]);
 
-  const [stage, setStage] = useState<"setup" | "run" | "result">("setup");
-  const [mode, setMode] = useState<Mode>("practice");
+  const [stage, setStage] = useState<"setup" | "run" | "result">(() =>
+    savedAttempt ? "run" : "setup",
+  );
+  const [mode, setMode] = useState<Mode>(() => savedAttempt?.mode ?? "practice");
   const [chapterIds, setChapterIds] = useState<string[]>([]);
   const [count, setCount] = useState(20);
   const [difficulty, setDifficulty] = useState<"mixed" | Difficulty>("mixed");
-  const [paper, setPaper] = useState<APlusQuestion[]>([]);
-  const [i, setI] = useState(0);
-  const [answers, setAnswers] = useState<Record<string, Answer>>({});
-  const [checked, setChecked] = useState<Record<string, boolean>>({});
-  const [marked, setMarked] = useState<Record<string, boolean>>({}); // flagged "come back to this"
+  const [paper, setPaper] = useState<APlusQuestion[]>(() => savedAttempt?.paper ?? []);
+  const [i, setI] = useState(() => savedAttempt?.index ?? 0);
+  const [answers, setAnswers] = useState<Record<string, Answer>>(() => savedAttempt?.answers ?? {});
+  const [checked, setChecked] = useState<Record<string, boolean>>(
+    () => savedAttempt?.checked ?? {},
+  );
+  const [marked, setMarked] = useState<Record<string, boolean>>(() => savedAttempt?.marked ?? {}); // flagged "come back to this"
   const [confirmEnd, setConfirmEnd] = useState(false);
-  const [left, setLeft] = useState(0);
+  const [endsAt, setEndsAt] = useState<number | null>(() => savedAttempt?.endsAt ?? null);
+  const [left, setLeft] = useState(() =>
+    savedAttempt?.endsAt ? remainingSeconds(savedAttempt.endsAt) : 0,
+  );
   const [summary, setSummary] = useState<{ seconds: number; prevPct: number | null } | null>(null);
   const [reviewFilter, setReviewFilter] = useState<ReviewFilter>("all");
   const finished = useRef(false);
-  const startedAt = useRef(0);
+  const startedAt = useRef(savedAttempt?.startedAt ?? 0);
   const stripRef = useRef<HTMLDivElement>(null);
   const topRef = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
@@ -295,6 +316,11 @@ export function APlusExam({
   /** Begin a round on these questions (optionally switching to another mode first). */
   const launch = (p: APlusQuestion[], as?: Mode) => {
     if (p.length === 0) return;
+    const nextMode = as ?? mode;
+    const isTimedMode = nextMode === "exam" || nextMode === "final";
+    const now = Date.now();
+    const durationSec = Math.round(p.length * SECONDS_PER_QUESTION);
+    const nextEndsAt = isTimedMode ? now + durationSec * 1000 : null;
     finished.current = false;
     if (as) setMode(as);
     setPaper(p);
@@ -305,8 +331,9 @@ export function APlusExam({
     setSummary(null);
     setReviewFilter("all");
     setI(0);
-    setLeft(Math.round(p.length * SECONDS_PER_QUESTION));
-    startedAt.current = Date.now();
+    setEndsAt(nextEndsAt);
+    setLeft(isTimedMode ? durationSec : 0);
+    startedAt.current = now;
     setStage("run");
   };
   const start = () => launch(build());
@@ -317,15 +344,51 @@ export function APlusExam({
     );
 
   const timed = mode === "exam" || mode === "final";
+
+  // Persist the active attempt per user and study set so tab switches & refreshes restore it.
   useEffect(() => {
-    if (stage !== "run" || !timed) return;
-    const t = window.setInterval(() => setLeft((s) => s - 1), 1000);
+    if (stage !== "run" || paper.length === 0) return;
+    saveAPlusAttempt<Mode>(studySet.id, {
+      mode,
+      stage: "run",
+      paper,
+      index: i,
+      answers,
+      checked,
+      marked,
+      startedAt: startedAt.current || Date.now(),
+      endsAt: timed ? endsAt : null,
+    });
+  }, [stage, studySet.id, mode, paper, i, answers, checked, marked, timed, endsAt]);
+
+  // Notify parent + warn browser before leaving an active timed exam.
+  useEffect(() => {
+    const active = stage === "run" && timed;
+    onTimedActiveChange?.(active);
+    if (!active) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => {
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      onTimedActiveChange?.(false);
+    };
+  }, [stage, timed, onTimedActiveChange]);
+
+  // Wall-clock countdown: keeps running accurately across background tabs & reloads.
+  useEffect(() => {
+    if (stage !== "run" || !timed || !endsAt) return;
+    const tick = () => setLeft(remainingSeconds(endsAt));
+    tick();
+    const t = window.setInterval(tick, 1000);
     return () => window.clearInterval(t);
-  }, [stage, timed]);
+  }, [stage, timed, endsAt]);
   useEffect(() => {
-    if (stage === "run" && timed && left <= 0) finish();
+    if (stage === "run" && timed && endsAt && remainingSeconds(endsAt) <= 0) finish();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [left]);
+  }, [left, stage, timed, endsAt]);
 
   const grade = () => paper.map((q) => ({ q, s: score(q, answers[q.id]) ?? 0 }));
 
@@ -437,6 +500,8 @@ export function APlusExam({
     if (!hasUnverifiedOrOffline && verifiedCorrectCount > 0) {
       logActivity(Math.min(10, verifiedCorrectCount));
     }
+    clearAPlusAttempt(studySet.id);
+    setEndsAt(null);
     setStage("result");
   };
 
@@ -545,6 +610,11 @@ export function APlusExam({
     const minutes = Math.max(1, Math.round((shownCount * SECONDS_PER_QUESTION) / 60));
     return (
       <div className="space-y-4">
+        <MissingChunksNotice
+          report={meta.report}
+          field="questions"
+          onRetryChunks={onRetryChunks ? (keys) => onRetryChunks(keys) : undefined}
+        />
         <OfflineNotice
           share={offlineShare(bank, meta.report.engine)}
           what="questions"
