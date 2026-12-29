@@ -98,11 +98,7 @@ function ResetPasswordPage() {
   };
 
   return (
-    <RecoveryShell
-      activeStep={3}
-      completedSteps={done ? [1, 2, 3] : [1, 2]}
-      backTo="login"
-    >
+    <RecoveryShell activeStep={3} completedSteps={done ? [1, 2, 3] : [1, 2]} backTo="login">
       {done ? (
         <div className="space-y-5 text-center">
           <div className="mx-auto grid size-14 place-items-center rounded-2xl border border-emerald-200 bg-emerald-50 text-emerald-600 shadow-sm dark:border-emerald-400/30 dark:bg-emerald-500/15 dark:text-emerald-300">
@@ -298,7 +294,9 @@ function ResetPasswordPage() {
 
           <button
             type="submit"
-            disabled={!mounted || busy || password.length < LIMITS.passwordMin || confirm !== password}
+            disabled={
+              !mounted || busy || password.length < LIMITS.passwordMin || confirm !== password
+            }
             className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-sky-500 via-blue-600 to-indigo-600 text-sm font-bold text-white shadow-lg shadow-sky-600/25 transition hover:brightness-110 active:scale-[0.99] disabled:opacity-50 cursor-pointer"
           >
             {busy ? (

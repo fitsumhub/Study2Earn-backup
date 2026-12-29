@@ -17,6 +17,13 @@ import {
   type ExamAccessPayload,
   type PublishState,
 } from "../../lib/exam-access";
+import type { MCQuestion } from "../../lib/exam-data";
+import {
+  getQuestionQualityIssues,
+  isTemplateQuestion,
+  validateExamSettings,
+  type QualityQuestionInput,
+} from "../../lib/exam-quality";
 import { MODEL_COURSE_ID } from "../../lib/model-exams";
 import { q, q1 } from "../db/client.server";
 import { cached } from "./cache.server";
@@ -70,6 +77,88 @@ export async function assertStartable(courseId: string, chapterId: string): Prom
   if (start === "blocked")
     throw new ApiError(404, "unpublished_exam", "This mock exam is not published yet.");
   return access;
+}
+
+/** What an admin published for one live chapter. A field is absent when the built-in value applies. */
+export type LiveExamEdit = {
+  /** The hand-written questions as edited in the admin console. Broken questions are left out. */
+  questions?: MCQuestion[];
+  questionsPerExam?: number;
+  durationMinutes?: number;
+  /** Changes with every publish, so a pool built from older questions is never reused. */
+  version: string;
+};
+
+/** The admin's own questions, or undefined while the exam still holds the placeholder bank. */
+function editedQuestions(bank: unknown): MCQuestion[] | undefined {
+  if (!Array.isArray(bank) || bank.length === 0) return undefined;
+  const list = bank.filter(
+    (q): q is QualityQuestionInput => Boolean(q) && typeof q === "object" && !Array.isArray(q),
+  );
+  if (list.length === 0 || list.every((q) => isTemplateQuestion(q))) return undefined;
+  const seen = new Set<string>();
+  const out: MCQuestion[] = [];
+  for (const q of list) {
+    if (typeof q.id !== "string" || !q.id || seen.has(q.id)) continue;
+    if (getQuestionQualityIssues(q).some((issue) => issue.severity === "blocking")) continue;
+    seen.add(q.id);
+    out.push({
+      id: q.id,
+      question: q.question,
+      options: [...q.options],
+      correctIndex: q.correctIndex,
+      explanation: q.explanation ?? "",
+    });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+let liveEdits: { version: string; byKey: Map<string, LiveExamEdit> } | null = null;
+
+/**
+ * What the admin published for a live chapter, or null when it has no live entry. The publish row is
+ * parsed once per revision; a cheap version check on every call means a new save applies at once.
+ */
+export async function liveExamEdit(
+  courseId: string,
+  chapterId: string,
+): Promise<LiveExamEdit | null> {
+  const head = await q1<{ version: string }>(
+    `select revision::text || ':' || updated_at::text as version
+       from published_state where key = 'admin.exams'`,
+  );
+  if (!head) return null;
+  if (liveEdits?.version !== head.version) {
+    const row = await q1<{ value: { json?: unknown } | null }>(
+      `select value from published_state where key = 'admin.exams'`,
+    );
+    const byKey = new Map<string, LiveExamEdit>();
+    let list: unknown = null;
+    try {
+      list = JSON.parse(String(row?.value?.json ?? "null"));
+    } catch {
+      list = null; // An unreadable list is reported by examPublishState, which refuses the start.
+    }
+    for (const item of Array.isArray(list) ? list : []) {
+      if (!item || typeof item !== "object") continue;
+      const e = item as Record<string, unknown>;
+      if (typeof e.courseId !== "string" || typeof e.chapterId !== "string") continue;
+      if (e.published !== true || e.archived === true) continue;
+      const rules = validateExamSettings({
+        questions: e.questions,
+        duration: e.duration,
+        passScore: e.passScore ?? 60,
+      });
+      byKey.set(examKey(e.courseId, e.chapterId), {
+        questions: editedQuestions(e.questionBank),
+        questionsPerExam: rules.errors.questions ? undefined : Number(e.questions),
+        durationMinutes: rules.errors.duration ? undefined : Number(e.duration),
+        version: head.version,
+      });
+    }
+    liveEdits = { version: head.version, byKey };
+  }
+  return liveEdits.byKey.get(examKey(courseId, chapterId)) ?? null;
 }
 
 /** What the browser needs to show each chapter as live, practice or unavailable. No answers. */
