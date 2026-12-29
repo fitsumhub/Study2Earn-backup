@@ -3,20 +3,18 @@ import {
   ArrowRight,
   ArrowUpRight,
   BookOpen,
-  Calendar,
   Check,
   CheckCircle2,
   ClipboardList,
-  Clock,
   Database,
   Download,
   GraduationCap,
+  Plus,
   RefreshCw,
   Share2,
   ShieldAlert,
   ShieldCheck,
   Sliders,
-  Sparkles,
   TrendingUp,
   Upload,
   UserPlus,
@@ -288,177 +286,6 @@ export function AdminPanel({ admin }: { admin: AdminDashboardState }) {
   return (
     <div key={section} className="animate-in fade-in duration-200 ease-out">
       <Suspense fallback={<PageLoader label="Loading admin module…" />}>{renderSection()}</Suspense>
-    </div>
-  );
-}
-
-function HeroPlatformEmblem() {
-  return (
-    <div className="hidden lg:flex items-center justify-center shrink-0">
-      <div className="relative flex size-16 items-center justify-center rounded-2xl border border-white/15 bg-gradient-to-br from-white/10 via-sky-500/15 to-slate-950/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] backdrop-blur-sm">
-        <svg
-          width="44"
-          height="40"
-          viewBox="0 0 116 104"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          aria-hidden="true"
-        >
-          <defs>
-            <linearGradient
-              id="h3d-top-navy"
-              x1="22"
-              y1="8"
-              x2="94"
-              y2="48"
-              gradientUnits="userSpaceOnUse"
-            >
-              <stop offset="0%" stopColor="#7dd3fc" />
-              <stop offset="100%" stopColor="#2563eb" />
-            </linearGradient>
-            <linearGradient
-              id="h3d-mid-top"
-              x1="24"
-              y1="36"
-              x2="92"
-              y2="66"
-              gradientUnits="userSpaceOnUse"
-            >
-              <stop offset="0%" stopColor="#38bdf8" />
-              <stop offset="100%" stopColor="#0284c7" />
-            </linearGradient>
-            <linearGradient
-              id="h3d-emerald"
-              x1="40"
-              y1="10"
-              x2="76"
-              y2="34"
-              gradientUnits="userSpaceOnUse"
-            >
-              <stop offset="0%" stopColor="#34d399" />
-              <stop offset="100%" stopColor="#059669" />
-            </linearGradient>
-          </defs>
-          <path
-            d="M58 56L100 72L58 88L16 72L58 56Z"
-            fill="#0f172a"
-            fillOpacity="0.85"
-            stroke="rgba(148,163,184,0.35)"
-            strokeWidth="1.2"
-          />
-          <path d="M16 72L58 88V97L16 81V72Z" fill="#091122" />
-          <path d="M58 88L100 72V81L58 97V88Z" fill="#172554" />
-          <path
-            d="M58 34L94 49L58 64L22 49L58 34Z"
-            fill="url(#h3d-mid-top)"
-            stroke="rgba(255,255,255,0.45)"
-            strokeWidth="1.2"
-          />
-          <path d="M22 49L58 64V73L22 58V49Z" fill="#1e3a8a" />
-          <path d="M58 64L94 49V58L58 73V64Z" fill="#1e293b" />
-          <path
-            d="M58 10L86 22L58 34L30 22L58 10Z"
-            fill="url(#h3d-top-navy)"
-            stroke="rgba(255,255,255,0.65)"
-            strokeWidth="1.2"
-          />
-          <path d="M30 22L58 34V44L30 32V22Z" fill="#1d4ed8" />
-          <path d="M58 34L86 22V32L58 44V34Z" fill="#0c2666" />
-          <path
-            d="M58 15L69 20L58 25L47 20L58 15Z"
-            fill="url(#h3d-emerald)"
-            stroke="rgba(255,255,255,0.7)"
-            strokeWidth="0.9"
-          />
-        </svg>
-      </div>
-    </div>
-  );
-}
-
-function AdminDiagnosticsBar({
-  admin,
-  onRefreshTelemetry,
-}: {
-  admin: AdminDashboardState;
-  onRefreshTelemetry: () => void;
-}) {
-  const [time, setTime] = useState(() =>
-    new Date().toLocaleTimeString("en-US", { timeZone: "Africa/Addis_Ababa", hour12: true }),
-  );
-  const [spinning, setSpinning] = useState(false);
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setTime(
-        new Date().toLocaleTimeString("en-US", { timeZone: "Africa/Addis_Ababa", hour12: true }),
-      );
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
-
-  const handleRefresh = () => {
-    setSpinning(true);
-    onRefreshTelemetry();
-    window.setTimeout(() => setSpinning(false), 650);
-  };
-
-  return (
-    <div className="mt-4 pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2.5 text-xs text-slate-300">
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="flex items-center gap-1.5 text-slate-300">
-          <Clock className="size-3.5 text-slate-400" />
-          <span>Addis Ababa (EAT):</span>
-          <span className="font-mono font-semibold text-white tabular-nums">{time}</span>
-        </div>
-
-        <div className="hidden lg:block h-3 w-px bg-white/15" />
-
-        <div className="hidden lg:flex items-center gap-1.5 text-slate-300">
-          <Activity className="size-3.5 text-sky-400" />
-          <span className="tabular-nums">
-            <strong className="text-white">{admin.users.length}</strong> Scholars ·{" "}
-            <strong className="text-white">{admin.totalExamsCount}</strong> Exam Banks ·{" "}
-            <strong className="text-white">{admin.totalContentCount}</strong> Books
-          </span>
-        </div>
-      </div>
-
-      <div className="flex items-center gap-1.5">
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-7 rounded-lg text-[11px] gap-1.5 text-slate-200 hover:text-white hover:bg-white/10 cursor-pointer"
-          onClick={handleRefresh}
-        >
-          <RefreshCw
-            className={cn("size-3 transition-transform duration-500", spinning && "rotate-180")}
-          />
-          <span className="font-medium">Refresh</span>
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-7 rounded-lg text-[11px] gap-1.5 text-slate-200 hover:text-white hover:bg-white/10 cursor-pointer"
-          onClick={() => admin.setCommandPaletteOpen(true)}
-        >
-          <Sparkles className="size-3 text-sky-300" />
-          <span className="font-medium">Command</span>
-          <kbd className="hidden sm:inline font-mono text-[10px] bg-white/10 px-1.5 py-0.2 rounded border border-white/15 text-slate-200">
-            Ctrl K
-          </kbd>
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-7 rounded-lg text-[11px] gap-1.5 text-slate-200 hover:text-white hover:bg-white/10 cursor-pointer"
-          onClick={admin.exportFullSystemSnapshot}
-          title="Download full JSON snapshot"
-        >
-          <Download className="size-3" />
-          <span>Backup</span>
-        </Button>
-      </div>
     </div>
   );
 }
@@ -891,95 +718,126 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
     toast.success("Overview report exported (CSV)");
   };
 
+  const [refreshing, setRefreshing] = useState(false);
+  const handleRefresh = () => {
+    setRefreshing(true);
+    refreshTelemetry();
+    window.setTimeout(() => setRefreshing(false), 600);
+  };
+
   return (
     <div className="space-y-5">
-      {/* Executive Command Bar */}
-      <div className="admin-hero-panel overflow-hidden rounded-2xl p-5 sm:px-6 sm:py-5 text-white animate-admin-enter">
-        <div className="pointer-events-none absolute inset-0 admin-grid-overlay opacity-75" />
-        <div className="pointer-events-none absolute -right-16 -top-16 size-64 rounded-full bg-sky-400/20 blur-3xl" />
-        <div className="pointer-events-none absolute -left-16 -bottom-16 size-56 rounded-full bg-indigo-500/15 blur-3xl" />
-
-        <div className="relative z-10 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <HeroPlatformEmblem />
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-300">
-                <Calendar className="size-3 text-sky-400" />
-                <span>{formattedToday}</span>
-                <span>·</span>
-                <span className="font-mono text-[10px] text-sky-200 uppercase tracking-wider">
-                  Ops Command · {horizonLabel}
-                </span>
-                <span>·</span>
-                <span className="text-slate-400">
-                  Updated{" "}
-                  {lastUpdated.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}
-                </span>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="font-serif text-xl sm:text-2xl font-bold tracking-tight text-white">
-                  {greeting}, {firstName}
-                </h2>
-                {searchQuery.trim() && (
-                  <Badge className="gap-1 bg-white text-slate-900 dark:bg-sky-500 dark:text-white font-semibold border-0">
-                    Filter: &ldquo;{searchQuery}&rdquo;
-                    <button
-                      type="button"
-                      onClick={() => setSearchQuery("")}
-                      className="ml-1 font-bold hover:underline cursor-pointer"
-                    >
-                      Clear
-                    </button>
-                  </Badge>
-                )}
-              </div>
-
-              <p className="text-xs sm:text-sm text-slate-300 max-w-2xl">
-                Monitoring <strong className="text-white">{users.length} scholars</strong>,{" "}
-                <strong className="text-white">{exams.length} exam banks</strong>, and{" "}
-                <strong className="text-white">
-                  {totalPendingOps} pending item{totalPendingOps !== 1 ? "s" : ""}
-                </strong>
-                .
-              </p>
-            </div>
+      {/* Clean Executive Overview Header */}
+      <div className="flex flex-col gap-4 rounded-2xl border border-border bg-card px-5 py-4 sm:px-6 shadow-xs xl:flex-row xl:items-center xl:justify-between">
+        <div className="min-w-0 space-y-1">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h2 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
+              {greeting}, {firstName}
+            </h2>
+            {searchQuery.trim() && (
+              <Badge variant="secondary" className="gap-1.5 text-xs font-medium">
+                Filter: &ldquo;{searchQuery}&rdquo;
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  className="ml-0.5 text-foreground/80 hover:text-foreground font-semibold cursor-pointer"
+                >
+                  Clear
+                </button>
+              </Badge>
+            )}
           </div>
-
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
-            <AdminSegmentedControl
-              value={timeRange}
-              onChange={setTimeRange}
-              tone="navy"
-              options={[
-                { key: "today", label: "Today" },
-                { key: "7d", label: "7D" },
-                { key: "30d", label: "30D" },
-                { key: "all", label: "All Time" },
-              ]}
-            />
-            <div className="flex items-center gap-2 shrink-0">
-              <Button
-                size="sm"
-                onClick={exportOverviewReport}
-                className="h-9 gap-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
-              >
-                <Download className="size-3.5 text-slate-200" />
-                <span>Report</span>
-              </Button>
-              <Button
-                size="sm"
-                onClick={() => admin.openExamManager()}
-                className="h-9 gap-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:brightness-110 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shadow-sm shadow-sky-500/20"
-              >
-                <Sparkles className="size-3.5" />
-                <span>New Exam</span>
-              </Button>
-            </div>
-          </div>
+          <p className="text-xs sm:text-sm text-muted-foreground tabular-nums">
+            <span>{formattedToday}</span>
+            <span className="mx-2 text-border">·</span>
+            <span>
+              <strong className="font-medium text-foreground">{users.length}</strong> scholars
+            </span>
+            <span className="mx-2 text-border">·</span>
+            <span>
+              <strong className="font-medium text-foreground">{exams.length}</strong> exam banks
+            </span>
+            <span className="mx-2 text-border">·</span>
+            <span>
+              <strong className="font-medium text-foreground">{admin.totalContentCount}</strong>{" "}
+              books
+            </span>
+            <span className="mx-2 text-border">·</span>
+            <span
+              className={cn(
+                totalPendingOps > 0 && "font-medium text-amber-600 dark:text-amber-400",
+              )}
+            >
+              {totalPendingOps} pending
+            </span>
+            <span className="hidden sm:inline">
+              <span className="mx-2 text-border">·</span>
+              <span>
+                Updated{" "}
+                {lastUpdated.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}
+              </span>
+            </span>
+          </p>
         </div>
 
-        <AdminDiagnosticsBar admin={admin} onRefreshTelemetry={refreshTelemetry} />
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <AdminSegmentedControl
+            value={timeRange}
+            onChange={setTimeRange}
+            options={[
+              { key: "today", label: "Today" },
+              { key: "7d", label: "7D" },
+              { key: "30d", label: "30D" },
+              { key: "all", label: "All" },
+            ]}
+          />
+          <div className="hidden sm:block h-6 w-px bg-border mx-0.5" />
+          <div className="flex items-center gap-1.5">
+            <Button
+              variant="outline"
+              size="icon"
+              onClick={handleRefresh}
+              aria-label="Refresh telemetry"
+              title="Refresh telemetry"
+              className="h-9 w-9 rounded-lg cursor-pointer"
+            >
+              <RefreshCw
+                className={cn(
+                  "size-3.5 transition-transform duration-500",
+                  refreshing && "rotate-180",
+                )}
+              />
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={exportOverviewReport}
+              title="Export overview CSV report"
+              className="h-9 gap-1.5 rounded-lg text-xs font-medium cursor-pointer"
+            >
+              <Download className="size-3.5" />
+              <span>Report</span>
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={admin.exportFullSystemSnapshot}
+              title="Download full JSON backup"
+              className="h-9 gap-1.5 rounded-lg text-xs font-medium cursor-pointer"
+            >
+              <Database className="size-3.5" />
+              <span>Backup</span>
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => admin.openExamManager()}
+              className="h-9 gap-1.5 rounded-lg text-xs font-medium cursor-pointer"
+            >
+              <Plus className="size-3.5" />
+              <span>New Exam</span>
+            </Button>
+          </div>
+        </div>
       </div>
 
       {/* Primary KPI Grid */}
