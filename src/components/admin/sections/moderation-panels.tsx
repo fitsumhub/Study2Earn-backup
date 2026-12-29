@@ -39,7 +39,7 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import { toast } from "sonner";
 
@@ -125,10 +125,40 @@ export type PendingModAction = {
   kind: ModerationActionKind;
   attemptId?: string | null;
   defaultXp?: number;
+  /** Optional current balance so single-user XP modals preview Before → After XP live. */
+  currentXp?: number;
 };
 
-const MINUS_PRESETS = [25, 50, 100, 250, 500];
-const PLUS_PRESETS = [50, 100, 250, 500];
+const MINUS_PRESETS = [25, 50, 100, 250, 500, 1000, 2500];
+const PLUS_PRESETS = [50, 100, 250, 500, 1000, 2500, 5000];
+const REASON_TEMPLATES: Partial<Record<ModerationActionKind, string[]>> = {
+  grant_xp: [
+    "Bonus reward",
+    "Exam refund",
+    "Competition prize",
+    "Bug compensation",
+    "Support credit",
+  ],
+  deduct_xp: [
+    "Integrity penalty",
+    "Duplicate reward clawback",
+    "Manual correction",
+    "Spam violation",
+  ],
+  warning: ["Suspicious exam activity", "Community guideline reminder", "First warning"],
+  strike: ["Confirmed cheating flag", "Repeated policy violation", "Referral abuse"],
+  suspend: ["Severe integrity violation", "Multiple confirmed strikes", "Fraud review"],
+  unsuspend: ["Appeal approved", "Review cleared", "Suspension expired"],
+  freeze_withdrawals: ["Payout verification review", "Syndicate investigation"],
+  unfreeze_withdrawals: ["Identity verified", "Review cleared"],
+  mute_comments: ["Spam comments", "Disrespectful behavior"],
+  unmute_comments: ["Mute period cleared"],
+  ban_exams: ["Repeated anti-cheat flags"],
+  unban_exams: ["Exam access restored"],
+  hide_leaderboard: ["Manual audit review", "Excluded from season"],
+  show_leaderboard: ["Restored to public standings"],
+  resolve_strikes: ["Appeal granted", "Clean compliance period"],
+};
 const DURATION_OPTIONS = [
   { label: "24 hours", value: "24" },
   { label: "3 days", value: "72" },
@@ -147,11 +177,25 @@ export function ModerationActionDialog({
   onDone: () => Promise<void>;
 }) {
   const [reason, setReason] = useState("");
-  const [xpText, setXpText] = useState("50");
+  const [xpText, setXpText] = useState("100");
   const [clampToZero, setClampToZero] = useState(true);
   const [withdrawable, setWithdrawable] = useState(false);
   const [duration, setDuration] = useState("168");
   const [submitting, setSubmitting] = useState(false);
+
+  // Always reset modal inputs whenever a new target/action opens (prevents stale state across clicks).
+  useEffect(() => {
+    if (!action) return;
+    setReason("");
+    setXpText(
+      String(
+        action.defaultXp ?? (action.kind === "strike" ? 50 : action.kind === "grant_xp" ? 100 : 50),
+      ),
+    );
+    setClampToZero(true);
+    setWithdrawable(false);
+    setDuration("168");
+  }, [action]);
 
   const isBulk = Boolean(action?.userIds && action.userIds.length > 0);
   const isXpAction = action?.kind === "deduct_xp" || action?.kind === "grant_xp";
@@ -161,6 +205,16 @@ export function ModerationActionDialog({
     action?.kind === "freeze_withdrawals" ||
     action?.kind === "mute_comments" ||
     action?.kind === "ban_exams";
+  const previewAmount = Math.max(0, Math.min(50_000, Math.round(Number(xpText) || 0)));
+  const templates = action ? (REASON_TEMPLATES[action.kind] ?? []) : [];
+  const hasCurrentXp = !isBulk && typeof action?.currentXp === "number";
+  const projectedXp = hasCurrentXp
+    ? action!.kind === "grant_xp"
+      ? action!.currentXp! + previewAmount
+      : clampToZero
+        ? Math.max(0, action!.currentXp! - previewAmount)
+        : action!.currentXp! - previewAmount
+    : null;
 
   const handleSubmit = async () => {
     if (!action) return;
@@ -299,8 +353,28 @@ export function ModerationActionDialog({
                     max={50000}
                     value={xpText}
                     onChange={(e) => setXpText(e.target.value)}
-                    className="font-mono"
+                    className="font-mono font-bold"
                   />
+                  {hasCurrentXp && (isXpAction || (isStrike && previewAmount > 0)) && (
+                    <div className="flex items-center justify-between rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs font-mono tabular-nums">
+                      <span className="text-muted-foreground">Balance preview</span>
+                      <span>
+                        <strong className="text-foreground">
+                          {action!.currentXp!.toLocaleString()}
+                        </strong>
+                        <span className="mx-1.5 text-muted-foreground">→</span>
+                        <strong
+                          className={
+                            action!.kind === "grant_xp"
+                              ? "text-emerald-600 dark:text-emerald-400"
+                              : "text-rose-600 dark:text-rose-400"
+                          }
+                        >
+                          {projectedXp!.toLocaleString()} XP
+                        </strong>
+                      </span>
+                    </div>
+                  )}
                   {(action.kind === "deduct_xp" || isStrike) && (
                     <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
                       <Checkbox
@@ -344,6 +418,25 @@ export function ModerationActionDialog({
                 <Label htmlFor="mod-action-reason">
                   Reason (recorded in audit &amp; notification)
                 </Label>
+                {templates.length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {templates.map((tpl) => (
+                      <button
+                        key={tpl}
+                        type="button"
+                        onClick={() => setReason(tpl)}
+                        className={cn(
+                          "rounded-md border px-2 py-0.5 text-[10px] font-semibold transition cursor-pointer",
+                          reason === tpl
+                            ? "border-[#ea580c] bg-[#ea580c] text-white"
+                            : "border-border bg-muted/40 text-muted-foreground hover:border-[#ea580c]/50 hover:text-foreground",
+                        )}
+                      >
+                        {tpl}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <Textarea
                   id="mod-action-reason"
                   rows={3}
@@ -351,6 +444,16 @@ export function ModerationActionDialog({
                   onChange={(e) => setReason(e.target.value)}
                   placeholder="Describe the penalty, adjustment, restriction, or restoration…"
                 />
+                {reason.trim().length > 0 && reason.trim().length < 3 && (
+                  <p className="text-[11px] font-medium text-rose-600">
+                    Enter at least 3 characters or tap a quick reason above.
+                  </p>
+                )}
+                {reason.trim().length === 0 && (
+                  <p className="text-[11px] text-muted-foreground">
+                    Tap a quick reason above or type at least 3 characters to enable Save.
+                  </p>
+                )}
               </div>
             </div>
             <DialogFooter>

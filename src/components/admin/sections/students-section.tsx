@@ -15,9 +15,11 @@ import {
   Coins,
   Crown,
   Download,
+  Eye,
   EyeOff,
   FlaskConical,
   GraduationCap,
+  Loader2,
   Lock,
   Mail,
   Megaphone,
@@ -25,17 +27,19 @@ import {
   MoreHorizontal,
   Plus,
   RefreshCw,
+  Save,
   Search,
   Shield,
   ShieldAlert,
   UserCheck,
+  UserCog,
   UserMinus,
   Users,
   VolumeX,
   Wallet,
   X,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { AdminKpiCard, AdminSectionBanner } from "@/components/admin/admin-ui";
@@ -93,12 +97,17 @@ import { adminMessageStudentFn } from "@/lib/api/admin-stats.functions";
 import { adminUpdateUserFn } from "@/lib/api/auth.functions";
 import { sendBroadcastFn } from "@/lib/api/broadcasts.functions";
 import { errorMessage, unwrap } from "@/lib/api/client";
-import { adminBulkLeaderboardUsersFn } from "@/lib/api/leaderboard.functions";
+import {
+  adminBulkLeaderboardUsersFn,
+  adminLeaderboardStudentDetailFn,
+  adminToggleLeaderboardUserFn,
+} from "@/lib/api/leaderboard.functions";
+import { issueModerationActionFn } from "@/lib/api/moderation.functions";
 import {
   adminStudentsDirectoryFn,
   exportStudentsDirectoryCsvFn,
 } from "@/lib/api/students-admin.functions";
-import { ROLE_LABELS, ROLES } from "@/lib/platform/constants";
+import { ROLE_LABELS, ROLES, type Role } from "@/lib/platform/constants";
 import type {
   StudentCategory,
   StudentDirectoryRow,
@@ -154,12 +163,16 @@ const CATEGORY_GROUPS: CategoryGroup[] = [
 ];
 
 const avatarTones = [
-  "bg-sky-500/10 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300",
-  "bg-emerald-500/10 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300",
-  "bg-indigo-500/10 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300",
-  "bg-amber-500/10 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300",
-  "bg-blue-500/10 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300",
+  "bg-[#0b1f3f]/8 text-[#0b1f3f] dark:bg-slate-800 dark:text-slate-200",
+  "bg-orange-500/12 text-[#c2410c] dark:bg-orange-500/20 dark:text-orange-300",
+  "bg-[#132b54]/10 text-[#132b54] dark:bg-slate-700 dark:text-slate-100",
+  "bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300",
+  "bg-slate-200/80 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
 ];
+
+const EXPRESS_XP_PRESETS = [50, 100, 250, 500, 1000, 2500];
+const EXPRESS_REASONS_PLUS = ["Bonus reward", "Exam refund", "Competition prize", "Bug credit"];
+const EXPRESS_REASONS_MINUS = ["Integrity penalty", "Duplicate clawback", "Manual correction"];
 
 function initials(name: string) {
   return (
@@ -184,6 +197,590 @@ function isActiveFuture(iso: string | null) {
   return Boolean(iso && new Date(iso).getTime() > Date.now());
 }
 
+/** Express inline controls rendered inside the live Student Profile Sheet. */
+function StudentExpressDrawer({
+  student,
+  busy,
+  onRefresh,
+  onGrantPremium,
+  onToggleLbFlag,
+  onOpenModAction,
+  onOpenMessage,
+}: {
+  student: StudentDirectoryRow;
+  busy: boolean;
+  onRefresh: () => Promise<void>;
+  onGrantPremium: (userId: string, days: number | null) => Promise<void>;
+  onToggleLbFlag: (
+    userId: string,
+    action: "exclude" | "include" | "mark_test" | "unmark_test",
+  ) => Promise<void>;
+  onOpenModAction: (action: PendingModAction) => void;
+  onOpenMessage: (userId: string, label: string) => void;
+}) {
+  const [xpMode, setXpMode] = useState<"grant_xp" | "deduct_xp">("grant_xp");
+  const [xpAmount, setXpAmount] = useState("100");
+  const [xpReason, setXpReason] = useState("Bonus reward");
+  const [xpWithdrawable, setXpWithdrawable] = useState(false);
+  const [savingXp, setSavingXp] = useState(false);
+  const [roleDraft, setRoleDraft] = useState<Role>(student.role as Role);
+  const [savingRole, setSavingRole] = useState(false);
+
+  useEffect(() => {
+    setRoleDraft(student.role as Role);
+  }, [student.id, student.role]);
+
+  useEffect(() => {
+    setXpReason(xpMode === "grant_xp" ? "Bonus reward" : "Integrity penalty");
+  }, [xpMode]);
+
+  const detailQuery = useQuery({
+    queryKey: ["admin", "student-xp-detail", student.id],
+    queryFn: () =>
+      unwrap(adminLeaderboardStudentDetailFn({ data: { userId: student.id, period: "yearly" } })),
+    staleTime: 15_000,
+  });
+
+  const parsedXp = Math.max(0, Math.min(50_000, Math.round(Number(xpAmount) || 0)));
+  const projectedBalance =
+    xpMode === "grant_xp"
+      ? student.xpBalance + parsedXp
+      : Math.max(0, student.xpBalance - parsedXp);
+
+  const handleApplyExpressXp = async () => {
+    if (parsedXp <= 0) {
+      toast.error("Enter a positive XP amount.");
+      return;
+    }
+    if (xpReason.trim().length < 3) {
+      toast.error("Enter a short reason (at least 3 characters).");
+      return;
+    }
+    setSavingXp(true);
+    try {
+      const res = await unwrap(
+        issueModerationActionFn({
+          data: {
+            userId: student.id,
+            kind: xpMode,
+            amountXp: parsedXp,
+            reason: xpReason.trim(),
+            clampToZero: true,
+            withdrawable: xpMode === "grant_xp" ? xpWithdrawable : false,
+          },
+        }),
+      );
+      toast.success(
+        `${res.xpApplied > 0 ? "+" : ""}${res.xpApplied.toLocaleString()} XP applied to ${student.name}`,
+        { description: `New balance: ${res.balance.toLocaleString()} XP` },
+      );
+      await Promise.all([onRefresh(), detailQuery.refetch()]);
+    } catch (err) {
+      toast.error(errorMessage(err, "Could not adjust XP."));
+    } finally {
+      setSavingXp(false);
+    }
+  };
+
+  const handleSaveRole = async () => {
+    if (roleDraft === student.role) return;
+    setSavingRole(true);
+    try {
+      await unwrap(adminUpdateUserFn({ data: { userId: student.id, role: roleDraft } }));
+      toast.success(`Role updated to ${ROLE_LABELS[roleDraft]?.en ?? roleDraft}.`);
+      await onRefresh();
+    } catch (err) {
+      toast.error(errorMessage(err, "Could not update role."));
+      setRoleDraft(student.role as Role);
+    } finally {
+      setSavingRole(false);
+    }
+  };
+
+  const frozen = isActiveFuture(student.withdrawalFrozenUntil);
+  const muted = isActiveFuture(student.commentMutedUntil);
+  const examBanned = isActiveFuture(student.examBannedUntil);
+  const premium = isActiveFuture(student.premiumUntil);
+
+  return (
+    <div className="space-y-5">
+      <SheetHeader>
+        <SheetTitle className="font-serif flex items-center gap-2">
+          {student.name}
+          {premium && <Crown className="size-4 text-amber-500" />}
+          {student.isTest && (
+            <Badge variant="outline" className="text-[10px]">
+              Test
+            </Badge>
+          )}
+        </SheetTitle>
+        <SheetDescription className="font-mono text-xs">{student.email}</SheetDescription>
+      </SheetHeader>
+
+      {/* Live Telemetry Summary Grid */}
+      <div className="grid grid-cols-2 gap-2.5 text-xs">
+        <div className="rounded-xl border border-border bg-muted/30 p-3">
+          <div className="text-[10px] uppercase text-muted-foreground flex items-center gap-1">
+            <Coins className="size-3 text-[#ea580c]" /> XP Balance
+          </div>
+          <div className="text-lg font-bold font-mono mt-0.5 tabular-nums">
+            {student.xpBalance.toLocaleString()}
+          </div>
+          <div className="text-[10px] text-muted-foreground tabular-nums">
+            {student.withdrawableXp.toLocaleString()} withdrawable
+          </div>
+        </div>
+        <div className="rounded-xl border border-border bg-muted/30 p-3">
+          <div className="text-[10px] uppercase text-muted-foreground flex items-center gap-1">
+            <Award className="size-3" /> Exams
+          </div>
+          <div className="text-lg font-bold font-mono mt-0.5 tabular-nums">
+            {student.passedExamCount}/{student.examCount}
+          </div>
+          <div className="text-[10px] text-muted-foreground">
+            {student.withheldExamCount} withheld
+          </div>
+        </div>
+        <div className="rounded-xl border border-border bg-muted/30 p-3">
+          <div className="text-[10px] uppercase text-muted-foreground flex items-center gap-1">
+            <Clock className="size-3" /> Reading
+          </div>
+          <div className="text-lg font-bold font-mono mt-0.5 tabular-nums">
+            {fmtReading(student.readingSeconds)}
+          </div>
+          <div className="text-[10px] text-muted-foreground">
+            {student.referralCount} referral(s)
+          </div>
+        </div>
+        <div className="rounded-xl border border-border bg-muted/30 p-3">
+          <div className="text-[10px] uppercase text-muted-foreground flex items-center gap-1">
+            <Wallet className="size-3" /> Payouts
+          </div>
+          <div className="text-lg font-bold font-mono mt-0.5 tabular-nums">
+            {student.payoutTotalEtb.toLocaleString()} ETB
+          </div>
+          <div className="text-[10px] text-muted-foreground">
+            {student.activeStrikes}S / {student.warningCount}W
+          </div>
+        </div>
+      </div>
+
+      {/* ── Express Inline Add / Minus XP Controller ── */}
+      <div className="rounded-2xl border border-orange-500/30 bg-orange-500/[0.04] p-3.5 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-xs font-bold flex items-center gap-1.5">
+            <Coins className="size-3.5 text-[#ea580c]" />
+            Adjust XP Points
+          </p>
+          <span className="text-[10px] font-mono tabular-nums text-muted-foreground">
+            {student.xpBalance.toLocaleString()} →{" "}
+            <strong
+              className={
+                xpMode === "grant_xp"
+                  ? "text-emerald-600 dark:text-emerald-400"
+                  : "text-rose-600 dark:text-rose-400"
+              }
+            >
+              {projectedBalance.toLocaleString()}
+            </strong>
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={() => setXpMode("grant_xp")}
+            className={cn(
+              "flex items-center justify-center gap-1 rounded-lg border py-1.5 text-xs font-bold transition cursor-pointer",
+              xpMode === "grant_xp"
+                ? "border-emerald-600 bg-emerald-600 text-white"
+                : "border-border bg-card text-foreground/75 hover:border-emerald-500/50",
+            )}
+          >
+            <Plus className="size-3.5" /> Add +XP
+          </button>
+          <button
+            type="button"
+            onClick={() => setXpMode("deduct_xp")}
+            className={cn(
+              "flex items-center justify-center gap-1 rounded-lg border py-1.5 text-xs font-bold transition cursor-pointer",
+              xpMode === "deduct_xp"
+                ? "border-rose-600 bg-rose-600 text-white"
+                : "border-border bg-card text-foreground/75 hover:border-rose-500/50",
+            )}
+          >
+            <Minus className="size-3.5" /> Minus -XP
+          </button>
+        </div>
+
+        <div className="flex flex-wrap gap-1">
+          {EXPRESS_XP_PRESETS.map((val) => (
+            <button
+              key={val}
+              type="button"
+              onClick={() => setXpAmount(String(val))}
+              className={cn(
+                "rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold transition cursor-pointer",
+                Number(xpAmount) === val
+                  ? "border-[#0b1f3f] bg-[#0b1f3f] text-white dark:border-[#ea580c] dark:bg-[#ea580c]"
+                  : "border-border bg-card text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {xpMode === "grant_xp" ? `+${val}` : `-${val}`}
+            </button>
+          ))}
+        </div>
+
+        <div className="grid gap-2">
+          <Input
+            type="number"
+            min={1}
+            max={50_000}
+            value={xpAmount}
+            onChange={(e) => setXpAmount(e.target.value)}
+            aria-label="XP points amount"
+            className="h-8 bg-card font-mono text-xs font-bold"
+          />
+          <div className="flex flex-wrap gap-1">
+            {(xpMode === "grant_xp" ? EXPRESS_REASONS_PLUS : EXPRESS_REASONS_MINUS).map((r) => (
+              <button
+                key={r}
+                type="button"
+                onClick={() => setXpReason(r)}
+                className={cn(
+                  "rounded-md border px-1.5 py-0.5 text-[10px] font-semibold transition cursor-pointer",
+                  xpReason === r
+                    ? "border-[#ea580c] bg-[#ea580c]/15 text-[#c2410c] dark:text-orange-300"
+                    : "border-border bg-card text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {r}
+              </button>
+            ))}
+          </div>
+          <Input
+            value={xpReason}
+            onChange={(e) => setXpReason(e.target.value)}
+            placeholder="Reason (recorded in audit & student bell)"
+            aria-label="XP adjustment reason"
+            className="h-8 bg-card text-xs"
+          />
+          {xpMode === "grant_xp" && (
+            <label className="flex items-center gap-2 text-[11px] text-muted-foreground cursor-pointer">
+              <Checkbox
+                checked={xpWithdrawable}
+                onCheckedChange={(v) => setXpWithdrawable(Boolean(v))}
+              />
+              Count toward cash withdrawals (off = bonus XP only)
+            </label>
+          )}
+          <Button
+            size="sm"
+            disabled={savingXp || parsedXp <= 0 || xpReason.trim().length < 3}
+            onClick={() => void handleApplyExpressXp()}
+            className={cn(
+              "h-8 w-full gap-1.5 font-bold text-xs cursor-pointer",
+              xpMode === "grant_xp"
+                ? "bg-emerald-600 hover:bg-emerald-700 text-white"
+                : "bg-rose-600 hover:bg-rose-700 text-white",
+            )}
+          >
+            {savingXp ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : (
+              <Save className="size-3.5" />
+            )}
+            {savingXp
+              ? "Applying…"
+              : xpMode === "grant_xp"
+                ? `Add +${parsedXp.toLocaleString()} XP`
+                : `Minus -${parsedXp.toLocaleString()} XP`}
+          </Button>
+        </div>
+      </div>
+
+      {/* ── Role & Membership Controls ── */}
+      <div className="space-y-2.5 border-t pt-4">
+        <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+          <UserCog className="size-3.5" /> Role &amp; Membership
+        </p>
+        <div className="flex items-center gap-2">
+          <Select value={roleDraft} onValueChange={(v) => setRoleDraft(v as Role)}>
+            <SelectTrigger className="h-8 flex-1 text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {ROLES.map((r) => (
+                <SelectItem key={r} value={r} className="text-xs">
+                  {ROLE_LABELS[r].en}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={savingRole || roleDraft === student.role}
+            onClick={() => void handleSaveRole()}
+            className="h-8 px-3 text-xs font-semibold cursor-pointer"
+          >
+            {savingRole ? "Saving…" : "Save Role"}
+          </Button>
+        </div>
+
+        <div className="flex flex-wrap gap-1.5">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            className="h-7 px-2 text-[11px] gap-1 cursor-pointer"
+            onClick={() => void onGrantPremium(student.id, 7)}
+          >
+            <Crown className="size-3 text-amber-500" /> +7d Pro
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            className="h-7 px-2 text-[11px] gap-1 cursor-pointer"
+            onClick={() => void onGrantPremium(student.id, 30)}
+          >
+            <Crown className="size-3 text-amber-500" /> +30d Pro
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            className="h-7 px-2 text-[11px] gap-1 cursor-pointer"
+            onClick={() => void onGrantPremium(student.id, 90)}
+          >
+            <Crown className="size-3 text-amber-500" /> +90d Pro
+          </Button>
+          {premium && (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              className="h-7 px-2 text-[11px] text-rose-600 cursor-pointer"
+              onClick={() => void onGrantPremium(student.id, null)}
+            >
+              Remove Pro
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {/* ── Account Profile Metadata ── */}
+      <div className="space-y-1.5 text-xs border-t pt-4">
+        <p>
+          <strong className="text-muted-foreground">University:</strong>{" "}
+          {student.university || "Not set"}
+        </p>
+        <p>
+          <strong className="text-muted-foreground">Department:</strong>{" "}
+          {student.program || "Not set"}
+        </p>
+        <p>
+          <strong className="text-muted-foreground">Joined:</strong>{" "}
+          {new Date(student.createdAt).toLocaleString()}
+        </p>
+        <p>
+          <strong className="text-muted-foreground">Last login:</strong>{" "}
+          {student.lastLoginAt ? new Date(student.lastLoginAt).toLocaleString() : "Never"}
+        </p>
+      </div>
+
+      {/* ── Moderation & Visibility Controls ── */}
+      <div className="grid grid-cols-2 gap-2 border-t pt-4">
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-8 gap-1 text-xs cursor-pointer"
+          onClick={() => onOpenMessage(student.id, student.name)}
+        >
+          <Mail className="size-3.5" /> Message
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-8 gap-1 text-xs cursor-pointer"
+          disabled={busy}
+          onClick={() =>
+            void onToggleLbFlag(student.id, student.isTest ? "unmark_test" : "mark_test")
+          }
+        >
+          <FlaskConical className="size-3.5" />
+          {student.isTest ? "Unmark Test" : "Mark Test"}
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-8 text-xs cursor-pointer"
+          onClick={() =>
+            onOpenModAction({
+              userId: student.id,
+              userName: student.name,
+              kind: frozen ? "unfreeze_withdrawals" : "freeze_withdrawals",
+            })
+          }
+        >
+          {frozen ? "Unfreeze $" : "Freeze $"}
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-8 text-xs cursor-pointer"
+          onClick={() =>
+            onOpenModAction({
+              userId: student.id,
+              userName: student.name,
+              kind: muted ? "unmute_comments" : "mute_comments",
+            })
+          }
+        >
+          {muted ? "Unmute" : "Mute"}
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-8 text-xs cursor-pointer"
+          onClick={() =>
+            onOpenModAction({
+              userId: student.id,
+              userName: student.name,
+              kind: examBanned ? "unban_exams" : "ban_exams",
+            })
+          }
+        >
+          {examBanned ? "Allow Exams" : "Ban Exams"}
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-8 text-xs cursor-pointer"
+          disabled={busy}
+          onClick={() =>
+            void onToggleLbFlag(student.id, student.leaderboardExcluded ? "include" : "exclude")
+          }
+        >
+          {student.leaderboardExcluded ? "Show LB" : "Hide LB"}
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-8 text-xs cursor-pointer"
+          onClick={() =>
+            onOpenModAction({
+              userId: student.id,
+              userName: student.name,
+              kind: "warning",
+            })
+          }
+        >
+          Issue Warning
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-8 text-xs cursor-pointer"
+          onClick={() =>
+            onOpenModAction({
+              userId: student.id,
+              userName: student.name,
+              kind: student.activeStrikes > 0 ? "resolve_strikes" : "strike",
+              currentXp: student.xpBalance,
+            })
+          }
+        >
+          {student.activeStrikes > 0 ? `Clear Strikes (${student.activeStrikes})` : "Issue Strike"}
+        </Button>
+        <Button
+          size="sm"
+          className="col-span-2 h-8 text-xs font-bold cursor-pointer"
+          variant={student.status === "suspended" ? "outline" : "destructive"}
+          onClick={() =>
+            onOpenModAction({
+              userId: student.id,
+              userName: student.name,
+              kind: student.status === "suspended" ? "unsuspend" : "suspend",
+            })
+          }
+        >
+          {student.status === "suspended" ? "Reactivate Account" : "Suspend Account"}
+        </Button>
+      </div>
+
+      {/* ── Real XP Ledger Breakdown & Anti-Cheat Flags ── */}
+      {detailQuery.data && detailQuery.data.reasons.length > 0 && (
+        <div className="space-y-2 border-t pt-4">
+          <div className="flex items-center justify-between">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+              XP Ledger Breakdown (Yearly)
+            </p>
+            {detailQuery.data.rank !== null && (
+              <Badge variant="outline" className="text-[10px] font-mono">
+                Rank #{detailQuery.data.rank}
+              </Badge>
+            )}
+          </div>
+          <div className="space-y-1.5 text-xs">
+            {detailQuery.data.reasons.map((row) => (
+              <div
+                key={row.reason}
+                className="flex items-center justify-between rounded-lg border border-border bg-muted/25 px-2.5 py-1.5"
+              >
+                <div className="min-w-0">
+                  <span className="font-semibold text-foreground">{row.label}</span>
+                  <span className="ml-1.5 font-mono text-[10px] text-muted-foreground">
+                    ({row.events}×{row.counted ? "" : " · excl."})
+                  </span>
+                </div>
+                <span
+                  className={cn(
+                    "font-mono font-bold tabular-nums shrink-0",
+                    row.netXp >= 0
+                      ? "text-emerald-600 dark:text-emerald-400"
+                      : "text-rose-600 dark:text-rose-400",
+                  )}
+                >
+                  {row.netXp >= 0 ? "+" : ""}
+                  {row.netXp.toLocaleString()} XP
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {detailQuery.data && detailQuery.data.withheldExams.length > 0 && (
+        <div className="space-y-2 border-t pt-4">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400">
+            Withheld Exams ({detailQuery.data.withheldExams.length})
+          </p>
+          <div className="space-y-1.5 text-xs">
+            {detailQuery.data.withheldExams.slice(0, 5).map((ex) => (
+              <div
+                key={ex.id}
+                className="flex items-center justify-between gap-2 rounded-lg border border-rose-500/25 bg-rose-500/[0.06] px-2.5 py-1.5"
+              >
+                <div className="min-w-0">
+                  <p className="font-semibold truncate">
+                    {ex.courseId} · {ex.chapterId}
+                  </p>
+                  <p className="text-[10px] text-muted-foreground truncate">{ex.reason}</p>
+                </div>
+                <Badge variant="outline" className="text-[10px] font-mono shrink-0">
+                  {ex.score}%
+                </Badge>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState; full?: boolean }) {
   const queryClient = useQueryClient();
 
@@ -200,7 +797,8 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
 
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [pendingAction, setPendingAction] = useState<PendingModAction | null>(null);
-  const [detailStudent, setDetailStudent] = useState<StudentDirectoryRow | null>(null);
+  const [detailStudentId, setDetailStudentId] = useState<string | null>(null);
+  const [detailFallback, setDetailFallback] = useState<StudentDirectoryRow | null>(null);
   const [msgTarget, setMsgTarget] = useState<{ ids: string[]; label: string } | null>(null);
   const [msgTitle, setMsgTitle] = useState("Notice from Study2Earn");
   const [msgBody, setMsgBody] = useState("");
@@ -228,9 +826,19 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
   });
 
   const data = dirQuery.data;
-  const rows = data?.items ?? [];
+  const rows = useMemo(() => data?.items ?? [], [data?.items]);
   const counts = data?.counts;
   const allPageSelected = rows.length > 0 && rows.every((r) => selectedIds.has(r.id));
+
+  // Always derive the open drawer row from fresh Postgres data so actions reflect immediately.
+  const detailStudent = detailStudentId
+    ? (rows.find((r) => r.id === detailStudentId) ?? detailFallback)
+    : null;
+
+  const openStudentDrawer = (st: StudentDirectoryRow) => {
+    setDetailFallback(st);
+    setDetailStudentId(st.id);
+  };
 
   const hasFilters =
     category !== "all" ||
@@ -282,6 +890,22 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
     }
   };
 
+  const handleSingleLbFlag = async (
+    userId: string,
+    action: "exclude" | "include" | "mark_test" | "unmark_test",
+  ) => {
+    setBusy(true);
+    try {
+      await unwrap(adminToggleLeaderboardUserFn({ data: { userId, action } }));
+      await refresh();
+      toast.success(`Updated account (${action.replace("_", " ")}).`);
+    } catch (err) {
+      toast.error(errorMessage(err, "Could not update account flag."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleBulkFlag = async (action: "exclude" | "include" | "mark_test" | "unmark_test") => {
     const ids = [...selectedIds];
     if (!ids.length) return;
@@ -306,6 +930,33 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
       toast.success(days ? `Granted ${days} days of Premium.` : "Premium removed.");
     } catch (err) {
       toast.error(errorMessage(err, "Could not update Premium status."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleBulkPremium = async (days: number | null) => {
+    const ids = [...selectedIds];
+    if (!ids.length) return;
+    setBusy(true);
+    let ok = 0;
+    let skipped = 0;
+    try {
+      for (const id of ids) {
+        try {
+          await unwrap(adminUpdateUserFn({ data: { userId: id, premiumDays: days } }));
+          ok++;
+        } catch {
+          skipped++;
+        }
+      }
+      setSelectedIds(new Set());
+      await refresh();
+      toast.success(
+        days
+          ? `Granted ${days}d Premium to ${ok} account(s)${skipped ? ` (${skipped} skipped)` : ""}.`
+          : `Removed Premium from ${ok} account(s).`,
+      );
     } finally {
       setBusy(false);
     }
@@ -357,21 +1008,21 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 animate-admin-enter">
       <AdminSectionBanner
         variant="navy"
         eyebrow="Scholar Directory & Segments"
         eyebrowIcon={Users}
         title="Students"
-        description="Browse, filter, and manage real Postgres student accounts across 18 categories — XP adjustments, restrictions, targeted messages, university cohorts, and CSV exports."
+        description="Browse, filter, and manage real Postgres student accounts across 18 categories — instant +XP/-XP adjustments, roles, Premium, restrictions, messaging, and CSV exports."
         badges={
           <>
-            <Badge className="bg-emerald-500/15 text-emerald-200 border border-emerald-400/30 gap-1.5 font-semibold text-xs">
+            <Badge className="bg-white/10 text-slate-100 border border-white/20 gap-1.5 font-semibold text-xs">
               <span className="size-1.5 rounded-full bg-emerald-400" />
               {counts?.active ?? 0} Active
             </Badge>
             {(counts?.cashout_ready ?? 0) > 0 && (
-              <Badge className="bg-sky-500/15 text-sky-200 border border-sky-400/30 text-xs">
+              <Badge className="bg-orange-500/20 text-orange-200 border border-orange-400/35 text-xs">
                 {counts?.cashout_ready} Cash-Out Ready
               </Badge>
             )}
@@ -387,7 +1038,7 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
             <Button
               variant="outline"
               size="sm"
-              className="h-9 bg-white/10 border-white/20 text-white hover:bg-white/20 gap-1.5 text-xs"
+              className="h-9 bg-white/10 border-white/20 text-white hover:bg-white/20 gap-1.5 text-xs cursor-pointer"
               onClick={() => setShowUniversities((v) => !v)}
             >
               <Building2 className="size-3.5" />
@@ -396,7 +1047,7 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
             <Button
               variant="outline"
               size="sm"
-              className="h-9 bg-white/10 border-white/20 text-white hover:bg-white/20 gap-1.5 text-xs"
+              className="h-9 bg-white/10 border-white/20 text-white hover:bg-white/20 gap-1.5 text-xs cursor-pointer"
               disabled={busy}
               onClick={() => void handleExportCsv(false)}
             >
@@ -406,7 +1057,7 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
             <Button
               variant="outline"
               size="sm"
-              className="h-9 bg-white/10 border-white/20 text-white hover:bg-white/20 gap-1.5 text-xs"
+              className="h-9 bg-white/10 border-white/20 text-white hover:bg-white/20 gap-1.5 text-xs cursor-pointer"
               disabled={dirQuery.isFetching}
               onClick={() => void refresh()}
             >
@@ -448,7 +1099,7 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
           value={(counts?.cashout_ready ?? 0).toLocaleString()}
           sub="Withdrawable XP ≥ 500 (50 ETB)"
           icon={Wallet}
-          accent="violet"
+          accent="amber"
           active={category === "cashout_ready"}
           onClick={() => {
             setCategory("cashout_ready");
@@ -475,7 +1126,7 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
         <Card className="admin-3d-card rounded-2xl">
           <CardHeader className="pb-3">
             <CardTitle className="font-serif text-base flex items-center gap-2">
-              <GraduationCap className="size-4 text-sky-500" />
+              <GraduationCap className="size-4 text-[#ea580c]" />
               University Cohorts (Click to Filter)
             </CardTitle>
             <CardDescription>
@@ -497,8 +1148,8 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
                   className={cn(
                     "flex items-center justify-between gap-2 rounded-xl border p-3 text-left transition cursor-pointer",
                     isActive
-                      ? "border-sky-500 bg-sky-500/10"
-                      : "border-border bg-muted/30 hover:border-sky-500/40",
+                      ? "border-[#0b1f3f] bg-[#0b1f3f]/10 dark:border-[#ea580c] dark:bg-orange-500/12"
+                      : "border-border bg-muted/30 hover:border-[#ea580c]/40",
                   )}
                 >
                   <div className="min-w-0">
@@ -544,8 +1195,8 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
                       className={cn(
                         "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer whitespace-nowrap",
                         active
-                          ? "border-sky-600 bg-sky-600 text-white shadow-xs dark:bg-sky-500 dark:border-sky-500 dark:text-slate-950"
-                          : "border-border bg-background hover:border-sky-500/40 text-foreground/85",
+                          ? "border-[#0b1f3f] bg-[#0b1f3f] text-white shadow-xs dark:border-[#ea580c] dark:bg-[#ea580c]"
+                          : "border-border bg-background hover:border-[#ea580c]/40 text-foreground/85",
                       )}
                     >
                       <span>{item.label}</span>
@@ -553,13 +1204,13 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
                         className={cn(
                           "rounded-full px-1.5 py-0.2 font-mono text-[10px] tabular-nums",
                           active
-                            ? "bg-white/20 text-white dark:bg-slate-950/20 dark:text-slate-950"
+                            ? "bg-white/20 text-white"
                             : item.tone === "rose" && count > 0
                               ? "bg-rose-500/15 text-rose-700 dark:text-rose-300"
                               : item.tone === "emerald" && count > 0
                                 ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
                                 : item.tone === "amber" && count > 0
-                                  ? "bg-amber-500/15 text-amber-800 dark:text-amber-300"
+                                  ? "bg-orange-500/15 text-[#c2410c] dark:text-orange-300"
                                   : "bg-muted text-muted-foreground",
                         )}
                       >
@@ -583,15 +1234,15 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
                 Student Directory ({data?.total ?? 0})
               </CardTitle>
               <CardDescription>
-                Server-filtered &amp; paginated across live Postgres records. Click any row name to
-                open full details &amp; controls.
+                Server-filtered &amp; paginated across live Postgres records. Use quick +XP / -XP
+                buttons or click any name to manage full profile controls.
               </CardDescription>
             </div>
             {hasFilters && (
               <Button
                 variant="ghost"
                 size="sm"
-                className="h-8 text-xs gap-1"
+                className="h-8 text-xs gap-1 cursor-pointer"
                 onClick={clearFilters}
               >
                 <X className="size-3.5" />
@@ -722,7 +1373,7 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
 
         <CardContent className="space-y-4">
           <div className="overflow-x-auto rounded-xl border border-border">
-            <Table className="min-w-[820px]">
+            <Table className="min-w-[920px]">
               <TableHeader className="bg-muted/40">
                 <TableRow>
                   <TableHead className="w-10 text-center">
@@ -744,7 +1395,7 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
                   <TableHead className="text-right">Learning</TableHead>
                   <TableHead className="text-right">XP / Withdrawable</TableHead>
                   <TableHead>Flags &amp; Status</TableHead>
-                  <TableHead className="w-12" />
+                  <TableHead className="text-right">Quick Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -783,7 +1434,7 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
                       <TableRow
                         key={st.id}
                         data-state={checked ? "selected" : undefined}
-                        className="hover:bg-sky-50/40 dark:hover:bg-sky-950/20"
+                        className="hover:bg-muted/40 transition-colors"
                       >
                         <TableCell className="text-center">
                           <Checkbox
@@ -800,8 +1451,8 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
                         <TableCell>
                           <button
                             type="button"
-                            onClick={() => setDetailStudent(st)}
-                            className="flex items-center gap-2.5 text-left hover:text-sky-600 dark:hover:text-sky-400 cursor-pointer"
+                            onClick={() => openStudentDrawer(st)}
+                            className="flex items-center gap-2.5 text-left hover:text-[#ea580c] cursor-pointer transition-colors"
                           >
                             <Avatar className="size-8 shrink-0 border border-border">
                               <AvatarFallback
@@ -892,7 +1543,7 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
                             {muted && (
                               <Badge
                                 variant="outline"
-                                className="text-[9px] border-sky-500/40 text-sky-700"
+                                className="text-[9px] border-slate-400/50 text-slate-600 dark:text-slate-300"
                               >
                                 Muted
                               </Badge>
@@ -916,145 +1567,234 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
                           </div>
                         </TableCell>
                         <TableCell>
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button variant="ghost" size="icon" className="size-8">
-                                <MoreHorizontal className="size-4" />
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-48">
-                              <DropdownMenuItem onClick={() => setDetailStudent(st)}>
-                                <Users className="mr-2 size-3.5" />
-                                Open full details
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
-                                onClick={() => setMsgTarget({ ids: [st.id], label: st.name })}
-                              >
-                                <Mail className="mr-2 size-3.5" />
-                                Send message
-                              </DropdownMenuItem>
-                              <DropdownMenuSeparator />
-                              <DropdownMenuItem
-                                onClick={() =>
-                                  setPendingAction({
-                                    userId: st.id,
-                                    userName: st.name,
-                                    kind: "grant_xp",
-                                  })
-                                }
-                              >
-                                <Plus className="mr-2 size-3.5 text-emerald-600" />
-                                Grant +XP
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
-                                onClick={() =>
-                                  setPendingAction({
-                                    userId: st.id,
-                                    userName: st.name,
-                                    kind: "deduct_xp",
-                                  })
-                                }
-                              >
-                                <Minus className="mr-2 size-3.5 text-rose-600" />
-                                Minus -XP
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
-                                onClick={() =>
-                                  setPendingAction({
-                                    userId: st.id,
-                                    userName: st.name,
-                                    kind: frozen ? "unfreeze_withdrawals" : "freeze_withdrawals",
-                                  })
-                                }
-                              >
-                                <Lock className="mr-2 size-3.5" />
-                                {frozen ? "Unfreeze payouts" : "Freeze payouts"}
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
-                                onClick={() =>
-                                  setPendingAction({
-                                    userId: st.id,
-                                    userName: st.name,
-                                    kind: muted ? "unmute_comments" : "mute_comments",
-                                  })
-                                }
-                              >
-                                <VolumeX className="mr-2 size-3.5" />
-                                {muted ? "Unmute comments" : "Mute comments"}
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
-                                onClick={() =>
-                                  setPendingAction({
-                                    userId: st.id,
-                                    userName: st.name,
-                                    kind: examBanned ? "unban_exams" : "ban_exams",
-                                  })
-                                }
-                              >
-                                <AlertTriangle className="mr-2 size-3.5" />
-                                {examBanned ? "Allow paid exams" : "Ban paid exams"}
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
-                                onClick={() =>
-                                  setPendingAction({
-                                    userId: st.id,
-                                    userName: st.name,
-                                    kind: st.leaderboardExcluded
-                                      ? "show_leaderboard"
-                                      : "hide_leaderboard",
-                                  })
-                                }
-                              >
-                                <EyeOff className="mr-2 size-3.5" />
-                                {st.leaderboardExcluded ? "Show on leaderboard" : "Hide from LB"}
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
-                                onClick={() =>
-                                  setPendingAction({
-                                    userId: st.id,
-                                    userName: st.name,
-                                    kind: "strike",
-                                  })
-                                }
-                              >
-                                <Shield className="mr-2 size-3.5" />
-                                Issue strike
-                              </DropdownMenuItem>
-                              <DropdownMenuSeparator />
-                              <DropdownMenuItem
-                                onClick={() => void handleGrantPremium(st.id, premium ? null : 30)}
-                              >
-                                <Crown className="mr-2 size-3.5 text-amber-500" />
-                                {premium ? "Remove Premium" : "Grant 30d Premium"}
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
-                                className={
-                                  st.status === "suspended"
-                                    ? "text-emerald-700"
-                                    : "text-destructive"
-                                }
-                                onClick={() =>
-                                  setPendingAction({
-                                    userId: st.id,
-                                    userName: st.name,
-                                    kind: st.status === "suspended" ? "unsuspend" : "suspend",
-                                  })
-                                }
-                              >
-                                {st.status === "suspended" ? (
-                                  <>
-                                    <UserCheck className="mr-2 size-3.5" />
-                                    Reactivate account
-                                  </>
-                                ) : (
-                                  <>
-                                    <Ban className="mr-2 size-3.5" />
-                                    Suspend account
-                                  </>
-                                )}
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
+                          <div className="flex items-center justify-end gap-1">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              title={`Add XP to ${st.name}`}
+                              aria-label={`Add XP to ${st.name}`}
+                              onClick={() =>
+                                setPendingAction({
+                                  userId: st.id,
+                                  userName: st.name,
+                                  kind: "grant_xp",
+                                  currentXp: st.xpBalance,
+                                  defaultXp: 100,
+                                })
+                              }
+                              className="h-7 px-2 text-[11px] font-bold text-emerald-700 hover:bg-emerald-500/10 hover:border-emerald-500/40 dark:text-emerald-400 cursor-pointer"
+                            >
+                              +XP
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              title={`Minus XP from ${st.name}`}
+                              aria-label={`Minus XP from ${st.name}`}
+                              onClick={() =>
+                                setPendingAction({
+                                  userId: st.id,
+                                  userName: st.name,
+                                  kind: "deduct_xp",
+                                  currentXp: st.xpBalance,
+                                  defaultXp: 50,
+                                })
+                              }
+                              className="h-7 px-2 text-[11px] font-bold text-rose-700 hover:bg-rose-500/10 hover:border-rose-500/40 dark:text-rose-400 cursor-pointer"
+                            >
+                              -XP
+                            </Button>
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              title={`Message ${st.name}`}
+                              aria-label={`Message ${st.name}`}
+                              onClick={() => setMsgTarget({ ids: [st.id], label: st.name })}
+                              className="size-7 cursor-pointer"
+                            >
+                              <Mail className="size-3.5" />
+                            </Button>
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="size-7 cursor-pointer"
+                                  aria-label={`More actions for ${st.name}`}
+                                >
+                                  <MoreHorizontal className="size-4" />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end" className="w-52">
+                                <DropdownMenuItem onClick={() => openStudentDrawer(st)}>
+                                  <Users className="mr-2 size-3.5" />
+                                  Open full details &amp; role
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  onClick={() => setMsgTarget({ ids: [st.id], label: st.name })}
+                                >
+                                  <Mail className="mr-2 size-3.5" />
+                                  Send message
+                                </DropdownMenuItem>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem
+                                  onClick={() =>
+                                    setPendingAction({
+                                      userId: st.id,
+                                      userName: st.name,
+                                      kind: "grant_xp",
+                                      currentXp: st.xpBalance,
+                                      defaultXp: 100,
+                                    })
+                                  }
+                                >
+                                  <Plus className="mr-2 size-3.5 text-emerald-600" />
+                                  Grant +XP
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  onClick={() =>
+                                    setPendingAction({
+                                      userId: st.id,
+                                      userName: st.name,
+                                      kind: "deduct_xp",
+                                      currentXp: st.xpBalance,
+                                      defaultXp: 50,
+                                    })
+                                  }
+                                >
+                                  <Minus className="mr-2 size-3.5 text-rose-600" />
+                                  Minus -XP
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  onClick={() =>
+                                    void handleSingleLbFlag(
+                                      st.id,
+                                      st.isTest ? "unmark_test" : "mark_test",
+                                    )
+                                  }
+                                >
+                                  <FlaskConical className="mr-2 size-3.5" />
+                                  {st.isTest ? "Unmark test account" : "Mark as test account"}
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  onClick={() =>
+                                    setPendingAction({
+                                      userId: st.id,
+                                      userName: st.name,
+                                      kind: frozen ? "unfreeze_withdrawals" : "freeze_withdrawals",
+                                    })
+                                  }
+                                >
+                                  <Lock className="mr-2 size-3.5" />
+                                  {frozen ? "Unfreeze payouts" : "Freeze payouts"}
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  onClick={() =>
+                                    setPendingAction({
+                                      userId: st.id,
+                                      userName: st.name,
+                                      kind: muted ? "unmute_comments" : "mute_comments",
+                                    })
+                                  }
+                                >
+                                  <VolumeX className="mr-2 size-3.5" />
+                                  {muted ? "Unmute comments" : "Mute comments"}
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  onClick={() =>
+                                    setPendingAction({
+                                      userId: st.id,
+                                      userName: st.name,
+                                      kind: examBanned ? "unban_exams" : "ban_exams",
+                                    })
+                                  }
+                                >
+                                  <AlertTriangle className="mr-2 size-3.5" />
+                                  {examBanned ? "Allow paid exams" : "Ban paid exams"}
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  onClick={() =>
+                                    void handleSingleLbFlag(
+                                      st.id,
+                                      st.leaderboardExcluded ? "include" : "exclude",
+                                    )
+                                  }
+                                >
+                                  {st.leaderboardExcluded ? (
+                                    <>
+                                      <Eye className="mr-2 size-3.5" /> Show on leaderboard
+                                    </>
+                                  ) : (
+                                    <>
+                                      <EyeOff className="mr-2 size-3.5" /> Hide from LB
+                                    </>
+                                  )}
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  onClick={() =>
+                                    setPendingAction({
+                                      userId: st.id,
+                                      userName: st.name,
+                                      kind: "warning",
+                                    })
+                                  }
+                                >
+                                  <AlertTriangle className="mr-2 size-3.5 text-amber-600" />
+                                  Issue warning
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  onClick={() =>
+                                    setPendingAction({
+                                      userId: st.id,
+                                      userName: st.name,
+                                      kind: st.activeStrikes > 0 ? "resolve_strikes" : "strike",
+                                      currentXp: st.xpBalance,
+                                    })
+                                  }
+                                >
+                                  <Shield className="mr-2 size-3.5" />
+                                  {st.activeStrikes > 0
+                                    ? `Resolve strikes (${st.activeStrikes})`
+                                    : "Issue strike"}
+                                </DropdownMenuItem>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem
+                                  onClick={() =>
+                                    void handleGrantPremium(st.id, premium ? null : 30)
+                                  }
+                                >
+                                  <Crown className="mr-2 size-3.5 text-amber-500" />
+                                  {premium ? "Remove Premium" : "Grant 30d Premium"}
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  className={
+                                    st.status === "suspended"
+                                      ? "text-emerald-700"
+                                      : "text-destructive"
+                                  }
+                                  onClick={() =>
+                                    setPendingAction({
+                                      userId: st.id,
+                                      userName: st.name,
+                                      kind: st.status === "suspended" ? "unsuspend" : "suspend",
+                                    })
+                                  }
+                                >
+                                  {st.status === "suspended" ? (
+                                    <>
+                                      <UserCheck className="mr-2 size-3.5" />
+                                      Reactivate account
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Ban className="mr-2 size-3.5" />
+                                      Suspend account
+                                    </>
+                                  )}
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          </div>
                         </TableCell>
                       </TableRow>
                     );
@@ -1094,7 +1834,7 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
               <Button
                 variant="outline"
                 size="sm"
-                className="h-7 px-2.5 text-xs"
+                className="h-7 px-2.5 text-xs cursor-pointer"
                 disabled={page <= 1}
                 onClick={() => setPage((p) => p - 1)}
               >
@@ -1104,7 +1844,7 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
               <Button
                 variant="outline"
                 size="sm"
-                className="h-7 px-2.5 text-xs"
+                className="h-7 px-2.5 text-xs cursor-pointer"
                 disabled={!data || page >= data.pageCount}
                 onClick={() => setPage((p) => p + 1)}
               >
@@ -1116,13 +1856,17 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
         </CardContent>
       </Card>
 
-      {/* ── Floating Bulk Actions Bar ── */}
+      {/* ── Fixed Mobile-Safe Bulk Actions Bar ── */}
       {selectedIds.size > 0 && (
-        <div className="sticky bottom-20 md:bottom-4 z-40 mx-auto flex max-w-5xl flex-wrap items-center gap-1.5 rounded-2xl border border-sky-500/40 bg-slate-950/95 p-3 text-white shadow-2xl backdrop-blur">
+        <div
+          role="region"
+          aria-label="Bulk student actions"
+          className="fixed inset-x-3 bottom-20 md:bottom-4 z-40 mx-auto flex max-w-5xl flex-wrap items-center gap-1.5 rounded-2xl border border-orange-500/35 bg-[#0b1f3f]/95 p-3 text-white shadow-2xl backdrop-blur"
+        >
           <span className="px-2 text-xs font-bold tabular-nums">{selectedIds.size} selected</span>
           <Button
             size="sm"
-            className="h-7 text-[11px] bg-emerald-600 hover:bg-emerald-700 text-white"
+            className="h-7 text-[11px] bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
             onClick={() => triggerBulk("grant_xp")}
           >
             +XP
@@ -1130,7 +1874,7 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
           <Button
             size="sm"
             variant="destructive"
-            className="h-7 text-[11px]"
+            className="h-7 text-[11px] cursor-pointer"
             onClick={() => triggerBulk("deduct_xp")}
           >
             -XP
@@ -1138,7 +1882,7 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
           <Button
             size="sm"
             variant="outline"
-            className="h-7 text-[11px] bg-white/10 border-white/20 text-white hover:bg-white/20 gap-1"
+            className="h-7 text-[11px] bg-white/10 border-white/20 text-white hover:bg-white/20 gap-1 cursor-pointer"
             onClick={() =>
               setMsgTarget({ ids: [...selectedIds], label: `${selectedIds.size} student(s)` })
             }
@@ -1149,7 +1893,17 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
           <Button
             size="sm"
             variant="outline"
-            className="h-7 text-[11px] bg-white/10 border-white/20 text-white hover:bg-white/20"
+            className="h-7 text-[11px] bg-white/10 border-white/20 text-white hover:bg-white/20 gap-1 cursor-pointer"
+            disabled={busy}
+            onClick={() => void handleBulkPremium(30)}
+          >
+            <Crown className="size-3 text-amber-400" />
+            +30d Pro
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-7 text-[11px] bg-white/10 border-white/20 text-white hover:bg-white/20 cursor-pointer"
             onClick={() => triggerBulk("freeze_withdrawals")}
           >
             Freeze $
@@ -1157,7 +1911,7 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
           <Button
             size="sm"
             variant="outline"
-            className="h-7 text-[11px] bg-white/10 border-white/20 text-white hover:bg-white/20"
+            className="h-7 text-[11px] bg-white/10 border-white/20 text-white hover:bg-white/20 cursor-pointer"
             onClick={() => triggerBulk("mute_comments")}
           >
             Mute
@@ -1165,7 +1919,7 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
           <Button
             size="sm"
             variant="outline"
-            className="h-7 text-[11px] bg-white/10 border-white/20 text-white hover:bg-white/20"
+            className="h-7 text-[11px] bg-white/10 border-white/20 text-white hover:bg-white/20 cursor-pointer"
             onClick={() => triggerBulk("warning")}
           >
             Warn
@@ -1173,17 +1927,26 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
           <Button
             size="sm"
             variant="outline"
-            className="h-7 text-[11px] bg-white/10 border-white/20 text-white hover:bg-white/20 gap-1"
+            className="h-7 text-[11px] bg-white/10 border-white/20 text-white hover:bg-white/20 gap-1 cursor-pointer"
             disabled={busy}
             onClick={() => void handleBulkFlag("mark_test")}
           >
             <FlaskConical className="size-3" />
-            Mark Test
+            Test
           </Button>
           <Button
             size="sm"
             variant="outline"
-            className="h-7 text-[11px] bg-white/10 border-white/20 text-white hover:bg-white/20 gap-1"
+            className="h-7 text-[11px] bg-white/10 border-white/20 text-white hover:bg-white/20 cursor-pointer"
+            disabled={busy}
+            onClick={() => void handleBulkFlag("unmark_test")}
+          >
+            Unmark Test
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-7 text-[11px] bg-white/10 border-white/20 text-white hover:bg-white/20 gap-1 cursor-pointer"
             disabled={busy}
             onClick={() => void handleBulkFlag("exclude")}
           >
@@ -1193,7 +1956,16 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
           <Button
             size="sm"
             variant="outline"
-            className="h-7 text-[11px] bg-white/10 border-white/20 text-white hover:bg-white/20"
+            className="h-7 text-[11px] bg-white/10 border-white/20 text-white hover:bg-white/20 cursor-pointer"
+            disabled={busy}
+            onClick={() => void handleBulkFlag("include")}
+          >
+            Show LB
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-7 text-[11px] bg-white/10 border-white/20 text-white hover:bg-white/20 cursor-pointer"
             onClick={() => triggerBulk("unsuspend")}
           >
             Restore
@@ -1201,7 +1973,7 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
           <Button
             size="sm"
             variant="outline"
-            className="h-7 text-[11px] border-rose-400/50 bg-rose-500/20 text-rose-100 hover:bg-rose-500/30"
+            className="h-7 text-[11px] border-rose-400/50 bg-rose-500/20 text-rose-100 hover:bg-rose-500/30 cursor-pointer"
             onClick={() => triggerBulk("suspend")}
           >
             Suspend
@@ -1209,7 +1981,7 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
           <Button
             size="sm"
             variant="outline"
-            className="h-7 text-[11px] bg-white/10 border-white/20 text-white hover:bg-white/20 gap-1"
+            className="h-7 text-[11px] bg-white/10 border-white/20 text-white hover:bg-white/20 gap-1 cursor-pointer"
             disabled={busy}
             onClick={() => void handleExportCsv(true)}
           >
@@ -1219,7 +1991,7 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
           <Button
             size="icon"
             variant="ghost"
-            className="ml-auto h-7 w-7 text-slate-300 hover:text-white"
+            className="ml-auto h-7 w-7 text-slate-300 hover:text-white cursor-pointer"
             onClick={() => setSelectedIds(new Set())}
             aria-label="Clear selection"
           >
@@ -1228,205 +2000,27 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
         </div>
       )}
 
-      {/* ── Student Profile & Actions Drawer ── */}
-      <Sheet open={!!detailStudent} onOpenChange={(open) => !open && setDetailStudent(null)}>
+      {/* ── Live Student Profile & Express Controls Drawer ── */}
+      <Sheet
+        open={!!detailStudent}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDetailStudentId(null);
+            setDetailFallback(null);
+          }
+        }}
+      >
         <SheetContent className="w-full sm:max-w-md overflow-y-auto">
           {detailStudent && (
-            <div className="space-y-5">
-              <SheetHeader>
-                <SheetTitle className="font-serif flex items-center gap-2">
-                  {detailStudent.name}
-                  {isActiveFuture(detailStudent.premiumUntil) && (
-                    <Crown className="size-4 text-amber-500" />
-                  )}
-                </SheetTitle>
-                <SheetDescription className="font-mono text-xs">
-                  {detailStudent.email}
-                </SheetDescription>
-              </SheetHeader>
-
-              <div className="grid grid-cols-2 gap-2.5 text-xs">
-                <div className="rounded-xl border bg-muted/30 p-3">
-                  <div className="text-[10px] uppercase text-muted-foreground flex items-center gap-1">
-                    <Coins className="size-3" /> XP Balance
-                  </div>
-                  <div className="text-lg font-bold font-mono mt-0.5">
-                    {detailStudent.xpBalance.toLocaleString()}
-                  </div>
-                  <div className="text-[10px] text-muted-foreground">
-                    {detailStudent.withdrawableXp.toLocaleString()} withdrawable
-                  </div>
-                </div>
-                <div className="rounded-xl border bg-muted/30 p-3">
-                  <div className="text-[10px] uppercase text-muted-foreground flex items-center gap-1">
-                    <Award className="size-3" /> Exams
-                  </div>
-                  <div className="text-lg font-bold font-mono mt-0.5">
-                    {detailStudent.passedExamCount}/{detailStudent.examCount}
-                  </div>
-                  <div className="text-[10px] text-muted-foreground">
-                    {detailStudent.withheldExamCount} withheld
-                  </div>
-                </div>
-                <div className="rounded-xl border bg-muted/30 p-3">
-                  <div className="text-[10px] uppercase text-muted-foreground flex items-center gap-1">
-                    <Clock className="size-3" /> Reading
-                  </div>
-                  <div className="text-lg font-bold font-mono mt-0.5">
-                    {fmtReading(detailStudent.readingSeconds)}
-                  </div>
-                  <div className="text-[10px] text-muted-foreground">
-                    {detailStudent.referralCount} referral(s)
-                  </div>
-                </div>
-                <div className="rounded-xl border bg-muted/30 p-3">
-                  <div className="text-[10px] uppercase text-muted-foreground flex items-center gap-1">
-                    <Wallet className="size-3" /> Payouts
-                  </div>
-                  <div className="text-lg font-bold font-mono mt-0.5">
-                    {detailStudent.payoutTotalEtb.toLocaleString()} ETB
-                  </div>
-                  <div className="text-[10px] text-muted-foreground">
-                    {detailStudent.activeStrikes}S / {detailStudent.warningCount}W
-                  </div>
-                </div>
-              </div>
-
-              <div className="space-y-1.5 text-xs border-t pt-4">
-                <p>
-                  <strong className="text-muted-foreground">University:</strong>{" "}
-                  {detailStudent.university || "Not set"}
-                </p>
-                <p>
-                  <strong className="text-muted-foreground">Department:</strong>{" "}
-                  {detailStudent.program || "Not set"}
-                </p>
-                <p>
-                  <strong className="text-muted-foreground">Joined:</strong>{" "}
-                  {new Date(detailStudent.createdAt).toLocaleString()}
-                </p>
-                <p>
-                  <strong className="text-muted-foreground">Last login:</strong>{" "}
-                  {detailStudent.lastLoginAt
-                    ? new Date(detailStudent.lastLoginAt).toLocaleString()
-                    : "Never"}
-                </p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 border-t pt-4">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="text-emerald-700 gap-1"
-                  onClick={() =>
-                    setPendingAction({
-                      userId: detailStudent.id,
-                      userName: detailStudent.name,
-                      kind: "grant_xp",
-                    })
-                  }
-                >
-                  <Plus className="size-3.5" /> Grant +XP
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="text-rose-700 gap-1"
-                  onClick={() =>
-                    setPendingAction({
-                      userId: detailStudent.id,
-                      userName: detailStudent.name,
-                      kind: "deduct_xp",
-                    })
-                  }
-                >
-                  <Minus className="size-3.5" /> Minus -XP
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="gap-1"
-                  onClick={() =>
-                    setMsgTarget({ ids: [detailStudent.id], label: detailStudent.name })
-                  }
-                >
-                  <Mail className="size-3.5" /> Message
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() =>
-                    setPendingAction({
-                      userId: detailStudent.id,
-                      userName: detailStudent.name,
-                      kind: isActiveFuture(detailStudent.withdrawalFrozenUntil)
-                        ? "unfreeze_withdrawals"
-                        : "freeze_withdrawals",
-                    })
-                  }
-                >
-                  {isActiveFuture(detailStudent.withdrawalFrozenUntil) ? "Unfreeze $" : "Freeze $"}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() =>
-                    setPendingAction({
-                      userId: detailStudent.id,
-                      userName: detailStudent.name,
-                      kind: isActiveFuture(detailStudent.commentMutedUntil)
-                        ? "unmute_comments"
-                        : "mute_comments",
-                    })
-                  }
-                >
-                  {isActiveFuture(detailStudent.commentMutedUntil) ? "Unmute" : "Mute"}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() =>
-                    setPendingAction({
-                      userId: detailStudent.id,
-                      userName: detailStudent.name,
-                      kind: isActiveFuture(detailStudent.examBannedUntil)
-                        ? "unban_exams"
-                        : "ban_exams",
-                    })
-                  }
-                >
-                  {isActiveFuture(detailStudent.examBannedUntil) ? "Allow Exams" : "Ban Exams"}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() =>
-                    setPendingAction({
-                      userId: detailStudent.id,
-                      userName: detailStudent.name,
-                      kind: detailStudent.leaderboardExcluded
-                        ? "show_leaderboard"
-                        : "hide_leaderboard",
-                    })
-                  }
-                >
-                  {detailStudent.leaderboardExcluded ? "Show LB" : "Hide LB"}
-                </Button>
-                <Button
-                  size="sm"
-                  variant={detailStudent.status === "suspended" ? "outline" : "destructive"}
-                  onClick={() =>
-                    setPendingAction({
-                      userId: detailStudent.id,
-                      userName: detailStudent.name,
-                      kind: detailStudent.status === "suspended" ? "unsuspend" : "suspend",
-                    })
-                  }
-                >
-                  {detailStudent.status === "suspended" ? "Reactivate" : "Suspend"}
-                </Button>
-              </div>
-            </div>
+            <StudentExpressDrawer
+              student={detailStudent}
+              busy={busy}
+              onRefresh={refresh}
+              onGrantPremium={handleGrantPremium}
+              onToggleLbFlag={handleSingleLbFlag}
+              onOpenModAction={setPendingAction}
+              onOpenMessage={(id, label) => setMsgTarget({ ids: [id], label })}
+            />
           )}
         </SheetContent>
       </Sheet>
@@ -1438,6 +2032,11 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
         onDone={async () => {
           setSelectedIds(new Set());
           await refresh();
+          if (detailStudentId) {
+            await queryClient.invalidateQueries({
+              queryKey: ["admin", "student-xp-detail", detailStudentId],
+            });
+          }
         }}
       />
 
@@ -1475,10 +2074,14 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setMsgTarget(null)}>
+            <Button variant="outline" onClick={() => setMsgTarget(null)} className="cursor-pointer">
               Cancel
             </Button>
-            <Button disabled={busy || !msgBody.trim()} onClick={() => void handleSendMessage()}>
+            <Button
+              disabled={busy || !msgBody.trim()}
+              onClick={() => void handleSendMessage()}
+              className="bg-[#ea580c] hover:bg-[#c2410c] text-white cursor-pointer"
+            >
               {busy ? "Sending…" : "Send"}
             </Button>
           </DialogFooter>
