@@ -1,7 +1,7 @@
 /**
  * Single shared source for Smart Notes read progress across Smart Notes, A+ Notes, the Study Set
- * header, and the AI Tutor tab. Backed by the scoped `study2earn-aplus-view:<id>` key mirrored to
- * Postgres `ai_study_notes_progress` via `saveNotesProgressFn`.
+ * header, and the AI Tutor tab. Backed by an in-memory cache synced directly to Supabase Postgres
+ * `ai_study_notes_progress` via `saveNotesProgressFn` (never writes to browser localStorage).
  */
 import { useEffect, useState } from "react";
 
@@ -16,21 +16,30 @@ const EVENT = "s2e-notes-progress-change";
 export const notesViewKey = (studySetId: string) =>
   scopedKey(`study2earn-aplus-view:${studySetId}`);
 
-type StoredView = {
+export type StoredNotesView = {
   active?: string;
   read?: string[];
   bookmarks?: string[];
   scroll?: Record<string, number>;
 };
 
-export function readStoredNotesView(studySetId: string): StoredView {
+const notesViewMemory = new Map<string, StoredNotesView>();
+
+export function hydrateNotesViewFromServer(studySetId: string, view: StoredNotesView | null) {
+  if (typeof window === "undefined" || !view) return;
+  notesViewMemory.set(notesViewKey(studySetId), view);
+  notifyNotesProgressChange(studySetId);
+}
+
+export function readStoredNotesView(studySetId: string): StoredNotesView {
   if (typeof window === "undefined") return {};
-  try {
-    const raw = localStorage.getItem(notesViewKey(studySetId));
-    return raw ? (JSON.parse(raw) as StoredView) : {};
-  } catch {
-    return {};
-  }
+  return notesViewMemory.get(notesViewKey(studySetId)) ?? {};
+}
+
+export function writeStoredNotesView(studySetId: string, view: StoredNotesView): void {
+  if (typeof window === "undefined") return;
+  notesViewMemory.set(notesViewKey(studySetId), view);
+  notifyNotesProgressChange(studySetId);
 }
 
 export function readNotesReadPct(studySet: StudySet): number {
@@ -61,17 +70,12 @@ export function persistNotesReadPct(studySetId: string, pct: number): void {
   const prev = readStoredNotesView(studySetId);
   const prevPct = typeof prev.scroll?.overall === "number" ? prev.scroll.overall : 0;
   if (clamped <= prevPct) return;
-  const next: StoredView = {
+  const next: StoredNotesView = {
     ...prev,
     read: Array.isArray(prev.read) ? prev.read : clamped >= 95 ? ["__notes__"] : [],
     scroll: { ...(prev.scroll ?? {}), overall: clamped },
   };
-  try {
-    localStorage.setItem(notesViewKey(studySetId), JSON.stringify(next));
-  } catch {
-    /* ignore */
-  }
-  notifyNotesProgressChange(studySetId);
+  writeStoredNotesView(studySetId, next);
   if (getActiveStorageUserId()) {
     void saveNotesProgressFn({
       data: {
@@ -95,10 +99,8 @@ export function useNotesReadPct(studySet: StudySet): number {
       if (!id || id === studySet.id) sync();
     };
     window.addEventListener(EVENT, onChange);
-    window.addEventListener("storage", sync);
     return () => {
       window.removeEventListener(EVENT, onChange);
-      window.removeEventListener("storage", sync);
     };
   }, [studySet]);
   return pct;

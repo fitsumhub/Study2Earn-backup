@@ -1,10 +1,11 @@
 /**
- * Study history kept in the browser belongs to one account: it must not show after sign-out or to
- * the next account, and every page must read the signed-in account's study sets.
+ * Study history & AI Study sets belong strictly to one account: signing out or switching accounts
+ * must never leak another student's mistakes, attempts, exam sessions, or study sets.
+ * (Study sets, attempts, and mistakes now use DB-backed per-user memory caches, not localStorage.)
  */
 import assert from "node:assert/strict";
 
-// Browser storage stand-in, installed before the stores are loaded.
+// Browser storage stand-in for auth-store / exam-session-store, installed before modules load.
 const storage = new Map();
 globalThis.window = globalThis;
 globalThis.localStorage = {
@@ -21,7 +22,7 @@ const { saveRegisteredUser, signIn, signOut } = await import("@/lib/auth-store")
 const { readMistakes, writeMistakes } = await import("@/lib/mistake-store");
 const { readExamAttempts, recordExamAttempt } = await import("@/hooks/use-exam-progress");
 const { readExamSession, writeExamSession } = await import("@/lib/exam-session-store");
-const { getStudySets } = await import("@/lib/study-set-store");
+const { getStudySets, saveStudySet } = await import("@/lib/study-set-store");
 
 const account = (id) => ({ id, name: id, email: `${id}@example.invalid`, role: "student" });
 const signInAs = (id) => {
@@ -60,40 +61,27 @@ test("history is gone after sign-out and hidden from the next account", () => {
   assert.deepEqual(history(), [1, 1, true], "first account again");
 });
 
-test("history saved by the old shared keys moves to the browser's only account", () => {
-  saveRegisteredUser(account("STU-A"));
-  localStorage.setItem("study2earn-mistakes", JSON.stringify([mistake("old")]));
-  assert.equal(readMistakes().length, 0, "not shown signed out");
-  signInAs("STU-A");
-  assert.equal(readMistakes()[0]?.questionId, "old");
-});
-
-test("old history with no clear owner is shown to nobody and kept", () => {
-  saveRegisteredUser(account("STU-A"));
-  saveRegisteredUser(account("STU-B"));
-  localStorage.setItem("study2earn-mistakes", JSON.stringify([mistake("old")]));
-  signInAs("STU-A");
-  assert.equal(readMistakes().length, 0);
-  assert.ok(localStorage.getItem("study2earn-mistakes"), "record still stored");
-});
-
 test("a guest keeps their own history, which an account does not inherit", () => {
   writeMistakes([mistake("guest")]);
   assert.equal(readMistakes().length, 1);
-  signInAs("STU-A");
+  signInAs("STU-GUEST-CHECK");
   assert.equal(readMistakes().length, 0);
 });
 
-test("any page reads the signed-in account's study sets, without opening AI Study", () => {
+test("study sets are isolated per signed-in account without writing to localStorage", () => {
   signInAs("STU-A");
   const own = { ...getStudySets()[0], id: "set-own", title: "Own notes" };
-  localStorage.setItem(
-    "study2earn-ai-study-sets-v3:u:STU-A",
-    JSON.stringify([own, ...getStudySets().filter((s) => s.id !== "set-own")]),
-  );
+  saveStudySet(own);
   assert.ok(getStudySets().some((s) => s.id === "set-own"));
+  assert.equal(
+    localStorage.getItem("study2earn-ai-study-sets-v3:u:STU-A"),
+    null,
+    "study sets must not write to localStorage",
+  );
   signOut();
   assert.ok(!getStudySets().some((s) => s.id === "set-own"), "not shown signed out");
+  signInAs("STU-B");
+  assert.ok(!getStudySets().some((s) => s.id === "set-own"), "hidden from second account");
 });
 
 console.log(`\n${passed} passed, ${failed} failed.`);

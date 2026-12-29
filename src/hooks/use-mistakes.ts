@@ -1,17 +1,14 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
+import { ensureExamHistoryLoaded } from "@/hooks/use-exam-progress";
 import {
   bumpMistake,
   clearResolvedMistakes,
-  MISTAKES_KEY,
   readMistakes,
   resolveMistake,
   subscribeMistakes,
   type MistakeEntry,
 } from "@/lib/mistake-store";
-import { historySnapshot } from "@/lib/user-scope";
-
-const getSnapshot = historySnapshot(MISTAKES_KEY, readMistakes);
 
 const EMPTY: MistakeEntry[] = [];
 
@@ -20,7 +17,11 @@ function getServerSnapshot() {
 }
 
 export function useMistakes() {
-  const mistakes = useSyncExternalStore(subscribeMistakes, getSnapshot, getServerSnapshot);
+  useEffect(() => {
+    ensureExamHistoryLoaded();
+  }, []);
+
+  const mistakes = useSyncExternalStore(subscribeMistakes, readMistakes, getServerSnapshot);
   const unresolved = mistakes.filter((m) => !m.resolved);
 
   return {

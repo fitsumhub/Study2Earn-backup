@@ -75,18 +75,16 @@ export interface APlusDocInfo {
   plan?: 1 | 2;
 }
 
+const jobsByScope = new Map<string, Record<string, APlusJob>>();
+
 function read(): Record<string, APlusJob> {
   if (typeof window === "undefined") return {};
-  try {
-    return JSON.parse(localStorage.getItem(KEY()) ?? "{}");
-  } catch {
-    return {};
-  }
+  return jobsByScope.get(KEY()) ?? {};
 }
 
 function write(all: Record<string, APlusJob>) {
   if (typeof window === "undefined") return;
-  localStorage.setItem(KEY(), JSON.stringify(all));
+  jobsByScope.set(KEY(), { ...all });
   window.dispatchEvent(new Event(EVENT));
 }
 

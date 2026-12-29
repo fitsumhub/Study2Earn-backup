@@ -122,13 +122,11 @@ interface History {
   wrong: Record<string, number>;
   attempts: Array<{ at: number; mode: Mode; pct: number; total: number }>;
 }
+const EMPTY_HISTORY: History = { wrong: {}, attempts: [] };
+const historyMemory = new Map<string, History>();
 const hKey = (id: string) => scopedKey(`study2earn-aplus-history:${id}`);
 function loadHistory(id: string): History {
-  try {
-    return { wrong: {}, attempts: [], ...JSON.parse(localStorage.getItem(hKey(id)) ?? "{}") };
-  } catch {
-    return { wrong: {}, attempts: [] };
-  }
+  return historyMemory.get(hKey(id)) ?? EMPTY_HISTORY;
 }
 
 type Answer = { value: string | number | Record<string, string> | null; self?: 0 | 0.5 | 1 };
@@ -246,18 +244,20 @@ export function APlusExam({
     [meta.examRef, remoteQuestions],
   );
 
-  // Hydrate exam bank and attempts from Postgres if not cached locally.
+  // Always hydrate exam history from Postgres; hydrate exam bank too if not cached in memory.
   useEffect(() => {
+    if (!getActiveStorageUserId()) return;
     const local = getBlob<{ questions: APlusQuestion[] }>(meta.examRef)?.questions;
-    if ((local && local.length > 0) || !getActiveStorageUserId()) return;
     let cancelled = false;
     void getAiStudySetDetailFn({ data: { setId: studySet.id } }).then((res) => {
       if (cancelled || !res.ok) return;
-      const remoteExam = res.data.aplusExam as { questions?: APlusQuestion[] } | null;
-      if (remoteExam?.questions?.length) {
-        const ref = putBlob({ questions: remoteExam.questions }, meta.examRef);
-        setRemoteQuestions(remoteExam.questions);
-        updateStudySet(studySet.id, { aplus: { ...meta, examRef: ref } });
+      if (!local || local.length === 0) {
+        const remoteExam = res.data.aplusExam as { questions?: APlusQuestion[] } | null;
+        if (remoteExam?.questions?.length) {
+          const ref = putBlob({ questions: remoteExam.questions }, meta.examRef);
+          setRemoteQuestions(remoteExam.questions);
+          updateStudySet(studySet.id, { aplus: { ...meta, examRef: ref } });
+        }
       }
       if (res.data.quizAttempts?.length) {
         const wrong: Record<string, number> = {};
@@ -271,12 +271,8 @@ export function APlusExam({
           };
         });
         const merged = { wrong, attempts };
+        historyMemory.set(hKey(studySet.id), merged);
         setHistory(merged);
-        try {
-          localStorage.setItem(hKey(studySet.id), JSON.stringify(merged));
-        } catch {
-          /* ignore */
-        }
       }
     });
     return () => {
@@ -503,12 +499,8 @@ export function APlusExam({
       });
       setReviewFilter(graded.some((g) => g.s < 0.99) ? "review" : "all");
       setConfirmEnd(false);
+      historyMemory.set(hKey(studySet.id), next);
       setHistory(next);
-      try {
-        localStorage.setItem(hKey(studySet.id), JSON.stringify(next));
-      } catch {
-        /* ignore */
-      }
       const byChapter = new Map<string, { t: number; n: number }>();
       const wrongIds: string[] = [];
       const masteredIds: string[] = [];

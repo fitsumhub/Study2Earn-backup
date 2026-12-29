@@ -96,6 +96,12 @@ export const submitExamFn = createServerFn({ method: "POST" })
     return apiRun(async (ctx) => submitAttempt(ctx, parse(schemas.submitExamSchema, data)));
   });
 
+export const examHistoryFn = createServerFn({ method: "GET" }).handler(async () => {
+  const { apiRun } = await mods();
+  const { examHistory } = await import("../../server/services/mock-exams.server");
+  return apiRun((ctx) => examHistory(ctx));
+});
+
 /** Every model category and its papers, with the signed-in student's own results. No answers. */
 export const modelCatalogFn = createServerFn({ method: "GET" }).handler(async () => {
   const { apiRun } = await mods();

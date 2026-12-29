@@ -69,25 +69,37 @@ export interface SmartNotesProps {
   onOpenPasteNotes: () => void;
 }
 
-const MASTERY_STORAGE_PREFIX = "study2earn-notes-mastery:";
+const conceptMasteryMemory = new Map<string, Record<string, boolean>>();
+const masterySyncTimers = new Map<string, number>();
+
+export function hydrateSmartNotesMasteryFromServer(userState: Record<string, unknown> | undefined) {
+  if (typeof window === "undefined" || !userState) return;
+  for (const [k, v] of Object.entries(userState)) {
+    if (k.startsWith("smart_notes_mastery:") && v && typeof v === "object") {
+      conceptMasteryMemory.set(
+        k.slice("smart_notes_mastery:".length),
+        v as Record<string, boolean>,
+      );
+    }
+  }
+}
 
 function loadConceptMastery(storageId: string): Record<string, boolean> {
-  if (typeof window === "undefined") return {};
-  try {
-    const raw = localStorage.getItem(`${MASTERY_STORAGE_PREFIX}${storageId}`);
-    return raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
-  } catch {
-    return {};
-  }
+  return conceptMasteryMemory.get(storageId) ?? {};
 }
 
 function saveConceptMastery(storageId: string, map: Record<string, boolean>) {
   if (typeof window === "undefined") return;
-  try {
-    localStorage.setItem(`${MASTERY_STORAGE_PREFIX}${storageId}`, JSON.stringify(map));
-  } catch {
-    // ignore storage quota errors
-  }
+  conceptMasteryMemory.set(storageId, map);
+  window.clearTimeout(masterySyncTimers.get(storageId));
+  const timer = window.setTimeout(() => {
+    void import("@/lib/api/ai-study-db.functions")
+      .then(({ setUserStateFn }) =>
+        setUserStateFn({ data: { key: `smart_notes_mastery:${storageId}`, value: map } }),
+      )
+      .catch(() => {});
+  }, 400);
+  masterySyncTimers.set(storageId, timer);
 }
 
 function parsePastedNotesFallback(note: PastedSourceNote): StudySetNotes {

@@ -1646,6 +1646,68 @@ export async function deleteChatSession(user: SessionUser, sessionId: string) {
   return { ok: true };
 }
 
+/* ── Per-user JSON state (replaces browser localStorage) ─────────────────── */
+
+const USER_STATE_KEY_RE = /^[a-z0-9][a-z0-9_.:-]{1,179}$/i;
+const USER_STATE_PREFIXES = [
+  "quiz_attempt:",
+  "aplus_attempt:",
+  "coach:",
+  "notes_highlights:",
+  "notes_reader_prefs",
+  "smart_notes_mastery:",
+  "flashcards_mode:",
+  "exam:",
+];
+const MAX_USER_STATE_BYTES = 512 * 1024;
+
+function assertValidUserStateKey(key: string): string {
+  const clean = key.trim();
+  if (!USER_STATE_KEY_RE.test(clean) || !USER_STATE_PREFIXES.some((p) => clean.startsWith(p))) {
+    throw new ApiError(400, "invalid_state_key", "Invalid user state key.");
+  }
+  return clean;
+}
+
+export async function listUserState(
+  user: SessionUser,
+  prefixes?: string[],
+): Promise<Record<string, JsonVal>> {
+  const rows = await q<{ state_key: string; value_json: unknown }>(
+    `select state_key, value_json from user_state where user_id = $1`,
+    [user.id],
+  );
+  const out: Record<string, JsonVal> = {};
+  for (const r of rows) {
+    if (prefixes?.length && !prefixes.some((p) => r.state_key.startsWith(p))) continue;
+    out[r.state_key] = r.value_json as JsonVal;
+  }
+  return out;
+}
+
+export async function putUserState(user: SessionUser, key: string, value: unknown) {
+  const cleanKey = assertValidUserStateKey(key);
+  const serialized = JSON.stringify(value ?? null);
+  if (serialized.length > MAX_USER_STATE_BYTES) {
+    throw new ApiError(413, "state_too_large", "State payload exceeds the 512 KB limit.");
+  }
+  await run(
+    `insert into user_state (user_id, state_key, value_json, updated_at)
+     values ($1, $2, $3::jsonb, now())
+     on conflict (user_id, state_key) do update set
+       value_json = excluded.value_json,
+       updated_at = now()`,
+    [user.id, cleanKey, serialized],
+  );
+  return { ok: true, key: cleanKey };
+}
+
+export async function deleteUserState(user: SessionUser, key: string) {
+  const cleanKey = assertValidUserStateKey(key);
+  await run(`delete from user_state where user_id = $1 and state_key = $2`, [user.id, cleanKey]);
+  return { ok: true, key: cleanKey };
+}
+
 /* ── Admin Platform Overview & Curriculum Controls (RBAC: settings.manage) ─ */
 
 /** The engine of each chapter's notes, without loading the notes themselves. */

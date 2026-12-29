@@ -662,4 +662,38 @@ await check(
   },
 );
 
+await check(
+  "Per-user Postgres user_state persists, isolates by user, validates prefixes, and deletes cleanly",
+  async () => {
+    await svc.putUserState(userA, "quiz_attempt:set-phys-1011", {
+      currentIndex: 2,
+      selectedAnswers: { q1: 1 },
+    });
+    await svc.putUserState(userA, "coach:goal", 35);
+    await svc.putUserState(userA, "notes_reader_prefs", {
+      theme: "sepia",
+      font: "serif",
+      scale: "lg",
+    });
+
+    const aState = await svc.listUserState(userA);
+    assert.equal(aState["quiz_attempt:set-phys-1011"].currentIndex, 2);
+    assert.equal(aState["coach:goal"], 35);
+    assert.equal(aState["notes_reader_prefs"].theme, "sepia");
+
+    const bState = await svc.listUserState(userB);
+    assert.equal(bState["quiz_attempt:set-phys-1011"], undefined);
+    assert.equal(bState["coach:goal"], undefined);
+
+    await assert.rejects(
+      () => svc.putUserState(userA, "arbitrary:evil_key", { x: 1 }),
+      (err) => err instanceof ApiError && err.status === 400,
+    );
+
+    await svc.deleteUserState(userA, "quiz_attempt:set-phys-1011");
+    const afterDel = await svc.listUserState(userA, ["quiz_attempt:"]);
+    assert.deepEqual(afterDel, {});
+  },
+);
+
 console.log(`\n🎉 All ${passed} AI Study backend DB & security integration tests PASSED!\n`);

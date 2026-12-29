@@ -8,10 +8,11 @@
  *  - `buildCoachPlan` turns all of that (plus weak topics) into a prioritised
  *    "today" checklist.
  *
- * Client-side (localStorage). Everything is derived; nothing here calls AI.
+ * In-memory cache backed by Supabase Postgres (`ai_study_flashcard_progress` + `user_state`).
+ * Never writes to browser localStorage.
  */
 import type { FlashcardMastery, StudySet } from "@/lib/study-set-store";
-import { scopedKey } from "@/lib/user-scope";
+import { getActiveStorageUserId, scopedKey } from "@/lib/user-scope";
 
 const SRS_KEY = () => scopedKey("study2earn-coach-srs-v1");
 const ACT_KEY = () => scopedKey("study2earn-coach-activity-v1");
@@ -23,24 +24,58 @@ const DAY = 86_400_000;
 
 export type SrsEntry = { due: number; interval: number; ease: number; reps: number };
 
+const coachMemory = new Map<string, unknown>();
+const coachSyncTimers = new Map<string, number>();
+
+function serverStateKeyOf(localKey: string): string | null {
+  if (localKey.startsWith("study2earn-coach-activity-v1")) return "coach:activity";
+  if (localKey.startsWith("study2earn-coach-goal-v1")) return "coach:goal";
+  if (localKey.startsWith("study2earn-coach-exams-v1")) return "coach:exams";
+  return null;
+}
+
+function syncCoachKeyToServer(localKey: string, value: unknown) {
+  if (typeof window === "undefined" || !getActiveStorageUserId()) return;
+  const stateKey = serverStateKeyOf(localKey);
+  if (!stateKey) return;
+  window.clearTimeout(coachSyncTimers.get(stateKey));
+  const timer = window.setTimeout(() => {
+    void import("@/lib/api/ai-study-db.functions")
+      .then(({ setUserStateFn }) => setUserStateFn({ data: { key: stateKey, value } }))
+      .catch(() => {});
+  }, 400);
+  coachSyncTimers.set(stateKey, timer);
+}
+
 function read<T>(key: string, fallback: T): T {
   if (typeof window === "undefined") return fallback;
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as T) : fallback;
-  } catch {
-    return fallback;
-  }
+  return coachMemory.has(key) ? (coachMemory.get(key) as T) : fallback;
 }
 
 function write(key: string, value: unknown) {
   if (typeof window === "undefined") return;
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    /* storage full — scheduling is best-effort */
-  }
+  coachMemory.set(key, value);
+  syncCoachKeyToServer(key, value);
   window.dispatchEvent(new Event(EVENT));
+}
+
+/** Hydrate activity/streak, daily goal, and exam dates from Postgres `user_state`. */
+export function hydrateCoachStateFromServer(userState: Record<string, unknown> | undefined) {
+  if (typeof window === "undefined" || !userState) return;
+  let changed = false;
+  if (userState["coach:activity"] && typeof userState["coach:activity"] === "object") {
+    coachMemory.set(ACT_KEY(), userState["coach:activity"]);
+    changed = true;
+  }
+  if (typeof userState["coach:goal"] === "number") {
+    coachMemory.set(GOAL_KEY(), userState["coach:goal"]);
+    changed = true;
+  }
+  if (userState["coach:exams"] && typeof userState["coach:exams"] === "object") {
+    coachMemory.set(EXAM_KEY(), userState["coach:exams"]);
+    changed = true;
+  }
+  if (changed) window.dispatchEvent(new Event(EVENT));
 }
 
 export function subscribeCoach(cb: () => void) {
@@ -327,7 +362,11 @@ export function buildCoachPlan(sets: StudySet[], now = Date.now()): CoachPlan {
         count: due.length,
       });
     }
-    if (set.weakTopics.length > 0 && Boolean(set.lastStudiedAt) && (!set.isSample || set.progress.quizAccuracyPct > 0 || set.progress.lastStudiedMode === "quiz")) {
+    if (
+      set.weakTopics.length > 0 &&
+      Boolean(set.lastStudiedAt) &&
+      (!set.isSample || set.progress.quizAccuracyPct > 0 || set.progress.lastStudiedMode === "quiz")
+    ) {
       tasks.push({
         id: `weak-${set.id}`,
         kind: "weak",

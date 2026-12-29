@@ -730,6 +730,162 @@ export async function countedAttempts(userId: string) {
 }
 
 /**
+ * Complete exam progress, recent attempts, and mistakes derived directly from Postgres
+ * `mock_exam_attempts` (plus any manual practice resolution markers in `user_state`).
+ */
+export async function examHistory(ctx: Ctx) {
+  const user = requireUser(ctx);
+  const rows = await q<{
+    id: string;
+    course_id: string;
+    chapter_id: string;
+    paper: PaperQuestion[];
+    answers: Record<string, number>;
+    score: number;
+    passed: boolean;
+    xp_awarded: number;
+    xp_reason: XpReason | null;
+    xp_eligible: boolean | null;
+    submitted_at: Date | string;
+  }>(
+    `select id, course_id, chapter_id, paper, answers, score, passed,
+            coalesce(xp_awarded, 0) as xp_awarded, xp_reason, xp_eligible, submitted_at
+       from mock_exam_attempts
+      where user_id = $1 and submitted_at is not null and score is not null
+        and course_id <> $2
+        and coalesce(xp_reason, '') <> 'abandoned'
+      order by submitted_at asc limit 500`,
+    [user.id, MODEL_COURSE_ID],
+  );
+  const overrideRow = await q1<{ value_json: unknown }>(
+    `select value_json from user_state where user_id = $1 and state_key = 'exam:mistake_overrides'`,
+    [user.id],
+  );
+  const overrides = (overrideRow?.value_json ?? {}) as Record<
+    string,
+    { resolved?: boolean; extraMisses?: number; lastMissedAt?: string; cleared?: boolean }
+  >;
+
+  const chapterProgress: Record<
+    string,
+    {
+      completed: boolean;
+      bestScore: number;
+      attempts: number;
+      lastAttempt: string;
+      lastScore: number;
+    }
+  > = {};
+  const mistakesById = new Map<
+    string,
+    {
+      questionId: string;
+      courseId: string;
+      chapterId: string;
+      courseName: string;
+      chapterTitle: string;
+      question: string;
+      options: string[];
+      correctIndex: number;
+      explanation: string;
+      missCount: number;
+      lastMissedAt: string;
+      resolved: boolean;
+    }
+  >();
+
+  const attempts: Array<{
+    id: string;
+    courseId: string;
+    chapterId: string;
+    courseName: string;
+    chapterTitle: string;
+    score: number;
+    xp: number;
+    passed: boolean;
+    date: string;
+  }> = [];
+
+  for (const r of rows) {
+    const course = getCourseById(r.course_id);
+    const chapter = getChapter(r.course_id, r.chapter_id);
+    const courseName = course?.name ?? r.course_id;
+    const chapterTitle = chapter?.title ?? r.chapter_id;
+    const date = new Date(r.submitted_at).toISOString();
+    const withheld = r.xp_reason === "too_fast" || r.xp_reason === "tab_switches";
+    const practice = r.xp_eligible === false || r.xp_reason === "draft";
+    const key = `${r.course_id}:${r.chapter_id}`;
+    const prev = chapterProgress[key];
+    chapterProgress[key] = {
+      completed: (!practice && !withheld && !!r.passed) || (prev?.completed ?? false),
+      bestScore: Math.max(Number(r.score) || 0, prev?.bestScore ?? 0),
+      attempts: (prev?.attempts ?? 0) + 1,
+      lastAttempt: date,
+      lastScore: Number(r.score) || 0,
+    };
+    attempts.push({
+      id: r.id,
+      courseId: r.course_id,
+      chapterId: r.chapter_id,
+      courseName,
+      chapterTitle,
+      score: Number(r.score) || 0,
+      xp: Number(r.xp_awarded) || 0,
+      passed: !!r.passed,
+      date,
+    });
+    const ans = r.answers ?? {};
+    for (const qItem of Array.isArray(r.paper) ? r.paper : []) {
+      const missed = ans[qItem.id] !== qItem.correctIndex;
+      const existing = mistakesById.get(qItem.id);
+      if (missed) {
+        mistakesById.set(qItem.id, {
+          questionId: qItem.id,
+          courseId: r.course_id,
+          chapterId: r.chapter_id,
+          courseName,
+          chapterTitle,
+          question: qItem.question,
+          options: [...qItem.options],
+          correctIndex: qItem.correctIndex,
+          explanation: qItem.explanation,
+          missCount: (existing?.missCount ?? 0) + 1,
+          lastMissedAt: date,
+          resolved: false,
+        });
+      } else if (existing && !existing.resolved) {
+        mistakesById.set(qItem.id, { ...existing, resolved: true });
+      }
+    }
+  }
+
+  for (const [qid, ov] of Object.entries(overrides)) {
+    const m = mistakesById.get(qid);
+    if (!m) continue;
+    if (ov.cleared) {
+      mistakesById.delete(qid);
+      continue;
+    }
+    mistakesById.set(qid, {
+      ...m,
+      missCount: m.missCount + (Number(ov.extraMisses) || 0),
+      resolved: typeof ov.resolved === "boolean" ? ov.resolved : m.resolved,
+      lastMissedAt: ov.lastMissedAt ?? m.lastMissedAt,
+    });
+  }
+
+  const ordered = attempts.reverse();
+  const totalXp = ordered.reduce((sum, a) => sum + a.xp, 0);
+  return {
+    chapterProgress,
+    attempts: ordered,
+    totalXp,
+    totalAttempts: ordered.length,
+    mistakes: Array.from(mistakesById.values()),
+  };
+}
+
+/**
  * Every model category and its papers, for the browser. No question ids and no answers. Each paper
  * carries every student's submitted results (community) and the signed-in student's own (you).
  */

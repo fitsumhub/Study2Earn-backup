@@ -1,16 +1,13 @@
 /**
  * Mistakes bank — every question a student gets wrong (or skips) in a mock
- * exam is collected here so it can be re-practised until fixed.
- *
- * Lifecycle: miss a question → entry created (or missCount bumped, resolved
- * reset). Answer it correctly — in a later exam or in practice mode — and the
- * entry is marked resolved. Practice mode awards no XP: it shows answers
- * immediately, so paying for it would be free money.
+ * exam is derived from Postgres `mock_exam_attempts` and cached in memory per user.
+ * Manual practice resolutions/bumps persist to Postgres `user_state` (`exam:mistake_overrides`).
+ * Never writes to browser localStorage.
  */
 
 import { subscribeAuth } from "@/lib/auth-store";
 import type { ExamChapter, ExamCourse, MCQuestion } from "@/lib/exam-data";
-import { historyKey } from "@/lib/user-scope";
+import { getActiveStorageUserId } from "@/lib/user-scope";
 
 export type MistakeEntry = {
   questionId: string;
@@ -27,23 +24,44 @@ export type MistakeEntry = {
   resolved: boolean;
 };
 
+type MistakeOverride = {
+  resolved?: boolean;
+  extraMisses?: number;
+  lastMissedAt?: string;
+  cleared?: boolean;
+};
+
 export const MISTAKES_KEY = "study2earn-mistakes";
 const CHANGE_EVENT = "mistakes-change";
 
+const EMPTY_MISTAKES: MistakeEntry[] = [];
+const scopeKey = () => getActiveStorageUserId() ?? "guest";
+const mistakesByScope = new Map<string, MistakeEntry[]>();
+const overridesByScope = new Map<string, Record<string, MistakeOverride>>();
+
+function persistOverridesToServer(overrides: Record<string, MistakeOverride>) {
+  if (typeof window === "undefined" || !getActiveStorageUserId()) return;
+  void import("@/lib/api/ai-study-db.functions")
+    .then(({ setUserStateFn }) =>
+      setUserStateFn({ data: { key: "exam:mistake_overrides", value: overrides } }),
+    )
+    .catch(() => {});
+}
+
+export function hydrateMistakesFromServer(mistakes: MistakeEntry[]) {
+  if (typeof window === "undefined") return;
+  mistakesByScope.set(scopeKey(), mistakes);
+  window.dispatchEvent(new Event(CHANGE_EVENT));
+}
+
 export function readMistakes(): MistakeEntry[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = localStorage.getItem(historyKey(MISTAKES_KEY));
-    const parsed = raw ? (JSON.parse(raw) as MistakeEntry[]) : [];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
+  if (typeof window === "undefined") return EMPTY_MISTAKES;
+  return mistakesByScope.get(scopeKey()) ?? EMPTY_MISTAKES;
 }
 
 export function writeMistakes(mistakes: MistakeEntry[]) {
   if (typeof window === "undefined") return;
-  localStorage.setItem(historyKey(MISTAKES_KEY), JSON.stringify(mistakes));
+  mistakesByScope.set(scopeKey(), mistakes);
   window.dispatchEvent(new Event(CHANGE_EVENT));
 }
 
@@ -93,16 +111,33 @@ export function recordExamMistakes(
   writeMistakes([...byId.values()]);
 }
 
-/** Practice mode: answered correctly → fixed. */
+/** Practice mode: answered correctly → fixed (persisted to Postgres user_state). */
 export function resolveMistake(questionId: string) {
+  const sk = scopeKey();
+  const overrides = { ...(overridesByScope.get(sk) ?? {}) };
+  overrides[questionId] = { ...overrides[questionId], resolved: true, cleared: false };
+  overridesByScope.set(sk, overrides);
+  persistOverridesToServer(overrides);
   writeMistakes(
     readMistakes().map((m) => (m.questionId === questionId ? { ...m, resolved: true } : m)),
   );
 }
 
-/** Practice mode: missed again → bump the counter. */
+/** Practice mode: missed again → bump the counter (persisted to Postgres user_state). */
 export function bumpMistake(questionId: string) {
   const now = new Date().toISOString();
+  const sk = scopeKey();
+  const overrides = { ...(overridesByScope.get(sk) ?? {}) };
+  const prev = overrides[questionId];
+  overrides[questionId] = {
+    ...prev,
+    resolved: false,
+    cleared: false,
+    extraMisses: (prev?.extraMisses ?? 0) + 1,
+    lastMissedAt: now,
+  };
+  overridesByScope.set(sk, overrides);
+  persistOverridesToServer(overrides);
   writeMistakes(
     readMistakes().map((m) =>
       m.questionId === questionId
@@ -113,5 +148,12 @@ export function bumpMistake(questionId: string) {
 }
 
 export function clearResolvedMistakes() {
+  const sk = scopeKey();
+  const overrides = { ...(overridesByScope.get(sk) ?? {}) };
+  for (const m of readMistakes()) {
+    if (m.resolved) overrides[m.questionId] = { ...overrides[m.questionId], cleared: true };
+  }
+  overridesByScope.set(sk, overrides);
+  persistOverridesToServer(overrides);
   writeMistakes(readMistakes().filter((m) => !m.resolved));
 }

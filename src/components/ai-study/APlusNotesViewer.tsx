@@ -48,14 +48,23 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
-import { getAiStudySetDetailFn, saveNotesProgressFn } from "@/lib/api/ai-study-db.functions";
+import {
+  getAiStudySetDetailFn,
+  saveNotesProgressFn,
+  setUserStateFn,
+} from "@/lib/api/ai-study-db.functions";
 import { getBlob, putBlob } from "@/lib/aplus/blob";
 import { normalizeAiMarkdown } from "@/lib/aplus/markdown";
 import { keyBlocks, sectionFor, weakItems } from "@/lib/aplus/smart-notes";
 import type { APlusNoteChapter, APlusQuestion } from "@/lib/aplus/types";
 import { tidyNotes } from "@/lib/aplus/validate";
 import { updateStudySet, type StudySet } from "@/lib/study-set-store";
-import { notifyNotesProgressChange } from "@/lib/aplus/notes-progress";
+import {
+  hydrateNotesViewFromServer,
+  notifyNotesProgressChange,
+  readStoredNotesView,
+  writeStoredNotesView,
+} from "@/lib/aplus/notes-progress";
 import { getActiveStorageUserId, scopedKey } from "@/lib/user-scope";
 import { cn } from "@/lib/utils";
 import { APlusReportCard } from "./APlusReportCard";
@@ -108,41 +117,47 @@ const DRAW_STEP_MS = 100;
 /** At least 44×44px to tap on phones and touch screens; desktop stays compact. */
 const TOUCH = "max-md:min-h-11 max-md:min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11";
 
-function loadView(id: string): ViewState {
-  try {
-    return {
-      active: "",
-      read: [],
-      bookmarks: [],
-      scroll: {},
-      ...JSON.parse(localStorage.getItem(viewKey(id)) ?? "{}"),
-    };
-  } catch {
-    return { active: "", read: [], bookmarks: [], scroll: {} };
+const highlightsMemory = new Map<string, string[]>();
+let readerPrefsMemory: ReaderPrefs | null = null;
+
+export function hydrateNotesViewerStateFromServer(userState: Record<string, unknown> | undefined) {
+  if (typeof window === "undefined" || !userState) return;
+  for (const [k, v] of Object.entries(userState)) {
+    if (k.startsWith("notes_highlights:") && Array.isArray(v)) {
+      const setId = k.slice("notes_highlights:".length);
+      highlightsMemory.set(
+        highlightsKey(setId),
+        v.filter((x): x is string => typeof x === "string"),
+      );
+    } else if (k === "notes_reader_prefs" && v && typeof v === "object") {
+      const raw = v as Partial<ReaderPrefs>;
+      readerPrefsMemory = {
+        theme: ["auto", "paper", "sepia", "night"].includes(String(raw.theme))
+          ? (raw.theme as ReaderTheme)
+          : "auto",
+        font: raw.font === "sans" ? "sans" : "serif",
+        scale: ["sm", "md", "lg"].includes(String(raw.scale)) ? (raw.scale as ReaderScale) : "md",
+      };
+    }
   }
+}
+
+function loadView(id: string): ViewState {
+  const stored = readStoredNotesView(id);
+  return {
+    active: stored.active ?? "",
+    read: Array.isArray(stored.read) ? stored.read : [],
+    bookmarks: Array.isArray(stored.bookmarks) ? stored.bookmarks : [],
+    scroll: stored.scroll ?? {},
+  };
 }
 
 function loadHighlights(id: string): string[] {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(highlightsKey(id)) ?? "[]");
-    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === "string") : [];
-  } catch {
-    return [];
-  }
+  return highlightsMemory.get(highlightsKey(id)) ?? [];
 }
 
 function loadReaderPrefs(): ReaderPrefs {
-  try {
-    const raw = JSON.parse(localStorage.getItem(READER_PREFS_KEY) ?? "{}");
-    const theme: ReaderTheme = ["auto", "paper", "sepia", "night"].includes(raw.theme)
-      ? raw.theme
-      : "auto";
-    const font: ReaderFont = raw.font === "sans" ? "sans" : "serif";
-    const scale: ReaderScale = ["sm", "md", "lg"].includes(raw.scale) ? raw.scale : "md";
-    return { theme, font, scale };
-  } catch {
-    return DEFAULT_READER_PREFS;
-  }
+  return readerPrefsMemory ?? DEFAULT_READER_PREFS;
 }
 
 /** Estimate reading time in minutes at ~200 words per minute. */
@@ -311,38 +326,44 @@ export function APlusNotesViewer({
   const updateReaderPrefs = useCallback((patch: Partial<ReaderPrefs>) => {
     setReaderPrefs((prev) => {
       const next = { ...prev, ...patch };
-      try {
-        localStorage.setItem(READER_PREFS_KEY, JSON.stringify(next));
-      } catch {
-        /* ignore */
+      readerPrefsMemory = next;
+      if (getActiveStorageUserId()) {
+        void setUserStateFn({ data: { key: "notes_reader_prefs", value: next } }).catch(() => {});
       }
       return next;
     });
   }, []);
 
-  // Recover chapter notes + reading progress from Postgres if not cached on this device.
+  const [wrongMap, setWrongMap] = useState<Record<string, number>>({});
+
+  // Recover chapter notes, reading progress, and wrong-answer history from Postgres.
   useEffect(() => {
+    if (!getActiveStorageUserId()) return;
     const local = getBlob<{ chapters: APlusNoteChapter[] }>(meta.notesRef)?.chapters;
-    if ((local && local.length > 0) || !getActiveStorageUserId()) return;
     let cancelled = false;
-    setLoadingRemote(true);
+    if (!local || local.length === 0) setLoadingRemote(true);
     void getAiStudySetDetailFn({ data: { setId: studySet.id } })
       .then((res) => {
         if (cancelled || !res.ok) return;
-        const remote = res.data.aplusNotes as { chapters?: APlusNoteChapter[] } | null;
-        if (remote?.chapters?.length) {
-          const ref = putBlob({ chapters: remote.chapters }, meta.notesRef);
-          setHydratedChapters(remote.chapters);
-          updateStudySet(studySet.id, { aplus: { ...meta, notesRef: ref } });
+        if (!local || local.length === 0) {
+          const remote = res.data.aplusNotes as { chapters?: APlusNoteChapter[] } | null;
+          if (remote?.chapters?.length) {
+            const ref = putBlob({ chapters: remote.chapters }, meta.notesRef);
+            setHydratedChapters(remote.chapters);
+            updateStudySet(studySet.id, { aplus: { ...meta, notesRef: ref } });
+          }
         }
         if (res.data.notesProgress) {
           const np = res.data.notesProgress;
           setView(np);
-          try {
-            localStorage.setItem(viewKey(studySet.id), JSON.stringify(np));
-          } catch {
-            /* ignore */
+          hydrateNotesViewFromServer(studySet.id, np);
+        }
+        if (res.data.quizAttempts?.length) {
+          const nextWrong: Record<string, number> = {};
+          for (const a of res.data.quizAttempts) {
+            for (const wId of a.wrongIds) nextWrong[wId] = (nextWrong[wId] ?? 0) + 1;
           }
+          setWrongMap(nextWrong);
         }
       })
       .finally(() => {
@@ -353,22 +374,11 @@ export function APlusNotesViewer({
     };
   }, [studySet.id, meta]);
 
-  // Weak items from quiz wrong history for smart section tracing.
+  // Weak items from Postgres quiz wrong history for smart section tracing.
   const examQuestions = useMemo(
     () => getBlob<{ questions: APlusQuestion[] }>(meta.examRef)?.questions ?? [],
     [meta.examRef],
   );
-  const wrongMap = useMemo<Record<string, number>>(() => {
-    if (typeof window === "undefined") return {};
-    try {
-      const h = JSON.parse(
-        localStorage.getItem(scopedKey(`study2earn-aplus-history:${studySet.id}`)) ?? "{}",
-      );
-      return h.wrong ?? {};
-    } catch {
-      return {};
-    }
-  }, [studySet.id]);
 
   // Every chapter is part of one long page, so reading never stops at a chapter's end. The
   // "current" chapter is whichever one is at the top of the screen.
@@ -424,11 +434,7 @@ export function APlusNotesViewer({
       const change = typeof patch === "function" ? patch(v) : patch;
       if (Object.keys(change).length === 0) return v;
       const next = { ...v, ...change };
-      try {
-        localStorage.setItem(viewKey(studySet.id), JSON.stringify(next));
-      } catch {
-        /* ignore */
-      }
+      writeStoredNotesView(studySet.id, next);
       notifyNotesProgressChange(studySet.id);
       if (getActiveStorageUserId()) {
         window.clearTimeout(saveSyncRef.current);
@@ -673,10 +679,11 @@ export function APlusNotesViewer({
   const toggleHighlight = (key: string) =>
     setHighlights((prev) => {
       const next = prev.includes(key) ? prev.filter((h) => h !== key) : [...prev, key];
-      try {
-        localStorage.setItem(highlightsKey(studySet.id), JSON.stringify(next));
-      } catch {
-        /* ignore */
+      highlightsMemory.set(highlightsKey(studySet.id), next);
+      if (getActiveStorageUserId()) {
+        void setUserStateFn({
+          data: { key: `notes_highlights:${studySet.id}`, value: next },
+        }).catch(() => {});
       }
       return next;
     });

@@ -7066,161 +7066,24 @@ export function synthesizeDefaultCheatSheet(params: {
   };
 }
 
-/* ── Store Helpers ── */
-const memorySetsFallback = new Map<string, StudySet[]>();
-
-function safeSetLocalStorage(key: string, value: string): boolean {
-  try {
-    localStorage.setItem(key, value);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function stripHeavySourceText(sets: StudySet[]): StudySet[] {
-  return sets.map((set) => {
-    if (!Array.isArray(set.sources) || set.sources.every((s) => (s.fullText?.length ?? 0) <= 500)) {
-      return set;
-    }
-    return {
-      ...set,
-      sources: set.sources.map((s) =>
-        (s.fullText?.length ?? 0) > 500 ? { ...s, fullText: undefined } : s,
-      ),
-    };
-  });
-}
+/* ── Store Helpers (in-memory cache backed by Supabase Postgres; zero localStorage) ── */
+const setsByScope = new Map<string, StudySet[]>();
+const foldersByScope = new Map<string, StudySetFolder[]>();
 
 function readStudySets(): StudySet[] {
   if (typeof window === "undefined") return SEED_STUDY_SETS;
-  try {
-    const key = STORAGE_KEY();
-    const cached = memorySetsFallback.get(key);
-    if (cached) return cached;
-    let raw = localStorage.getItem(key);
-    // Backward compatibility: migrate v2 only for guest store
-    if (!raw && !getActiveStorageUserId()) {
-      const prevRaw = localStorage.getItem(PREV_STORAGE_KEY);
-      if (prevRaw) {
-        raw = prevRaw;
-      }
-    }
-    if (!raw) {
-      safeSetLocalStorage(key, JSON.stringify(SEED_STUDY_SETS));
-      return SEED_STUDY_SETS;
-    }
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length === 0) {
-      safeSetLocalStorage(key, JSON.stringify(SEED_STUDY_SETS));
-      return SEED_STUDY_SETS;
-    }
-
-    let modified = false;
-
-    // Check if any seed set is missing or has outdated item counts (< 10 quizzes or < 10 written tests or < 10 fill blanks)
-    for (const seed of SEED_STUDY_SETS) {
-      const idx = parsed.findIndex((s: StudySet) => s.id === seed.id || s.title === seed.title);
-      if (idx >= 0) {
-        const stored = parsed[idx];
-        const isOutdated =
-          (stored.quizzes?.length ?? 0) < 10 ||
-          (stored.writtenTests?.length ?? 0) < 10 ||
-          (stored.fillBlanks?.length ?? 0) < 10 ||
-          (stored.flashcards?.length ?? 0) < 10 ||
-          !stored.notes?.keyConcepts ||
-          stored.notes.keyConcepts.length < 5 ||
-          !stored.cheatSheet ||
-          !stored.overview;
-
-        const needsRichSeedNotes =
-          !stored.notes?.rawMarkdown &&
-          ((seed.notes?.notesVersion ?? 0) > (stored.notes?.notesVersion ?? 0) ||
-            (Boolean(seed.notes?.classificationsAndCategories?.length) &&
-              !stored.notes?.classificationsAndCategories?.length) ||
-            (Boolean(seed.notes?.commonConfusions?.length) &&
-              !stored.notes?.commonConfusions?.length) ||
-            (Boolean(seed.notes?.learningObjectives?.length) &&
-              !stored.notes?.learningObjectives?.length));
-
-        if (isOutdated) {
-          parsed[idx] = {
-            ...stored,
-            title: seed.title,
-            subject: seed.subject,
-            courseCode: seed.courseCode,
-            description: seed.description,
-            sources: seed.sources,
-            flashcards: seed.flashcards,
-            quizzes: seed.quizzes,
-            writtenTests: seed.writtenTests,
-            fillBlanks: seed.fillBlanks,
-            notes: seed.notes,
-            overview: seed.overview,
-            cheatSheet: seed.cheatSheet,
-            podcast: seed.podcast,
-            // A refreshed sample keeps the student's own date, or none if they never opened it.
-            lastStudiedAt: stored.lastStudiedAt || "",
-          };
-          modified = true;
-        } else if (needsRichSeedNotes) {
-          parsed[idx] = {
-            ...stored,
-            notes: seed.notes,
-            overview: seed.overview ?? stored.overview,
-            cheatSheet: seed.cheatSheet ?? stored.cheatSheet,
-          };
-          modified = true;
-        }
-      } else {
-        parsed.unshift(seed);
-        modified = true;
-      }
-    }
-
-    // Ensure all sets in storage have overview and cheatSheet
-    for (const set of parsed) {
-      if (!set.overview && set.notes) {
-        set.overview = synthesizeDefaultOverview({
-          title: set.title,
-          subject: set.subject,
-          courseCode: set.courseCode,
-          notes: set.notes,
-        });
-        modified = true;
-      }
-      if (!set.cheatSheet && set.notes) {
-        set.cheatSheet = synthesizeDefaultCheatSheet({
-          title: set.title,
-          subject: set.subject,
-          notes: set.notes,
-        });
-        modified = true;
-      }
-    }
-
-    if (modified || !localStorage.getItem(key)) {
-      if (!safeSetLocalStorage(key, JSON.stringify(parsed))) {
-        safeSetLocalStorage(key, JSON.stringify(stripHeavySourceText(parsed)));
-      }
-    }
-    return parsed as StudySet[];
-  } catch {
-    return SEED_STUDY_SETS;
-  }
+  const key = STORAGE_KEY();
+  const cached = setsByScope.get(key);
+  if (cached) return cached;
+  // Clone seed defaults into memory so mutations never mutate the shared seed constants.
+  const cloned = SEED_STUDY_SETS.map((s) => ({ ...s }));
+  setsByScope.set(key, cloned);
+  return cloned;
 }
 
 function writeStudySets(sets: StudySet[]) {
   if (typeof window === "undefined") return;
-  const key = STORAGE_KEY();
-  const wroteFull = safeSetLocalStorage(key, JSON.stringify(sets));
-  if (wroteFull) {
-    memorySetsFallback.delete(key);
-  } else {
-    // Preserve full in-session state in memory so grading/saving never throws on QuotaExceededError.
-    memorySetsFallback.set(key, sets);
-    safeSetLocalStorage(key, JSON.stringify(stripHeavySourceText(sets)));
-  }
+  setsByScope.set(STORAGE_KEY(), sets);
   window.dispatchEvent(new Event("study-sets-change"));
 }
 
@@ -7687,19 +7550,15 @@ export function addSourceToStudySet(
   });
 }
 
-/* ── Folder Management ── */
+/* ── Folder Management (in-memory cache backed by Supabase Postgres; zero localStorage) ── */
 export function getStudySetFolders(): StudySetFolder[] {
   if (typeof window === "undefined") return SEED_FOLDERS;
-  try {
-    const raw = localStorage.getItem(FOLDERS_STORAGE_KEY());
-    if (!raw) {
-      safeSetLocalStorage(FOLDERS_STORAGE_KEY(), JSON.stringify(SEED_FOLDERS));
-      return SEED_FOLDERS;
-    }
-    return JSON.parse(raw) as StudySetFolder[];
-  } catch {
-    return SEED_FOLDERS;
-  }
+  const key = FOLDERS_STORAGE_KEY();
+  const cached = foldersByScope.get(key);
+  if (cached) return cached;
+  const cloned = [...SEED_FOLDERS];
+  foldersByScope.set(key, cloned);
+  return cloned;
 }
 
 export function createStudySetFolder(name: string, color: string = "#3B82F6"): StudySetFolder {
@@ -7712,7 +7571,7 @@ export function createStudySetFolder(name: string, color: string = "#3B82F6"): S
   };
   const updated = [...folders, newFolder];
   if (typeof window !== "undefined") {
-    safeSetLocalStorage(FOLDERS_STORAGE_KEY(), JSON.stringify(updated));
+    foldersByScope.set(FOLDERS_STORAGE_KEY(), updated);
     window.dispatchEvent(new Event("study-sets-change"));
   }
   syncToServerIfSignedIn(async () => {
@@ -7810,6 +7669,41 @@ export function hydrateStudySetsFromServer(payload: {
     hydrateCoachSrsFromServer(payload.flashcardProgress);
   }
 
+  // Free legacy oversized localStorage blobs once Postgres has hydrated the user's sets.
+  try {
+    if (typeof localStorage !== "undefined") {
+      const legacyKey = STORAGE_KEY();
+      const legacyRaw = localStorage.getItem(legacyKey);
+      if (legacyRaw) {
+        try {
+          const legacySets = JSON.parse(legacyRaw) as StudySet[];
+          if (Array.isArray(legacySets)) {
+            const unsynced = legacySets.filter(
+              (ls) =>
+                ls &&
+                typeof ls.id === "string" &&
+                !ls.isSample &&
+                !SEED_STUDY_SETS.some((s) => s.id === ls.id) &&
+                !payload.sets.some((ps) => ps.id === ls.id),
+            );
+            for (const ls of unsynced) {
+              if (!byId.has(ls.id)) byId.set(ls.id, ls);
+              pushStudySetSnapshot(ls);
+            }
+            if (unsynced.length === 0) localStorage.removeItem(legacyKey);
+          } else {
+            localStorage.removeItem(legacyKey);
+          }
+        } catch {
+          localStorage.removeItem(legacyKey);
+        }
+      }
+      localStorage.removeItem(FOLDERS_STORAGE_KEY());
+    }
+  } catch {
+    // ignore storage access restrictions
+  }
+
   // Compare as timestamps, not strings: a malformed or non-string updatedAt must never abort the whole sync.
   const stamp = (v: unknown) => {
     const t = new Date(v as string).getTime();
@@ -7829,7 +7723,7 @@ export function hydrateStudySetsFromServer(payload: {
         createdAt: f.created_at,
       });
     }
-    safeSetLocalStorage(FOLDERS_STORAGE_KEY(), JSON.stringify(Array.from(fMap.values())));
+    foldersByScope.set(FOLDERS_STORAGE_KEY(), Array.from(fMap.values()));
     window.dispatchEvent(new Event("study-sets-change"));
   }
 }
@@ -7837,12 +7731,10 @@ export function hydrateStudySetsFromServer(payload: {
 /* ── Admin Management & Backup Helpers ── */
 export function resetToDefaultSeedStudySets(): StudySet[] {
   if (typeof window !== "undefined") {
-    const key = STORAGE_KEY();
-    if (safeSetLocalStorage(key, JSON.stringify(SEED_STUDY_SETS))) {
-      memorySetsFallback.delete(key);
-    } else {
-      memorySetsFallback.set(key, SEED_STUDY_SETS);
-    }
+    setsByScope.set(
+      STORAGE_KEY(),
+      SEED_STUDY_SETS.map((s) => ({ ...s })),
+    );
     window.dispatchEvent(new Event("study-sets-change"));
   }
   return SEED_STUDY_SETS;

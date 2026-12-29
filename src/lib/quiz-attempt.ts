@@ -1,10 +1,10 @@
 /**
- * Browser persistence for in-progress AI Study quiz attempts (per signed-in user + study set).
+ * Persistence for in-progress AI Study quiz attempts (per signed-in user + study set).
  * Stores question order, option order, answers, flags, mode, and absolute timer end timestamp
- * so switching tabs or refreshing never loses progress and timed clocks keep running.
+ * in memory + Supabase Postgres `user_state` (never writes to browser localStorage).
  */
 import type { APlusQuestion } from "@/lib/aplus/types";
-import { scopedKey } from "@/lib/user-scope";
+import { getActiveStorageUserId, scopedKey } from "@/lib/user-scope";
 
 export interface SavedAPlusAttempt<Mode extends string = string> {
   version: 1;
@@ -47,6 +47,44 @@ export const aplusAttemptKey = (studySetId: string) =>
 export const simpleQuizAttemptKey = (studySetId: string) =>
   scopedKey(`study2earn-quiz-attempt:${studySetId}`);
 
+const aplusServerKey = (studySetId: string) => `aplus_attempt:${studySetId}`;
+const quizServerKey = (studySetId: string) => `quiz_attempt:${studySetId}`;
+
+const memoryAttempts = new Map<string, string>();
+const syncTimers = new Map<string, number>();
+
+function syncAttemptToServer(stateKey: string, payload: unknown | null) {
+  if (typeof window === "undefined" || !getActiveStorageUserId()) return;
+  window.clearTimeout(syncTimers.get(stateKey));
+  if (payload === null) {
+    void import("@/lib/api/ai-study-db.functions")
+      .then(({ deleteUserStateFn }) => deleteUserStateFn({ data: { key: stateKey } }))
+      .catch(() => {});
+    return;
+  }
+  const timer = window.setTimeout(() => {
+    void import("@/lib/api/ai-study-db.functions")
+      .then(({ setUserStateFn }) => setUserStateFn({ data: { key: stateKey, value: payload } }))
+      .catch(() => {});
+  }, 500);
+  syncTimers.set(stateKey, timer);
+}
+
+/** Hydrate all saved in-progress attempts from Postgres `user_state`. */
+export function hydrateQuizAttemptsFromServer(userState: Record<string, unknown> | undefined) {
+  if (typeof window === "undefined" || !userState) return;
+  for (const [k, v] of Object.entries(userState)) {
+    if (!v || typeof v !== "object") continue;
+    if (k.startsWith("aplus_attempt:")) {
+      const setId = k.slice("aplus_attempt:".length);
+      memoryAttempts.set(aplusAttemptKey(setId), JSON.stringify(v));
+    } else if (k.startsWith("quiz_attempt:")) {
+      const setId = k.slice("quiz_attempt:".length);
+      memoryAttempts.set(simpleQuizAttemptKey(setId), JSON.stringify(v));
+    }
+  }
+}
+
 export function remainingSeconds(endsAt: number | null | undefined, now = Date.now()): number {
   if (!endsAt || !Number.isFinite(endsAt)) return 0;
   return Math.max(0, Math.ceil((endsAt - now) / 1000));
@@ -55,32 +93,33 @@ export function remainingSeconds(endsAt: number | null | undefined, now = Date.n
 export function saveAPlusAttempt<Mode extends string>(
   studySetId: string,
   attempt: Omit<SavedAPlusAttempt<Mode>, "version" | "updatedAt">,
-  storage: Pick<Storage, "setItem"> | null = typeof window !== "undefined"
-    ? window.localStorage
-    : null,
+  storage?: Pick<Storage, "setItem"> | null,
 ): void {
-  if (!storage) return;
-  try {
-    const payload: SavedAPlusAttempt<Mode> = {
-      ...attempt,
-      version: 1,
-      updatedAt: Date.now(),
-    };
-    storage.setItem(aplusAttemptKey(studySetId), JSON.stringify(payload));
-  } catch {
-    // ignore storage quota errors
+  const payload: SavedAPlusAttempt<Mode> = {
+    ...attempt,
+    version: 1,
+    updatedAt: Date.now(),
+  };
+  if (storage) {
+    try {
+      storage.setItem(aplusAttemptKey(studySetId), JSON.stringify(payload));
+    } catch {
+      // ignore explicit test storage errors
+    }
+    return;
   }
+  memoryAttempts.set(aplusAttemptKey(studySetId), JSON.stringify(payload));
+  syncAttemptToServer(aplusServerKey(studySetId), payload);
 }
 
 export function loadAPlusAttempt<Mode extends string>(
   studySetId: string,
-  storage: Pick<Storage, "getItem"> | null = typeof window !== "undefined"
-    ? window.localStorage
-    : null,
+  storage?: Pick<Storage, "getItem"> | null,
 ): SavedAPlusAttempt<Mode> | null {
-  if (!storage) return null;
   try {
-    const raw = storage.getItem(aplusAttemptKey(studySetId));
+    const raw = storage
+      ? storage.getItem(aplusAttemptKey(studySetId))
+      : (memoryAttempts.get(aplusAttemptKey(studySetId)) ?? null);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<SavedAPlusAttempt<Mode>>;
     if (
@@ -111,47 +150,50 @@ export function loadAPlusAttempt<Mode extends string>(
 
 export function clearAPlusAttempt(
   studySetId: string,
-  storage: Pick<Storage, "removeItem"> | null = typeof window !== "undefined"
-    ? window.localStorage
-    : null,
+  storage?: Pick<Storage, "removeItem"> | null,
 ): void {
-  if (!storage) return;
-  try {
-    storage.removeItem(aplusAttemptKey(studySetId));
-  } catch {
-    // ignore
+  if (storage) {
+    try {
+      storage.removeItem(aplusAttemptKey(studySetId));
+    } catch {
+      // ignore
+    }
+    return;
   }
+  memoryAttempts.delete(aplusAttemptKey(studySetId));
+  syncAttemptToServer(aplusServerKey(studySetId), null);
 }
 
 export function saveSimpleQuizAttempt(
   studySetId: string,
   attempt: Omit<SavedSimpleQuizAttempt, "version" | "updatedAt">,
-  storage: Pick<Storage, "setItem"> | null = typeof window !== "undefined"
-    ? window.localStorage
-    : null,
+  storage?: Pick<Storage, "setItem"> | null,
 ): void {
-  if (!storage) return;
-  try {
-    const payload: SavedSimpleQuizAttempt = {
-      ...attempt,
-      version: 1,
-      updatedAt: Date.now(),
-    };
-    storage.setItem(simpleQuizAttemptKey(studySetId), JSON.stringify(payload));
-  } catch {
-    // ignore storage quota errors
+  const payload: SavedSimpleQuizAttempt = {
+    ...attempt,
+    version: 1,
+    updatedAt: Date.now(),
+  };
+  if (storage) {
+    try {
+      storage.setItem(simpleQuizAttemptKey(studySetId), JSON.stringify(payload));
+    } catch {
+      // ignore explicit test storage errors
+    }
+    return;
   }
+  memoryAttempts.set(simpleQuizAttemptKey(studySetId), JSON.stringify(payload));
+  syncAttemptToServer(quizServerKey(studySetId), payload);
 }
 
 export function loadSimpleQuizAttempt(
   studySetId: string,
-  storage: Pick<Storage, "getItem"> | null = typeof window !== "undefined"
-    ? window.localStorage
-    : null,
+  storage?: Pick<Storage, "getItem"> | null,
 ): SavedSimpleQuizAttempt | null {
-  if (!storage) return null;
   try {
-    const raw = storage.getItem(simpleQuizAttemptKey(studySetId));
+    const raw = storage
+      ? storage.getItem(simpleQuizAttemptKey(studySetId))
+      : (memoryAttempts.get(simpleQuizAttemptKey(studySetId)) ?? null);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<SavedSimpleQuizAttempt>;
     if (parsed?.version !== 1 || !Array.isArray(parsed.questionOrder)) return null;
@@ -187,14 +229,16 @@ export function loadSimpleQuizAttempt(
 
 export function clearSimpleQuizAttempt(
   studySetId: string,
-  storage: Pick<Storage, "removeItem"> | null = typeof window !== "undefined"
-    ? window.localStorage
-    : null,
+  storage?: Pick<Storage, "removeItem"> | null,
 ): void {
-  if (!storage) return;
-  try {
-    storage.removeItem(simpleQuizAttemptKey(studySetId));
-  } catch {
-    // ignore
+  if (storage) {
+    try {
+      storage.removeItem(simpleQuizAttemptKey(studySetId));
+    } catch {
+      // ignore
+    }
+    return;
   }
+  memoryAttempts.delete(simpleQuizAttemptKey(studySetId));
+  syncAttemptToServer(quizServerKey(studySetId), null);
 }

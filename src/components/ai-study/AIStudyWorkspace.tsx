@@ -34,6 +34,7 @@ import {
   deleteAiStudyChatSessionFn,
   getAiStudyPolicyFn,
   listAiStudyStateFn,
+  recordAiStudyQuizAttemptFn,
   upsertAiStudyChatSessionFn,
 } from "@/lib/api/ai-study-db.functions";
 import { hydrateJobsFromServer } from "@/lib/aplus/jobs";
@@ -48,7 +49,13 @@ import {
   type ChatRequestBody,
   type StreamedChat,
 } from "@/lib/ai-chat-client";
-import { buildCoachPlan, coachDigest, logActivity, reviewCard } from "@/lib/study-coach-store";
+import {
+  buildCoachPlan,
+  coachDigest,
+  hydrateCoachStateFromServer,
+  logActivity,
+  reviewCard,
+} from "@/lib/study-coach-store";
 import {
   chatWithAiStudy,
   deepLearningToolFn,
@@ -94,6 +101,7 @@ import { StudySidebar } from "./StudySidebar";
 import { TutorChat } from "./TutorChat";
 import {
   clearSimpleQuizAttempt,
+  hydrateQuizAttemptsFromServer,
   loadSimpleQuizAttempt,
   saveSimpleQuizAttempt,
 } from "@/lib/quiz-attempt";
@@ -437,7 +445,7 @@ export function AIStudyWorkspace({
     };
   }, []);
 
-  // Hydrate user scope + study sets + saved sessions from localStorage and Postgres
+  // Hydrate user scope + study sets + sessions from memory (populated from Postgres below)
   const lastAuthUserRef = useRef<string | null | undefined>(undefined);
   const chatSyncTimerRef = useRef<number | undefined>(undefined);
   useEffect(() => {
@@ -449,14 +457,11 @@ export function AIStudyWorkspace({
     setStudySets(hydratedSets);
 
     let loaded: StudySessionRecord[] = [INITIAL_SESSION_RECORD];
+    // Free legacy localStorage sessions key once migrated to Postgres ai_study_chat_sessions.
     try {
-      const raw = localStorage.getItem(sessionsStorageKey());
-      if (raw) {
-        const parsed = JSON.parse(raw) as StudySessionRecord[];
-        if (Array.isArray(parsed) && parsed.length > 0) loaded = parsed;
-      }
+      localStorage.removeItem(sessionsStorageKey());
     } catch {
-      // ignore parse failure
+      // ignore
     }
 
     const urlParams =
@@ -512,6 +517,13 @@ export function AIStudyWorkspace({
       hydratedRemote = true;
       hydrateStudySetsFromServer(res.data);
       hydrateJobsFromServer(res.data.jobs);
+      const userState = (res.data as { userState?: Record<string, unknown> }).userState;
+      hydrateCoachStateFromServer(userState);
+      hydrateQuizAttemptsFromServer(userState);
+      void Promise.all([
+        import("./SmartNotes").then((m) => m.hydrateSmartNotesMasteryFromServer(userState)),
+        import("./APlusNotesViewer").then((m) => m.hydrateNotesViewerStateFromServer(userState)),
+      ]).catch(() => {});
       setStudySets(getStudySets());
       setServerSets("loaded");
 
@@ -614,14 +626,9 @@ export function AIStudyWorkspace({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialSetId, initialTab]);
 
-  // Persist workspace sessions to user-scoped localStorage + Postgres after hydration
+  // Persist workspace sessions directly to Supabase Postgres (zero localStorage).
   useEffect(() => {
     if (!hasHydratedRef.current || isThemePreview()) return; // previews save nothing
-    try {
-      localStorage.setItem(sessionsStorageKey(), JSON.stringify(sessions.slice(0, 30)));
-    } catch {
-      // ignore storage quota overflow
-    }
     if (!loggedIn) return;
     const active = sessions.find((s) => s.id === activeSessionId);
     if (!active || (active.messages.length === 0 && !active.pastedNote && !active.customNotes)) {
@@ -1828,6 +1835,22 @@ export function AIStudyWorkspace({
     if (activeStudySet) {
       recordQuizAttempt(activeStudySet.id, { scorePct, weakTopics });
       setStudySets(getStudySets());
+      if (loggedIn) {
+        const totalQuestions = Math.max(1, activeStudySet.quizzes.length);
+        const correctCount = Math.round((scorePct / 100) * totalQuestions);
+        void recordAiStudyQuizAttemptFn({
+          data: {
+            studySetId: activeStudySet.id,
+            mode: "exam_quiz",
+            totalQuestions,
+            correctCount,
+            scorePct,
+            durationSec: 0,
+            weakTopics,
+            wrongIds: [],
+          },
+        }).catch(() => {});
+      }
     }
     toast.success(`Quiz completed · ${scorePct}%`);
   };

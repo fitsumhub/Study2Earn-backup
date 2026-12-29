@@ -122,19 +122,9 @@ export function FlashcardsMode({
     }
   };
 
-  // Sync and hydrate with saved spaced-repetition progress
+  // Hydrate directly from DB-backed initialFlashcards (persisted via parent syncFlashcardProgressFn).
   useEffect(() => {
-    try {
-      const storageKey = `study2earn_fc_progress_${subjectTitle}`;
-      const saved = JSON.parse(localStorage.getItem(storageKey) || "{}");
-      if (Object.keys(saved).length > 0) {
-        setFlashcards(initialFlashcards.map((c) => (saved[c.id] ? { ...c, ...saved[c.id] } : c)));
-      } else {
-        setFlashcards(initialFlashcards);
-      }
-    } catch {
-      setFlashcards(initialFlashcards);
-    }
+    setFlashcards(initialFlashcards);
     setCurrentIndex(0);
     setIsFlipped(false);
   }, [initialFlashcards, subjectTitle]);
@@ -284,24 +274,6 @@ export function FlashcardsMode({
             }
           : c,
       );
-      try {
-        const storageKey = `study2earn_fc_progress_${subjectTitle}`;
-        const map = updated.reduce<Record<string, unknown>>((acc, item) => {
-          if (item.lastRating || item.mastery) {
-            acc[item.id] = {
-              mastery: item.mastery,
-              lastRating: item.lastRating,
-              intervalDays: item.intervalDays,
-              dueDate: item.dueDate,
-              repetitions: item.repetitions,
-            };
-          }
-          return acc;
-        }, {});
-        localStorage.setItem(storageKey, JSON.stringify(map));
-      } catch {
-        // ignore storage error
-      }
       return updated;
     });
 
@@ -361,11 +333,6 @@ export function FlashcardsMode({
         repetitions: 0,
       })),
     );
-    try {
-      localStorage.removeItem(`study2earn_fc_progress_${subjectTitle}`);
-    } catch {
-      // ignore storage error
-    }
     setCurrentIndex(0);
     setIsFlipped(false);
   };

@@ -161,14 +161,15 @@ export const listAiStudyStateFn = createServerFn({ method: "POST" }).handler(asy
   const { apiRun, ctxMod, svc } = await mods();
   return apiRun(async (ctx) => {
     const user = ctxMod.requireUser(ctx);
-    const [studyData, folders, jobs, analytics, chatSessions] = await Promise.all([
+    const [studyData, folders, jobs, analytics, chatSessions, userState] = await Promise.all([
       svc.listStudySets(user),
       svc.listFolders(user),
       svc.listJobs(user),
       svc.getStudyAnalytics(user),
       svc.listChatSessions(user),
+      svc.listUserState(user),
     ]);
-    return { ...studyData, folders, jobs, analytics, chatSessions };
+    return { ...studyData, folders, jobs, analytics, chatSessions, userState };
   });
 });
 
@@ -358,6 +359,43 @@ export const deleteAiStudyChatSessionFn = createServerFn({ method: "POST" })
       const user = ctxMod.requireUser(ctx);
       const { sessionId } = parse(z.object({ sessionId: idStr }), data);
       return svc.deleteChatSession(user, sessionId);
+    });
+  });
+
+export const getUserStateFn = createServerFn({ method: "POST" })
+  .validator(input<{ prefixes?: string[] } | undefined>())
+  .handler(async ({ data }) => {
+    const { apiRun, parse, ctxMod, svc } = await mods();
+    return apiRun(async (ctx) => {
+      const user = ctxMod.requireUser(ctx);
+      const v = parse(
+        z.object({ prefixes: z.array(z.string().max(60)).max(20).optional() }).optional(),
+        data,
+      );
+      return svc.listUserState(user, v?.prefixes);
+    });
+  });
+
+export const setUserStateFn = createServerFn({ method: "POST" })
+  .validator(input<{ key: string; value: unknown }>())
+  .handler(async ({ data }) => {
+    const { apiRun, parse, ctxMod, svc, rl } = await mods();
+    return apiRun(async (ctx) => {
+      const user = ctxMod.requireUser(ctx);
+      rl.enforceRate(`user-state:${user.id}`, 300, 60_000, "state updates");
+      const v = parse(z.object({ key: z.string().min(2).max(180), value: z.any() }), data);
+      return svc.putUserState(user, v.key, v.value);
+    });
+  });
+
+export const deleteUserStateFn = createServerFn({ method: "POST" })
+  .validator(input<{ key: string }>())
+  .handler(async ({ data }) => {
+    const { apiRun, parse, ctxMod, svc } = await mods();
+    return apiRun(async (ctx) => {
+      const user = ctxMod.requireUser(ctx);
+      const v = parse(z.object({ key: z.string().min(2).max(180) }), data);
+      return svc.deleteUserState(user, v.key);
     });
   });
 

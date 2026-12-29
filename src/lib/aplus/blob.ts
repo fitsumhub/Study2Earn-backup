@@ -1,34 +1,33 @@
 /**
- * JSON blobs for heavy generated content (chapter notes, exam banks, job
- * state). Reuses the media store (memory cache + IndexedDB + localStorage) so
- * the study-set record itself stays small.
+ * In-memory JSON cache for heavy generated content (chapter notes, exam banks, active job
+ * scratch buffers). Never touches localStorage — durable copies live in Supabase Postgres
+ * (`ai_study_sets.aplus_notes_json`, `aplus_exam_json`, `ai_study_documents`, `ai_study_jobs`).
  */
-import { deleteLocalFile, resolveMediaUrl, saveLocalFile } from "@/lib/media-store";
+const memBlobs = new Map<string, string>();
+let seq = 0;
 
-const PREFIX = "data:application/json;charset=utf-8,";
-
-/** `kind` "job" is for data rewritten throughout a run: kept in IndexedDB, not localStorage. */
 export function putBlob(
   value: unknown,
   replace?: string | null,
   kind: "file" | "job" = "file",
 ): string {
-  const saved = saveLocalFile(kind, PREFIX + encodeURIComponent(JSON.stringify(value)));
-  if (!saved.ok) throw new Error(saved.error);
-  if (replace) deleteLocalFile(replace);
-  return saved.pointer;
+  const id = `mem:${kind}-${Date.now().toString(36)}-${(++seq).toString(36)}`;
+  memBlobs.set(id, JSON.stringify(value));
+  if (replace && replace !== id) memBlobs.delete(replace);
+  return id;
 }
 
 export function getBlob<T>(pointer: string | null | undefined): T | null {
-  const url = resolveMediaUrl(pointer);
-  if (!url || !url.startsWith(PREFIX)) return null;
+  if (!pointer) return null;
+  const raw = memBlobs.get(pointer);
+  if (!raw) return null;
   try {
-    return JSON.parse(decodeURIComponent(url.slice(PREFIX.length))) as T;
+    return JSON.parse(raw) as T;
   } catch {
     return null;
   }
 }
 
 export function dropBlob(pointer: string | null | undefined) {
-  if (pointer) deleteLocalFile(pointer);
+  if (pointer) memBlobs.delete(pointer);
 }

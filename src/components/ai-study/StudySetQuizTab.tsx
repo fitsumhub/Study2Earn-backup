@@ -23,6 +23,8 @@ import { Button } from "@/components/ui/button";
 import { useIntegrations } from "@/hooks/use-integrations";
 import { applyOptionOrder, buildShuffledOptionOrder, shuffle } from "@/lib/aplus/validate";
 import { generateMoreQuizQuestionsFn } from "@/lib/api/ai-study.functions";
+import { recordAiStudyQuizAttemptFn } from "@/lib/api/ai-study-db.functions";
+import { getActiveStorageUserId } from "@/lib/user-scope";
 import {
   clearSimpleQuizAttempt,
   loadSimpleQuizAttempt,
@@ -344,12 +346,46 @@ export function StudySetQuizTab({
     setMissedQuestionIds(missedIds);
 
     const scorePct = total > 0 ? Math.round((correct / total) * 100) : 0;
+    const weakTopics = Array.from(new Set(missedTopics));
     clearSimpleQuizAttempt(studySet.id);
     setEndsAt(null);
+    if (getActiveStorageUserId() && total > 0) {
+      const mistakes = questions
+        .filter((q) => selectedAnswers[q.id] !== q.correctIndex)
+        .map((q) => ({
+          questionId: q.id,
+          chapterTitle: q.topic || studySet.title,
+          questionText: q.question,
+          correctAnswer: q.options[q.correctIndex] ?? "",
+          userAnswer:
+            selectedAnswers[q.id] !== undefined
+              ? (q.options[selectedAnswers[q.id]] ?? String(selectedAnswers[q.id]))
+              : "Unanswered",
+          explanation: q.explanation ?? "",
+          sourceRef: q.sourceReference,
+        }));
+      const masteredIds = questions
+        .filter((q) => selectedAnswers[q.id] === q.correctIndex)
+        .map((q) => q.id);
+      void recordAiStudyQuizAttemptFn({
+        data: {
+          studySetId: studySet.id,
+          mode: "practice_quiz",
+          totalQuestions: total,
+          correctCount: correct,
+          scorePct,
+          durationSec: Math.max(1, timeSpentSeconds),
+          weakTopics,
+          wrongIds: missedIds,
+          masteredIds,
+          mistakes,
+        },
+      }).catch(() => {});
+    }
     try {
       recordQuizAttempt(studySet.id, {
         scorePct,
-        weakTopics: Array.from(new Set(missedTopics)),
+        weakTopics,
       });
       onStudySetUpdated?.();
     } catch {
