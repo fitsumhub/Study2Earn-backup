@@ -48,6 +48,7 @@ import type { AdminDashboardState } from "@/hooks/use-admin-dashboard";
 import { useAdminReferrals } from "@/hooks/use-referral";
 import { useReferralControl } from "@/hooks/use-referral-control";
 import { useReferralTiers } from "@/hooks/use-referral-tiers";
+import { csvCell } from "@/lib/csv";
 import {
   canUserRefer,
   computeReferralLeaderboard,
@@ -151,7 +152,7 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
   });
 
   const exportLedgerCsv = () => {
-    const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+    const esc = csvCell;
     const rows = [
       [
         "Date",
@@ -238,7 +239,7 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
   };
 
   const exportCsv = () => {
-    const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+    const esc = csvCell;
     const rows = [
       ["Rank", "Referrer", "Referrals", "XP earned"],
       ...board.map((r) => [r.rank, r.name, r.count, r.xp]),

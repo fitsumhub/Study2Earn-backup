@@ -53,3 +53,6 @@ public/pdfs/*.pdf
 !public/pdfs/sample-textbook.pdf
 public/prizes/*.pdf
 public/prizes/Telegram Desktop/
+
+# Supabase CLI local link state / temp files (never commit)
+supabase/.temp/

@@ -25,9 +25,12 @@ export const EXTENDED_PAPER = 25;
 
 type CourseTiming = Pick<ExamCourse, "durationMinutes" | "questionsPerExam">;
 
-/** Paper lengths offered for a pool: the course's standard paper, 25, and the longest (≤ 50). */
+/**
+ * Paper lengths offered for a pool: the course's standard paper, 25, and the longest (50, or the
+ * standard paper itself when an admin set a longer one).
+ */
 export function paperLengths(course: CourseTiming, poolSize: number): number[] {
-  const longest = Math.min(LONGEST_PAPER, poolSize);
+  const longest = Math.min(Math.max(LONGEST_PAPER, course.questionsPerExam), poolSize);
   const lengths = [course.questionsPerExam, EXTENDED_PAPER, longest].filter(
     (n) => n > 0 && n <= longest,
   );

@@ -117,7 +117,7 @@ function SittingTypePill({ type }: { type?: "Mock" | "Regular" | "Re-exam" }) {
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded border px-1.5 py-px text-[10px] font-semibold leading-tight whitespace-nowrap",
+        "inline-flex items-center rounded border px-1.5 py-px text-xs font-semibold leading-tight whitespace-nowrap",
         style.className,
       )}
     >
@@ -141,7 +141,7 @@ function GroupThumbnail({
     .slice(0, 3)
     .toUpperCase();
   return (
-    <span className="relative grid size-8 shrink-0 place-items-center overflow-hidden rounded-lg border border-border/80 bg-muted text-[9px] font-bold tracking-tight text-muted-foreground shadow-2xs">
+    <span className="relative grid size-8 shrink-0 place-items-center overflow-hidden rounded-lg border border-border/80 bg-muted text-xs font-bold tracking-tight text-muted-foreground shadow-2xs">
       <span>{initials}</span>
       <img
         src={coverUrl}
@@ -173,7 +173,7 @@ function SortHead({
 }) {
   const active = activeKey === sortKey;
   return (
-    <TableHead className={cn("whitespace-nowrap text-[11px] font-semibold", className)}>
+    <TableHead className={cn("whitespace-nowrap text-xs font-semibold", className)}>
       <button
         type="button"
         onClick={() => onSort(sortKey)}
@@ -208,7 +208,7 @@ function StatusBadge({
 }) {
   if (archived) {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-400/35 bg-slate-500/10 px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap text-slate-700 dark:text-slate-300">
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-400/35 bg-slate-500/10 px-2.5 py-0.5 text-xs font-medium whitespace-nowrap text-slate-700 dark:text-slate-300">
         <Archive className="size-3 shrink-0 opacity-80" aria-hidden="true" />
         Archived
       </span>
@@ -217,7 +217,7 @@ function StatusBadge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap",
+        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap",
         published
           ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
           : "border-slate-300/80 bg-slate-100/90 text-slate-600 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300",
@@ -277,7 +277,7 @@ function IssuesCell({
 
   if (blockingCount === 0 && warningCount === 0) {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap text-emerald-700 dark:text-emerald-300">
+      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium whitespace-nowrap text-emerald-700 dark:text-emerald-300">
         <CheckCircle2 className="size-3 shrink-0" />
         Ready
       </span>
@@ -292,7 +292,7 @@ function IssuesCell({
         <button
           type="button"
           className={cn(
-            "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/50",
+            "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/50",
             pill.tone === "blocking" &&
               "border-rose-500/35 bg-rose-500/10 text-rose-700 hover:bg-rose-500/18 dark:text-rose-300",
             (pill.tone === "skew" || pill.tone === "warning") &&
@@ -343,7 +343,7 @@ function IssuesCell({
             </div>
           )}
           {blockingCount === 0 && (
-            <p className="text-[11px] text-emerald-700 dark:text-emerald-400">
+            <p className="text-xs text-emerald-700 dark:text-emerald-400">
               No blocking errors — this sitting can still be published now.
             </p>
           )}
@@ -552,7 +552,7 @@ export function ExamDataTable({
           className="fixed bottom-4 left-1/2 z-40 flex w-[calc(100%-2rem)] max-w-4xl -translate-x-1/2 flex-wrap items-center gap-2 rounded-2xl border border-sky-500/40 bg-card/95 px-4 py-2.5 shadow-2xl backdrop-blur-md"
         >
           <span className="inline-flex items-center gap-1.5 text-xs font-semibold tabular-nums text-foreground">
-            <span className="grid size-5 place-items-center rounded-md bg-sky-600 text-[10px] font-bold text-white">
+            <span className="grid size-6 place-items-center rounded-md bg-sky-600 text-xs font-bold text-white">
               {selected.size}
             </span>
             selected
@@ -726,7 +726,7 @@ export function ExamDataTable({
                     onSort={onSort}
                   />
                 )}
-                <TableHead className="w-28 pr-4 text-right text-[11px] font-semibold">
+                <TableHead className="w-28 pr-4 text-right text-xs font-semibold">
                   Actions
                 </TableHead>
               </TableRow>
@@ -773,15 +773,11 @@ export function ExamDataTable({
                           {row.title}
                         </button>
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-mono text-[10px] text-muted-foreground">
-                            {exam.id}
-                          </span>
+                          <span className="font-mono text-xs text-muted-foreground">{exam.id}</span>
                           {row.sittingType ? (
                             <SittingTypePill type={row.sittingType} />
                           ) : row.subtitle ? (
-                            <span className="text-[10.5px] text-muted-foreground">
-                              · {row.subtitle}
-                            </span>
+                            <span className="text-xs text-muted-foreground">· {row.subtitle}</span>
                           ) : null}
                         </div>
                       </div>
@@ -798,7 +794,7 @@ export function ExamDataTable({
                             {row.groupLabel}
                           </span>
                           {row.groupCode && (
-                            <span className="font-mono text-[10px] text-muted-foreground">
+                            <span className="font-mono text-xs text-muted-foreground">
                               {row.groupCode}
                             </span>
                           )}
@@ -808,7 +804,7 @@ export function ExamDataTable({
                     {variant === "exit" && (
                       <TableCell className="py-3 text-center">
                         {row.yearEc ? (
-                          <span className="inline-flex items-center rounded-md border border-border bg-muted/45 px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-foreground">
+                          <span className="inline-flex items-center rounded-md border border-border bg-muted/45 px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-foreground">
                             {row.yearEc}
                           </span>
                         ) : (
@@ -837,17 +833,17 @@ export function ExamDataTable({
                           >
                             {bankCount}
                           </span>
-                          <span className="font-sans text-[10px] text-muted-foreground">
+                          <span className="font-sans text-xs text-muted-foreground">
                             → {exam.questions}
                           </span>
                         </div>
                         {row.bankSource === "server" ? (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-medium text-sky-700 dark:text-sky-400">
-                            <Database className="size-2.5" aria-hidden="true" />
+                          <span className="inline-flex items-center gap-1 text-xs font-medium text-sky-700 dark:text-sky-400">
+                            <Database className="size-3" aria-hidden="true" />
                             Server
                           </span>
                         ) : (
-                          <span className="text-[10px] text-muted-foreground">Custom</span>
+                          <span className="text-xs text-muted-foreground">Custom</span>
                         )}
                       </div>
                     </TableCell>
@@ -856,7 +852,7 @@ export function ExamDataTable({
                         <span className="text-xs font-medium text-foreground">
                           {exam.duration}m
                         </span>
-                        <span className="text-[10px] text-muted-foreground">
+                        <span className="text-xs text-muted-foreground">
                           {exam.passScore}% pass
                         </span>
                       </div>
@@ -870,7 +866,7 @@ export function ExamDataTable({
                           <span className="font-mono text-xs font-semibold tabular-nums text-amber-700 dark:text-amber-400">
                             {serverMaxXp}
                           </span>
-                          <span className="text-[10px] font-medium tabular-nums text-muted-foreground">
+                          <span className="text-xs font-medium tabular-nums text-muted-foreground">
                             stored {exam.xpReward}
                           </span>
                         </div>
@@ -889,13 +885,13 @@ export function ExamDataTable({
                       />
                     </TableCell>
                     {variant === "mock" && (
-                      <TableCell className="py-3 whitespace-nowrap text-[11px] text-muted-foreground tabular-nums">
+                      <TableCell className="py-3 whitespace-nowrap text-xs text-muted-foreground tabular-nums">
                         {row.updatedLabel ?? "—"}
                       </TableCell>
                     )}
                     <TableCell className="py-3 pr-4 text-right">
                       <div className="inline-flex items-center justify-end gap-0.5">
-                        <div className="inline-flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                        <div className="inline-flex items-center gap-0.5 opacity-100 transition-opacity lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100">
                           {!exam.archived && !exam.published && report.canPublish && (
                             <Button
                               type="button"
@@ -998,7 +994,7 @@ export function ExamDataTable({
                   <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                     <span>{row.groupLabel}</span>
                     {variant === "exit" && row.yearEc && (
-                      <span className="font-mono text-[11px]">· {row.yearEc} E.C.</span>
+                      <span className="font-mono text-xs">· {row.yearEc} E.C.</span>
                     )}
                     <SittingTypePill type={row.sittingType} />
                   </div>

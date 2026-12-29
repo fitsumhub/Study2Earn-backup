@@ -114,8 +114,8 @@ await check(
       id: `s-${i}`,
       question: `Curated physics question ${i + 1}?`,
       options: ["Opt A", "Opt B", "Opt C", "Opt D"],
-      // Mixed answers: a repeating A-B-C-D key is itself a blocking issue.
-      correctIndex: ((i * 37) % 101) % 4,
+      // Not a repeating A-B-C-D key, which the quality rules rightly block.
+      correctIndex: (i * 7 + (i >> 2)) % 4,
       explanation: "Because of conservation laws.",
     }));
     const reports = {

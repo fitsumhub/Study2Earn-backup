@@ -418,7 +418,7 @@ export async function listAiModels(input: ProbeInput) {
     const json = (await res.json()) as { data?: Array<{ id?: string }> };
     let models = (json.data ?? []).map((m) => String(m.id ?? "").replace(/^models\//, ""));
     if (route.provider === "openrouter")
-      models = models.filter((m) => m.endsWith(":free") || m === "openrouter/free");
+      models = models.filter((m) => m.endsWith(":free") && m !== "openrouter/free");
     models = [...new Set(models.filter(Boolean))].sort().slice(0, 200);
     return { ok: true, models, message: `${models.length} models available.` };
   } catch (err) {

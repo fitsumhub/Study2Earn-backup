@@ -40,6 +40,8 @@ import {
 
 import { useAuth } from "@/hooks/use-auth";
 import { useAdminAccess } from "@/hooks/use-admin-access";
+import { useBankQuestionTotal } from "@/hooks/use-admin-exam-banks";
+import { csvRow } from "@/lib/csv";
 import { sectionMeta } from "@/lib/admin-types";
 import { firstAllowedAdminSection } from "@/lib/platform/admin-access";
 import { ROLE_LABELS } from "@/lib/platform/constants";
@@ -208,9 +210,9 @@ export function AdminPanel({ admin }: { admin: AdminDashboardState }) {
               Access Restricted
             </CardTitle>
             <CardDescription>
-              Your current role (
-              <strong>{role ? ROLE_LABELS[role].en : "Guest"}</strong>) does not have permission to
-              open this section. Ask an administrator if you need elevated access.
+              Your current role (<strong>{role ? ROLE_LABELS[role].en : "Guest"}</strong>) does not
+              have permission to open this section. Ask an administrator if you need elevated
+              access.
             </CardDescription>
           </CardHeader>
           <CardContent className="flex gap-2">
@@ -649,10 +651,8 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
     () => users.filter((u) => u.status === "suspended").length,
     [users],
   );
-  const totalBankQuestions = useMemo(
-    () => exams.reduce((s, e) => s + (e.questionBank?.length ?? 0), 0),
-    [exams],
-  );
+  const { canAccess } = useAdminAccess();
+  const bankQuestions = useBankQuestionTotal(exams, canAccess("exams"));
 
   const liveStats = [
     {
@@ -725,7 +725,7 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
     {
       label: "Mock Exam Banks",
       value: `${exams.length} Modules`,
-      sub: `${totalBankQuestions.toLocaleString()} questions in bank`,
+      sub: bankQuestions,
       icon: ClipboardList,
       color: "text-indigo-600 dark:text-indigo-400 bg-indigo-500/10",
       target: "exams" as const,
@@ -821,13 +821,15 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
       at: Date.parse(j.at),
       time: timeAgo(Date.parse(j.at)),
     }));
-    // Changes made in this console that the server does not log are the newest entries.
-    const local = activity.map((a) => ({ ...a, type: a.type as FeedType, at: Date.now() }));
+    // Changes made in this console. Older entries were saved without a time: they go last, undated.
+    const local = activity.map((a) => {
+      const at = Date.parse(a.at ?? "") || 0;
+      return { ...a, type: a.type as FeedType, at, time: at ? timeAgo(at) : "Earlier" };
+    });
 
-    return [
-      ...local,
-      ...[...serverEvents, ...signUps, ...payoutEvents].sort((a, b) => b.at - a.at),
-    ].slice(0, 40);
+    return [...local, ...serverEvents, ...signUps, ...payoutEvents]
+      .sort((a, b) => b.at - a.at)
+      .slice(0, 40);
   }, [activity, withdrawals, records]);
 
   const filteredActivity = useMemo(() => {
@@ -863,7 +865,6 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
   const totalPendingOps = unsyncedContent + openFlags + pendingWithdrawals + pendingReferrals;
 
   const exportOverviewReport = () => {
-    const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
     const rows: Array<Array<string | number>> = [
       ["Metric", "Value", "Window"],
       ...liveStats.map((st) => [st.label, st.value, horizonLabel]),
@@ -873,7 +874,7 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
       ["Disbursed / approved (ETB)", disbursedEtb, "all-time"],
       ["Suspended students", suspendedCount, "current"],
     ];
-    const csv = rows.map((r) => r.map(esc).join(",")).join("\n");
+    const csv = rows.map(csvRow).join("\n");
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
     const a = document.createElement("a");
     a.href = url;
@@ -2211,6 +2212,9 @@ function PlatformHealthCard({
     }
   }, [telemetryNonce]);
 
+  const { canAccess } = useAdminAccess();
+  const bankQuestions = useBankQuestionTotal(exams, canAccess("exams"));
+
   const checks = [
     {
       label: "Catalog Sync",
@@ -2219,7 +2223,7 @@ function PlatformHealthCard({
     },
     {
       label: "Question Bank",
-      value: `${exams.reduce((s, e) => s + (e.questionBank?.length || e.questions || 0), 0).toLocaleString()} MCQs live`,
+      value: bankQuestions,
       status: exams.length > 0 ? ("healthy" as const) : ("warning" as const),
     },
     {
@@ -2539,7 +2543,9 @@ function SettingsSection({ admin }: { admin: AdminDashboardState }) {
     setSettings((s) => ({ ...s, enabledBanks: next }));
     const bank = ethiopianBanks.find((b) => b.id === bankId);
     if (bank) {
-      toast.info(`${bank.short} payouts ${enabling ? "enabled" : "paused"} (saved)`);
+      toast.info(`${bank.short} payouts ${enabling ? "enabled" : "paused"}`, {
+        description: "Press Save All Settings to make it live.",
+      });
     }
   };
 
@@ -2554,7 +2560,7 @@ function SettingsSection({ admin }: { admin: AdminDashboardState }) {
         actions={
           <Button
             size="sm"
-            onClick={saveSettings}
+            onClick={() => void saveSettings()}
             className="admin-3d-btn h-9 gap-2 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:brightness-110 text-white font-semibold cursor-pointer"
           >
             <Check className="size-4" /> Save All Settings

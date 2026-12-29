@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  BarChart3,
   BookOpen,
   CheckCircle2,
   ChevronDown,
@@ -10,6 +11,7 @@ import {
   Copy,
   Download,
   FileCode,
+  FileSpreadsheet,
   MoreHorizontal,
   Plus,
   Search,
@@ -22,6 +24,7 @@ import {
 import { useMemo, useRef, useState, type ChangeEvent } from "react";
 import { toast } from "sonner";
 
+import { AnswerDistributionBars } from "@/components/admin/exams/exit-quality-dialogs";
 import {
   Dialog,
   DialogContent,
@@ -41,8 +44,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { getBankHealth, getQuestionIssues, rebalanceQuestionOptions } from "@/lib/admin-exam-data";
+import { getBankHealth, getQuestionIssues } from "@/lib/admin-exam-data";
 import type { AdminExamQuestion } from "@/lib/admin-types";
+import { csvCell } from "@/lib/csv";
+import { evaluateExamQuality, shuffleQuestionOptions, type ShuffleSkip } from "@/lib/exam-quality";
 import { cn } from "@/lib/utils";
 
 const MIN_OPTIONS = 2;
@@ -139,7 +144,10 @@ export function ExamQuestionEditor({
   serverBankActive?: { count: number; warnings?: string[] };
 }) {
   const [search, setSearch] = useState("");
-  const [issuesOnly, setIssuesOnly] = useState(false);
+  const [filterMode, setFilterMode] = useState<"all" | "issues" | "no_explanation">("all");
+  const [showDistribution, setShowDistribution] = useState(false);
+  const [lastShuffleSkipped, setLastShuffleSkipped] = useState<ShuffleSkip[]>([]);
+  const [jumpValue, setJumpValue] = useState("");
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [importJsonText, setImportJsonText] = useState("");
@@ -149,9 +157,22 @@ export function ExamQuestionEditor({
     () => getBankHealth(questions, maxQuestions ?? 0),
     [questions, maxQuestions],
   );
+  const qualityReport = useMemo(
+    () =>
+      evaluateExamQuality({
+        id: examSlug,
+        questions: maxQuestions ?? 0,
+        questionBank: questions,
+      }),
+    [examSlug, maxQuestions, questions],
+  );
 
   const brokenCount = useMemo(
     () => questions.filter((q) => getQuestionIssues(q).length > 0).length,
+    [questions],
+  );
+  const missingExplanationCount = useMemo(
+    () => questions.filter((q) => !q.explanation?.trim()).length,
     [questions],
   );
 
@@ -223,10 +244,12 @@ export function ExamQuestionEditor({
     toast.success("Question duplicated");
   };
 
-  const add = () => {
+  const add = (atTop = false) => {
     const q = newQuestion(questions.length);
-    onChange([...questions, q]);
+    onChange(atTop ? [q, ...questions] : [...questions, q]);
     setExpandedIds((prev) => new Set(prev).add(q.id));
+    setFilterMode("all");
+    setSearch("");
   };
 
   const addStarterQuestions = () => {
@@ -241,8 +264,34 @@ export function ExamQuestionEditor({
   };
 
   const shuffleAnswers = () => {
-    onChange(rebalanceQuestionOptions(questions));
-    toast.success("Answer positions shuffled across all questions");
+    const result = shuffleQuestionOptions(questions);
+    onChange(result.questions);
+    setLastShuffleSkipped(result.skipped);
+    setShowDistribution(true);
+    if (result.skipped.length > 0) {
+      toast.success(
+        `Shuffled ${result.shuffledCount} question${result.shuffledCount !== 1 ? "s" : ""}`,
+        {
+          description: `Skipped ${result.skipped.length} question${result.skipped.length !== 1 ? "s" : ""} referencing option letters or positions.`,
+        },
+      );
+    } else {
+      toast.success(`Shuffled answer positions across ${result.shuffledCount} questions`);
+    }
+  };
+
+  const jumpToQuestion = (num: number) => {
+    if (!Number.isInteger(num) || num < 1 || num > questions.length) return;
+    const target = questions[num - 1];
+    if (!target) return;
+    setFilterMode("all");
+    setSearch("");
+    setExpandedIds((prev) => new Set(prev).add(target.id));
+    requestAnimationFrame(() => {
+      document
+        .getElementById(`question-row-${target.id}`)
+        ?.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
   };
 
   const move = (id: string, direction: -1 | 1) => {
@@ -265,6 +314,56 @@ export function ExamQuestionEditor({
     a.click();
     URL.revokeObjectURL(url);
     toast.success(`Exported ${questions.length} questions`);
+  };
+
+  const exportCsv = () => {
+    const headers = [
+      "#",
+      "Question",
+      "Option A",
+      "Option B",
+      "Option C",
+      "Option D",
+      "Option E",
+      "Correct Answer",
+      "Explanation",
+    ];
+    const lines = [
+      headers.map(csvCell).join(","),
+      ...questions.map((q, idx) =>
+        [
+          idx + 1,
+          q.question,
+          q.options[0] ?? "",
+          q.options[1] ?? "",
+          q.options[2] ?? "",
+          q.options[3] ?? "",
+          q.options[4] ?? "",
+          String.fromCharCode(65 + (q.correctIndex ?? 0)),
+          q.explanation ?? "",
+        ]
+          .map(csvCell)
+          .join(","),
+      ),
+    ];
+    const blob = new Blob([lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    const slug = examSlug.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "exam";
+    a.download = `${slug}-questions.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success(`Exported ${questions.length} questions to CSV`);
+  };
+
+  const copyJsonToClipboard = async () => {
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(questions, null, 2));
+      toast.success(`Copied ${questions.length} questions as JSON`);
+    } catch {
+      toast.error("Could not access clipboard. Use Export JSON instead.");
+    }
   };
 
   const parseAndAppendJson = (rawText: string) => {
@@ -335,7 +434,8 @@ export function ExamQuestionEditor({
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
     return questions.filter((item) => {
-      if (issuesOnly && getQuestionIssues(item).length === 0) return false;
+      if (filterMode === "issues" && getQuestionIssues(item).length === 0) return false;
+      if (filterMode === "no_explanation" && Boolean(item.explanation?.trim())) return false;
       if (!q) return true;
       return (
         item.question.toLowerCase().includes(q) ||
@@ -343,9 +443,10 @@ export function ExamQuestionEditor({
         item.explanation.toLowerCase().includes(q)
       );
     });
-  }, [questions, search, issuesOnly]);
+  }, [questions, search, filterMode]);
 
-  const answerSkewed = bankHealth.warnings.some((w) => w.includes("mark Option"));
+  const answerSkewed =
+    bankHealth.warnings.some((w) => w.includes("mark Option")) || Boolean(qualityReport.cycle);
   const needsShuffleFix =
     answerSkewed ||
     bankHealth.issues.some((i) => i.toLowerCase().includes("shuffle answer positions"));
@@ -362,20 +463,26 @@ export function ExamQuestionEditor({
         onChange={handleFileImport}
       />
 
-      {/* ── Single Consolidated Action Toolbar ── */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          <div className="relative min-w-0 flex-1 max-w-xs">
+      {/* ── Responsive Action Toolbar ── */}
+      <div className="space-y-2.5">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="relative min-w-0 flex-1 sm:max-w-xs">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
               id="question-bank-search"
               name="question-bank-search"
               type="search"
               aria-label="Search questions, options, or explanations"
-              placeholder="Search questions…"
+              placeholder="Search questions, options…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="h-8.5 pl-8 pr-7 text-xs bg-background"
+              onKeyDown={(e) => {
+                if (e.key === "Escape" && search) {
+                  e.preventDefault();
+                  setSearch("");
+                }
+              }}
+              className="h-9 bg-background pl-8 pr-8 text-xs"
             />
             {search && (
               <button
@@ -389,98 +496,267 @@ export function ExamQuestionEditor({
             )}
           </div>
 
-          {!serverBankActive && brokenCount > 0 && (
-            <button
-              type="button"
-              onClick={() => setIssuesOnly((v) => !v)}
-              aria-pressed={issuesOnly}
-              className={cn(
-                "inline-flex h-8.5 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-xs font-medium transition cursor-pointer",
-                issuesOnly
-                  ? "border-rose-500/40 bg-rose-500/12 text-rose-700 dark:text-rose-300"
-                  : "border-border bg-card text-muted-foreground hover:text-foreground",
-              )}
-            >
-              <AlertTriangle className="size-3.5" />
-              {brokenCount}
-            </button>
-          )}
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1.5">
-          {questions.length > 0 && (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="h-8.5 gap-1 px-2.5 text-xs"
-              onClick={allExpanded ? collapseAll : expandAll}
-            >
-              {allExpanded ? (
-                <>
-                  <ChevronsDownUp className="size-3.5" />
-                  <span className="hidden sm:inline">Collapse</span>
-                </>
-              ) : (
-                <>
-                  <ChevronsUpDown className="size-3.5" />
-                  <span className="hidden sm:inline">Expand</span>
-                </>
-              )}
-            </Button>
-          )}
-
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {questions.length > 0 && (
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                className="h-8.5 gap-1 px-2.5 text-xs"
+                className="h-9 gap-1 px-2.5 text-xs"
+                onClick={() => setShowDistribution((v) => !v)}
+                aria-pressed={showDistribution}
               >
-                <MoreHorizontal className="size-3.5" />
-                <span>Tools</span>
+                <BarChart3 className="size-3.5" />
+                <span className="hidden sm:inline">Key split</span>
               </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-52">
-              {onLoadTemplates && (
-                <DropdownMenuItem onClick={onLoadTemplates}>
-                  <BookOpen className="mr-2 size-3.5" />
-                  Load starter chapter bank
-                </DropdownMenuItem>
-              )}
-              <DropdownMenuItem onClick={addStarterQuestions}>
-                <Sparkles className="mr-2 size-3.5" />
-                Add 5 sample questions
-              </DropdownMenuItem>
-              {questions.length > 1 && (
-                <DropdownMenuItem onClick={shuffleAnswers}>
-                  <Shuffle className="mr-2 size-3.5" />
-                  Shuffle answer positions
-                </DropdownMenuItem>
-              )}
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => fileInputRef.current?.click()}>
-                <Upload className="mr-2 size-3.5" />
-                Import JSON file…
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setImportModalOpen(true)}>
-                <FileCode className="mr-2 size-3.5" />
-                Paste JSON array…
-              </DropdownMenuItem>
-              <DropdownMenuItem disabled={questions.length === 0} onClick={exportJson}>
-                <Download className="mr-2 size-3.5" />
-                Export JSON ({questions.length})
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+            )}
+            {questions.length > 0 && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-9 gap-1 px-2.5 text-xs"
+                onClick={allExpanded ? collapseAll : expandAll}
+              >
+                {allExpanded ? (
+                  <>
+                    <ChevronsDownUp className="size-3.5" />
+                    <span className="hidden sm:inline">Collapse</span>
+                  </>
+                ) : (
+                  <>
+                    <ChevronsUpDown className="size-3.5" />
+                    <span className="hidden sm:inline">Expand</span>
+                  </>
+                )}
+              </Button>
+            )}
 
-          <Button type="button" size="sm" className="h-8.5 gap-1 px-3 text-xs" onClick={add}>
-            <Plus className="size-3.5" />
-            Add question
-          </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-9 gap-1 px-2.5 text-xs"
+                >
+                  <MoreHorizontal className="size-3.5" />
+                  <span>Tools</span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuItem onClick={() => add(true)}>
+                  <Plus className="mr-2 size-3.5" />
+                  Add question at top
+                </DropdownMenuItem>
+                {onLoadTemplates && (
+                  <DropdownMenuItem onClick={onLoadTemplates}>
+                    <BookOpen className="mr-2 size-3.5" />
+                    Load starter chapter bank
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuItem onClick={addStarterQuestions}>
+                  <Sparkles className="mr-2 size-3.5" />
+                  Add 5 sample questions
+                </DropdownMenuItem>
+                {questions.length > 1 && (
+                  <DropdownMenuItem onClick={shuffleAnswers}>
+                    <Shuffle className="mr-2 size-3.5" />
+                    Shuffle answer positions safely
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => fileInputRef.current?.click()}>
+                  <Upload className="mr-2 size-3.5" />
+                  Import JSON file…
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setImportModalOpen(true)}>
+                  <FileCode className="mr-2 size-3.5" />
+                  Paste JSON array…
+                </DropdownMenuItem>
+                <DropdownMenuItem disabled={questions.length === 0} onClick={copyJsonToClipboard}>
+                  <Copy className="mr-2 size-3.5" />
+                  Copy JSON ({questions.length})
+                </DropdownMenuItem>
+                <DropdownMenuItem disabled={questions.length === 0} onClick={exportJson}>
+                  <Download className="mr-2 size-3.5" />
+                  Export JSON ({questions.length})
+                </DropdownMenuItem>
+                <DropdownMenuItem disabled={questions.length === 0} onClick={exportCsv}>
+                  <FileSpreadsheet className="mr-2 size-3.5" />
+                  Export CSV ({questions.length})
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+
+            <Button
+              type="button"
+              size="sm"
+              className="h-9 gap-1 px-3 text-xs"
+              onClick={() => add()}
+            >
+              <Plus className="size-3.5" />
+              Add question
+            </Button>
+          </div>
         </div>
+
+        {/* Filter Chips & Jump-to-Question Strip */}
+        {questions.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setFilterMode("all")}
+                aria-pressed={filterMode === "all"}
+                className={cn(
+                  "rounded-full border px-2.5 py-1 text-xs font-medium transition cursor-pointer",
+                  filterMode === "all"
+                    ? "border-slate-900 bg-slate-900 text-white dark:border-white dark:bg-white dark:text-slate-950"
+                    : "border-border bg-card text-muted-foreground hover:text-foreground",
+                )}
+              >
+                All ({questions.length})
+              </button>
+              {!serverBankActive && (
+                <button
+                  type="button"
+                  onClick={() => setFilterMode("issues")}
+                  aria-pressed={filterMode === "issues"}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition cursor-pointer",
+                    filterMode === "issues"
+                      ? "border-rose-600 bg-rose-600 text-white"
+                      : brokenCount > 0
+                        ? "border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300"
+                        : "border-border bg-card text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {brokenCount > 0 && <AlertTriangle className="size-3" />}
+                  Needs fix ({brokenCount})
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setFilterMode("no_explanation")}
+                aria-pressed={filterMode === "no_explanation"}
+                className={cn(
+                  "rounded-full border px-2.5 py-1 text-xs font-medium transition cursor-pointer",
+                  filterMode === "no_explanation"
+                    ? "border-amber-600 bg-amber-600 text-white"
+                    : missingExplanationCount > 0
+                      ? "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+                      : "border-border bg-card text-muted-foreground hover:text-foreground",
+                )}
+              >
+                No explanation ({missingExplanationCount})
+              </button>
+            </div>
+
+            {questions.length >= 6 && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const num = parseInt(jumpValue, 10);
+                  if (num >= 1 && num <= questions.length) {
+                    jumpToQuestion(num);
+                    setJumpValue("");
+                  }
+                }}
+                className="flex items-center gap-1.5"
+              >
+                <Label htmlFor="question-jump-input" className="text-xs text-muted-foreground">
+                  Jump #
+                </Label>
+                <Input
+                  id="question-jump-input"
+                  name="question-jump-input"
+                  type="number"
+                  min={1}
+                  max={questions.length}
+                  placeholder={`1–${questions.length}`}
+                  value={jumpValue}
+                  onChange={(e) => setJumpValue(e.target.value)}
+                  className="h-8 w-20 bg-background px-2.5 text-xs tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                />
+                <Button type="submit" size="sm" variant="outline" className="h-8 px-2 text-xs">
+                  Go
+                </Button>
+              </form>
+            )}
+          </div>
+        )}
       </div>
+
+      {/* ── Collapsible Answer Distribution Card ── */}
+      {showDistribution && questions.length > 0 && (
+        <div className="rounded-xl border border-border bg-muted/25 p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-semibold text-foreground">Answer key distribution</p>
+              <p className="text-xs text-muted-foreground">
+                Balanced exams keep each letter well below 50% with no repeating cycles.
+              </p>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-8 px-2 text-xs"
+              onClick={() => setShowDistribution(false)}
+            >
+              Hide
+            </Button>
+          </div>
+          <AnswerDistributionBars distribution={qualityReport.distribution} />
+          {qualityReport.cycle && (
+            <p className="rounded-lg border border-rose-500/30 bg-rose-500/8 px-3 py-2 text-xs font-medium text-rose-700 dark:text-rose-300">
+              Repeating pattern detected: <strong>{qualityReport.cycle.pattern}</strong> (
+              {qualityReport.cycle.matches}/{qualityReport.cycle.total} questions).
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* ── Skipped Questions Notice after Safe Shuffle ── */}
+      {lastShuffleSkipped.length > 0 && (
+        <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-950 dark:text-amber-200">
+          <div className="flex items-start justify-between gap-2">
+            <div className="space-y-1">
+              <p className="font-semibold">
+                {lastShuffleSkipped.length} question{lastShuffleSkipped.length !== 1 ? "s" : ""}{" "}
+                kept in place during shuffle
+              </p>
+              <p className="text-xs opacity-90">
+                Review manually because options or explanations reference answer letters/positions:
+              </p>
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {lastShuffleSkipped.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    title={s.reason}
+                    onClick={() => jumpToQuestion(s.questionNumber)}
+                    className="rounded-md border border-amber-500/40 bg-background px-2 py-0.5 font-mono text-xs font-semibold text-amber-900 hover:bg-amber-500/15 dark:text-amber-200 cursor-pointer"
+                  >
+                    Q{s.questionNumber}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              aria-label="Dismiss skipped shuffle notice"
+              onClick={() => setLastShuffleSkipped([])}
+              className="size-7 shrink-0 text-amber-900 dark:text-amber-200"
+            >
+              <X className="size-3.5" />
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* ── Bank Health Banner (Neutral note when real server bank supersedes placeholders) ── */}
       {questions.length > 0 && (
@@ -492,7 +768,7 @@ export function ExamQuestionEditor({
                 {serverBankActive.count} curated questions stored on the server.
               </p>
               {serverBankActive.warnings && serverBankActive.warnings.length > 0 && (
-                <ul className="mt-1 list-inside list-disc space-y-0.5 text-[11px] text-amber-800 dark:text-amber-300">
+                <ul className="mt-1 list-inside list-disc space-y-0.5 text-xs text-amber-800 dark:text-amber-300">
                   {serverBankActive.warnings.map((w) => (
                     <li key={w}>{w}</li>
                   ))}
@@ -506,7 +782,7 @@ export function ExamQuestionEditor({
                   <AlertTriangle className="size-3.5 shrink-0" />
                   {bankHealth.issues.length} issue{bankHealth.issues.length !== 1 ? "s" : ""} to fix
                 </p>
-                <ul className="mt-1 list-inside list-disc space-y-0.5 text-[11px] opacity-90">
+                <ul className="mt-1 list-inside list-disc space-y-0.5 text-xs opacity-90">
                   {bankHealth.issues.map((issue) => (
                     <li key={issue}>{issue}</li>
                   ))}
@@ -518,9 +794,9 @@ export function ExamQuestionEditor({
                   size="sm"
                   variant="outline"
                   onClick={shuffleAnswers}
-                  className="h-7 shrink-0 gap-1 border-rose-500/40 bg-background text-[11px] text-rose-700 dark:text-rose-300"
+                  className="h-8 shrink-0 gap-1 border-rose-500/40 bg-background text-xs text-rose-700 dark:text-rose-300"
                 >
-                  <Shuffle className="size-3" />
+                  <Shuffle className="size-3.5" />
                   Shuffle answers
                 </Button>
               )}
@@ -532,7 +808,7 @@ export function ExamQuestionEditor({
                   <AlertTriangle className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
                   Quality review recommended ({questions.length} complete)
                 </p>
-                <ul className="list-inside list-disc space-y-0.5 text-[11px] opacity-90">
+                <ul className="list-inside list-disc space-y-0.5 text-xs opacity-90">
                   {bankHealth.warnings.map((warning) => (
                     <li key={warning}>{warning}</li>
                   ))}
@@ -544,9 +820,9 @@ export function ExamQuestionEditor({
                   size="sm"
                   variant="outline"
                   onClick={shuffleAnswers}
-                  className="h-7 shrink-0 gap-1 border-amber-500/40 bg-background text-[11px]"
+                  className="h-8 shrink-0 gap-1 border-amber-500/40 bg-background text-xs"
                 >
-                  <Shuffle className="size-3" />
+                  <Shuffle className="size-3.5" />
                   Shuffle answers
                 </Button>
               )}
@@ -572,7 +848,7 @@ export function ExamQuestionEditor({
             Add questions manually, import a JSON file, or paste a batch.
           </p>
           <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-            <Button type="button" size="sm" onClick={add} className="gap-1.5 text-xs">
+            <Button type="button" size="sm" onClick={() => add()} className="gap-1.5 text-xs">
               <Plus className="size-3.5" /> Add first question
             </Button>
             <Button
@@ -587,20 +863,36 @@ export function ExamQuestionEditor({
           </div>
         </div>
       ) : visible.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-border py-8 text-center text-xs text-muted-foreground">
-          {issuesOnly && !search
-            ? "No incomplete questions found."
-            : `No questions match “${search}”.`}
+        <div className="space-y-2.5 rounded-xl border border-dashed border-border py-8 px-4 text-center text-xs text-muted-foreground">
+          <p>
+            {filterMode === "issues" && !search
+              ? "No incomplete questions found."
+              : filterMode === "no_explanation" && !search
+                ? "Every question has an explanation."
+                : `No questions match “${search}”.`}
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-8 text-xs"
+            onClick={() => {
+              setSearch("");
+              setFilterMode("all");
+            }}
+          >
+            Show all questions
+          </Button>
         </div>
       ) : (
-        /* ── Compact Collapsible Question List ── */
+        /* ── Responsive Collapsible Question List ── */
         <div className="space-y-2">
           {visible.map((q) => {
             const issues = serverBankActive ? [] : getQuestionIssues(q);
             const index = questions.findIndex((item) => item.id === q.id);
             const number = index + 1;
             const isExpanded = expandedIds.has(q.id);
-            const canReorder = !search.trim() && !issuesOnly;
+            const canReorder = !search.trim() && filterMode === "all";
             const answerLetter = String.fromCharCode(65 + (q.correctIndex ?? 0));
             const stemId = `q-${q.id}-stem`;
             const expId = `q-${q.id}-explanation`;
@@ -608,16 +900,17 @@ export function ExamQuestionEditor({
             return (
               <div
                 key={q.id}
+                id={`question-row-${q.id}`}
                 className={cn(
-                  "rounded-xl border bg-card transition-colors overflow-hidden",
+                  "overflow-hidden rounded-xl border bg-card transition-colors",
                   issues.length > 0
                     ? "border-rose-500/40"
                     : isExpanded
                       ? "border-sky-500/45 ring-1 ring-sky-500/15"
-                      : "border-border hover:border-border/80",
+                      : "border-border hover:border-foreground/20",
                 )}
               >
-                {/* Compact Row Header */}
+                {/* Responsive Row Header */}
                 <div
                   className={cn(
                     "flex items-center gap-2 px-3 py-2.5",
@@ -635,7 +928,7 @@ export function ExamQuestionEditor({
                     ) : (
                       <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
                     )}
-                    <span className="flex size-5.5 shrink-0 items-center justify-center rounded-md bg-muted font-mono text-[10px] font-bold text-foreground">
+                    <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted font-mono text-xs font-bold text-foreground tabular-nums">
                       {number}
                     </span>
                     <span
@@ -648,75 +941,128 @@ export function ExamQuestionEditor({
                     </span>
                   </button>
 
-                  <div className="flex shrink-0 items-center gap-1.5">
+                  <div className="flex shrink-0 items-center gap-1">
                     {issues.length > 0 && (
                       <span
                         title={issues.join("\n")}
-                        className="inline-flex items-center gap-1 rounded bg-rose-500/12 px-1.5 py-0.5 text-[10px] font-medium text-rose-700 dark:text-rose-300"
+                        className="inline-flex items-center gap-1 rounded bg-rose-500/12 px-1.5 py-0.5 text-xs font-medium text-rose-700 dark:text-rose-300"
                       >
-                        <AlertTriangle className="size-2.5" />
+                        <AlertTriangle className="size-3" />
                         {issues.length}
                       </span>
                     )}
                     <span
                       title={`Correct answer: Option ${answerLetter}`}
-                      className="rounded bg-emerald-500/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-700 dark:text-emerald-300"
+                      className="rounded bg-emerald-500/12 px-1.5 py-0.5 font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-300"
                     >
                       {answerLetter}
                     </span>
-                    <span className="hidden sm:inline font-mono text-[10px] text-muted-foreground">
+                    <span className="hidden md:inline font-mono text-xs text-muted-foreground">
                       {q.options.length} opts
                     </span>
-                    {canReorder && (
-                      <>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          aria-label={`Move question ${number} up`}
-                          title="Move up"
-                          disabled={index === 0}
-                          className="size-6 text-muted-foreground disabled:opacity-30"
-                          onClick={() => move(q.id, -1)}
-                        >
-                          <ChevronUp className="size-3.5" />
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          aria-label={`Move question ${number} down`}
-                          title="Move down"
-                          disabled={index === questions.length - 1}
-                          className="size-6 text-muted-foreground disabled:opacity-30"
-                          onClick={() => move(q.id, 1)}
-                        >
-                          <ChevronDown className="size-3.5" />
-                        </Button>
-                      </>
-                    )}
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      aria-label={`Duplicate question ${number}`}
-                      title="Duplicate question"
-                      className="size-6 text-muted-foreground hover:text-foreground"
-                      onClick={() => duplicate(q.id)}
-                    >
-                      <Copy className="size-3" />
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      aria-label={`Delete question ${number}`}
-                      title="Delete question"
-                      className="size-6 text-muted-foreground hover:text-destructive"
-                      onClick={() => remove(q.id)}
-                    >
-                      <Trash2 className="size-3" />
-                    </Button>
+
+                    {/* Desktop inline row actions */}
+                    <div className="hidden sm:flex items-center gap-0.5">
+                      {canReorder && (
+                        <>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`Move question ${number} up`}
+                            title="Move up"
+                            disabled={index === 0}
+                            className="size-8 text-muted-foreground disabled:opacity-30"
+                            onClick={() => move(q.id, -1)}
+                          >
+                            <ChevronUp className="size-3.5" />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`Move question ${number} down`}
+                            title="Move down"
+                            disabled={index === questions.length - 1}
+                            className="size-8 text-muted-foreground disabled:opacity-30"
+                            onClick={() => move(q.id, 1)}
+                          >
+                            <ChevronDown className="size-3.5" />
+                          </Button>
+                        </>
+                      )}
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Duplicate question ${number}`}
+                        title="Duplicate question"
+                        className="size-8 text-muted-foreground hover:text-foreground"
+                        onClick={() => duplicate(q.id)}
+                      >
+                        <Copy className="size-3.5" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Delete question ${number}`}
+                        title="Delete question"
+                        className="size-8 text-muted-foreground hover:text-destructive"
+                        onClick={() => remove(q.id)}
+                      >
+                        <Trash2 className="size-3.5" />
+                      </Button>
+                    </div>
+
+                    {/* Mobile compact overflow menu (keeps question stem readable at 375px) */}
+                    <div className="sm:hidden">
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`More actions for question ${number}`}
+                            className="size-8 text-muted-foreground"
+                          >
+                            <MoreHorizontal className="size-4" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-44">
+                          {canReorder && (
+                            <>
+                              <DropdownMenuItem
+                                disabled={index === 0}
+                                onClick={() => move(q.id, -1)}
+                              >
+                                <ChevronUp className="mr-2 size-3.5" />
+                                Move up
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                disabled={index === questions.length - 1}
+                                onClick={() => move(q.id, 1)}
+                              >
+                                <ChevronDown className="mr-2 size-3.5" />
+                                Move down
+                              </DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                            </>
+                          )}
+                          <DropdownMenuItem onClick={() => duplicate(q.id)}>
+                            <Copy className="mr-2 size-3.5" />
+                            Duplicate
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            className="text-destructive focus:text-destructive"
+                            onClick={() => remove(q.id)}
+                          >
+                            <Trash2 className="mr-2 size-3.5" />
+                            Delete
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </div>
                   </div>
                 </div>
 
@@ -724,13 +1070,13 @@ export function ExamQuestionEditor({
                 {isExpanded && (
                   <div className="space-y-3.5 p-3.5">
                     {issues.length > 0 && (
-                      <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                      <p className="text-xs font-medium text-rose-600 dark:text-rose-400">
                         Needs attention: {issues.join(" · ")}
                       </p>
                     )}
 
                     <div className="space-y-1.5">
-                      <Label htmlFor={stemId} className="text-[11px] text-muted-foreground">
+                      <Label htmlFor={stemId} className="text-xs text-muted-foreground">
                         Question
                       </Label>
                       <Textarea
@@ -745,11 +1091,11 @@ export function ExamQuestionEditor({
                     </div>
 
                     <div className="space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[11px] font-medium text-muted-foreground">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-muted-foreground">
                           Choices (click letter to mark correct)
                         </span>
-                        <span className="text-[10.5px] font-medium text-emerald-700 dark:text-emerald-400">
+                        <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
                           Correct: {answerLetter}
                         </span>
                       </div>
@@ -774,7 +1120,7 @@ export function ExamQuestionEditor({
                               aria-pressed={isCorrect}
                               onClick={() => update(q.id, { correctIndex: oi })}
                               className={cn(
-                                "flex size-6.5 shrink-0 items-center justify-center rounded-md text-[11px] font-bold transition cursor-pointer",
+                                "flex size-7 shrink-0 items-center justify-center rounded-md text-xs font-bold transition cursor-pointer",
                                 isCorrect
                                   ? "bg-emerald-600 text-white"
                                   : "bg-muted text-muted-foreground hover:text-foreground",
@@ -789,10 +1135,10 @@ export function ExamQuestionEditor({
                               value={opt}
                               placeholder={`Option ${letter}`}
                               onChange={(e) => updateOption(q.id, oi, e.target.value)}
-                              className="h-7.5 min-w-0 flex-1 border-0 bg-transparent px-1 shadow-none focus-visible:ring-0 text-xs"
+                              className="h-8 min-w-0 flex-1 border-0 bg-transparent px-1 shadow-none focus-visible:ring-0 text-xs"
                             />
                             {isCorrect ? (
-                              <CheckCircle2 className="mr-1.5 size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                              <CheckCircle2 className="mr-1.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
                             ) : (
                               <Button
                                 type="button"
@@ -800,10 +1146,10 @@ export function ExamQuestionEditor({
                                 size="icon"
                                 aria-label={`Remove option ${letter} from question ${number}`}
                                 disabled={q.options.length <= MIN_OPTIONS}
-                                className="size-6 shrink-0 text-muted-foreground hover:text-destructive disabled:opacity-30"
+                                className="size-7 shrink-0 text-muted-foreground hover:text-destructive disabled:opacity-30"
                                 onClick={() => removeOption(q.id, oi)}
                               >
-                                <X className="size-3" />
+                                <X className="size-3.5" />
                               </Button>
                             )}
                           </div>
@@ -814,7 +1160,7 @@ export function ExamQuestionEditor({
                         <button
                           type="button"
                           onClick={() => addOption(q.id)}
-                          className="pl-1 text-[11px] font-medium text-sky-600 hover:underline dark:text-sky-400 cursor-pointer"
+                          className="pl-1 text-xs font-medium text-sky-600 hover:underline dark:text-sky-400 cursor-pointer"
                         >
                           + Add option {String.fromCharCode(65 + q.options.length)}
                         </button>
@@ -822,7 +1168,7 @@ export function ExamQuestionEditor({
                     </div>
 
                     <div className="space-y-1.5 border-t border-border/70 pt-3">
-                      <Label htmlFor={expId} className="text-[11px] text-muted-foreground">
+                      <Label htmlFor={expId} className="text-xs text-muted-foreground">
                         Explanation (shown after submit)
                       </Label>
                       <Textarea

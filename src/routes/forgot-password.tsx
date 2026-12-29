@@ -27,8 +27,7 @@ const RESEND_COOLDOWN_SEC = 60;
 export const Route = createFileRoute("/forgot-password")({
   validateSearch: (raw: Record<string, unknown>): { from?: "admin"; email?: string } => ({
     from: raw.from === "admin" ? "admin" : undefined,
-    email:
-      typeof raw.email === "string" && raw.email.length <= 254 ? raw.email.trim() : undefined,
+    email: typeof raw.email === "string" && raw.email.length <= 254 ? raw.email.trim() : undefined,
   }),
   head: () =>
     buildSeoHead({
@@ -63,9 +62,7 @@ function ForgotPasswordPage() {
 
   const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim());
   const emailError =
-    touched && email.trim().length > 0 && !emailValid
-      ? "Enter a valid email address."
-      : undefined;
+    touched && email.trim().length > 0 && !emailValid ? "Enter a valid email address." : undefined;
 
   const sendRequest = async (targetEmail: string) => {
     setError(null);
@@ -273,9 +270,7 @@ function ForgotPasswordPage() {
                 )}
               </div>
               {emailError && (
-                <p className="text-xs font-medium text-rose-600 dark:text-rose-400">
-                  {emailError}
-                </p>
+                <p className="text-xs font-medium text-rose-600 dark:text-rose-400">{emailError}</p>
               )}
             </div>
 

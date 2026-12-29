@@ -86,10 +86,18 @@ import {
   type APlusCardFilter,
 } from "./APlusFlashcardsBar";
 import { APlusUploader } from "./APlusUploader";
+import { MissingChunksNotice } from "./MissingChunksNotice";
 import { OfflineNotice } from "./OfflineNotice";
+import { SmartNotesErrorBoundary } from "./SmartNotesErrorBoundary";
 import { StudyPanelSkeleton } from "./StudySkeletons";
 import { StudySidebar } from "./StudySidebar";
 import { TutorChat } from "./TutorChat";
+import {
+  clearSimpleQuizAttempt,
+  loadSimpleQuizAttempt,
+  saveSimpleQuizAttempt,
+} from "@/lib/quiz-attempt";
+import type { ChunkField, MissingChunkEntry } from "@/lib/aplus/types";
 
 // Code-split heavy study modes and dialogs so /ai-study opens immediately with minimal JS.
 const AiProviderSettingsModal = lazy(() =>
@@ -141,6 +149,11 @@ import {
   type WorkspaceMode,
 } from "./workspace-types";
 import { isThemePreview } from "@/lib/theme/preview";
+import {
+  AI_TUTOR_MESSAGE_MAX_CHARS,
+  buildTutorContextMessage,
+  isTutorTooLongError,
+} from "@/lib/ai-study-limits";
 
 const SESSIONS_STORAGE_KEY_BASE = "study2earn-ai-workspace-sessions-v1";
 const sessionsStorageKey = () => scopedKey(SESSIONS_STORAGE_KEY_BASE);
@@ -389,6 +402,7 @@ export function AIStudyWorkspace({
   } | null>(null);
 
   const requestGenerationIdRef = useRef(0);
+  const timedExamActiveRef = useRef(false);
   const streamIntervalRef = useRef<number | null>(null);
   /** The in-flight streamed tutor request, so Stop / a new question can cancel it upstream. */
   const chatAbortRef = useRef<AbortController | null>(null);
@@ -610,7 +624,9 @@ export function AIStudyWorkspace({
     }
     if (!loggedIn) return;
     const active = sessions.find((s) => s.id === activeSessionId);
-    if (!active || active.messages.length === 0) return;
+    if (!active || (active.messages.length === 0 && !active.pastedNote && !active.customNotes)) {
+      return;
+    }
     window.clearTimeout(chatSyncTimerRef.current);
     chatSyncTimerRef.current = window.setTimeout(() => {
       void upsertAiStudyChatSessionFn({
@@ -639,13 +655,46 @@ export function AIStudyWorkspace({
     [sessions, activeSessionId],
   );
 
-  const activeStudySet = useMemo(
+  const storedActiveSet = useMemo(
     () =>
       activeSession?.studySetId
         ? (studySets.find((s) => s.id === activeSession.studySetId) ?? null)
         : null,
     [activeSession, studySets],
   );
+  // Sets saved before missing pages were recorded: worked out once when opened, kept in memory.
+  const [legacyMissing, setLegacyMissing] = useState<Record<string, MissingChunkEntry[]>>({});
+  const activeStudySet = useMemo(() => {
+    const aplus = storedActiveSet?.aplus;
+    const found = storedActiveSet ? legacyMissing[storedActiveSet.id] : undefined;
+    if (!storedActiveSet || !aplus?.report || aplus.report.missingChunks || !found)
+      return storedActiveSet;
+    return {
+      ...storedActiveSet,
+      aplus: { ...aplus, report: { ...aplus.report, missingChunks: found } },
+    };
+  }, [storedActiveSet, legacyMissing]);
+  const legacySetId =
+    storedActiveSet?.aplus?.report && !storedActiveSet.aplus.report.missingChunks
+      ? storedActiveSet.id
+      : null;
+  useEffect(() => {
+    if (!legacySetId) return;
+    const meta = getStudySetById(legacySetId)?.aplus;
+    if (!meta) return;
+    let cancelled = false;
+    void import("@/lib/aplus/engine")
+      .then(({ detectMissingChunks }) => detectMissingChunks(meta))
+      .then((found) => {
+        if (!cancelled) setLegacyMissing((prev) => ({ ...prev, [legacySetId]: found }));
+      })
+      .catch(() => {
+        /* the notice is extra information: the set still opens without it */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [legacySetId]);
 
   // A link to a set that is not here must say so, never show another set's chat.
   const urlSetId = useRouterState({
@@ -723,10 +772,21 @@ export function AIStudyWorkspace({
 
   const setActiveMode = useCallback(
     (mode: WorkspaceMode) => {
+      if (
+        mode !== activeSession.activeMode &&
+        activeSession.activeMode === "quiz" &&
+        timedExamActiveRef.current &&
+        typeof window !== "undefined" &&
+        !window.confirm(
+          "You have a timed exam in progress. The clock will keep running while you are away — leave this tab?",
+        )
+      ) {
+        return;
+      }
       updateActiveSession((s) => ({ ...s, activeMode: mode }));
       syncUrlParams(activeSession.studySetId, mode);
     },
-    [updateActiveSession, syncUrlParams, activeSession.studySetId],
+    [updateActiveSession, syncUrlParams, activeSession.studySetId, activeSession.activeMode],
   );
 
   const getAiCredentials = useCallback(() => {
@@ -903,15 +963,18 @@ export function AIStudyWorkspace({
 
         const apiMessages = updatedHistory.slice(-8).map((m) => ({
           role: m.sender === "user" ? ("user" as const) : ("assistant" as const),
-          content: m.content,
+          content: m.content.slice(0, AI_TUTOR_MESSAGE_MAX_CHARS),
         }));
 
         if (contextText && apiMessages.length > 0) {
           const lastIdx = apiMessages.length - 1;
-          apiMessages[lastIdx] = {
-            ...apiMessages[lastIdx],
-            content: `Loaded Study Material:\n${contextText.slice(0, 12000)}\n\nStudent Question: ${trimmed}`,
-          };
+          const withContext = buildTutorContextMessage(contextText, trimmed);
+          if (withContext === null) {
+            throw new Error(
+              "That question is too long for the AI Tutor. Shorten it and try again.",
+            );
+          }
+          apiMessages[lastIdx] = { ...apiMessages[lastIdx], content: withContext };
         }
 
         const request: ChatRequestBody = {
@@ -983,9 +1046,11 @@ export function AIStudyWorkspace({
         setIsAwaitingTutor(false);
         setStreamingText(null);
         setTutorError(
-          err instanceof Error
-            ? err.message
-            : "Could not reach the AI Tutor service. Check your connection or API settings.",
+          err instanceof Error && isTutorTooLongError(err.message)
+            ? "The study material is too large for one tutor message. Try a shorter question or a smaller set."
+            : err instanceof Error
+              ? err.message
+              : "Could not reach the AI Tutor service. Check your connection or API settings.",
         );
       }
     },
@@ -1003,6 +1068,16 @@ export function AIStudyWorkspace({
 
   const handleSelectStudySet = useCallback(
     (setId: string, preferredMode?: WorkspaceMode) => {
+      if (
+        setId !== activeSession.studySetId &&
+        timedExamActiveRef.current &&
+        typeof window !== "undefined" &&
+        !window.confirm(
+          "You have a timed exam in progress. The clock will keep running while you are away — switch study set?",
+        )
+      ) {
+        return;
+      }
       let targetSet = studySets.find((s) => s.id === setId);
       if (!targetSet) {
         // The set may have been created a moment ago (e.g. by the A+ engine) and not be in React
@@ -1036,7 +1111,7 @@ export function AIStudyWorkspace({
       syncUrlParams(setId, freshSession.activeMode);
       toast.success(`Loaded "${targetSet.title}"`);
     },
-    [studySets, sessions, activeSession.activeMode, syncUrlParams],
+    [studySets, sessions, activeSession.activeMode, activeSession.studySetId, syncUrlParams],
   );
 
   const handleNewSession = useCallback(() => {
@@ -1063,7 +1138,11 @@ export function AIStudyWorkspace({
   }, [sessions, handleNewSession, syncUrlParams]);
 
   const handleRegenerateSmartNotes = useCallback(
-    async (overrideNote?: PastedSourceNote, options?: SmartNotesEnhanceOptions) => {
+    async (
+      overrideNote?: PastedSourceNote,
+      options?: SmartNotesEnhanceOptions,
+      targetSessionId?: string,
+    ) => {
       if (aiPolicy && !aiPolicy.aiEnabled) {
         const msg = "AI Study generators are currently paused by administrator policy.";
         setNotesError(msg);
@@ -1071,7 +1150,10 @@ export function AIStudyWorkspace({
         return;
       }
       const targetPasted = overrideNote ?? activeSession.pastedNote;
-      const sourceText = buildSessionContextText(activeStudySet, targetPasted);
+      const sourceText = buildSessionContextText(
+        overrideNote ? null : activeStudySet,
+        targetPasted,
+      );
       if (!sourceText) {
         toast.info("Attach a chapter or paste notes first to generate Smart Notes.");
         return;
@@ -1114,6 +1196,14 @@ export function AIStudyWorkspace({
           if (activeStudySet && !overrideNote) {
             updateStudySet(activeStudySet.id, { notes: res.data });
             setStudySets(getStudySets());
+          } else if (targetSessionId) {
+            setSessions((prev) =>
+              prev.map((s) =>
+                s.id === targetSessionId
+                  ? { ...s, customNotes: res.data, updatedAt: new Date().toISOString() }
+                  : s,
+              ),
+            );
           } else {
             updateActiveSession((s) => ({ ...s, customNotes: res.data }));
           }
@@ -1144,19 +1234,22 @@ export function AIStudyWorkspace({
 
   const handleLoadPastedNotes = useCallback(
     (note: PastedSourceNote, generateStructureNow: boolean) => {
-      updateActiveSession((s) => ({
-        ...s,
-        title: s.studySetId ? s.title : note.title,
+      const nextSession = createDefaultSession({
+        title: note.title,
+        studySetId: null,
         pastedNote: note,
         customNotes: null,
-        activeMode: generateStructureNow ? "notes" : s.activeMode,
-      }));
+        activeMode: generateStructureNow ? "notes" : "tutor",
+      });
+      setSessions((prev) => [nextSession, ...prev]);
+      setActiveSessionId(nextSession.id);
+      syncUrlParams(null, nextSession.activeMode);
       toast.success(`Loaded "${note.title}" (${note.wordCount} words)`);
       if (generateStructureNow) {
-        void handleRegenerateSmartNotes(note);
+        void handleRegenerateSmartNotes(note, undefined, nextSession.id);
       }
     },
-    [updateActiveSession, handleRegenerateSmartNotes],
+    [handleRegenerateSmartNotes, syncUrlParams],
   );
 
   const handleSaveToNotes = useCallback(
@@ -1581,6 +1674,71 @@ export function AIStudyWorkspace({
     setIsAplusOpen(true);
   };
 
+  /** Retry only failed/missing chunks for an A+ study set (never overwrites completed chunks). */
+  const retryFailedChunks = useCallback(
+    async (setId: string, chunkKeys: string[], field?: ChunkField) => {
+      const set = getStudySetById(setId);
+      if (!set?.aplus?.jobId || chunkKeys.length === 0) return;
+      const target =
+        field === "notes"
+          ? "notes"
+          : field === "cards"
+            ? "flashcards"
+            : field === "questions"
+              ? "exam"
+              : undefined;
+      const toastId = toast.loading(
+        `Retrying ${chunkKeys.length} failed ${chunkKeys.length === 1 ? "chunk" : "chunks"}…`,
+      );
+      try {
+        const { retryAplusSection } = await import("@/lib/aplus/engine");
+        const res = await retryAplusSection({
+          creds: getAiCredentials(),
+          jobId: set.aplus.jobId,
+          setId,
+          chunkKeys,
+          target,
+        });
+        setStudySets(getStudySets());
+        if (res.ok) {
+          toast.success("Missing section regenerated successfully", { id: toastId });
+        } else if ("error" in res) {
+          toast.error(res.error || "Could not retry missing chunks.", { id: toastId });
+        }
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Retry failed.", { id: toastId });
+      }
+    },
+    [getAiCredentials],
+  );
+
+  // Hydrate persisted ExamQuiz attempt per user + study set/session across refreshes.
+  const quizPersistKey = activeStudySet?.id ?? activeSession.id;
+  useEffect(() => {
+    if (!hasHydratedRef.current || activeStudySet?.aplus) return;
+    if (quizProgressMap[activeSession.id]) return;
+    const saved = loadSimpleQuizAttempt(quizPersistKey);
+    if (!saved || saved.isFinished) return;
+    setQuizProgressMap((prev) => ({
+      ...prev,
+      [activeSession.id]: {
+        ...makeDefaultQuizProgress(),
+        currentIndex: saved.currentIndex,
+        selectedAnswers: saved.selectedAnswers,
+        expandedExplainWhy: saved.expandedExplainWhy,
+        missedQuestionIds: saved.missedQuestionIds,
+        retryMissedOnly: saved.retryMissedOnly,
+        questionOrder: saved.questionOrder,
+        optionOrders: saved.optionOrders,
+        flaggedIds: saved.flaggedIds,
+        startedAt: saved.startedAt,
+        endsAt: saved.endsAt,
+        isFinished: saved.isFinished,
+      },
+    }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quizPersistKey, activeStudySet?.aplus]);
+
   const combinedQuizzes = useMemo(() => {
     const custom = activeSession.customQuizzes;
     const setQuizzes = activeStudySet?.quizzes ?? [];
@@ -1724,6 +1882,16 @@ export function AIStudyWorkspace({
         sessions={sessions}
         activeSessionId={activeSession.id}
         onSelectSession={(id) => {
+          if (
+            id !== activeSession.id &&
+            timedExamActiveRef.current &&
+            typeof window !== "undefined" &&
+            !window.confirm(
+              "You have a timed exam in progress. The clock will keep running while you are away — switch session?",
+            )
+          ) {
+            return;
+          }
           const target = sessions.find((s) => s.id === id);
           setActiveSessionId(id);
           setTutorError(null);
@@ -2081,6 +2249,7 @@ export function AIStudyWorkspace({
                     setAplusUpgradeSetId(null);
                     setIsAplusOpen(true);
                   }}
+                  onRetryChunks={(keys) => void retryFailedChunks(activeStudySet.id, keys, "notes")}
                   onAskChapter={(chapterTitle, excerpt) =>
                     void handleSendPrompt(
                       `Using chapter "${chapterTitle}", explain the core concepts clearly with exam takeaways:\n\n${excerpt}`,
@@ -2093,59 +2262,72 @@ export function AIStudyWorkspace({
 
             {stageMode === "notes" && !activeStudySet?.aplus && (
               <Suspense fallback={<StudyPanelSkeleton variant="notes" />}>
-                <SmartNotes
-                  activeStudySet={activeStudySet}
-                  pastedNote={activeSession.pastedNote}
-                  customNotes={activeSession.customNotes}
-                  savedSnippets={activeSession.savedSnippets}
-                  sectionState={currentNotesSections}
-                  isGenerating={isGeneratingNotes}
-                  errorBanner={notesError}
-                  onToggleSection={(section) =>
-                    setNotesSectionMap((prev) => {
-                      const current = prev[activeSession.id] ?? makeDefaultNotesSections();
-                      return {
+                <SmartNotesErrorBoundary
+                  onRetry={() => void handleRegenerateSmartNotes()}
+                  onOpenPasteNotes={() => setIsPasteModalOpen(true)}
+                >
+                  <SmartNotes
+                    activeStudySet={activeStudySet}
+                    pastedNote={activeSession.pastedNote}
+                    customNotes={activeSession.customNotes}
+                    savedSnippets={activeSession.savedSnippets}
+                    sectionState={currentNotesSections}
+                    isGenerating={isGeneratingNotes}
+                    errorBanner={notesError}
+                    onToggleSection={(section) =>
+                      setNotesSectionMap((prev) => {
+                        const current = prev[activeSession.id] ?? makeDefaultNotesSections();
+                        return {
+                          ...prev,
+                          [activeSession.id]: {
+                            ...current,
+                            [section]: !current[section],
+                          },
+                        };
+                      })
+                    }
+                    onSetAllSections={(expanded) =>
+                      setNotesSectionMap((prev) => ({
                         ...prev,
                         [activeSession.id]: {
-                          ...current,
-                          [section]: !current[section],
+                          overviewOutcomes: expanded,
+                          coreConcepts: expanded,
+                          comparisons: expanded,
+                          workflows: expanded,
+                          definitionsFormulas: expanded,
+                          scenarios: expanded,
+                          examTraps: expanded,
+                          savedSnippets: expanded,
                         },
-                      };
-                    })
-                  }
-                  onSetAllSections={(expanded) =>
-                    setNotesSectionMap((prev) => ({
-                      ...prev,
-                      [activeSession.id]: {
-                        overviewOutcomes: expanded,
-                        coreConcepts: expanded,
-                        comparisons: expanded,
-                        workflows: expanded,
-                        definitionsFormulas: expanded,
-                        scenarios: expanded,
-                        examTraps: expanded,
-                        savedSnippets: expanded,
-                      },
-                    }))
-                  }
-                  onRegenerateNotes={(options) =>
-                    void handleRegenerateSmartNotes(undefined, options)
-                  }
-                  onRemoveSnippet={(snippetId) =>
-                    updateActiveSession((s) => ({
-                      ...s,
-                      savedSnippets: s.savedSnippets.filter((sn) => sn.id !== snippetId),
-                    }))
-                  }
-                  onAskTutorAboutSection={(prompt) => void handleSendPrompt(prompt)}
-                  onAddFlashcard={handleAddManualCard}
-                  onQuickQuiz={(snippet) => void handleHighlightAction("quiz", snippet)}
-                  onHighlightAction={(action, snippet) =>
-                    void handleHighlightAction(action, snippet)
-                  }
-                  onOpenPasteNotes={() => setIsPasteModalOpen(true)}
-                />
+                      }))
+                    }
+                    onRegenerateNotes={(options) =>
+                      void handleRegenerateSmartNotes(undefined, options)
+                    }
+                    onRemoveSnippet={(snippetId) =>
+                      updateActiveSession((s) => ({
+                        ...s,
+                        savedSnippets: s.savedSnippets.filter((sn) => sn.id !== snippetId),
+                      }))
+                    }
+                    onAskTutorAboutSection={(prompt) => void handleSendPrompt(prompt)}
+                    onAddFlashcard={handleAddManualCard}
+                    onQuickQuiz={(snippet) => void handleHighlightAction("quiz", snippet)}
+                    onHighlightAction={(action, snippet) =>
+                      void handleHighlightAction(action, snippet)
+                    }
+                    onOpenPasteNotes={() => setIsPasteModalOpen(true)}
+                  />
+                </SmartNotesErrorBoundary>
               </Suspense>
+            )}
+
+            {stageMode === "flashcards" && activeStudySet?.aplus && (
+              <MissingChunksNotice
+                report={activeStudySet.aplus.report}
+                field="cards"
+                onRetryChunks={(keys) => void retryFailedChunks(activeStudySet.id, keys, "cards")}
+              />
             )}
 
             {stageMode === "flashcards" && activeStudySet?.aplus && (
@@ -2207,6 +2389,12 @@ export function AIStudyWorkspace({
                     setIsAplusOpen(true);
                   }}
                   onRetryWithAi={() => retryWithAi(activeStudySet.id)}
+                  onRetryChunks={(keys) =>
+                    void retryFailedChunks(activeStudySet.id, keys, "questions")
+                  }
+                  onTimedActiveChange={(active) => {
+                    timedExamActiveRef.current = active;
+                  }}
                   onPracticeWeakWithAi={(topics) =>
                     void handleSendPrompt(
                       `Generate additional targeted practice questions and clear explanations for my weak topics: ${topics.join(", ")}. Ground every question strictly in the uploaded material.`,
@@ -2226,12 +2414,31 @@ export function AIStudyWorkspace({
                   }
                   progress={currentQuizProgress}
                   isGenerating={isGeneratingQuiz}
-                  onProgressChange={(next) =>
+                  onProgressChange={(next) => {
                     setQuizProgressMap((prev) => ({
                       ...prev,
                       [activeSession.id]: next,
-                    }))
-                  }
+                    }));
+                    if (next.isFinished) {
+                      clearSimpleQuizAttempt(quizPersistKey);
+                    } else {
+                      saveSimpleQuizAttempt(quizPersistKey, {
+                        questionOrder: next.questionOrder ?? [],
+                        optionOrders: next.optionOrders ?? {},
+                        selectedAnswers: next.selectedAnswers,
+                        expandedExplainWhy: next.expandedExplainWhy,
+                        flaggedIds: next.flaggedIds ?? {},
+                        missedQuestionIds: next.missedQuestionIds,
+                        retryMissedOnly: next.retryMissedOnly,
+                        mode: "immediate",
+                        currentIndex: next.currentIndex,
+                        startedAt: next.startedAt || Date.now(),
+                        endsAt: next.endsAt ?? null,
+                        timed: Boolean(next.endsAt),
+                        isFinished: false,
+                      });
+                    }
+                  }}
                   onGenerateMoreQuestions={(count) => void handleGenerateMoreQuestions(count)}
                   onCompleteQuiz={handleCompleteQuiz}
                   onReviewWeakInTutor={(topics) =>
@@ -2279,7 +2486,7 @@ export function AIStudyWorkspace({
         <Suspense fallback={null}>
           <PasteNotesModal
             isOpen={isPasteModalOpen}
-            initialNote={activeSession.pastedNote}
+            initialNote={null}
             onClose={() => setIsPasteModalOpen(false)}
             onLoadNotes={handleLoadPastedNotes}
           />

@@ -321,6 +321,58 @@ export type DetectedProviderInfo = {
   hint: string;
 };
 
+/** Validate that a non-empty user-supplied API key matches the selected provider's format. */
+export function validateProviderApiKey(
+  provider: AiStudyProvider,
+  rawKey: string,
+): { ok: true } | { ok: false; error: string } {
+  const key = rawKey.trim();
+  if (!key) return { ok: true }; // empty means use site built-in key or local endpoint
+  if (/\s/.test(key)) {
+    return { ok: false, error: "API keys cannot contain spaces." };
+  }
+  switch (provider) {
+    case "gemini":
+      return /^(?:AIza[A-Za-z0-9_-]{16,}|AQ\.[A-Za-z0-9_.-]{16,})$/.test(key)
+        ? { ok: true }
+        : {
+            ok: false,
+            error:
+              "Google Gemini keys must start with AIza or AQ. (no spaces, at least 20 characters).",
+          };
+    case "groq":
+      return /^gsk_[A-Za-z0-9_-]{16,}$/.test(key)
+        ? { ok: true }
+        : {
+            ok: false,
+            error: "Groq keys must start with gsk_ (at least 20 characters).",
+          };
+    case "anthropic":
+      return /^sk-ant-[A-Za-z0-9_-]{16,}$/.test(key)
+        ? { ok: true }
+        : {
+            ok: false,
+            error: "Anthropic keys must start with sk-ant- (at least 23 characters).",
+          };
+    case "openai":
+      return /^sk-[A-Za-z0-9_-]{16,}$/.test(key) && !key.startsWith("sk-ant-")
+        ? { ok: true }
+        : {
+            ok: false,
+            error: "OpenAI keys must start with sk- (at least 20 characters, not sk-ant-).",
+          };
+    case "deepseek":
+      return /^sk-[A-Za-z0-9_-]{16,}$/.test(key) && !key.startsWith("sk-ant-")
+        ? { ok: true }
+        : {
+            ok: false,
+            error: "DeepSeek keys must start with sk- (at least 20 characters).",
+          };
+    case "custom":
+      return { ok: true };
+  }
+}
+
 /** Smart detector that analyzes raw pasted text to recognize the target AI provider */
 export function detectProviderFromKey(raw: string): DetectedProviderInfo | null {
   const clean = raw

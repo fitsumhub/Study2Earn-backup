@@ -16,6 +16,7 @@ import {
   Zap,
 } from "lucide-react";
 import React, { useId, useState } from "react";
+import { isTableSeparatorRow, normalizeAiMarkdown, splitTableRow } from "@/lib/aplus/markdown";
 import {
   CITATION_CLASS,
   readCitation,
@@ -25,6 +26,7 @@ import {
 } from "@/lib/math-text";
 import { splitQuestionAnswer, withAnswerLine } from "@/lib/quiz-item";
 import { cn } from "@/lib/utils";
+import { cleanNoteTitle, NOTE_ICONS, noteKind, noteRow } from "./smart-notes-style";
 
 export { renderKatex };
 
@@ -35,6 +37,8 @@ interface MarkdownRendererProps {
   compact?: boolean;
   /** Hide the answer of "Question: … Answer: …" items behind a toggle. */
   hideAnswers?: boolean;
+  /** Smart Notes cards: section icons and coloured question, mistake and answer rows. */
+  noteCards?: boolean;
 }
 
 /** An exam question whose answer stays hidden until asked for. */
@@ -66,6 +70,7 @@ export function MarkdownRenderer({
   highlightKeyPoints = false,
   compact = false,
   hideAnswers = false,
+  noteCards = false,
 }: MarkdownRendererProps) {
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
 
@@ -368,7 +373,7 @@ export function MarkdownRenderer({
       >
         <div className="flex items-center gap-2 mb-1.5">
           {icon}
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+          <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
             {badgeText}
           </span>
         </div>
@@ -379,9 +384,9 @@ export function MarkdownRenderer({
     );
   };
 
-  // Split content into blocks
+  // Split content into blocks (normalize escaped `\n` for all surfaces using MarkdownRenderer)
   const blocks: React.ReactNode[] = [];
-  const lines = content.split("\n");
+  const lines = normalizeAiMarkdown(content).split("\n");
   let i = 0;
   let blockKey = 0;
 
@@ -407,12 +412,13 @@ export function MarkdownRenderer({
           className="my-4 overflow-hidden rounded-2xl border border-slate-800 bg-[#0d1117] text-slate-200 shadow-md"
         >
           <div className="flex items-center justify-between border-b border-slate-800 bg-slate-900/90 px-4 py-2 text-xs text-slate-400">
-            <span className="flex items-center gap-1.5 font-mono uppercase font-bold text-[11px] text-amber-400">
+            <span className="flex items-center gap-1.5 font-mono uppercase font-bold text-xs text-amber-400">
               <Terminal className="size-3.5" />
               {lang}
             </span>
             <button
               type="button"
+              aria-label={`Copy ${lang} code`}
               onClick={() => handleCopyCode(fullCode, currentIdx)}
               className="flex max-md:min-h-11 pointer-coarse:min-h-11 items-center gap-1 rounded-lg px-2.5 py-1 text-xs text-slate-400 hover:bg-slate-800 hover:text-white transition cursor-pointer"
             >
@@ -449,7 +455,7 @@ export function MarkdownRenderer({
             key={`math-block-${blockKey++}`}
             className="my-4 overflow-x-auto rounded-2xl border-2 border-amber-300/70 bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-amber-500/10 p-5 text-center shadow-xs dark:border-amber-500/40 dark:bg-amber-950/20"
           >
-            <div className="flex items-center justify-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400 mb-2.5">
+            <div className="flex items-center justify-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400 mb-2.5">
               <Zap className="size-3.5 text-amber-500" />
               <span>Formula</span>
             </div>
@@ -500,13 +506,18 @@ export function MarkdownRenderer({
       continue;
     }
     if (line.startsWith("### ")) {
+      const NoteIcon = noteCards ? NOTE_ICONS[noteKind(line.slice(4))] : null;
       blocks.push(
         <h3
           key={`h3-${blockKey++}`}
           className="scroll-mt-20 mt-6 mb-2 font-serif text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2"
         >
-          <span className="size-2 rounded-full bg-indigo-500 shrink-0" />
-          <span>{renderFormattedText(line.slice(4))}</span>
+          <span className="size-2 rounded-full bg-indigo-500 shrink-0">
+            {NoteIcon && <NoteIcon aria-hidden />}
+          </span>
+          <span>
+            {renderFormattedText(noteCards ? cleanNoteTitle(line.slice(4)) : line.slice(4))}
+          </span>
         </h3>,
       );
       i++;
@@ -520,6 +531,19 @@ export function MarkdownRenderer({
         >
           {renderFormattedText(line.slice(5))}
         </h4>,
+      );
+      i++;
+      continue;
+    }
+    if (line.startsWith("##### ") || line.startsWith("###### ")) {
+      const headingText = line.replace(/^#{5,6}\s+/, "");
+      blocks.push(
+        <h5
+          key={`h5-${blockKey++}`}
+          className="scroll-mt-20 mt-3 mb-1 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200"
+        >
+          {renderFormattedText(headingText)}
+        </h5>,
       );
       i++;
       continue;
@@ -603,24 +627,25 @@ export function MarkdownRenderer({
       continue;
     }
 
-    // Markdown Table with Executive Collegiate Styling
-    if (line.trim().startsWith("|") && line.trim().endsWith("|")) {
+    // Markdown Table with Executive Collegiate Styling (handles missing dividers, escaped \|, ragged rows)
+    if (line.trim().startsWith("|") && line.trim().includes("|", 1)) {
       const tableLines: string[] = [];
-      while (i < lines.length && lines[i].trim().startsWith("|") && lines[i].trim().endsWith("|")) {
+      while (
+        i < lines.length &&
+        lines[i].trim().startsWith("|") &&
+        lines[i].trim().includes("|", 1)
+      ) {
         tableLines.push(lines[i]);
         i++;
       }
       if (tableLines.length >= 2) {
-        const headerCols = tableLines[0]
-          .split("|")
-          .slice(1, -1)
-          .map((c) => c.trim());
-        const bodyRows = tableLines.slice(2).map((r) =>
-          r
-            .split("|")
-            .slice(1, -1)
-            .map((c) => c.trim()),
-        );
+        const headerCols = splitTableRow(tableLines[0]);
+        const hasDivider = isTableSeparatorRow(tableLines[1]);
+        const bodyRows = tableLines.slice(hasDivider ? 2 : 1).map((r) => {
+          const cells = splitTableRow(r);
+          while (cells.length < headerCols.length) cells.push("");
+          return cells.slice(0, Math.max(headerCols.length, cells.length));
+        });
 
         blocks.push(
           <div
@@ -666,23 +691,32 @@ export function MarkdownRenderer({
       }
     }
 
-    // List item (Unordered: * or -)
+    // List item (Unordered: * or -), preserving visual nesting for indented bullets
     if (line.trim().startsWith("* ") || line.trim().startsWith("- ")) {
+      const indent = line.match(/^(\s*)/)?.[1].replace(/\t/g, "  ").length ?? 0;
+      const depth = indent >= 4 ? 2 : indent >= 2 ? 1 : 0;
       const item = itemAt(line.trim().slice(2), i + 1);
       const isBoldStart = item.text.startsWith("**");
 
       blocks.push(
         <div
           key={`li-${blockKey++}`}
+          data-note-row={noteCards ? noteRow(item.text) : undefined}
           className={cn(
             "flex items-start gap-2.5 my-1.5 leading-relaxed text-slate-700 dark:text-slate-200",
             compact ? "text-xs sm:text-[13px]" : "text-sm",
+            depth === 1 && "pl-5",
+            depth === 2 && "pl-10",
           )}
         >
           <span
             className={cn(
               "mt-2 size-1.5 shrink-0 rounded-full",
-              isBoldStart ? "bg-sky-600 dark:bg-sky-400" : "bg-slate-400 dark:bg-slate-500",
+              depth > 0
+                ? "border border-slate-400 bg-transparent dark:border-slate-500"
+                : isBoldStart
+                  ? "bg-sky-600 dark:bg-sky-400"
+                  : "bg-slate-400 dark:bg-slate-500",
             )}
           />
           <div className="min-w-0 flex-1">{renderItem(item.text)}</div>
@@ -699,12 +733,13 @@ export function MarkdownRenderer({
       blocks.push(
         <div
           key={`oli-${blockKey++}`}
+          data-note-row={noteCards ? noteRow(item.text) : undefined}
           className={cn(
             "flex items-start gap-2.5 my-1.5 leading-relaxed text-slate-700 dark:text-slate-200",
             compact ? "text-xs sm:text-[13px]" : "text-sm",
           )}
         >
-          <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border border-sky-500/25 bg-sky-500/10 text-[11px] font-semibold tabular-nums text-sky-700 dark:text-sky-300">
+          <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border border-sky-500/25 bg-sky-500/10 text-xs font-semibold tabular-nums text-sky-700 dark:text-sky-300">
             {orderedMatch[1]}
           </span>
           <div className="min-w-0 flex-1">{renderItem(item.text)}</div>

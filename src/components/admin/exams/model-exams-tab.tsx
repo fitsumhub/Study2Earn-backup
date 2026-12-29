@@ -204,12 +204,12 @@ function ModelCategoryCard({
             <div className="min-w-0 flex-1 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <h4 className="text-sm font-semibold text-foreground">{category.name}</h4>
-                <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground">
+                <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs font-medium text-muted-foreground">
                   {category.code}
                 </span>
                 <span
                   className={cn(
-                    "inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold",
+                    "inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs font-semibold",
                     active
                       ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
                       : "border-border bg-muted/60 text-muted-foreground",
@@ -227,7 +227,7 @@ function ModelCategoryCard({
                 {unsavedVsServer && (
                   <Badge
                     variant="outline"
-                    className="h-4.5 border-amber-500/35 bg-amber-500/10 px-1.5 text-[10px] font-semibold text-amber-800 dark:text-amber-300"
+                    className="h-5 border-amber-500/35 bg-amber-500/10 px-1.5 text-xs font-semibold text-amber-800 dark:text-amber-300"
                   >
                     Unsaved draft
                   </Badge>
@@ -294,7 +294,7 @@ function ModelCategoryCard({
             <div className="space-y-1">
               <label
                 htmlFor={`model-tab-${category.id}-questions`}
-                className="block text-[11px] font-medium text-muted-foreground"
+                className="block text-xs font-medium text-muted-foreground"
               >
                 Questions / paper ({MODEL_LIMITS.questions.min}–{MODEL_LIMITS.questions.max})
               </label>
@@ -323,7 +323,7 @@ function ModelCategoryCard({
             <div className="space-y-1">
               <label
                 htmlFor={`model-tab-${category.id}-minutes`}
-                className="block text-[11px] font-medium text-muted-foreground"
+                className="block text-xs font-medium text-muted-foreground"
               >
                 Minutes / paper ({MODEL_LIMITS.minutes.min}–{MODEL_LIMITS.minutes.max})
               </label>
@@ -380,7 +380,7 @@ function ModelCategoryCard({
           </div>
 
           {error && (
-            <p role="alert" className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
+            <p role="alert" className="text-xs font-medium text-rose-600 dark:text-rose-400">
               {error}
             </p>
           )}
@@ -410,7 +410,7 @@ function ModelCategoryCard({
                 href={`/exams/model/${category.id}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-600 hover:underline dark:text-sky-400"
+                className="inline-flex items-center gap-1 text-xs font-medium text-sky-600 hover:underline dark:text-sky-400"
               >
                 Open student page
                 <ExternalLink className="size-3" />
@@ -429,20 +429,16 @@ function ModelCategoryCard({
                   <Table>
                     <TableHeader>
                       <TableRow className="bg-muted/35 hover:bg-muted/35">
-                        <TableHead className="text-[11px] font-semibold">Paper</TableHead>
-                        <TableHead className="text-center text-[11px] font-semibold">Qs</TableHead>
-                        <TableHead className="text-center text-[11px] font-semibold">
-                          Time
-                        </TableHead>
-                        <TableHead className="text-center text-[11px] font-semibold">
+                        <TableHead className="text-xs font-semibold">Paper</TableHead>
+                        <TableHead className="text-center text-xs font-semibold">Qs</TableHead>
+                        <TableHead className="text-center text-xs font-semibold">Time</TableHead>
+                        <TableHead className="text-center text-xs font-semibold">
                           Attempts
                         </TableHead>
-                        <TableHead className="text-center text-[11px] font-semibold">
+                        <TableHead className="text-center text-xs font-semibold">
                           Pass rate
                         </TableHead>
-                        <TableHead className="text-right text-[11px] font-semibold">
-                          Preview
-                        </TableHead>
+                        <TableHead className="text-right text-xs font-semibold">Preview</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -457,7 +453,7 @@ function ModelCategoryCard({
                               <span className="block text-xs font-medium text-foreground">
                                 {modelPaperTitle(paper)}
                               </span>
-                              <span className="font-mono text-[10px] text-muted-foreground">
+                              <span className="font-mono text-xs text-muted-foreground">
                                 {paper.id}
                               </span>
                             </TableCell>
@@ -620,6 +616,10 @@ export function ModelExamsTab({ level }: { level: "freshman" | "exit" }) {
       return next;
     });
 
+  const allExpanded = filtered.length > 0 && filtered.every((c) => expandedIds.has(c.id));
+  const toggleExpandAll = () =>
+    setExpandedIds(allExpanded ? new Set() : new Set(filtered.map((c) => c.id)));
+
   return (
     <div className="space-y-5">
       {/* KPI Summary Row */}
@@ -667,14 +667,14 @@ export function ModelExamsTab({ level }: { level: "freshman" | "exit" }) {
               {summary.unsavedCount > 0 ? (
                 <Badge
                   variant="outline"
-                  className="border-amber-500/35 bg-amber-500/10 text-[10px] font-semibold text-amber-800 dark:text-amber-300"
+                  className="border-amber-500/35 bg-amber-500/10 text-xs font-semibold text-amber-800 dark:text-amber-300"
                 >
                   {summary.unsavedCount} unsaved — press Save changes
                 </Badge>
               ) : (
                 <Badge
                   variant="outline"
-                  className="border-emerald-500/30 bg-emerald-500/10 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300"
+                  className="border-emerald-500/30 bg-emerald-500/10 text-xs font-semibold text-emerald-700 dark:text-emerald-300"
                 >
                   Synced with server
                 </Badge>
@@ -727,7 +727,7 @@ export function ModelExamsTab({ level }: { level: "freshman" | "exit" }) {
           </div>
         </div>
 
-        <div className="flex flex-col gap-2 border-t border-border pt-3 sm:flex-row sm:items-center">
+        <div className="flex flex-col gap-2 border-t border-border pt-3 sm:flex-row sm:flex-wrap sm:items-center">
           <div className="relative flex-1 sm:max-w-xs">
             <Search
               className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
@@ -739,6 +739,12 @@ export function ModelExamsTab({ level }: { level: "freshman" | "exit" }) {
               placeholder="Search category, code, or course…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape" && search) {
+                  e.preventDefault();
+                  setSearch("");
+                }
+              }}
               className="h-9 bg-background pl-9 pr-8 text-xs"
             />
             {search && (
@@ -753,34 +759,48 @@ export function ModelExamsTab({ level }: { level: "freshman" | "exit" }) {
             )}
           </div>
 
-          <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as StatusFilter)}>
-            <SelectTrigger
-              aria-label="Filter model status"
-              className="h-9 w-36 bg-background text-xs"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All status</SelectItem>
-              <SelectItem value="active">Live only</SelectItem>
-              <SelectItem value="disabled">Disabled only</SelectItem>
-            </SelectContent>
-          </Select>
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+            <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as StatusFilter)}>
+              <SelectTrigger
+                aria-label="Filter model status"
+                className="h-9 w-full bg-background text-xs sm:w-36"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All status</SelectItem>
+                <SelectItem value="active">Live only</SelectItem>
+                <SelectItem value="disabled">Disabled only</SelectItem>
+              </SelectContent>
+            </Select>
 
-          <Select value={sortBy} onValueChange={(v) => setSortBy(v as SortKey)}>
-            <SelectTrigger
-              aria-label="Sort model categories"
-              className="h-9 w-40 bg-background text-xs"
+            <Select value={sortBy} onValueChange={(v) => setSortBy(v as SortKey)}>
+              <SelectTrigger
+                aria-label="Sort model categories"
+                className="h-9 w-full bg-background text-xs sm:w-44"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="name">Sort: Name</SelectItem>
+                <SelectItem value="papers">Sort: Most papers</SelectItem>
+                <SelectItem value="attempts">Sort: Most attempts</SelectItem>
+                <SelectItem value="passRate">Sort: Pass rate</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          {filtered.length > 0 && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={toggleExpandAll}
+              className="h-9 text-xs cursor-pointer"
             >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="name">Sort: Name</SelectItem>
-              <SelectItem value="papers">Sort: Most papers</SelectItem>
-              <SelectItem value="attempts">Sort: Most attempts</SelectItem>
-              <SelectItem value="passRate">Sort: Pass rate</SelectItem>
-            </SelectContent>
-          </Select>
+              {allExpanded ? "Collapse papers" : "Expand all papers"}
+            </Button>
+          )}
 
           {(search || statusFilter !== "all") && (
             <Button

@@ -59,6 +59,7 @@ import {
 } from "@/components/admin/exams/exit-quality-dialogs";
 import { toast } from "sonner";
 import { dbProgramToCustomShape, useExitPrograms } from "@/hooks/use-exit-programs";
+import { isBuiltInExam } from "@/lib/admin-exam-data";
 import {
   customProgramToCourse,
   useCustomExitPrograms,
@@ -102,6 +103,8 @@ import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useModelCatalog } from "@/hooks/use-model-catalog";
 import { useModelExams } from "@/hooks/use-model-exams";
 import type { AdminExam } from "@/lib/admin-types";
+import { editedAgo } from "@/lib/admin-edited-ago";
+import { ExamRewardsPanel } from "@/components/admin/exams/exam-rewards-panel";
 import { examCourses, getCourseById, PASSING_SCORE, type ExamCourse } from "@/lib/exam-data";
 import {
   getMaxChapterXp,
@@ -118,7 +121,7 @@ type ProgramSort = "default" | "needs-fix" | "ready" | "live" | "name";
 type ProgramDisplay = "cards" | "list";
 type SittingStatusFilter = "all" | "ready" | "needs-fix" | "live" | "archived";
 type SittingTypeFilter = "all" | "Mock" | "Regular" | "Re-exam";
-type SittingSort = "year-desc" | "year-asc" | "needs-fix" | "bank" | "title";
+type SittingSort = "year-desc" | "year-asc" | "needs-fix" | "bank" | "title" | "recent";
 
 type SittingRow = {
   exam: AdminExam;
@@ -399,6 +402,9 @@ function AdminSittingCard({
                 {row.yearEc} E.C.
               </span>
             )}
+            {editedAgo(exam.updatedAt) && (
+              <span className="text-xs text-muted-foreground">{editedAgo(exam.updatedAt)}</span>
+            )}
             {typeLabel && (
               <span
                 className={cn(
@@ -667,6 +673,7 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
     archiveExam,
     restoreExam,
     normalizeExamsXp,
+    setExamsXp,
     deleteExam,
     bulkPublishExams,
     bulkUnpublishExams,
@@ -1000,6 +1007,13 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
 
     return [...list].sort((a, b) => {
       switch (sittingSort) {
+        case "recent":
+          // Exams without an updatedAt stamp sort last.
+          return (
+            (Date.parse(b.exam.updatedAt ?? "") || 0) - (Date.parse(a.exam.updatedAt ?? "") || 0) ||
+            (b.yearEc ?? 0) - (a.yearEc ?? 0) ||
+            a.title.localeCompare(b.title)
+          );
         case "year-asc":
           return (a.yearEc ?? 0) - (b.yearEc ?? 0) || a.title.localeCompare(b.title);
         case "needs-fix":
@@ -2120,6 +2134,7 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
                     <SelectItem value="needs-fix">Needs fix first</SelectItem>
                     <SelectItem value="bank">Most questions</SelectItem>
                     <SelectItem value="title">Title A–Z</SelectItem>
+                    <SelectItem value="recent">Recently edited</SelectItem>
                   </SelectContent>
                 </Select>
 
@@ -2237,6 +2252,13 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
       {/* ── Default Overview: Conditional Alert + Program Cards + Bottom Links ── */}
       {activeView === "overview" && !selectedProgram && (
         <div className="space-y-5">
+          <ExamRewardsPanel
+            noun="exit exams"
+            exams={allExams.filter((e) => getCourseById(e.courseId)?.level === "exit")}
+            maxXp={getMaxChapterXp()}
+            onSetXp={setExamsXp}
+            onCapXp={(ids) => void normalizeExamsXp(ids)}
+          />
           {/* Answer-skew alert (hidden when zero flagged sittings exist) */}
           {!checkingBanks && (
             <AnswerSkewAlert
@@ -3300,8 +3322,9 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
               Delete &ldquo;{confirmDelete?.chapterTitle || confirmDelete?.title}&rdquo;?
             </AlertDialogTitle>
             <AlertDialogDescription>
-              This sitting ({confirmDelete?.id}) will be permanently removed from your CMS draft
-              list.
+              {confirmDelete && isBuiltInExam(confirmDelete, allExams)
+                ? `This sitting (${confirmDelete.id}) is built in, so it can't be removed for good. It will be archived: hidden from students, and you can restore it.`
+                : `This sitting (${confirmDelete?.id}) will be permanently removed.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -3381,8 +3404,8 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
               Delete {selectedIds.size} sitting{selectedIds.size !== 1 ? "s" : ""}?
             </AlertDialogTitle>
             <AlertDialogDescription>
-              All {selectedIds.size} selected sittings will be permanently removed. This cannot be
-              undone.
+              Built-in sittings are archived (hidden from students, and you can restore them).
+              Copies and sittings you created are removed permanently.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

@@ -4,8 +4,27 @@
  */
 import { examPassXp } from "../../lib/business-rules";
 import { getChapter, getCourseById } from "../../lib/exam-data";
+import { getModelCategory, MODEL_COURSE_ID, parseModelPaperId } from "../../lib/model-exams";
 import { requirePerm, type Ctx } from "../auth/ctx.server";
 import { q } from "../db/client.server";
+
+/** The names shown for an attempt. A model exam has no course, so it is named after its category. */
+function examNames(courseId: string, chapterId: string): { course: string; chapter: string } {
+  if (courseId === MODEL_COURSE_ID) {
+    const paper = parseModelPaperId(chapterId);
+    const category = paper ? getModelCategory(paper.categoryId) : undefined;
+    return {
+      course: "Model exams",
+      chapter: paper
+        ? [category?.name, paper.year, `Model ${paper.index}`].filter(Boolean).join(" · ")
+        : chapterId,
+    };
+  }
+  return {
+    course: getCourseById(courseId)?.name ?? courseId,
+    chapter: getChapter(courseId, chapterId)?.title ?? chapterId,
+  };
+}
 
 export type AdminRecords = Awaited<ReturnType<typeof adminRecords>>;
 export type WithheldExam = Awaited<ReturnType<typeof withheldExams>>[number];
@@ -35,10 +54,7 @@ export async function withheldExams(ctx: Ctx) {
   return rows.map(({ paidBefore, courseId, chapterId, ...row }) => ({
     ...row,
     at: new Date(row.at).toISOString(),
-    exam: [
-      getCourseById(courseId)?.name ?? courseId,
-      getChapter(courseId, chapterId)?.title ?? chapterId,
-    ].join(" · "),
+    exam: Object.values(examNames(courseId, chapterId)).join(" · "),
     // Nothing was at stake if the chapter had already paid.
     xpWithheld: paidBefore ? 0 : examPassXp(row.score),
   }));
@@ -110,8 +126,8 @@ export async function adminRecords(ctx: Ctx) {
   return {
     attempts: attempts.map(({ at, score, passed, ...a }) => ({
       ...a,
-      courseName: getCourseById(a.courseId)?.name ?? a.courseId,
-      chapterTitle: getChapter(a.courseId, a.chapterId)?.title ?? a.chapterId,
+      courseName: examNames(a.courseId, a.chapterId).course,
+      chapterTitle: examNames(a.courseId, a.chapterId).chapter,
       score: score ?? 0,
       passed: !!passed,
       date: iso(at),

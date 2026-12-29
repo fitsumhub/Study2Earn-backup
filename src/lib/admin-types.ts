@@ -43,6 +43,8 @@ export type AdminUser = {
 export type AdminActivity = {
   id: string;
   time: string;
+  /** When it happened (ISO). Missing on entries saved before this was recorded. */
+  at?: string;
   action: string;
   detail: string;
   type: "user" | "reward" | "exam" | "content" | "moderation" | "referral";
