@@ -117,6 +117,9 @@ export async function reserveProviderSlot(
   route: { provider: string; rpm: number },
   opts: { maxWaitMs: number; signal?: AbortSignal },
 ): Promise<{ ok: boolean; waitMs: number }> {
+  // Test-only switch: the chat-stream tests replay many calls within milliseconds and assert
+  // failover timing, so pacing would make them wait. Never set in production.
+  if (process.env.S2E_DISABLE_AI_PACING === "1") return { ok: true, waitMs: 0 };
   if (!(route.rpm > 0)) return { ok: true, waitMs: 0 };
   let slot: { ok: boolean; waitMs: number };
   try {

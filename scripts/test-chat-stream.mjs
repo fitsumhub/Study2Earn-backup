@@ -10,6 +10,8 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 
+// The pacer would make these fast, back-to-back calls wait for provider slots; turn it off here.
+process.env.S2E_DISABLE_AI_PACING = "1";
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "s2e-chat-"));
 process.env.ADMIN_API_CONFIG_PATH = path.join(scratch, "config.json");
 process.env.AI_USAGE_LOG_PATH = path.join(scratch, "usage.json");
