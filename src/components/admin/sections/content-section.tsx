@@ -83,6 +83,7 @@ import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { contentToForm, type ContentFormData } from "@/components/admin/forms/content-form";
 import type { AdminContent } from "@/lib/admin-types";
 import { categoryBadgeClass } from "@/lib/category-store";
+import { readLibraryCatalog, subscribeLibrary } from "@/lib/library-store";
 import {
   downloadMediaFile,
   fileSizeLabel,
@@ -199,6 +200,15 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
 
   const { categories: allCategories, categoryNames, addCategory } = useCategories();
   const categories = useMemo<string[]>(() => ["All", ...categoryNames], [categoryNames]);
+
+  // Keep a live lookup of front-end /library catalog books so admin material previews
+  // always mirror the exact book id, short label, and cover image shown to students.
+  const [libraryRev, setLibraryRev] = useState(0);
+  useEffect(() => subscribeLibrary(() => setLibraryRev((n) => n + 1)), []);
+  const libraryBookMap = useMemo(() => {
+    void libraryRev;
+    return new Map(readLibraryCatalog().map((b) => [b.id, b]));
+  }, [libraryRev]);
 
   const [search, setSearch] = useState("");
   const { debounced: debouncedSearch, pending: isSearchPending } = useDebouncedValue(search, 250, {
@@ -1354,8 +1364,13 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
         /* GRID VIEW */
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
           {filtered.map((item) => {
+            const libBook = libraryBookMap.get(item.id);
             const short =
-              item.short || item.name.split("(")[0].trim().split(" ").pop() || item.name;
+              item.short ||
+              libBook?.short ||
+              item.name.split("(")[0].trim().split(" ").pop() ||
+              item.name;
+            const previewCoverUrl = item.coverUrl !== undefined ? item.coverUrl : libBook?.coverUrl;
             const fmt = getDocumentFormat(item.pdfUrl);
 
             return (
@@ -1398,10 +1413,11 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
                       onClick={() => openEdit({ type: "content", item })}
                     >
                       <BookCover
+                        id={item.id}
                         short={short}
                         name={item.name}
                         size="md"
-                        coverUrl={item.coverUrl}
+                        coverUrl={previewCoverUrl}
                         category={item.category}
                       />
                     </button>
@@ -1514,8 +1530,14 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
             </TableHeader>
             <TableBody className="text-xs">
               {filtered.map((item) => {
+                const libBook = libraryBookMap.get(item.id);
                 const short =
-                  item.short || item.name.split("(")[0].trim().split(" ").pop() || item.name;
+                  item.short ||
+                  libBook?.short ||
+                  item.name.split("(")[0].trim().split(" ").pop() ||
+                  item.name;
+                const previewCoverUrl =
+                  item.coverUrl !== undefined ? item.coverUrl : libBook?.coverUrl;
                 const fmt = getDocumentFormat(item.pdfUrl);
 
                 return (
@@ -1539,10 +1561,11 @@ export function ContentSection({ admin }: { admin: AdminDashboardState }) {
                           onClick={() => openEdit({ type: "content", item })}
                         >
                           <BookCover
+                            id={item.id}
                             short={short}
                             name={item.name}
                             size="sm"
-                            coverUrl={item.coverUrl}
+                            coverUrl={previewCoverUrl}
                             category={item.category}
                           />
                         </button>

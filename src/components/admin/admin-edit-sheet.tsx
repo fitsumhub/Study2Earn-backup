@@ -61,6 +61,7 @@ export function AdminEditSheet({ admin }: { admin: AdminDashboardState }) {
           {editEntity.type === "content" && (
             <ContentForm
               key={editEntity.item.id}
+              bookId={editEntity.item.id}
               initial={contentToForm(editEntity.item)}
               submitLabel="Save changes"
               onCancel={handleClose}

@@ -61,11 +61,13 @@ const emptyContent: ContentFormData = {
 type ActiveTab = "details" | "media" | "status";
 
 export function ContentForm({
+  bookId,
   initial,
   onSubmit,
   onCancel,
   submitLabel = "Save",
 }: {
+  bookId?: string;
   initial?: Partial<ContentFormData>;
   onSubmit: (data: ContentFormData) => void;
   onCancel?: () => void;
@@ -373,6 +375,7 @@ export function ContentForm({
                 </p>
                 <div className="mx-auto w-24">
                   <BookCover
+                    id={bookId}
                     short={form.short || "Book"}
                     name={form.name || "Untitled Textbook"}
                     category={form.category}
