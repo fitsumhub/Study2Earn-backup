@@ -60,7 +60,7 @@ export function StudyAutopilot({
   const exams = getExamDates();
   const pct = Math.min(100, Math.round((streak.today / Math.max(1, goal)) * 100));
   const done = streak.today >= goal;
-  const examSets = useMemo(() => studySets.filter((s) => !s.isArchived).slice(0, 8), [studySets]);
+  const examSets = useMemo(() => studySets.filter((s) => !s.isArchived), [studySets]);
   const [examSetId, setExamSetId] = useState("");
   const activeExamSet = examSetId || plan.nextExam?.setId || examSets[0]?.id || "";
 
@@ -137,9 +137,14 @@ export function StudyAutopilot({
             </p>
             <p className="text-[10px] uppercase tracking-wide text-muted-foreground">day streak</p>
           </div>
-          <label className="text-left text-[10px] uppercase tracking-wide text-muted-foreground">
+          <label
+            htmlFor="autopilot-daily-goal"
+            className="text-left text-[10px] uppercase tracking-wide text-muted-foreground"
+          >
             Daily goal
             <select
+              id="autopilot-daily-goal"
+              name="dailyGoal"
               value={goal}
               onChange={(e) => setDailyGoal(Number(e.target.value))}
               className="mt-0.5 block rounded-md border border-border bg-background px-1.5 py-1 text-xs font-medium normal-case text-foreground"
@@ -197,6 +202,8 @@ export function StudyAutopilot({
         )}
         <span className="ml-auto flex items-center gap-1.5">
           <select
+            id="autopilot-exam-course"
+            name="examCourse"
             aria-label="Course for exam date"
             value={activeExamSet}
             onChange={(e) => setExamSetId(e.target.value)}
@@ -209,6 +216,8 @@ export function StudyAutopilot({
             ))}
           </select>
           <input
+            id="autopilot-exam-date"
+            name="examDate"
             type="date"
             aria-label="Exam date"
             value={exams[activeExamSet] ?? ""}

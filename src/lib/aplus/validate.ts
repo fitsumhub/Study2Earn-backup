@@ -781,6 +781,9 @@ const GENERIC_BARE_TERMS = new Set([
 const BROKEN_VERB_RE =
   /\b(?:is|are|was|were)\s+(?:represents|means|describes|shows|contains|consists|provides|measures|studies|explains|stores|uses|defines|gives|makes|causes|produces|allows|enables|helps|forms|creates|builds|calculates|computes|displays)\b/i;
 
+const CHAIN_OF_THOUGHT_RE =
+  /\b(?:wait,\s*let me|let me set\s+correctindex|let me reconsider|actually,\s*let me change|i need to set\s+correctindex)\b/i;
+
 const INCOMPLETE_TAIL_RE =
   /(?:^|\s)(?:a|an|the|and|or|nor|but|of|to|in|on|at|for|with|by|from|as|that|which|who|whose|is|are|was|were|be|been|being|such|than|if|when|while|where|because|into|onto|upon|about|between|through|via|per|its|their|his|her|your|our|this|these|those|can|may|will|should|would|could|not|including|showing\s+the\s+count|displaying\s+the\s+count|showing\s+the\s+number|of\s+the|used\s+for|defined\s+as|refers\s+to|consists\s+of|known\s+as|such\s+as)\s*[.,;:\-–—]*$/i;
 
@@ -947,6 +950,9 @@ export function validateQuestion(
 
   if (BROKEN_VERB_RE.test(stem) || BROKEN_VERB_RE.test(ans) || BROKEN_VERB_RE.test(exp)) {
     reasons.push("broken verb phrasing");
+  }
+  if (CHAIN_OF_THOUGHT_RE.test(exp)) {
+    reasons.push("explanation leaks AI reasoning");
   }
 
   if (q.type === "mcq" || q.type === "scenario") {

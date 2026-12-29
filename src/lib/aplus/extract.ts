@@ -5,6 +5,26 @@
  */
 import { strFromU8, unzipSync } from "fflate";
 import type { PDFDocumentProxy } from "pdfjs-dist";
+import {
+  decodeTextBytes,
+  extractDelimited,
+  extractDjvu,
+  extractEpub,
+  extractFb2,
+  extractJsonText,
+  extractLatex,
+  extractMhtml,
+  extractMobi,
+  extractOdp,
+  extractOds,
+  extractOdt,
+  extractRtf,
+  extractXlsx,
+  extractXps,
+  htmlToStructuredText,
+  sectionizeText,
+} from "./book-formats";
+import { extractLegacyPpt } from "./ole-ppt";
 
 export type ExtractCode =
   | "password"
@@ -23,10 +43,69 @@ export class ExtractError extends Error {
   }
 }
 
-export const APLUS_EXTENSIONS = ["pdf", "ppt", "pptx", "doc", "docx", "txt"] as const;
+export const APLUS_EXTENSIONS = [
+  "pdf",
+  "epub",
+  "mobi",
+  "azw",
+  "azw3",
+  "prc",
+  "fb2",
+  "djvu",
+  "djv",
+  "xps",
+  "oxps",
+  "ppt",
+  "pptx",
+  "pps",
+  "ppsx",
+  "pot",
+  "potx",
+  "doc",
+  "docx",
+  "docm",
+  "dotx",
+  "odt",
+  "odp",
+  "ods",
+  "rtf",
+  "html",
+  "htm",
+  "xhtml",
+  "mhtml",
+  "mht",
+  "xml",
+  "txt",
+  "md",
+  "markdown",
+  "rst",
+  "tex",
+  "csv",
+  "tsv",
+  "xlsx",
+  "xlsm",
+  "json",
+  "log",
+] as const;
+export const APLUS_ACCEPT = APLUS_EXTENSIONS.map((e) => `.${e}`).join(",");
 export const APLUS_MAX_BYTES = 100 * 1024 * 1024;
 const HARD_PAGE_LIMIT = 1500;
 const OCR_PAGE_LIMIT = 80;
+
+const ZIP_OOXML_EXTS = new Set(["docx", "docm", "dotx", "pptx", "ppsx", "potx", "xlsx", "xlsm"]);
+const ZIP_BOOK_EXTS = new Set(["epub", "odt", "odp", "ods", "xps", "oxps"]);
+const LEGACY_OFFICE_EXTS = new Set(["doc", "ppt", "pps", "pot"]);
+const PLAIN_TEXT_EXTS = new Set([
+  "txt",
+  "md",
+  "markdown",
+  "rst",
+  "log",
+  "tex",
+  "csv",
+  "tsv",
+  "json",
+]);
 
 export interface ExtractResult {
   text: string;
@@ -53,7 +132,7 @@ export function validateUpload(name: string, size: number, head: Uint8Array): vo
   if (!(APLUS_EXTENSIONS as readonly string[]).includes(ext))
     throw new ExtractError(
       "unsupported",
-      `"${name}" is not supported. Upload a PDF, PowerPoint, Word, or TXT file.`,
+      `"${name}" is not supported. Upload a PDF, EPUB, MOBI/AZW3, PowerPoint, Word, OpenDocument, RTF, HTML, Markdown, TXT, or spreadsheet book file.`,
     );
   if (size === 0) throw new ExtractError("empty", `"${name}" is empty.`);
   if (size > APLUS_MAX_BYTES)
@@ -64,17 +143,18 @@ export function validateUpload(name: string, size: number, head: Uint8Array): vo
   const isPdf = startsWith(head, [0x25, 0x50, 0x44, 0x46]); // %PDF
   const isZip = startsWith(head, [0x50, 0x4b]); // PK
   const isOle = startsWith(head, [0xd0, 0xcf, 0x11, 0xe0]);
-  if (ext === "txt" && (isPdf || isZip || isOle || head.includes(0)))
+  const isUtf16Bom = startsWith(head, [0xff, 0xfe]) || startsWith(head, [0xfe, 0xff]);
+  if (PLAIN_TEXT_EXTS.has(ext) && (isPdf || isZip || isOle || (!isUtf16Bom && head.includes(0))))
     throw new ExtractError(
       "mismatch",
-      `"${name}" is binary data rather than a plain-text (.txt) file.`,
+      `"${name}" is binary data rather than a plain-text (.${ext}) file.`,
     );
   if (ext === "pdf" && !isPdf)
     throw new ExtractError(
       "mismatch",
       `"${name}" is not a valid PDF (its contents do not match the extension).`,
     );
-  if ((ext === "docx" || ext === "pptx") && !isZip) {
+  if (ZIP_OOXML_EXTS.has(ext) && !isZip) {
     if (isOle)
       throw new ExtractError(
         "password",
@@ -82,7 +162,15 @@ export function validateUpload(name: string, size: number, head: Uint8Array): vo
       );
     throw new ExtractError("mismatch", `"${name}" is not a valid ${ext.toUpperCase()} file.`);
   }
-  if ((ext === "doc" || ext === "ppt") && !isOle)
+  if (ZIP_BOOK_EXTS.has(ext) && !isZip) {
+    if (isOle)
+      throw new ExtractError(
+        "password",
+        `"${name}" looks password-protected or encrypted. Remove the password and upload it again.`,
+      );
+    throw new ExtractError("mismatch", `"${name}" is not a valid ${ext.toUpperCase()} file.`);
+  }
+  if (LEGACY_OFFICE_EXTS.has(ext) && !isOle && !isZip)
     throw new ExtractError("mismatch", `"${name}" is not a valid ${ext.toUpperCase()} file.`);
 }
 
@@ -605,47 +693,59 @@ export function cleanExtractedText(raw: string): string {
 /* ── Entry point ──────────────────────────────────────────── */
 
 function extractTxt(buffer: Uint8Array): ExtractResult {
-  if (buffer.includes(0)) {
+  const isUtf16Bom = startsWith(buffer, [0xff, 0xfe]) || startsWith(buffer, [0xfe, 0xff]);
+  if (!isUtf16Bom && buffer.includes(0)) {
     throw new ExtractError(
       "corrupt",
       "This text file contains binary data and cannot be read as notes.",
     );
   }
-  const raw = new TextDecoder("utf-8")
-    .decode(buffer)
-    .replace(/^\uFEFF/, "")
-    .replace(/\r\n?/g, "\n")
-    .trim();
+  const raw = decodeTextBytes(buffer).replace(/\r\n?/g, "\n").trim();
   if (!raw) {
     throw new ExtractError("empty", "This text file is empty.");
   }
-  const paragraphs = raw
-    .split(/\n{2,}/)
-    .map((p) => p.trim())
-    .filter(Boolean);
-  const sections: string[] = [];
-  let current: string[] = [];
-  let words = 0;
-  for (const para of paragraphs) {
-    const startsSection =
-      /^(?:#{1,3}\s+|chapter\s+\d+|unit\s+\d+|module\s+\d+|section\s+\d+)/i.test(para) &&
-      words >= 60;
-    const paraWords = para.split(/\s+/).filter(Boolean).length;
-    if ((startsSection || words + paraWords > 380) && current.length > 0) {
-      sections.push(current.join("\n\n"));
-      current = [];
-      words = 0;
-    }
-    current.push(para);
-    words += paraWords;
-  }
-  if (current.length > 0) sections.push(current.join("\n\n"));
-  const text = sections.map((body, idx) => `[Section ${idx + 1}]\n${body}`).join("\n\n");
+  const { text, sectionCount } = sectionizeText(raw);
   return {
     text,
-    unitCount: sections.length,
+    unitCount: sectionCount,
     unitKind: "section",
     warnings: [],
+    ocrPages: 0,
+    legacy: false,
+  };
+}
+
+function toExtractResult(
+  fileName: string,
+  out: {
+    text: string;
+    unitCount: number;
+    unitKind: "page" | "slide" | "section";
+    warnings: string[];
+    encrypted?: boolean;
+    unsupportedReason?: string;
+  },
+): ExtractResult {
+  if (out.encrypted) {
+    throw new ExtractError(
+      "password",
+      `"${fileName}" is DRM-protected or encrypted. Remove the protection and upload it again.`,
+    );
+  }
+  if (out.unsupportedReason) {
+    throw new ExtractError("unsupported", out.unsupportedReason);
+  }
+  if (!out.text.trim()) {
+    throw new ExtractError(
+      "corrupt",
+      `"${fileName}" contained no readable text (it may be empty, image-only, or damaged).`,
+    );
+  }
+  return {
+    text: out.text,
+    unitCount: out.unitCount,
+    unitKind: out.unitKind,
+    warnings: out.warnings,
     ocrPages: 0,
     legacy: false,
   };
@@ -663,27 +763,94 @@ export async function extractForAplus(
   validateUpload(file.name, file.size, head);
   const ext = extOf(file.name);
   const buf = await file.arrayBuffer();
+  const bytes = new Uint8Array(buf);
+  const isZip = startsWith(head, [0x50, 0x4b]);
 
   if (ext === "pdf") return extractPdf(buf, opts.ocr !== false, opts.onProgress);
-  if (ext === "txt") {
-    opts.onProgress?.("Reading plain-text document", 0.5);
-    return extractTxt(new Uint8Array(buf));
+  if (["txt", "md", "markdown", "rst", "log"].includes(ext)) {
+    opts.onProgress?.("Reading text document", 0.5);
+    return extractTxt(bytes);
   }
   try {
-    if (ext === "pptx") return extractPptx(new Uint8Array(buf));
-    if (ext === "docx") return extractDocx(new Uint8Array(buf));
+    if (
+      ext === "pptx" ||
+      ext === "ppsx" ||
+      ext === "potx" ||
+      ((ext === "ppt" || ext === "pps" || ext === "pot") && isZip)
+    ) {
+      return extractPptx(bytes);
+    }
+    if (ext === "docx" || ext === "docm" || ext === "dotx" || (ext === "doc" && isZip)) {
+      return extractDocx(bytes);
+    }
+    if (ext === "epub") {
+      opts.onProgress?.("Reading EPUB chapters", 0.5);
+      return toExtractResult(file.name, extractEpub(bytes));
+    }
+    if (ext === "mobi" || ext === "azw" || ext === "azw3" || ext === "prc") {
+      opts.onProgress?.("Reading ebook content", 0.5);
+      return toExtractResult(file.name, extractMobi(bytes));
+    }
+    if (ext === "odt") return toExtractResult(file.name, extractOdt(bytes));
+    if (ext === "odp") return toExtractResult(file.name, extractOdp(bytes));
+    if (ext === "ods") return toExtractResult(file.name, extractOds(bytes));
+    if (ext === "xlsx" || ext === "xlsm") return toExtractResult(file.name, extractXlsx(bytes));
+    if (ext === "xps" || ext === "oxps") return toExtractResult(file.name, extractXps(bytes));
+    if (ext === "rtf") return toExtractResult(file.name, extractRtf(bytes));
+    if (ext === "fb2") return toExtractResult(file.name, extractFb2(bytes));
+    if (ext === "tex") return toExtractResult(file.name, extractLatex(bytes));
+    if (ext === "mhtml" || ext === "mht") return toExtractResult(file.name, extractMhtml(bytes));
+    if (ext === "html" || ext === "htm" || ext === "xhtml" || ext === "xml") {
+      const structured = htmlToStructuredText(decodeTextBytes(bytes));
+      const { text, sectionCount } = sectionizeText(structured);
+      return toExtractResult(file.name, {
+        text,
+        unitCount: sectionCount,
+        unitKind: "section",
+        warnings: [],
+      });
+    }
+    if (ext === "csv") return toExtractResult(file.name, extractDelimited(bytes, ","));
+    if (ext === "tsv") return toExtractResult(file.name, extractDelimited(bytes, "\t"));
+    if (ext === "json") return toExtractResult(file.name, extractJsonText(bytes));
+    if (ext === "djvu" || ext === "djv") return toExtractResult(file.name, extractDjvu(bytes));
   } catch (err) {
     if (err instanceof ExtractError) throw err;
     throw new ExtractError("corrupt", `"${file.name}" could not be opened — it may be damaged.`);
   }
-  // Legacy binary .ppt/.doc: best-effort only, and we say so.
+  // Legacy binary PowerPoint 97–2003 (.ppt/.pps/.pot): parse OLE2 + MS-PPT records directly for full slide fidelity.
+  if (ext === "ppt" || ext === "pps" || ext === "pot") {
+    let parsed = null;
+    try {
+      parsed = extractLegacyPpt(bytes);
+    } catch {
+      parsed = null;
+    }
+    if (parsed?.encrypted) {
+      throw new ExtractError(
+        "password",
+        `"${file.name}" is password-protected or encrypted. Remove the password and upload it again.`,
+      );
+    }
+    if (parsed && parsed.text.trim().length > 0) {
+      return {
+        text: parsed.text,
+        unitCount: parsed.slideCount,
+        unitKind: "slide",
+        warnings: parsed.warnings,
+        ocrPages: 0,
+        legacy: parsed.approximate,
+      };
+    }
+  }
+  // Legacy binary .doc (or unreadable .ppt/.pps/.pot): best-effort fallback, and we say so.
   const text = await opts.legacyFallback(file);
   return {
     text,
     unitCount: 0,
     unitKind: "section",
     warnings: [
-      `${ext.toUpperCase()} is an old binary format; text is recovered approximately. For full fidelity, save it as ${ext === "ppt" ? "PPTX" : "DOCX"} and upload again.`,
+      `${ext.toUpperCase()} is an old binary format; text is recovered approximately. For full fidelity, save it as ${ext === "doc" ? "DOCX" : "PPTX"} and upload again.`,
     ],
     ocrPages: 0,
     legacy: true,

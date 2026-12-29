@@ -193,6 +193,8 @@ export function APlusExam({
   onRegenerate,
   onRetryWithAi,
   onRetryChunks,
+  onVerifyAnswers,
+  verifying = false,
   onPracticeWeakWithAi,
   onTimedActiveChange,
 }: {
@@ -202,6 +204,9 @@ export function APlusExam({
   onRetryWithAi?: () => void;
   /** Retry only failed/missing chunks for this study set. */
   onRetryChunks?: (chunkKeys: string[]) => void;
+  /** Independently verify unverified questions against the source document. */
+  onVerifyAnswers?: () => void;
+  verifying?: boolean;
   onPracticeWeakWithAi?: (topics: string[]) => void;
   /** Lets the workspace warn before leaving a timed exam attempt. */
   onTimedActiveChange?: (active: boolean) => void;
@@ -708,11 +713,23 @@ export function APlusExam({
             ))}
           </div>
           {(confirmed > 0 || unconfirmed > 0) && (
-            <p className="mt-2 text-xs text-muted-foreground">
-              {confirmed} checked against your source by a second AI pass
-              {unconfirmed > 0 &&
-                ` · ${unconfirmed} awaiting verification (no XP for unverified answers)`}
-              .
+            <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <span>
+                {confirmed} checked against your source by a second AI pass
+                {unconfirmed > 0 &&
+                  ` · ${unconfirmed} awaiting verification (no XP for unverified answers)`}
+                .
+              </span>
+              {unconfirmed > 0 && onVerifyAnswers && (
+                <button
+                  type="button"
+                  disabled={verifying}
+                  onClick={onVerifyAnswers}
+                  className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-800 hover:bg-amber-500/20 disabled:opacity-60 dark:text-amber-300"
+                >
+                  {verifying ? "Verifying…" : "Verify answers"}
+                </button>
+              )}
             </p>
           )}
         </div>

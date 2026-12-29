@@ -112,6 +112,7 @@ import {
   shuffleQuestion,
   stableItemSignature,
   stripRefs,
+  unitNumbers,
   validateBatch,
   validateCard,
   validateQuestion,
@@ -176,6 +177,8 @@ export type EngineResult =
 interface RunBase {
   creds: EngineCreds;
   onProgress?: (p: EngineProgress) => void;
+  /** Called when asynchronous background verification finishes updating the saved study set report. */
+  onVerificationUpdate?: (setId: string, report: APlusReport) => void;
   signal?: AbortSignal;
   /** Bypass chunk result cache (used on forced fresh regenerations or uncached benchmarks). */
   skipCache?: boolean;
@@ -945,6 +948,273 @@ const requestFor = (fields: ChunkField[]): Request =>
 
 const isEmpty = (v: unknown) => v === undefined || (Array.isArray(v) && v.length === 0);
 
+const VERIFY_BATCH_SIZE = 10;
+const VERIFY_WARNING_RE = /could not be independently verified|failed the answer-key check/i;
+
+function verificationWarnings(unverified: number, flagged: number): string[] {
+  const out: string[] = [];
+  if (unverified > 0) {
+    out.push(
+      `${plural(unverified, "question")} could not be independently verified and ${unverified === 1 ? "is" : "are"} marked "not verified".`,
+    );
+  }
+  if (flagged > 0) {
+    out.push(
+      `${plural(flagged, "question")} failed the answer-key check and ${flagged === 1 ? "was" : "were"} set aside under "Needs review".`,
+    );
+  }
+  return out;
+}
+
+function rewriteVerificationWarnings(
+  existingWarnings: string[],
+  unverified: number,
+  flagged: number,
+): string[] {
+  const kept = existingWarnings.filter((w) => !VERIFY_WARNING_RE.test(w));
+  return Array.from(new Set([...kept, ...verificationWarnings(unverified, flagged)]));
+}
+
+function applyVerificationToStudySet(params: {
+  setId: string;
+  jobId: string;
+  results: Record<string, ChunkResult>;
+  verifiedById: Map<string, Pick<APlusQuestion, "verification" | "flag">>;
+}): APlusReport | null {
+  const updatedSet = getStudySetById(params.setId);
+  if (!updatedSet?.aplus) return null;
+  const currentExam =
+    getBlob<{ questions: APlusQuestion[] }>(updatedSet.aplus.examRef)?.questions ?? [];
+  const reviewIds = new Set<string>();
+  const nextExam = currentExam.map((q) => {
+    const v = params.verifiedById.get(q.id);
+    if (!v) return q;
+    const next: APlusQuestion = { ...q, verification: v.verification };
+    if (v.flag) next.flag = v.flag;
+    else delete next.flag;
+    if (next.verification === "review") reviewIds.add(next.id);
+    return next;
+  });
+  const examRef = putBlob({ questions: nextExam }, updatedSet.aplus.examRef);
+  const confirmed = nextExam.filter((q) => q.verification === "verified").length;
+  const flagged = nextExam.filter((q) => q.verification === "review").length;
+  const remainingUnverified = nextExam.filter(
+    (q) => checkable(q) && q.verification !== "verified" && q.verification !== "review",
+  ).length;
+  const nextReport: APlusReport = {
+    ...updatedSet.aplus.report,
+    verified: {
+      questions: confirmed + flagged,
+      confirmed,
+      flagged,
+      unverified: remainingUnverified,
+    },
+    warnings: rewriteVerificationWarnings(
+      updatedSet.aplus.report.warnings ?? [],
+      remainingUnverified,
+      flagged,
+    ),
+  };
+  const nextQuizzes =
+    reviewIds.size > 0
+      ? updatedSet.quizzes.filter((qz) => !reviewIds.has(qz.id))
+      : updatedSet.quizzes;
+  updateStudySet(params.setId, {
+    quizzes: nextQuizzes,
+    aplus: {
+      ...updatedSet.aplus,
+      examRef,
+      report: nextReport,
+    },
+  });
+  saveResults(params.jobId, params.results);
+  return nextReport;
+}
+
+/**
+ * Independently verify checkable MCQ / scenario / true-false questions for an already-saved
+ * A+ study set against its stored source document, without regenerating notes or cards.
+ */
+export async function verifyStudySetAnswers(opts: {
+  setId: string;
+  creds: EngineCreds;
+  signal?: AbortSignal;
+}): Promise<
+  | {
+      ok: true;
+      report: APlusReport;
+      confirmed: number;
+      flagged: number;
+      remainingUnverified: number;
+    }
+  | { ok: false; error: string }
+> {
+  await mediaReady;
+  let set = getStudySetById(opts.setId);
+  if (!set?.aplus) return { ok: false, error: "Study set not found." };
+  const aplusMeta = set.aplus;
+
+  let storedQuestions = getBlob<{ questions: APlusQuestion[] }>(aplusMeta.examRef)?.questions ?? [];
+  const found = await jobForRerun(aplusMeta.jobId, serverJobCopy);
+  let text = found?.text ?? null;
+  const job = found?.job ?? null;
+
+  if (!text || storedQuestions.length === 0) {
+    try {
+      const detail = await getAiStudySetDetailFn({ data: { setId: opts.setId } });
+      if (detail.ok) {
+        if (!text && detail.data.documents?.length) {
+          text = detail.data.documents.map((d) => d.extractedText).join("\n\n");
+        }
+        const remoteExam = detail.data.aplusExam as { questions?: APlusQuestion[] } | null;
+        if (!storedQuestions.length && remoteExam?.questions?.length) {
+          storedQuestions = remoteExam.questions;
+          const ref = putBlob({ questions: storedQuestions }, aplusMeta.examRef);
+          updateStudySet(opts.setId, { aplus: { ...aplusMeta, examRef: ref } });
+          set = getStudySetById(opts.setId) ?? set;
+        }
+      }
+    } catch {
+      /* handled below */
+    }
+  }
+  if (!text) {
+    return {
+      ok: false,
+      error: "The source document for this study set could not be found — upload the file again.",
+    };
+  }
+
+  const analysis = analyzeDocument(text, { plan: job?.info?.plan ?? 2 });
+  const todo = storedQuestions.filter(
+    (q) => checkable(q) && q.verification !== "verified" && q.verification !== "review",
+  );
+  const results = job ? loadResults(job) : {};
+  const verifiedById = new Map<string, Pick<APlusQuestion, "verification" | "flag">>();
+
+  if (todo.length > 0) {
+    const byChunk = new Map<string, { sourceText: string; items: APlusQuestion[] }>();
+    for (const q of todo) {
+      const chChunks = analysis.chunks.filter((c) => c.chapterId === q.chapterId);
+      let targetChunk = chChunks[0];
+      if (q.sourceRef && chChunks.length > 1) {
+        const refNums = (q.sourceRef.match(/\d+/g) ?? []).map(Number);
+        const match = chChunks.find((c) => {
+          const u = unitNumbers(c);
+          return refNums.some((n) => u.has(n));
+        });
+        if (match) targetChunk = match;
+      }
+      const key = targetChunk?.key ?? q.chapterId;
+      const sourceText =
+        targetChunk?.text ??
+        (chChunks.length
+          ? chChunks
+              .map((c) => c.text)
+              .join("\n\n")
+              .slice(0, 18_000)
+          : text.slice(0, 18_000));
+      const group = byChunk.get(key) ?? { sourceText, items: [] };
+      group.items.push(q);
+      byChunk.set(key, group);
+    }
+
+    const pending: Array<{ sourceText: string; batch: APlusQuestion[] }> = [];
+    for (const group of byChunk.values()) {
+      for (let i = 0; i < group.items.length; i += VERIFY_BATCH_SIZE) {
+        pending.push({
+          sourceText: group.sourceText,
+          batch: group.items.slice(i, i + VERIFY_BATCH_SIZE),
+        });
+      }
+    }
+
+    const runBatch = async (item: { sourceText: string; batch: APlusQuestion[] }) => {
+      try {
+        const r = await withRetry(
+          () =>
+            aplusVerifyFn({
+              data: {
+                ...opts.creds,
+                sourceText: item.sourceText,
+                items: item.batch.map((q) => ({
+                  id: q.id,
+                  question: q.question,
+                  options: q.options!,
+                })),
+              },
+            }),
+          { signal: opts.signal, tries: 1, timeoutMs: CLIENT_AI_TIMEOUT_MS },
+        );
+        const byId = new Map(r.results.map((x) => [x.id, x]));
+        for (const q of item.batch) {
+          const v = byId.get(q.id);
+          if (!v) verifiedById.set(q.id, { verification: "unverified" });
+          else if (v.supported && !v.ambiguous && v.answerIndex === q.correctIndex) {
+            verifiedById.set(q.id, { verification: "verified" });
+          } else {
+            verifiedById.set(q.id, {
+              verification: "review",
+              flag: !v.supported
+                ? "The checker could not support it from the lecture."
+                : v.ambiguous
+                  ? "The checker found more than one possible answer."
+                  : "The checker chose a different answer.",
+            });
+          }
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    const failed: typeof pending = [];
+    await pool(
+      pending,
+      2,
+      async (p) => {
+        if (!(await runBatch(p))) failed.push(p);
+      },
+      opts.signal,
+    );
+    if (failed.length && !opts.signal?.aborted) {
+      await sleepUnlessAborted(4_000, opts.signal);
+      await pool(failed, 2, async (p) => void (await runBatch(p)), opts.signal);
+    }
+  }
+
+  for (const ch of analysis.chunks) {
+    const qs = results[ch.key]?.questions;
+    if (!qs) continue;
+    for (const q of qs) {
+      const v = verifiedById.get(q.id);
+      if (!v) continue;
+      q.verification = v.verification;
+      if (v.flag) q.flag = v.flag;
+      else delete q.flag;
+    }
+  }
+
+  const report = applyVerificationToStudySet({
+    setId: opts.setId,
+    jobId: aplusMeta.jobId,
+    results,
+    verifiedById,
+  });
+  if (!report) return { ok: false, error: "Could not update study set verification status." };
+
+  await syncSetToServer(opts.setId);
+  if (job) await syncJobToServer(job.id, true);
+  return {
+    ok: true,
+    report,
+    confirmed: report.verified.confirmed,
+    flagged: report.verified.flagged,
+    remainingUnverified: report.verified.unverified ?? 0,
+  };
+}
+
 const checkable = (q: APlusQuestion) =>
   (q.type === "mcq" || q.type === "scenario" || q.type === "true-false") &&
   !!q.options &&
@@ -1408,11 +1678,15 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
   };
 
   /* ── Answer-key check: a second pass answers each AI question blind from the source ── */
-  /** Batches whose check the provider could not complete (after retries). */
-  const pendingChecks: Array<{ chunk: Chunk; batch: APlusQuestion[] }> = [];
-  const checkBatch = async (chunk: Chunk, batch: APlusQuestion[]): Promise<boolean> => {
+  const verifyPendingBatch = async (
+    chunk: Chunk,
+    batch: APlusQuestion[],
+    verifySignal?: AbortSignal,
+    verifyThrottle?: () => Promise<void>,
+    background = false,
+  ): Promise<boolean> => {
     try {
-      await throttle();
+      await verifyThrottle?.();
       const r = await withRetry(
         () =>
           aplusVerifyFn({
@@ -1423,23 +1697,13 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
             },
           }),
         {
-          signal,
-          tries: 2,
-          // The server may queue this call for its provider's shared slot (up to ~12 s) before it
-          // answers, so the browser waits as long as the other AI calls do.
+          signal: verifySignal,
+          tries: background ? 1 : 2,
+          // The server may queue this call for its provider's shared slot before it answers,
+          // so the browser waits as long as the other AI calls do.
           timeoutMs: CLIENT_AI_TIMEOUT_MS,
-          onOffline: () => {
-            emit({
-              message:
-                "Connection lost — finished sections are saved. Waiting to reconnect so work can continue…",
-            });
-            log(`Connection paused during verify · ${chunk.chapterTitle} — waiting for internet`);
-          },
-          onOnline: () => {
-            emit({ message: "Back online — continuing where we stopped" });
-          },
           onFail: (attempt, message) => {
-            noteFailure(message);
+            if (!background) noteFailure(message);
             log(`AI verify · ${chunk.chapterTitle} · attempt ${attempt}: ${message}`);
           },
         },
@@ -1449,9 +1713,10 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
       for (const q of batch) {
         const v = byId.get(q.id);
         if (!v) q.verification = "unverified";
-        else if (v.supported && !v.ambiguous && v.answerIndex === q.correctIndex)
+        else if (v.supported && !v.ambiguous && v.answerIndex === q.correctIndex) {
           q.verification = "verified";
-        else {
+          delete q.flag;
+        } else {
           q.verification = "review";
           q.flag = !v.supported
             ? "The checker could not support it from the lecture."
@@ -1463,20 +1728,10 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
       persist();
       return true;
     } catch (e) {
-      onAiError(e, "answer-key check");
+      log(
+        `AI verify failed · ${chunk.chapterTitle}: ${String((e as Error)?.message ?? e).slice(0, 200)}`,
+      );
       return false;
-    }
-  };
-  const verifyChunk = async (chunk: Chunk) => {
-    const result = results[chunk.key];
-    // The offline engine's questions are not checked: they are flagged as offline-built anyway.
-    if (!ai || !result?.questions || offlineFieldsOf(result).includes("questions")) return;
-    const todo = result.questions.filter(
-      (q) => checkable(q) && q.verification !== "verified" && q.verification !== "review",
-    );
-    for (let i = 0; i < todo.length; i += 20) {
-      const batch = todo.slice(i, i + 20);
-      if (aiDown || !(await checkBatch(chunk, batch))) pendingChecks.push({ chunk, batch });
     }
   };
 
@@ -1763,10 +2018,8 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
   const unverified = ai
     ? balanced.filter((q) => checkable(q) && q.verification === "unverified").length
     : 0;
-  if (unverified)
-    warnings.push(
-      `${plural(unverified, "question")} could not be independently verified and ${unverified === 1 ? "is" : "are"} marked "not verified".`,
-    );
+  const willVerifyAsync = ai && !aiDown && !signal?.aborted && unverified > 0;
+  if (unverified && !willVerifyAsync) warnings.push(...verificationWarnings(unverified, 0));
   if (review.length)
     warnings.push(
       `${plural(review.length, "question")} failed the answer-key check and ${review.length === 1 ? "was" : "were"} set aside under "Needs review".`,
@@ -1914,38 +2167,55 @@ async function generateRun(ctx: GenerateCtx): Promise<EngineResult> {
   }
 
   // Asynchronous background verification: never blocks generation completion or student UI.
-  if (ai && !signal?.aborted) {
+  // Once finished, update only {verification, flag} so shuffled options stay intact, remove
+  // newly-flagged items from quizzes, and rewrite report.warnings accurately.
+  if (willVerifyAsync) {
     void (async () => {
       try {
-        await pool(analysis.chunks, 2, verifyChunk, signal);
-        const updatedSet = getStudySetById(setId);
-        if (!updatedSet?.aplus) return;
-        const verifiedAll = analysis.chunks.flatMap((c) => results[c.key]?.questions ?? []);
-        const byId = new Map(verifiedAll.map((q) => [q.id, q]));
-        const nextExam = (
-          getBlob<{ questions: APlusQuestion[] }>(updatedSet.aplus.examRef)?.questions ?? []
-        ).map((q) => byId.get(q.id) ?? q);
-        const examRef = putBlob({ questions: nextExam }, updatedSet.aplus.examRef);
-        const verifiedStats = verification();
-        const remainingUnverified = nextExam.filter(
-          (q) => checkable(q) && q.verification !== "verified" && q.verification !== "review",
-        ).length;
-        updateStudySet(setId, {
-          aplus: {
-            ...updatedSet.aplus,
-            examRef,
-            report: {
-              ...updatedSet.aplus.report,
-              verified: {
-                questions: verifiedStats.checked,
-                confirmed: verifiedStats.confirmed,
-                flagged: verifiedStats.review,
-                unverified: remainingUnverified,
-              },
-            },
-          },
+        const pendingBatches: Array<{ chunk: Chunk; batch: APlusQuestion[] }> = [];
+        for (const chunk of analysis.chunks) {
+          const result = results[chunk.key];
+          if (!result?.questions || offlineFieldsOf(result).includes("questions")) continue;
+          const todo = result.questions.filter(
+            (q) => checkable(q) && q.verification !== "verified" && q.verification !== "review",
+          );
+          for (let i = 0; i < todo.length; i += VERIFY_BATCH_SIZE) {
+            pendingBatches.push({ chunk, batch: todo.slice(i, i + VERIFY_BATCH_SIZE) });
+          }
+        }
+        const retryQueue: typeof pendingBatches = [];
+        await pool(pendingBatches, 2, async (item) => {
+          if (!(await verifyPendingBatch(item.chunk, item.batch, undefined, undefined, true))) {
+            retryQueue.push(item);
+          }
         });
-        saveResults(job.id, results);
+        if (retryQueue.length > 0) {
+          // Single bounded pause before one retry pass (avoids cascading 12s sleeps per batch).
+          await sleepUnlessAborted(4_000);
+          await pool(retryQueue, 2, async (item) => {
+            await verifyPendingBatch(item.chunk, item.batch, undefined, undefined, true);
+          });
+        }
+        const verifiedById = new Map<string, Pick<APlusQuestion, "verification" | "flag">>();
+        for (const chunk of analysis.chunks) {
+          for (const q of results[chunk.key]?.questions ?? []) {
+            if (q.verification === "verified" || q.verification === "review") {
+              verifiedById.set(q.id, { verification: q.verification, flag: q.flag });
+            } else if (checkable(q)) {
+              verifiedById.set(q.id, { verification: "unverified" });
+            }
+          }
+        }
+        const nextReport = applyVerificationToStudySet({
+          setId,
+          jobId: job.id,
+          results,
+          verifiedById,
+        });
+        if (nextReport) {
+          ctx.onVerificationUpdate?.(setId, nextReport);
+          emit({ verification: verification(), warnings: nextReport.warnings });
+        }
         await syncSetToServer(setId);
         await syncJobToServer(job.id, true);
       } catch {

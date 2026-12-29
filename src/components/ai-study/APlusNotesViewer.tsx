@@ -263,12 +263,16 @@ export function APlusNotesViewer({
   onUpgrade,
   onRegenerate,
   onRetryChunks,
+  onVerifyAnswers,
+  verifying = false,
   onAskChapter,
 }: {
   studySet: StudySet;
   onUpgrade?: () => void;
   onRegenerate?: () => void;
   onRetryChunks?: (chunkKeys: string[]) => void;
+  onVerifyAnswers?: () => void;
+  verifying?: boolean;
   onAskChapter?: (chapterTitle: string, excerpt: string) => void;
 }) {
   const meta = studySet.aplus!;
@@ -990,7 +994,14 @@ export function APlusNotesViewer({
         </DropdownMenu>
       </div>
 
-      {showReport && <APlusReportCard report={meta.report} onUpgrade={onUpgrade} />}
+      {showReport && (
+        <APlusReportCard
+          report={meta.report}
+          onUpgrade={onUpgrade}
+          onVerifyAnswers={onVerifyAnswers}
+          verifying={verifying}
+        />
+      )}
 
       {query.trim().length >= 2 && (
         <div className="rounded-2xl border border-border bg-card p-2.5 dark:border-white/[0.08] dark:bg-[#111A2E]">

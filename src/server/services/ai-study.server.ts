@@ -15,6 +15,7 @@ import {
   type StoredSet,
 } from "../../lib/aplus/source";
 import type { ChunkResult } from "../../lib/aplus/types";
+import { APLUS_EXTENSIONS } from "../../lib/aplus/extract";
 import { ApiError, type SessionUser } from "../../lib/platform/constants";
 import type { Ctx } from "../auth/ctx.server";
 import { q, q1, run, tx } from "../db/client.server";
@@ -29,7 +30,7 @@ const iso = (d: unknown): string => {
   return Number.isNaN(t.getTime()) ? String(d ?? "") : t.toISOString();
 };
 
-export const ALLOWED_DOC_EXTS = new Set(["pdf", "ppt", "pptx", "doc", "docx", "txt", "md"]);
+export const ALLOWED_DOC_EXTS = new Set<string>(APLUS_EXTENSIONS);
 export const MAX_DOCUMENT_BYTES = 100 * 1024 * 1024;
 export const MAX_EXTRACTED_TEXT_CHARS = 1_500_000;
 

@@ -9,11 +9,12 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { APLUS_ACCEPT } from "@/lib/aplus/extract";
 import type { StudySet } from "@/lib/study-set-store";
 import { cn } from "@/lib/utils";
 
-/** Document types that are turned into notes, flashcards and an exam. */
-export const UPLOAD_ACCEPT = ".pdf,.ppt,.pptx,.doc,.docx,.txt";
+/** Book & document types that are turned into notes, flashcards and an exam. */
+export const UPLOAD_ACCEPT = APLUS_ACCEPT;
 
 const STEPS = ["Upload your file", "We write notes, cards and an exam", "Study"];
 
@@ -92,7 +93,8 @@ export function AIStudyHome({
             <Upload className="size-5" aria-hidden /> Upload PDF
           </button>
           <p className="mt-3 text-xs text-muted-foreground">
-            PDF, PowerPoint, Word or TXT · up to 100 MB · multi-file &amp; scanned PDF OCR supported
+            PDF, EPUB, MOBI/AZW3, PowerPoint, Word, ODT/ODP, RTF, HTML, Markdown, TXT &amp; more ·
+            up to 100 MB · multi-file &amp; scanned PDF OCR supported
           </p>
         </div>
 

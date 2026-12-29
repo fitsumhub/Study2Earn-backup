@@ -125,12 +125,14 @@ export async function resolve(specifier, context, next) {
   import.meta.url,
 );
 
-const { runAplus } = await import("@/lib/aplus/engine");
+const { runAplus, verifyStudySetAnswers } = await import("@/lib/aplus/engine");
 const { getStudySetById, getStudySets } = await import("@/lib/study-set-store");
 // The app lists the student's sets before any upload. Doing the same matters: the store's very
 // first read hands out its built-in sample list itself, and a set created then is reset later.
 getStudySets();
 const { getBlob } = await import("@/lib/aplus/blob");
+
+const flushAsync = (ms = 60) => new Promise((r) => setTimeout(r, ms));
 
 /* ── The test ───────────────────────────────────────────────── */
 let passed = 0;
@@ -160,24 +162,136 @@ const book = Array.from({ length: 30 }, (_, i) => {
 
 console.log("\nA whole generation");
 await test("a new 30-page upload finishes with notes, cards and questions for every page", async () => {
+  let latestReport = null;
   const stuck = new Promise((_, reject) =>
     setTimeout(() => reject(new Error("generation never finished")), 20_000),
   );
   const result = await Promise.race([
-    runAplus({ file: new File([book], "book.txt", { type: "text/plain" }), creds: {} }),
+    runAplus({
+      file: new File([book], "book.txt", { type: "text/plain" }),
+      creds: {},
+      onVerificationUpdate: (_setId, report) => {
+        latestReport = report;
+      },
+    }),
     stuck,
   ]);
   assert.ok(result.ok, `generation failed: ${result.error ?? JSON.stringify(result)}`);
-  const set = getStudySetById(result.setId);
-  const notes = getBlob(set.aplus.notesRef)
+  assert.ok(
+    !result.report.warnings.some((w) => /could not be independently verified/i.test(w)),
+    `unexpected premature unverified warning: ${JSON.stringify(result.report.warnings)}`,
+  );
+  const setBefore = getStudySetById(result.setId);
+  const beforeQuestions = getBlob(setBefore.aplus.examRef).questions;
+  const beforeOrder = new Map(beforeQuestions.map((q) => [q.id, q.options]));
+  const notes = getBlob(setBefore.aplus.notesRef)
     .chapters.map((c) => c.markdown)
     .join("\n");
   const missing = Array.from({ length: 30 }, (_, i) => i + 1).filter(
     (p) => !notes.includes(`[Page ${p}]`),
   );
   assert.deepEqual(missing, [], "pages with no notes");
-  assert.ok(set.flashcards.length >= 20, `${set.flashcards.length} flashcards`);
-  assert.ok(getBlob(set.aplus.examRef).questions.length >= 20, "exam questions");
+  assert.ok(setBefore.flashcards.length >= 20, `${setBefore.flashcards.length} flashcards`);
+  assert.ok(beforeQuestions.length >= 20, "exam questions");
+
+  for (let i = 0; i < 40 && !latestReport; i++) await flushAsync(50);
+  assert.ok(latestReport, "background verification callback should fire");
+  assert.equal(latestReport.verified.unverified, 0, "all questions should now be verified");
+  assert.ok(latestReport.verified.confirmed >= 20, "confirmed count updated");
+  assert.ok(
+    !latestReport.warnings.some((w) => /could not be independently verified/i.test(w)),
+    `stale warning persisted after verification: ${JSON.stringify(latestReport.warnings)}`,
+  );
+  const setAfter = getStudySetById(result.setId);
+  const afterQuestions = getBlob(setAfter.aplus.examRef).questions;
+  for (const q of afterQuestions) {
+    assert.deepEqual(
+      q.options,
+      beforeOrder.get(q.id),
+      "background verification must preserve shuffled option order",
+    );
+  }
+});
+
+await test("background verification flags bad questions and removes them from quizzes", async () => {
+  const origVerify = globalThis.__fake.aplusVerifyFn;
+  let flaggedOne = false;
+  globalThis.__fake.aplusVerifyFn = async ({ data }) => ({
+    results: data.items.map((item, idx) => {
+      const rightIdx = item.options.findIndex((o) => o.startsWith("Right"));
+      if (!flaggedOne && idx === 0) {
+        flaggedOne = true;
+        return { id: item.id, answerIndex: (rightIdx + 1) % item.options.length, supported: true, ambiguous: false };
+      }
+      return { id: item.id, answerIndex: rightIdx, supported: true, ambiguous: false };
+    }),
+  });
+  let latestReport = null;
+  try {
+    const res = await runAplus({
+      file: new File([book], "book-flag.txt", { type: "text/plain" }),
+      allowDuplicate: true,
+      skipCache: true,
+      creds: {},
+      onVerificationUpdate: (_id, report) => {
+        latestReport = report;
+      },
+    });
+    assert.ok(res.ok);
+    for (let i = 0; i < 40 && !latestReport; i++) await flushAsync(50);
+    assert.ok(latestReport);
+    assert.equal(latestReport.verified.flagged, 1);
+    const set = getStudySetById(res.setId);
+    const flaggedIds = getBlob(set.aplus.examRef)
+      .questions.filter((q) => q.verification === "review")
+      .map((q) => q.id);
+    assert.equal(flaggedIds.length, 1);
+    assert.ok(
+      !set.quizzes.some((qz) => flaggedIds.includes(qz.id)),
+      "flagged question must be removed from set.quizzes",
+    );
+  } finally {
+    globalThis.__fake.aplusVerifyFn = origVerify;
+  }
+});
+
+await test("persistent verification failure records accurate warning and verifyStudySetAnswers clears it later", async () => {
+  const origVerify = globalThis.__fake.aplusVerifyFn;
+  globalThis.__fake.aplusVerifyFn = async () => {
+    throw new Error("provider overloaded");
+  };
+  let latestReport = null;
+  try {
+    const res = await runAplus({
+      file: new File([book], "book-fail-verify.txt", { type: "text/plain" }),
+      allowDuplicate: true,
+      skipCache: true,
+      creds: {},
+      onVerificationUpdate: (_id, report) => {
+        latestReport = report;
+      },
+    });
+    assert.ok(res.ok);
+    for (let i = 0; i < 600 && !latestReport; i++) await flushAsync(50);
+    assert.ok(latestReport, "verification failure report should persist");
+    assert.ok(latestReport.verified.unverified > 0);
+    assert.ok(
+      latestReport.warnings.some((w) => /could not be independently verified/i.test(w)),
+      "persistent failure must warn user",
+    );
+
+    // Provider recovers; student clicks Verify answers on the existing set
+    globalThis.__fake.aplusVerifyFn = origVerify;
+    const manual = await verifyStudySetAnswers({ setId: res.setId, creds: {} });
+    assert.ok(manual.ok, manual.error);
+    assert.equal(manual.remainingUnverified, 0);
+    assert.ok(
+      !manual.report.warnings.some((w) => /could not be independently verified/i.test(w)),
+      "manual verification must clear stale warning",
+    );
+  } finally {
+    globalThis.__fake.aplusVerifyFn = origVerify;
+  }
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

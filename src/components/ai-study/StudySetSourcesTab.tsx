@@ -29,6 +29,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { APLUS_ACCEPT as UPLOAD_ACCEPT } from "@/lib/aplus/extract";
 import { addSourceToStudySet, type StudySet, type StudySetSource } from "@/lib/study-set-store";
 import { encodePdfPath } from "@/lib/book-pdfs";
 import { cn } from "@/lib/utils";
@@ -367,7 +368,7 @@ export function StudySetSourcesTab({ studySet }: StudySetSourcesTabProps) {
                   ref={fileInputRef}
                   className="hidden"
                   multiple
-                  accept=".pdf,.ppt,.pptx,.doc,.docx,.txt"
+                  accept={UPLOAD_ACCEPT}
                   onChange={(e) => {
                     void handleFileUpload(e.target.files);
                     e.target.value = "";
@@ -377,7 +378,9 @@ export function StudySetSourcesTab({ studySet }: StudySetSourcesTabProps) {
                 <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
                   {isUploading ? "Extracting text..." : "Click to browse file"}
                 </p>
-                <p className="text-[11px] text-slate-400 mt-1">PDF, PPTX, DOCX, TXT</p>
+                <p className="text-[11px] text-slate-400 mt-1">
+                  PDF, EPUB, MOBI, PPT/PPTX, DOC/DOCX, ODT, RTF, HTML, TXT &amp; more
+                </p>
               </div>
             ) : (
               <div className="space-y-3">

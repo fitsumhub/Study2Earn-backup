@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 356 76" width="356" height="76" role="img" aria-label="Study2Earn">
+  <defs>
+    <linearGradient id="hl-navy" x1="8" y1="48" x2="30" y2="20" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B2545"/>
+      <stop offset="100%" stop-color="#0369A1"/>
+    </linearGradient>
+    <linearGradient id="hl-azure" x1="34" y1="20" x2="56" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#0369A1"/>
+    </linearGradient>
+    <linearGradient id="hl-base" x1="16" y1="56" x2="48" y2="42" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B2545"/>
+      <stop offset="50%" stop-color="#074372"/>
+      <stop offset="100%" stop-color="#0369A1"/>
+    </linearGradient>
+    <linearGradient id="hl-gold" x1="25" y1="18" x2="39" y2="5" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#D97706"/>
+      <stop offset="100%" stop-color="#FBBF24"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(8, 6)">
+  <path d="M29.6 22.8 C29.6 20.6 27.1 19.6 25.5 21.1 L7.4 37.9 C5.7 39.5 5.6 42.1 7.1 43.9 L9.8 47.0 C11.3 48.7 13.9 48.8 15.6 47.3 L28.4 36.1 C29.2 35.4 29.6 34.4 29.6 33.4 Z" fill="url(#hl-navy)"/>
+  <path d="M34.4 22.8 C34.4 20.6 36.9 19.6 38.5 21.1 L56.6 37.9 C58.3 39.5 58.4 42.1 56.9 43.9 L54.2 47.0 C52.7 48.7 50.1 48.8 48.4 47.3 L35.6 36.1 C34.8 35.4 34.4 34.4 34.4 33.4 Z" fill="url(#hl-azure)"/>
+  <path d="M30.2 41.2 C31.2 40.3 32.8 40.3 33.8 41.2 L47.1 52.3 C48.9 53.8 47.8 56.7 45.5 56.7 L39.1 56.7 C38.1 56.7 37.1 56.3 36.4 55.6 L32.9 52.2 C32.4 51.7 31.6 51.7 31.1 52.2 L27.6 55.6 C26.9 56.3 25.9 56.7 24.9 56.7 L18.5 56.7 C16.2 56.7 15.1 53.8 16.9 52.3 Z" fill="url(#hl-base)"/>
+  <rect x="26.4" y="7.1" width="11.2" height="11.2" rx="2.7" transform="rotate(45 32 12.7)" fill="url(#hl-gold)"/></g>
+  <text x="84" y="52" font-family="'Plus Jakarta Sans', 'Inter', 'SF Pro Display', 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="42" font-weight="800" letter-spacing="-1.5" fill="#0B1F44">Study<tspan fill="#D97706">2</tspan>Earn</text>
+</svg>

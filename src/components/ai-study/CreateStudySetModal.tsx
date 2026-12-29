@@ -34,6 +34,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useIntegrations } from "@/hooks/use-integrations";
 import { generateCompleteStudySetFn } from "@/lib/api/ai-study.functions";
+import { APLUS_ACCEPT as UPLOAD_ACCEPT } from "@/lib/aplus/extract";
 import { getBookPdfUrl, hasDedicatedPdf } from "@/lib/book-pdfs";
 import { libraryBooks, type LibraryBook } from "@/lib/mock-data";
 import { formatPdfBytes, getPdfAssetByUrl } from "@/lib/pdf-catalog";
@@ -645,6 +646,7 @@ Overview: ${book.description}`;
           </div>
           <button
             type="button"
+            aria-label="Close modal"
             onClick={onClose}
             disabled={isGenerating}
             className="rounded-full p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200 transition"
@@ -815,7 +817,7 @@ Overview: ${book.description}`;
                       ref={fileInputRef}
                       className="hidden"
                       multiple
-                      accept=".pdf,.ppt,.pptx,.doc,.docx,.txt,.md"
+                      accept={UPLOAD_ACCEPT}
                       onChange={(e) => handleFiles(e.target.files)}
                     />
                     <div className="flex size-12 items-center justify-center rounded-2xl bg-blue-100 text-blue-600 dark:bg-blue-950 dark:text-blue-400 mb-3">
@@ -831,8 +833,9 @@ Overview: ${book.description}`;
                         : "Drag & drop lecture documents, or browse"}
                     </p>
                     <p className="mt-1 text-xs text-slate-500">
-                      PDF, PPT/PPTX, Word DOC/DOCX (up to 100MB) — A+ Notes, Flashcards and Exam are
-                      generated automatically. TXT/Markdown also supported.
+                      PDF, EPUB, MOBI/AZW3, PPT/PPTX, DOC/DOCX, ODT/ODP, RTF, HTML, Markdown, TXT
+                      &amp; more (up to 100MB) — A+ Notes, Flashcards and Exam are generated
+                      automatically.
                     </p>
                   </div>
                 )}

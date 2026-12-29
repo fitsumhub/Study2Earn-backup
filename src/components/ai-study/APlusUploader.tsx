@@ -29,6 +29,7 @@ import {
 import { useIntegrations } from "@/hooks/use-integrations";
 import { deleteAiStudyJobFn } from "@/lib/api/ai-study-db.functions";
 import { listJobs, resumableJobs, deleteJob, subscribeJobs, type APlusJob } from "@/lib/aplus/jobs";
+import type { APlusReport } from "@/lib/aplus/types";
 import {
   regenerateAplusOutput,
   resumeAplus,
@@ -36,6 +37,7 @@ import {
   runAplus,
   runningJobIds,
   upgradeAplus,
+  verifyStudySetAnswers,
   type EngineProgress,
   type EngineResult,
 } from "@/lib/aplus/engine";
@@ -161,9 +163,41 @@ export function APlusUploader({
   );
 
   const [stopping, setStopping] = useState(false);
+  const [verifyingSet, setVerifyingSet] = useState(false);
   /** Only the newest run may update the window: a cancelled one can still be finishing. */
   const runRef = useRef(0);
   const notesToldFor = useRef<string | null>(null);
+
+  const onVerificationUpdate = useCallback((setId: string, report: APlusReport) => {
+    setResult((prev) => (prev && prev.setId === setId ? { ...prev, report } : prev));
+  }, []);
+
+  const verifyDoneSet = useCallback(
+    async (setId: string) => {
+      if (verifyingSet) return;
+      setVerifyingSet(true);
+      try {
+        const res = await verifyStudySetAnswers({ setId, creds: creds() });
+        if (res.ok) {
+          setResult((prev) =>
+            prev && prev.setId === setId ? { ...prev, report: res.report } : prev,
+          );
+          if (res.remainingUnverified === 0) {
+            toast.success(`Verified ${res.confirmed} answer${res.confirmed === 1 ? "" : "s"}`);
+          } else {
+            toast.info(
+              `Verified ${res.confirmed}; ${res.remainingUnverified} still could not be verified.`,
+            );
+          }
+        } else {
+          toast.error(res.error);
+        }
+      } finally {
+        setVerifyingSet(false);
+      }
+    },
+    [creds, verifyingSet],
+  );
 
   /** A retry of an existing set keeps its job on Cancel: without it, it cannot be retried again. */
   const keepJobOnCancel = useRef(false);
@@ -195,20 +229,36 @@ export function APlusUploader({
     (file: File, allowDuplicate = false) =>
       launch(
         (signal, onProgress) =>
-          runAplus({ file, folderId, allowDuplicate, creds: creds(), signal, onProgress }),
+          runAplus({
+            file,
+            folderId,
+            allowDuplicate,
+            creds: creds(),
+            signal,
+            onProgress,
+            onVerificationUpdate,
+          }),
         file,
       ),
-    [creds, folderId, launch],
+    [creds, folderId, launch, onVerificationUpdate],
   );
 
   const startCombined = useCallback(
     (files: File[], allowDuplicate = false) =>
       launch(
         (signal, onProgress) =>
-          runAplus({ files, folderId, allowDuplicate, creds: creds(), signal, onProgress }),
+          runAplus({
+            files,
+            folderId,
+            allowDuplicate,
+            creds: creds(),
+            signal,
+            onProgress,
+            onVerificationUpdate,
+          }),
         files[0],
       ),
-    [creds, folderId, launch],
+    [creds, folderId, launch, onVerificationUpdate],
   );
 
   const startBatchQueue = useCallback(
@@ -274,34 +324,44 @@ export function APlusUploader({
 
   const resume = useCallback(
     (jobId: string) =>
-      launch((signal, onProgress) => resumeAplus({ jobId, creds: creds(), signal, onProgress })),
-    [creds, launch],
+      launch((signal, onProgress) =>
+        resumeAplus({ jobId, creds: creds(), signal, onProgress, onVerificationUpdate }),
+      ),
+    [creds, launch, onVerificationUpdate],
   );
 
   const upgrade = useCallback(
     (setId: string) =>
       launch(
-        (signal, onProgress) => upgradeAplus({ setId, creds: creds(), signal, onProgress }),
+        (signal, onProgress) =>
+          upgradeAplus({ setId, creds: creds(), signal, onProgress, onVerificationUpdate }),
         undefined,
         true,
       ),
-    [creds, launch],
+    [creds, launch, onVerificationUpdate],
   );
 
   const regenerate = useCallback(
     (setId: string, target: "notes" | "flashcards" | "exam") =>
       launch((signal, onProgress) =>
-        regenerateAplusOutput({ setId, target, creds: creds(), signal, onProgress }),
+        regenerateAplusOutput({
+          setId,
+          target,
+          creds: creds(),
+          signal,
+          onProgress,
+          onVerificationUpdate,
+        }),
       ),
-    [creds, launch],
+    [creds, launch, onVerificationUpdate],
   );
 
   const retryPartOrChapter = useCallback(
     (params: { jobId: string; setId?: string; chapterId?: string; target?: Output }) =>
       launch((signal, onProgress) =>
-        retryAplusSection({ ...params, creds: creds(), signal, onProgress }),
+        retryAplusSection({ ...params, creds: creds(), signal, onProgress, onVerificationUpdate }),
       ),
-    [creds, launch],
+    [creds, launch, onVerificationUpdate],
   );
 
   const cancel = () => {
@@ -598,10 +658,10 @@ export function APlusUploader({
                 )}
               >
                 <FileUp className="mx-auto size-10 text-muted-foreground" />
-                <p className="mt-3 font-semibold">Drop PDF, PowerPoint, Word, or TXT files</p>
+                <p className="mt-3 font-semibold">Drop any book, slide, or document file</p>
                 <p className="text-xs text-muted-foreground">
-                  .pdf · .ppt/.pptx · .doc/.docx · .txt — up to 100 MB each. Single or multiple
-                  files.
+                  PDF, EPUB, MOBI/AZW3, FB2, XPS, PowerPoint, Word, ODT/ODP, RTF, HTML, Markdown,
+                  TXT, XLSX/CSV &amp; more — up to 100 MB each.
                 </p>
                 <button
                   type="button"
@@ -891,6 +951,8 @@ export function APlusUploader({
               <APlusReportCard
                 report={result.report}
                 compact
+                verifying={verifyingSet}
+                onVerifyAnswers={() => void verifyDoneSet(result.setId)}
                 onUpgrade={() => setRebuild({ setId: result.setId })}
                 onRetryChapter={(chapterId) =>
                   void retryPartOrChapter({

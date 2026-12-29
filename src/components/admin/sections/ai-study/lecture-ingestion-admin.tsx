@@ -34,7 +34,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useAdminAiStudy } from "@/lib/admin-ai-study-store";
-import { extractForAplus } from "@/lib/aplus/extract";
+import { APLUS_ACCEPT, extractForAplus } from "@/lib/aplus/extract";
 import { hashText } from "@/lib/aplus/analyze";
 import { saveAiStudyDocumentFn } from "@/lib/api/ai-study-db.functions";
 import { generateCompleteStudySetFn } from "@/lib/api/ai-study.functions";
@@ -431,7 +431,7 @@ export function LectureIngestionAdmin() {
             {isExtracting ? "Extracting…" : "Browse Document"}
             <input
               type="file"
-              accept=".pdf,.ppt,.pptx,.doc,.docx,.txt"
+              accept={APLUS_ACCEPT}
               onChange={(e) => void handleUploadLectureFile(e)}
               className="sr-only"
             />

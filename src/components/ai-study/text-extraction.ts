@@ -1,38 +1,17 @@
 /**
  * Client-side file validation and best-effort text extraction. Every
  * supported format is at least attempted in-browser — no upload to a server
- * just to read the file's text. PDF/DOCX/PPTX get structured parsing; legacy
- * .doc/.ppt fall back to a noisy binary "strings" scan (see
+ * just to read the file's text. PDF/DOCX/PPTX/PPT get structured parsing; legacy
+ * .doc falls back to a noisy binary "strings" scan (see
  * scanPrintableAscii/Utf16 below), which is why detectSubjectFromText applies
  * a confidence threshold before trusting extracted text at all.
  */
 import { strFromU8, unzipSync } from "fflate";
 import { encodePdfPath } from "@/lib/book-pdfs";
+import { APLUS_ACCEPT, APLUS_EXTENSIONS, extractForAplus } from "@/lib/aplus/extract";
+import { extractLegacyPpt } from "@/lib/aplus/ole-ppt";
 
-export const ACCEPT_TYPES =
-  ".pdf,.doc,.docx,.ppt,.pptx,.txt,.md,.png,.jpg,.jpeg,.webp,.mp3,.wav,.m4a,.aac,.ogg,.mp4,.mov,.webm";
-
-export const FILE_TYPES = [
-  { ext: "PDF", color: "bg-red-50 text-red-600 border-red-200", fullAnalysis: true },
-  { ext: "PPT", color: "bg-orange-50 text-orange-600 border-orange-200", fullAnalysis: false },
-  { ext: "PPTX", color: "bg-orange-50 text-orange-600 border-orange-200", fullAnalysis: true },
-  { ext: "DOC", color: "bg-blue-50 text-blue-600 border-blue-200", fullAnalysis: false },
-  { ext: "DOCX", color: "bg-blue-50 text-blue-600 border-blue-200", fullAnalysis: true },
-  { ext: "TXT", color: "bg-slate-50 text-slate-600 border-slate-200", fullAnalysis: true },
-  { ext: "IMG", color: "bg-emerald-50 text-emerald-600 border-emerald-200", fullAnalysis: true },
-  { ext: "AUDIO", color: "bg-purple-50 text-purple-600 border-purple-200", fullAnalysis: true },
-  { ext: "VIDEO", color: "bg-pink-50 text-pink-600 border-pink-200", fullAnalysis: true },
-];
-
-const MAX_AI_FILE_BYTES = 100 * 1024 * 1024;
-const ALLOWED_EXTENSIONS = [
-  "pdf",
-  "doc",
-  "docx",
-  "ppt",
-  "pptx",
-  "txt",
-  "md",
+const MEDIA_EXTENSIONS = [
   "png",
   "jpg",
   "jpeg",
@@ -45,7 +24,24 @@ const ALLOWED_EXTENSIONS = [
   "mp4",
   "mov",
   "webm",
+] as const;
+
+export const ACCEPT_TYPES = `${APLUS_ACCEPT},${MEDIA_EXTENSIONS.map((e) => `.${e}`).join(",")}`;
+
+export const FILE_TYPES = [
+  { ext: "PDF", color: "bg-red-50 text-red-600 border-red-200", fullAnalysis: true },
+  { ext: "PPT", color: "bg-orange-50 text-orange-600 border-orange-200", fullAnalysis: true },
+  { ext: "PPTX", color: "bg-orange-50 text-orange-600 border-orange-200", fullAnalysis: true },
+  { ext: "DOC", color: "bg-blue-50 text-blue-600 border-blue-200", fullAnalysis: false },
+  { ext: "DOCX", color: "bg-blue-50 text-blue-600 border-blue-200", fullAnalysis: true },
+  { ext: "TXT", color: "bg-slate-50 text-slate-600 border-slate-200", fullAnalysis: true },
+  { ext: "IMG", color: "bg-emerald-50 text-emerald-600 border-emerald-200", fullAnalysis: true },
+  { ext: "AUDIO", color: "bg-purple-50 text-purple-600 border-purple-200", fullAnalysis: true },
+  { ext: "VIDEO", color: "bg-pink-50 text-pink-600 border-pink-200", fullAnalysis: true },
 ];
+
+const MAX_AI_FILE_BYTES = 100 * 1024 * 1024;
+const ALLOWED_EXTENSIONS: string[] = [...APLUS_EXTENSIONS, ...MEDIA_EXTENSIONS];
 
 export function fileExtension(filename: string): string {
   return filename.split(".").pop()?.toLowerCase() ?? "";
@@ -54,7 +50,7 @@ export function fileExtension(filename: string): string {
 export function validateFile(file: File): string | null {
   const ext = fileExtension(file.name);
   if (!ALLOWED_EXTENSIONS.includes(ext)) {
-    return `"${file.name}" isn't a supported file type. Upload documents (PDF, DOCX, PPTX), images (PNG, JPG), audio (MP3, WAV), or video (MP4).`;
+    return `"${file.name}" isn't a supported file type. Upload any book or document (PDF, EPUB, MOBI/AZW3, DOCX, PPTX, ODT, ODP, RTF, HTML, Markdown, TXT, XLSX/CSV), image (PNG, JPG), audio (MP3, WAV), or video (MP4).`;
   }
   if (file.size === 0) {
     return `"${file.name}" appears to be empty.`;
@@ -417,7 +413,55 @@ export async function extractFileWithMetadata(file: File): Promise<ExtractedFile
         recommendedFlashcards: calculateFlashcardLimit({ wordCount }),
       };
     }
-    if (ext === "doc" || ext === "ppt") {
+    if (ext === "ppt") {
+      const buffer = await file.arrayBuffer();
+      const bytes = new Uint8Array(buffer);
+      const isZip = bytes[0] === 0x50 && bytes[1] === 0x4b;
+      if (isZip) {
+        const res = await extractPptxTextWithSlides(file);
+        const wordCount = res.text.split(/\s+/).filter(Boolean).length;
+        if (wordCount === 0) {
+          return {
+            text: "",
+            slideCount: res.slideCount,
+            wordCount: 0,
+            recommendedFlashcards: 10,
+            error: `"${file.name}" contained no readable slide text or speaker notes.`,
+          };
+        }
+        return {
+          text: res.text,
+          slideCount: res.slideCount,
+          wordCount,
+          recommendedFlashcards: calculateFlashcardLimit({ slideCount: res.slideCount, wordCount }),
+        };
+      }
+      let parsed = null;
+      try {
+        parsed = extractLegacyPpt(bytes);
+      } catch {
+        parsed = null;
+      }
+      if (parsed?.encrypted) {
+        return {
+          text: "",
+          wordCount: 0,
+          recommendedFlashcards: 10,
+          error: `"${file.name}" is password-protected or encrypted. Remove the password and try again.`,
+        };
+      }
+      if (parsed && parsed.text.trim().length > 0) {
+        const wordCount = parsed.text.split(/\s+/).filter(Boolean).length;
+        return {
+          text: parsed.text,
+          slideCount: parsed.slideCount,
+          wordCount,
+          recommendedFlashcards: calculateFlashcardLimit({
+            slideCount: parsed.slideCount,
+            wordCount,
+          }),
+        };
+      }
       const text = await extractLegacyOfficeText(file);
       const wordCount = text.split(/\s+/).filter(Boolean).length;
       if (wordCount < 5) {
@@ -425,7 +469,24 @@ export async function extractFileWithMetadata(file: File): Promise<ExtractedFile
           text: "",
           wordCount: 0,
           recommendedFlashcards: 10,
-          error: `Could not recover readable text from "${file.name}". Save it as .${ext}x or .pdf and upload again.`,
+          error: `Could not recover readable text from "${file.name}". Save it as .pptx or .pdf and upload again.`,
+        };
+      }
+      return {
+        text,
+        wordCount,
+        recommendedFlashcards: calculateFlashcardLimit({ wordCount }),
+      };
+    }
+    if (ext === "doc") {
+      const text = await extractLegacyOfficeText(file);
+      const wordCount = text.split(/\s+/).filter(Boolean).length;
+      if (wordCount < 5) {
+        return {
+          text: "",
+          wordCount: 0,
+          recommendedFlashcards: 10,
+          error: `Could not recover readable text from "${file.name}". Save it as .docx or .pdf and upload again.`,
         };
       }
       return {
@@ -466,6 +527,32 @@ export async function extractFileWithMetadata(file: File): Promise<ExtractedFile
         wordCount: 0,
         recommendedFlashcards: 10,
         error: `Direct transcription for audio/video ("${file.name}") is unavailable here — paste or upload the lecture transcript (.txt/.docx/.pdf) instead.`,
+      };
+    }
+    if ((APLUS_EXTENSIONS as readonly string[]).includes(ext)) {
+      const res = await extractForAplus(file, {
+        ocr: false,
+        legacyFallback: (f) => extractLegacyOfficeText(f),
+      });
+      const wordCount = res.text.split(/\s+/).filter(Boolean).length;
+      if (wordCount === 0) {
+        return {
+          text: "",
+          wordCount: 0,
+          recommendedFlashcards: 10,
+          error: `"${file.name}" had no readable text.`,
+        };
+      }
+      return {
+        text: res.text,
+        pageCount: res.unitKind === "page" ? res.unitCount : undefined,
+        slideCount: res.unitKind === "slide" ? res.unitCount : undefined,
+        wordCount,
+        recommendedFlashcards: calculateFlashcardLimit({
+          pageCount: res.unitKind === "page" ? res.unitCount : undefined,
+          slideCount: res.unitKind === "slide" ? res.unitCount : undefined,
+          wordCount,
+        }),
       };
     }
   } catch (err) {

@@ -1377,4 +1377,418 @@ console.log("\n[16] Smart notes");
   ok("key-points view keeps the revision sections");
 }
 
+console.log("\n[17] Legacy binary .ppt (OLE2 CFB) and ZIP-disguised .ppt");
+{
+  // Minimal MS-PPT record builder
+  const concat = (parts) => {
+    const len = parts.reduce((n, p) => n + p.length, 0);
+    const out = new Uint8Array(len);
+    let pos = 0;
+    for (const p of parts) {
+      out.set(p, pos);
+      pos += p.length;
+    }
+    return out;
+  };
+  const rec = (ver, inst, type, body) => {
+    const out = new Uint8Array(8 + body.length);
+    const dv = new DataView(out.buffer);
+    dv.setUint16(0, (ver & 0x0f) | ((inst & 0x0fff) << 4), true);
+    dv.setUint16(2, type, true);
+    dv.setUint32(4, body.length, true);
+    out.set(body, 8);
+    return out;
+  };
+  const u32 = (n) => {
+    const b = new Uint8Array(4);
+    new DataView(b.buffer).setUint32(0, n, true);
+    return b;
+  };
+  const textHeader = (t) => rec(0, 0, 0x0f9f, u32(t));
+  const textBytes = (bytes) => rec(0, 0, 0x0fa8, new Uint8Array(bytes));
+  const textChars = (str) => {
+    const b = new Uint8Array(str.length * 2);
+    const dv = new DataView(b.buffer);
+    for (let i = 0; i < str.length; i++) dv.setUint16(i * 2, str.charCodeAt(i), true);
+    return rec(0, 0, 0x0fa0, b);
+  };
+  const slidePersistAtom = (persistIdRef, slideId) =>
+    rec(0, 0, 0x03f3, concat([u32(persistIdRef), u32(0), u32(0), u32(slideId), u32(0)]));
+  const slideAtom = (notesIdRef) =>
+    rec(0, 0, 0x03ef, concat([u32(0), new Uint8Array(8), u32(0), u32(notesIdRef), u32(0)]));
+  const notesAtom = (slideIdRef) =>
+    rec(0, 0, 0x03f1, concat([u32(slideIdRef), new Uint8Array(4)]));
+  const slideContainerWithShape = (extraText, notesIdRef = 0) =>
+    rec(
+      0x0f,
+      0,
+      0x03ee,
+      concat([
+        slideAtom(notesIdRef),
+        rec(
+          0x0f,
+          0,
+          0x040c,
+          rec(
+            0x0f,
+            0,
+            0xf002,
+            rec(
+              0x0f,
+              0,
+              0xf003,
+              rec(0x0f, 0, 0xf004, rec(0x0f, 0, 0xf00d, concat([textHeader(4), textChars(extraText)]))),
+            ),
+          ),
+        ),
+      ]),
+    );
+  const persistDirAtom = (entries) => {
+    const parts = [];
+    for (const [baseId, offsets] of entries) {
+      parts.push(u32((baseId & 0x000fffff) | (offsets.length << 20)));
+      for (const off of offsets) parts.push(u32(off));
+    }
+    return rec(0, 0, 0x1772, concat(parts));
+  };
+  const userEditAtom = (offsetLastEdit, offsetPersistDir, docPersistIdRef) =>
+    rec(
+      1,
+      0,
+      0x0ff5,
+      concat([u32(0), u32(0x03000000), u32(offsetLastEdit), u32(offsetPersistDir), u32(docPersistIdRef), u32(10), u32(0)]),
+    );
+  const currentUserAtom = (offsetToCurrentEdit, encrypted = false) =>
+    rec(
+      0,
+      0,
+      0x0ff6,
+      concat([u32(20), u32(encrypted ? 0xf3d1c4df : 0xe391c05f), u32(offsetToCurrentEdit), u32(0), u32(0)]),
+    );
+
+  // Minimal CFB v3 writer (512-byte sectors, regular FAT chains — no mini-stream needed when padded or using direct FAT).
+  const buildCfb = (streams) => {
+    const SECTOR = 512;
+    const ENDOFCHAIN = 0xfffffffe;
+    const FATSECT = 0xfffffffd;
+    const FREESECT = 0xffffffff;
+    const padSectors = (bytes) => {
+      const n = Math.max(1, Math.ceil(bytes.length / SECTOR));
+      const out = new Uint8Array(n * SECTOR);
+      out.set(bytes);
+      return out;
+    };
+    const dataSectors = [];
+    const fat = [];
+    const dirMeta = [];
+    let nextSid = 0;
+    for (const { name, data } of streams) {
+      const padded = padSectors(data);
+      const count = padded.length / SECTOR;
+      const start = nextSid;
+      for (let i = 0; i < count; i++) {
+        dataSectors.push(padded.subarray(i * SECTOR, (i + 1) * SECTOR));
+        fat.push(i + 1 < count ? nextSid + 1 : ENDOFCHAIN);
+        nextSid++;
+      }
+      dirMeta.push({ name, start, size: data.length });
+    }
+    // Directory sector (holds up to 4 entries: Root + 3 streams)
+    const dirBuf = new Uint8Array(SECTOR);
+    const dvDir = new DataView(dirBuf.buffer);
+    const writeDirEntry = (idx, name, type, startSector, size) => {
+      const base = idx * 128;
+      for (let i = 0; i < name.length; i++) dvDir.setUint16(base + i * 2, name.charCodeAt(i), true);
+      dvDir.setUint16(base + 0x40, (name.length + 1) * 2, true);
+      dirBuf[base + 0x42] = type;
+      dvDir.setUint32(base + 0x74, startSector, true);
+      dvDir.setUint32(base + 0x78, size, true);
+    };
+    writeDirEntry(0, "Root Entry", 5, ENDOFCHAIN, 0);
+    dirMeta.forEach((m, i) => writeDirEntry(i + 1, m.name, 2, m.start, m.size));
+    const dirSid = nextSid++;
+    fat.push(ENDOFCHAIN);
+    const fatSid = nextSid++;
+    fat.push(FATSECT);
+    const fatBuf = new Uint8Array(SECTOR);
+    const dvFat = new DataView(fatBuf.buffer);
+    for (let i = 0; i < SECTOR / 4; i++) dvFat.setUint32(i * 4, i < fat.length ? fat[i] : FREESECT, true);
+
+    const header = new Uint8Array(SECTOR);
+    header.set([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1], 0);
+    const dvHdr = new DataView(header.buffer);
+    dvHdr.setUint16(0x18, 0x003e, true);
+    dvHdr.setUint16(0x1a, 0x0003, true);
+    dvHdr.setUint16(0x1c, 0xfffe, true);
+    dvHdr.setUint16(0x1e, 9, true);
+    dvHdr.setUint16(0x20, 6, true);
+    dvHdr.setUint32(0x2c, 1, true); // 1 FAT sector
+    dvHdr.setUint32(0x30, dirSid, true);
+    dvHdr.setUint32(0x38, 0, true); // miniStream cutoff 0 so all streams use regular FAT
+    dvHdr.setUint32(0x3c, ENDOFCHAIN, true);
+    dvHdr.setUint32(0x44, ENDOFCHAIN, true);
+    dvHdr.setUint32(0x4c, fatSid, true);
+    for (let i = 1; i < 109; i++) dvHdr.setUint32(0x4c + i * 4, FREESECT, true);
+    return concat([header, ...dataSectors, dirBuf, fatBuf]);
+  };
+
+  // Fixture 1: real OLE2 .ppt with Windows-1252, UTF-16LE Amharic, master boilerplate (skipped),
+  // grouped shape text, and speaker notes.
+  const win1252Bullet = [...Buffer.from("Bandwidth \x97 key term \x95 fast link", "latin1")];
+  const docContainer = rec(
+    0x0f,
+    0,
+    0x03e8,
+    concat([
+      // Master list (inst=1) — MUST be ignored
+      rec(
+        0x0f,
+        1,
+        0x0ff0,
+        concat([
+          slidePersistAtom(99, 99),
+          textHeader(0),
+          textChars("Click to edit Master title style"),
+        ]),
+      ),
+      // Slide list (inst=0)
+      rec(
+        0x0f,
+        0,
+        0x0ff0,
+        concat([
+          slidePersistAtom(2, 256),
+          textHeader(0),
+          textChars("Chapter 1: Networking"),
+          textHeader(1),
+          textBytes(win1252Bullet),
+          slidePersistAtom(3, 257),
+          textHeader(0),
+          textChars("የኔትወርክ መሰረታዊያን"),
+          textHeader(1),
+          textChars("TCP ensures reliable ordered delivery."),
+        ]),
+      ),
+      // Notes list (inst=2)
+      rec(
+        0x0f,
+        2,
+        0x0ff0,
+        concat([
+          slidePersistAtom(4, 300),
+          textHeader(2),
+          textChars("Explain latency vs throughput here."),
+        ]),
+      ),
+    ]),
+  );
+  const slide1 = slideContainerWithShape("Table cell: Layer | Transport", 300);
+  const slide2 = slideContainerWithShape("UDP sends datagrams without guarantees.");
+  const notes1 = rec(0x0f, 0, 0x03f0, notesAtom(256));
+  const offDoc = 0;
+  const offS1 = docContainer.length;
+  const offS2 = offS1 + slide1.length;
+  const offN1 = offS2 + slide2.length;
+  const offPdir = offN1 + notes1.length;
+  const pdir = persistDirAtom([[1, [offDoc, offS1, offS2, offN1]]]);
+  const offEdit = offPdir + pdir.length;
+  const edit = userEditAtom(0, offPdir, 1);
+  const docStream = concat([docContainer, slide1, slide2, notes1, pdir, edit]);
+  const pptBytes = buildCfb([
+    { name: "Current User", data: currentUserAtom(offEdit) },
+    { name: "PowerPoint Document", data: docStream },
+  ]);
+  const pptRes = await extractForAplus(asFile(pptBytes, "lecture.ppt"), {
+    legacyFallback: async () => "SHOULD_NOT_FALL_BACK",
+  });
+  assert.equal(pptRes.unitKind, "slide");
+  assert.equal(pptRes.unitCount, 2);
+  assert.equal(pptRes.legacy, false);
+  assert.deepEqual(pptRes.warnings, []);
+  assert.match(pptRes.text, /--- \[Slide 1 of 2\] ---/);
+  assert.match(pptRes.text, /Chapter 1: Networking/);
+  assert.match(pptRes.text, /Bandwidth — key term • fast link/);
+  assert.match(pptRes.text, /Table cell: Layer \| Transport/);
+  assert.match(pptRes.text, /Speaker notes: Explain latency vs throughput here\./);
+  assert.match(pptRes.text, /--- \[Slide 2 of 2\] ---/);
+  assert.match(pptRes.text, /የኔትወርክ መሰረታዊያን/);
+  assert.match(pptRes.text, /UDP sends datagrams without guarantees\./);
+  assert.ok(!pptRes.text.includes("Click to edit Master title style"));
+  ok("OLE2 .ppt extracts slides, grouped shapes, notes, Windows-1252, and Ethiopic with zero warnings");
+
+  // Fixture 2: incrementally edited .ppt (newer UserEditAtom supersedes Slide 1)
+  const slide1V2 = slideContainerWithShape("Updated latest slide version");
+  const offS1V2 = docStream.length;
+  const offPdir2 = offS1V2 + slide1V2.length;
+  const pdir2 = persistDirAtom([[2, [offS1V2]]]);
+  const offEdit2 = offPdir2 + pdir2.length;
+  const edit2 = userEditAtom(offEdit, offPdir2, 1);
+  const incBytes = buildCfb([
+    { name: "Current User", data: currentUserAtom(offEdit2) },
+    { name: "PowerPoint Document", data: concat([docStream, slide1V2, pdir2, edit2]) },
+  ]);
+  const incRes = await extractForAplus(asFile(incBytes, "edited.ppt"), { legacyFallback: legacy });
+  assert.match(incRes.text, /Updated latest slide version/);
+  assert.ok(!incRes.text.includes("Table cell: Layer | Transport"));
+  ok("incremental .ppt save resolves only the latest edit");
+
+  // Fixture 3: encrypted .ppt reports password error
+  const encBytes = buildCfb([
+    { name: "Current User", data: currentUserAtom(offEdit, true) },
+    { name: "PowerPoint Document", data: docStream },
+  ]);
+  await assert.rejects(
+    () => extractForAplus(asFile(encBytes, "locked.ppt"), { legacyFallback: legacy }),
+    (e) => e instanceof ExtractError && e.code === "password",
+  );
+  ok("encrypted .ppt is reported as password-protected");
+
+  // Fixture 4: modern PPTX ZIP renamed as .ppt parses cleanly as PPTX
+  const disguised = buildPptx(deckFor(4));
+  const disRes = await extractForAplus(asFile(disguised, "actually-pptx.ppt"), {
+    legacyFallback: legacy,
+  });
+  assert.equal(disRes.unitKind, "slide");
+  assert.equal(disRes.unitCount, 4);
+  assert.equal(disRes.legacy, false);
+  assert.deepEqual(disRes.warnings, []);
+  ok("PPTX saved with a .ppt extension extracts cleanly with zero warnings");
+
+  // Fixture 5: unreadable OLE .ppt still falls back gracefully with warning
+  const emptyOle = buildCfb([{ name: "Dummy", data: strToU8("not powerpoint") }]);
+  const fbRes = await extractForAplus(asFile(emptyOle, "corrupt.ppt"), {
+    legacyFallback: async () => "Approximate recovered text from fallback scanner",
+  });
+  assert.equal(fbRes.legacy, true);
+  assert.ok(fbRes.warnings.some((w) => w.includes("old binary format")));
+  ok("unreadable OLE .ppt falls back with approximate warning");
+}
+
+console.log("\n[18] Universal book & document formats");
+{
+  // EPUB with container.xml → OPF spine order
+  const epub = zipSync({
+    "META-INF/container.xml": strToU8(
+      `<container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>`,
+    ),
+    "OEBPS/content.opf": strToU8(
+      `<package><manifest><item id="c2" href="ch2.xhtml" media-type="application/xhtml+xml"/><item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/><itemref idref="c2"/></spine></package>`,
+    ),
+    "OEBPS/ch1.xhtml": strToU8(
+      `<html><head><style>body{color:red}</style></head><body><h1>Chapter 1: Cells</h1><p>Mitochondria generate ATP for cellular respiration.</p><script>evil()</script></body></html>`,
+    ),
+    "OEBPS/ch2.xhtml": strToU8(
+      `<html><body><h2>Chapter 2: Enzymes</h2><table><tr><th>Term</th><th>Role</th></tr><tr><td>Catalyst</td><td>Lowers activation energy</td></tr></table></body></html>`,
+    ),
+  });
+  const epubRes = await extractForAplus(asFile(epub, "biology.epub"), { legacyFallback: legacy });
+  assert.equal(epubRes.unitCount, 2);
+  assert.ok(epubRes.text.indexOf("Chapter 1: Cells") < epubRes.text.indexOf("Chapter 2: Enzymes"));
+  assert.match(epubRes.text, /Catalyst \| Lowers activation energy/);
+  assert.ok(!epubRes.text.includes("evil()"));
+  ok("EPUB extracts chapters in spine order, keeps tables, strips scripts");
+
+  // Unencrypted MOBI (PalmDOC uncompressed + UTF-8) and DRM rejection
+  const makeMobi = (bodyText, encryption = 0) => {
+    const body = strToU8(bodyText);
+    const rec0 = new Uint8Array(32);
+    const dv0 = new DataView(rec0.buffer);
+    dv0.setUint16(0, 1, false); // uncompressed
+    dv0.setUint16(8, 1, false); // 1 text record
+    dv0.setUint16(12, encryption, false);
+    rec0.set([0x4d, 0x4f, 0x42, 0x49], 16);
+    dv0.setUint32(20, 16, false);
+    dv0.setUint32(28, 65001, false); // UTF-8
+    const header = new Uint8Array(78 + 16);
+    const dvH = new DataView(header.buffer);
+    dvH.setUint16(76, 2, false);
+    dvH.setUint32(78, header.length, false);
+    dvH.setUint32(86, header.length + rec0.length, false);
+    const out = new Uint8Array(header.length + rec0.length + body.length);
+    out.set(header, 0);
+    out.set(rec0, header.length);
+    out.set(body, header.length + rec0.length);
+    return out;
+  };
+  const mobiRes = await extractForAplus(
+    asFile(makeMobi("<html><body><h1>Thermodynamics</h1><p>Entropy measures disorder in an isolated system.</p></body></html>"), "physics.mobi"),
+    { legacyFallback: legacy },
+  );
+  assert.match(mobiRes.text, /Entropy measures disorder/);
+  await assert.rejects(
+    () => extractForAplus(asFile(makeMobi("secret", 2), "drm.azw3"), { legacyFallback: legacy }),
+    (e) => e instanceof ExtractError && e.code === "password",
+  );
+  ok("MOBI/AZW3 extracts unencrypted ebooks and rejects DRM-protected files");
+
+  // RTF skipping metadata groups and decoding Windows-1252 + Ethiopic \uN escapes
+  const rtf = `{\\rtf1\\ansi{\\fonttbl{\\f0 Arial;}}{\\info{\\title Ignored Meta}}Chapter 1: Law\\par Justice \\'97 fairness\\par \\u4656?\\u4619?\\u4637?}`;
+  const rtfRes = await extractForAplus(asFile(strToU8(rtf), "law.rtf"), { legacyFallback: legacy });
+  assert.match(rtfRes.text, /Justice — fairness/);
+  assert.match(rtfRes.text, /ሰላም/);
+  assert.ok(!rtfRes.text.includes("Arial"));
+  assert.ok(!rtfRes.text.includes("Ignored Meta"));
+  ok("RTF skips metadata groups and decodes Windows-1252 and Ethiopic Unicode escapes");
+
+  // ODT and ODP
+  const odt = zipSync({
+    "content.xml": strToU8(
+      `<office:document-content><office:body><office:text><text:h text:outline-level="1">Organic Chemistry</text:h><text:p>Alkanes contain only single covalent bonds between carbon atoms.</text:p></office:text></office:body></office:document-content>`,
+    ),
+  });
+  const odtRes = await extractForAplus(asFile(odt, "chem.odt"), { legacyFallback: legacy });
+  assert.match(odtRes.text, /# Organic Chemistry/);
+  assert.match(odtRes.text, /single covalent bonds/);
+
+  const odp = zipSync({
+    "content.xml": strToU8(
+      `<office:document-content><draw:page><text:p>Macroeconomics GDP</text:p><presentation:notes><text:p>Mention nominal vs real GDP.</text:p></presentation:notes></draw:page></office:document-content>`,
+    ),
+  });
+  const odpRes = await extractForAplus(asFile(odp, "econ.odp"), { legacyFallback: legacy });
+  assert.equal(odpRes.unitKind, "slide");
+  assert.match(odpRes.text, /Speaker notes: Mention nominal vs real GDP\./);
+  ok("ODT and ODP extract headings, slides, and speaker notes");
+
+  // FB2, HTML, XPS, XLSX, LaTeX, CSV, Markdown
+  const fb2 = `<FictionBook><description><title-info><book-title>World History</book-title></title-info></description><body><section><title><p>Ancient Aksum</p></title><p>Aksum traded gold and ivory across the Red Sea.</p></section></body></FictionBook>`;
+  const fb2Res = await extractForAplus(asFile(strToU8(fb2), "history.fb2"), { legacyFallback: legacy });
+  assert.match(fb2Res.text, /World History/);
+  assert.match(fb2Res.text, /Ancient Aksum/);
+
+  const htmlRes = await extractForAplus(
+    asFile(strToU8("<html><body><h1>Databases</h1><p>Normalization reduces redundancy.</p></body></html>"), "db.html"),
+    { legacyFallback: legacy },
+  );
+  assert.match(htmlRes.text, /# Databases/);
+
+  const xps = zipSync({
+    "Documents/1/Pages/1.fpage": strToU8(`<FixedPage><Glyphs UnicodeString="Linear algebra studies vector spaces."/></FixedPage>`),
+  });
+  const xpsRes = await extractForAplus(asFile(xps, "math.xps"), { legacyFallback: legacy });
+  assert.equal(xpsRes.unitKind, "page");
+  assert.match(xpsRes.text, /vector spaces/);
+
+  const xlsx = zipSync({
+    "xl/sharedStrings.xml": strToU8(`<sst><si><t>Formula</t></si><si><t>F = ma</t></si></sst>`),
+    "xl/workbook.xml": strToU8(`<workbook><sheets><sheet name="Mechanics"/></sheets></workbook>`),
+    "xl/worksheets/sheet1.xml": strToU8(`<worksheet><sheetData><row><c t="s"><v>0</v></c><c t="s"><v>1</v></c></row></sheetData></worksheet>`),
+  });
+  const xlsxRes = await extractForAplus(asFile(xlsx, "sheet.xlsx"), { legacyFallback: legacy });
+  assert.match(xlsxRes.text, /Mechanics/);
+  assert.match(xlsxRes.text, /Formula \| F = ma/);
+
+  const tex = `\\documentclass{article}\n\\begin{document}\n\\section{Calculus}\n% ignored comment\nThe derivative measures instantaneous rate of change.\n\\end{document}`;
+  const texRes = await extractForAplus(asFile(strToU8(tex), "calc.tex"), { legacyFallback: legacy });
+  assert.match(texRes.text, /## Calculus/);
+  assert.ok(!texRes.text.includes("ignored comment"));
+
+  const csvRes = await extractForAplus(asFile(strToU8("Term,Meaning\nAtom,Smallest unit of matter"), "gloss.csv"), { legacyFallback: legacy });
+  assert.match(csvRes.text, /Atom \| Smallest unit of matter/);
+
+  const mdRes = await extractForAplus(asFile(strToU8("# Ethics\nMoral philosophy examines right and wrong conduct."), "ethics.md"), { legacyFallback: legacy });
+  assert.match(mdRes.text, /Moral philosophy/);
+  ok("FB2, HTML, XPS, XLSX, LaTeX, CSV, and Markdown all extract cleanly");
+}
+
 console.log(`\nAll ${passed} A+ engine checks passed.\n`);

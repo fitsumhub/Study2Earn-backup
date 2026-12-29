@@ -1712,6 +1712,42 @@ export function AIStudyWorkspace({
     [getAiCredentials],
   );
 
+  const [verifyingSetId, setVerifyingSetId] = useState<string | null>(null);
+
+  /** Independently verify unverified answer keys on an existing A+ study set. */
+  const verifyExistingSet = useCallback(
+    async (setId: string) => {
+      if (verifyingSetId) return;
+      setVerifyingSetId(setId);
+      const toastId = toast.loading("Verifying answer keys against your source…");
+      try {
+        const { verifyStudySetAnswers } = await import("@/lib/aplus/engine");
+        const res = await verifyStudySetAnswers({ setId, creds: getAiCredentials() });
+        setStudySets(getStudySets());
+        if (res.ok) {
+          if (res.remainingUnverified === 0) {
+            toast.success(
+              `Verified ${res.confirmed} answer${res.confirmed === 1 ? "" : "s"}${res.flagged ? ` · ${res.flagged} flagged for review` : ""}.`,
+              { id: toastId },
+            );
+          } else {
+            toast.info(
+              `Verified ${res.confirmed}; ${res.remainingUnverified} could not be verified.`,
+              { id: toastId },
+            );
+          }
+        } else {
+          toast.error(res.error || "Could not verify answer keys.", { id: toastId });
+        }
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Verification failed.", { id: toastId });
+      } finally {
+        setVerifyingSetId(null);
+      }
+    },
+    [getAiCredentials, verifyingSetId],
+  );
+
   // Hydrate persisted ExamQuiz attempt per user + study set/session across refreshes.
   const quizPersistKey = activeStudySet?.id ?? activeSession.id;
   useEffect(() => {
@@ -1853,7 +1889,7 @@ export function AIStudyWorkspace({
         multiple
         accept={UPLOAD_ACCEPT}
         className="hidden"
-        aria-label="Upload PDF, PowerPoint, Word or TXT files"
+        aria-label="Upload any book, slide, or document file"
         onChange={(e) => {
           const picked = e.target.files ? Array.from(e.target.files) : [];
           if (picked.length > 0) startUpload(picked);
@@ -2006,7 +2042,7 @@ export function AIStudyWorkspace({
                   <button
                     type="button"
                     onClick={chooseFile}
-                    aria-label="Upload PDF, PowerPoint, Word or TXT files"
+                    aria-label="Upload any book, slide, or document file"
                     className="inline-flex h-8 max-md:min-h-11 max-md:min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-600 to-blue-600 px-3 text-xs font-bold text-white shadow-xs transition hover:brightness-110 focus-visible:rounded-xl"
                   >
                     <Upload className="size-3.5" aria-hidden />
@@ -2250,6 +2286,8 @@ export function AIStudyWorkspace({
                     setIsAplusOpen(true);
                   }}
                   onRetryChunks={(keys) => void retryFailedChunks(activeStudySet.id, keys, "notes")}
+                  onVerifyAnswers={() => void verifyExistingSet(activeStudySet.id)}
+                  verifying={verifyingSetId === activeStudySet.id}
                   onAskChapter={(chapterTitle, excerpt) =>
                     void handleSendPrompt(
                       `Using chapter "${chapterTitle}", explain the core concepts clearly with exam takeaways:\n\n${excerpt}`,
@@ -2392,6 +2430,8 @@ export function AIStudyWorkspace({
                   onRetryChunks={(keys) =>
                     void retryFailedChunks(activeStudySet.id, keys, "questions")
                   }
+                  onVerifyAnswers={() => void verifyExistingSet(activeStudySet.id)}
+                  verifying={verifyingSetId === activeStudySet.id}
                   onTimedActiveChange={(active) => {
                     timedExamActiveRef.current = active;
                   }}
@@ -2547,7 +2587,7 @@ export function AIStudyWorkspace({
               className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-border py-2.5 text-xs font-semibold text-sky-700 hover:border-sky-500/50 hover:bg-sky-500/10 focus-visible:rounded-xl dark:text-sky-300"
             >
               <Cpu className="size-3.5" aria-hidden />
-              <span>Upload New PDF, PPTX or DOCX Chapter</span>
+              <span>Upload New Book, Slide or Document Chapter</span>
             </button>
           </div>
         </DialogContent>
@@ -2560,7 +2600,7 @@ export function AIStudyWorkspace({
       >
         <DialogContent className="sm:max-w-4xl max-h-[85vh] overflow-y-auto rounded-2xl border border-border bg-card">
           <DialogHeader>
-            <DialogTitle className="flex flex-wrap items-center justify-between gap-2 text-base font-semibold text-foreground">
+            <DialogTitle className="flex flex-wrap items-center justify-between gap-2 pr-9 text-base font-semibold text-foreground">
               <span>Extended Study Tools & Library</span>
               <div className="inline-flex flex-wrap rounded-xl border border-border bg-muted/50 p-0.5">
                 {(

@@ -1,4 +1,11 @@
-import { AlertTriangle, CheckCircle2, RotateCcw, ShieldCheck, Sparkles } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Loader2,
+  RotateCcw,
+  ShieldCheck,
+  Sparkles,
+} from "lucide-react";
 
 import type { APlusReport, APlusTaskKey } from "@/lib/aplus/types";
 import { cn } from "@/lib/utils";
@@ -10,6 +17,8 @@ export function APlusReportCard({
   onUpgrade,
   onRetryChapter,
   onRetryPart,
+  onVerifyAnswers,
+  verifying = false,
 }: {
   report: APlusReport;
   compact?: boolean;
@@ -19,6 +28,9 @@ export function APlusReportCard({
   onRetryChapter?: (chapterId: string) => void;
   /** Retry an individual task type (notes / flashcards / exam). */
   onRetryPart?: (target: APlusTaskKey) => void;
+  /** Independently verify unverified MCQ/scenario/true-false questions against the source. */
+  onVerifyAnswers?: () => void;
+  verifying?: boolean;
 }) {
   const d = report.difficulty;
   const total = d.easy + d.medium + d.hard || 1;
@@ -57,8 +69,25 @@ export function APlusReportCard({
           </span>
         )}
         {!!report.verified.unverified && (
-          <span className="text-muted-foreground">
-            Not verified: <strong className="text-amber-600">{report.verified.unverified}</strong>
+          <span className="inline-flex flex-wrap items-center gap-2 text-muted-foreground">
+            <span>
+              Not verified: <strong className="text-amber-600">{report.verified.unverified}</strong>
+            </span>
+            {onVerifyAnswers && (
+              <button
+                type="button"
+                disabled={verifying}
+                onClick={onVerifyAnswers}
+                className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-800 hover:bg-amber-500/20 disabled:opacity-60 dark:text-amber-300"
+              >
+                {verifying ? (
+                  <Loader2 className="size-3 animate-spin" />
+                ) : (
+                  <ShieldCheck className="size-3" />
+                )}
+                {verifying ? "Verifying…" : "Verify answers"}
+              </button>
+            )}
           </span>
         )}
       </div>
