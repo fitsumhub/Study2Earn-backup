@@ -27,6 +27,8 @@ import { Breadcrumbs } from "@/components/breadcrumbs";
 import { ComingSoonGate } from "@/components/coming-soon-gate";
 import { LibraryReader } from "@/components/library-reader";
 import { ReadingRewardCard } from "@/components/reading-reward-card";
+import { use3DCardTilt } from "@/hooks/use-3d-card-tilt";
+import { triggerClickBurst } from "@/lib/click-burst";
 import { RULES } from "@/lib/business-rules";
 import { SponsorAd } from "@/components/sponsor-ad";
 import { Badge } from "@/components/ui/badge";
@@ -798,7 +800,7 @@ function LibraryPage() {
           </main>
 
           {selectedBook && (
-            <aside className="flex min-h-0 flex-1 flex-col border-t border-slate-200 bg-white lg:border-t-0 lg:w-[420px] lg:shrink-0">
+            <aside className="flex min-h-0 flex-1 flex-col border-t border-slate-200 bg-white/95 backdrop-blur-md shadow-[-16px_0_48px_-20px_rgba(11,31,63,0.28)] animate-in slide-in-from-right-8 fade-in duration-300 lg:border-t-0 lg:w-[420px] lg:shrink-0">
               <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-4 py-3">
                 <p className="text-sm font-semibold text-brand-navy">{selectedBook.short}</p>
                 <button
@@ -989,10 +991,14 @@ function BookCard({
   favorite: boolean;
   onToggleFavorite: () => void;
 }) {
+  const { ref, tiltHandlers } = use3DCardTilt<HTMLDivElement>({ maxDeg: 6 });
+
   return (
     <div
+      ref={ref}
+      {...tiltHandlers}
       className={cn(
-        "group relative flex flex-col rounded-2xl border bg-white p-4 shadow-sm transition-all hover:shadow-xl hover:-translate-y-1",
+        "book-3d-card group relative flex flex-col rounded-2xl border bg-white p-4 shadow-sm",
         featured
           ? "border-brand-gold/40 ring-1 ring-brand-gold/20 hover:border-brand-gold/70"
           : "border-slate-100 hover:border-brand-gold/30",
@@ -1016,8 +1022,12 @@ function BookCard({
       </button>
       <button
         type="button"
-        onClick={onRead}
-        className="flex flex-1 flex-col items-stretch text-left"
+        onClick={(e) => {
+          const fromCover = e.target instanceof Element && !!e.target.closest(".group\\/cover");
+          if (!fromCover) triggerClickBurst(e, "#f59e0b", { sparkCount: 7, radius: 56 });
+          onRead();
+        }}
+        className="flex flex-1 flex-col items-stretch text-left cursor-pointer"
       >
         <div className="relative mb-4 p-1">
           {featured && (
@@ -1025,7 +1035,7 @@ function BookCard({
               <Sparkles className="size-2.5" /> Start here
             </span>
           )}
-          <div className="transition-all duration-300 group-hover:-translate-y-1 group-hover:scale-[1.02]">
+          <div className="book-3d-cover-lift">
             <BookCover
               short={book.short}
               id={book.id}
@@ -1080,9 +1090,10 @@ function BookCard({
           type="button"
           onClick={(event) => {
             event.stopPropagation();
+            triggerClickBurst(event, "#0b1f3f", { sparkCount: 6, radius: 46 });
             onDetails();
           }}
-          className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-500 transition hover:border-brand-navy/30 hover:text-brand-navy"
+          className="s2e-lux-press rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-500 transition hover:border-brand-navy/30 hover:text-brand-navy cursor-pointer"
           title={`View details for ${book.name}`}
         >
           Details
@@ -1127,14 +1138,22 @@ function BookDetailPanel({
   const busy = downloading !== null;
   const available = isBookAvailable(book);
   const asset = getPdfAssetByUrl(book.pdfUrl);
+  const { ref: heroCoverRef, tiltHandlers: heroCoverTilt } = use3DCardTilt<HTMLDivElement>({
+    maxDeg: 8,
+  });
   const companions = (book.companionIds ?? [])
     .map((id) => allBooks.find((b) => b.id === id))
     .filter((b): b is LibraryBook => Boolean(b));
 
   return (
     <div className="p-6">
-      <div className="flex gap-4">
-        <div className="w-16 shrink-0">
+      {/* Luxury 3D Book Showcase Header */}
+      <div
+        ref={heroCoverRef}
+        {...heroCoverTilt}
+        className="book-3d-card mb-6 flex gap-4 rounded-2xl border border-slate-200/80 bg-gradient-to-br from-[#0b1f3f] via-[#132b54] to-[#0b1f3f] p-4 text-white shadow-xl"
+      >
+        <div className="book-3d-cover-lift w-20 shrink-0 drop-shadow-[0_14px_24px_rgba(0,0,0,0.55)]">
           <BookCover
             short={book.short}
             id={book.id}
@@ -1146,7 +1165,7 @@ function BookDetailPanel({
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-2">
-            <h2 className="font-serif text-lg font-bold text-brand-navy">{book.name}</h2>
+            <h2 className="font-serif text-lg font-bold text-white leading-snug">{book.name}</h2>
             <button
               type="button"
               onClick={onToggleFavorite}
@@ -1154,16 +1173,16 @@ function BookDetailPanel({
               aria-pressed={favorite}
               title={favorite ? "Remove from favorites" : "Add to favorites"}
               className={cn(
-                "flex size-8 shrink-0 items-center justify-center rounded-full border transition",
+                "s2e-lux-press flex size-8 shrink-0 items-center justify-center rounded-full border transition cursor-pointer",
                 favorite
-                  ? "border-rose-200 bg-rose-50 text-rose-500"
-                  : "border-slate-200 text-slate-400 hover:border-rose-200 hover:text-rose-500",
+                  ? "border-rose-400/60 bg-rose-500/20 text-rose-300"
+                  : "border-white/20 bg-white/10 text-slate-200 hover:border-rose-300 hover:text-rose-200",
               )}
             >
-              <Heart className={cn("size-4", favorite && "fill-rose-500")} />
+              <Heart className={cn("size-4", favorite && "fill-rose-400")} />
             </button>
           </div>
-          <p className="mt-1 text-sm text-slate-600">{book.description}</p>
+          <p className="mt-1.5 text-xs text-slate-200/90 leading-relaxed">{book.description}</p>
         </div>
       </div>
 

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import { BookCoverArt } from "@/components/book-cover-art";
 import { getBookThumbnail } from "@/lib/book-thumbnails";
+import { triggerClickBurst } from "@/lib/click-burst";
 import { resolveMediaUrl, subscribeMedia } from "@/lib/media-store";
 import { cn } from "@/lib/utils";
 
@@ -40,8 +41,9 @@ export function BookCover({
   if (usableSrc) {
     return (
       <div
+        onPointerDown={(e) => triggerClickBurst(e, style.foilColor || "#f59e0b", { radius: 52 })}
         className={cn(
-          "group/cover relative aspect-[2/3] w-full overflow-hidden rounded-r-md rounded-l-xs shadow-xl transition-all duration-300",
+          "s2e-lux-press group/cover relative aspect-[2/3] w-full overflow-hidden rounded-r-md rounded-l-xs shadow-xl transition-all duration-300",
           "hover:-translate-y-1 hover:shadow-2xl hover:shadow-black/60",
           className,
         )}
@@ -97,8 +99,9 @@ export function BookCover({
 
   return (
     <div
+      onPointerDown={(e) => triggerClickBurst(e, style.foilColor || "#f59e0b", { radius: 52 })}
       className={cn(
-        "group/cover relative aspect-[2/3] w-full select-none overflow-hidden rounded-r-md rounded-l-xs shadow-xl transition-all duration-300",
+        "s2e-lux-press group/cover relative aspect-[2/3] w-full select-none overflow-hidden rounded-r-md rounded-l-xs shadow-xl transition-all duration-300",
         "hover:-translate-y-1.5 hover:shadow-2xl hover:shadow-black/60",
         className,
       )}

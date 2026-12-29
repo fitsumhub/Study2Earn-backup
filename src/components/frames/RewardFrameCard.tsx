@@ -5,6 +5,8 @@ import { Education3DIcon } from "@/components/frames/Education3DIcon";
 import { RarityBadge } from "@/components/frames/RarityBadge";
 import { FrameProgress } from "@/components/frames/FrameProgress";
 import { use3DCardTilt } from "@/hooks/use-3d-card-tilt";
+import { triggerClickBurst } from "@/lib/click-burst";
+import { frameAudio } from "@/lib/frame-audio";
 import { useRewardsControl } from "@/hooks/use-rewards-control";
 import { getCollectionMeta, RARITY_META, withHexAlpha, type ProfileFrame } from "@/lib/frame-data";
 import { calcXpToEtb } from "@/lib/rewards-control-store";
@@ -92,7 +94,15 @@ export function RewardFrameCard({
         cardBorder,
       )}
       style={cardGlow}
-      onClick={onPreview}
+      onClick={(e) => {
+        const fromAvatar =
+          e.target instanceof Element && !!e.target.closest('[aria-label$="frame"]');
+        if (!fromAvatar) {
+          frameAudio.playChime(frame.rarity);
+          triggerClickBurst(e, accentHex, { sparkCount: 8, radius: 60 });
+        }
+        onPreview();
+      }}
       role="button"
       tabIndex={0}
       onKeyDown={(e) => e.key === "Enter" && onPreview()}

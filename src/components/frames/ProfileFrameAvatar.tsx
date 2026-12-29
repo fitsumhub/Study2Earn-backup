@@ -22,6 +22,7 @@ import {
   type ProfileFrame,
   type Rarity,
 } from "@/lib/frame-data";
+import { triggerClickBurst } from "@/lib/click-burst";
 import { frameAudio } from "@/lib/frame-audio";
 import { Education3DIcon } from "@/components/frames/Education3DIcon";
 import { DefaultStudentAvatar } from "@/components/frames/DefaultStudentAvatar";
@@ -1146,12 +1147,16 @@ export function ProfileFrameAvatar({
   const glareX = 50 + (tilt.y / MAX_TILT_DEG) * 42;
   const glareY = 50 - (tilt.x / MAX_TILT_DEG) * 42;
 
-  const handleClick = useCallback(() => {
-    if (hasFrame && rarity) {
-      frameAudio.playChime(rarity);
-    }
-    if (onActivate) onActivate();
-  }, [hasFrame, rarity, onActivate]);
+  const handleClick = useCallback(
+    (e?: React.MouseEvent<HTMLDivElement>) => {
+      if (hasFrame && rarity) {
+        frameAudio.playChime(rarity);
+        if (e) triggerClickBurst(e, glowColor || meta!.glowColor, { sparkCount: 8, radius: 58 });
+      }
+      if (onActivate) onActivate();
+    },
+    [hasFrame, rarity, glowColor, meta, onActivate],
+  );
 
   // ─────────────────────────────────────────────────────────────────────────
 

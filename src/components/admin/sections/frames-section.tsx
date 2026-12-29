@@ -66,6 +66,8 @@ import { useFramesCatalog } from "@/hooks/use-frames-catalog";
 import { usePlatformSession } from "@/hooks/use-platform-session";
 import { useRewardsControl } from "@/hooks/use-rewards-control";
 import { errorMessage } from "@/lib/api/client";
+import { triggerClickBurst } from "@/lib/click-burst";
+import { frameAudio } from "@/lib/frame-audio";
 import {
   FRAME_COLLECTIONS,
   RARITY_META,
@@ -187,8 +189,28 @@ function FrameStudioCard({
         </div>
       </div>
 
-      {/* Interactive 3D Hover Stage with Spinning Orbital Pedestal */}
-      <div className="frame-3d-stage relative z-10 flex justify-center py-7 overflow-visible bg-[radial-gradient(circle_at_center,rgba(11,31,63,0.06)_0%,transparent_72%)] dark:bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.04)_0%,transparent_75%)]">
+      {/* Interactive 3D Hover Stage with Spinning Orbital Pedestal (click to inspect!) */}
+      <div
+        role="button"
+        tabIndex={0}
+        aria-label={`Inspect and configure ${frame.name}`}
+        onClick={(e) => {
+          const fromAvatar =
+            e.target instanceof Element && !!e.target.closest('[aria-label$="frame"]');
+          if (!fromAvatar) {
+            frameAudio.playChime(frame.rarity);
+            triggerClickBurst(e, accent, { sparkCount: 8, radius: 62 });
+          }
+          onEdit(frame);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            onEdit(frame);
+          }
+        }}
+        className="frame-3d-stage relative z-10 flex justify-center py-7 overflow-visible cursor-pointer bg-[radial-gradient(circle_at_center,rgba(11,31,63,0.06)_0%,transparent_72%)] dark:bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.04)_0%,transparent_75%)]"
+      >
         <div
           aria-hidden
           className="pointer-events-none absolute inset-x-8 top-1/2 -translate-y-1/2 h-24 rounded-full blur-2xl opacity-25 group-hover:opacity-60 group-hover:scale-125 transition-all duration-500"
