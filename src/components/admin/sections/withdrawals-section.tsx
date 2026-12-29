@@ -1038,7 +1038,7 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
           </Select>
 
           {/* Search Box */}
-          <div className="relative min-w-[230px] flex-1 max-w-sm">
+          <div className="relative w-full sm:min-w-[220px] sm:flex-1 sm:max-w-sm">
             <Search className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-slate-400" />
             <Input
               placeholder="Search student, bank, or ID…"

@@ -521,49 +521,54 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
       <Card className="admin-3d-card rounded-2xl">
         <CardContent className="p-4 space-y-3">
           {CATEGORY_GROUPS.map((group) => (
-            <div key={group.label} className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground w-28 shrink-0">
+            <div
+              key={group.label}
+              className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-1.5"
+            >
+              <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground sm:w-28 shrink-0">
                 {group.label}
               </span>
-              {group.items.map((item) => {
-                const count = counts?.[item.key] ?? 0;
-                const active = category === item.key;
-                return (
-                  <button
-                    key={item.key}
-                    type="button"
-                    onClick={() => {
-                      setCategory(item.key);
-                      setPage(1);
-                      setSelectedIds(new Set());
-                    }}
-                    className={cn(
-                      "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer whitespace-nowrap",
-                      active
-                        ? "border-sky-600 bg-sky-600 text-white shadow-xs dark:bg-sky-500 dark:border-sky-500 dark:text-slate-950"
-                        : "border-border bg-background hover:border-sky-500/40 text-foreground/85",
-                    )}
-                  >
-                    <span>{item.label}</span>
-                    <span
+              <div className="flex flex-wrap items-center gap-1.5">
+                {group.items.map((item) => {
+                  const count = counts?.[item.key] ?? 0;
+                  const active = category === item.key;
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => {
+                        setCategory(item.key);
+                        setPage(1);
+                        setSelectedIds(new Set());
+                      }}
                       className={cn(
-                        "rounded-full px-1.5 py-0.2 font-mono text-[10px] tabular-nums",
+                        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer whitespace-nowrap",
                         active
-                          ? "bg-white/20 text-white dark:bg-slate-950/20 dark:text-slate-950"
-                          : item.tone === "rose" && count > 0
-                            ? "bg-rose-500/15 text-rose-700 dark:text-rose-300"
-                            : item.tone === "emerald" && count > 0
-                              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                              : item.tone === "amber" && count > 0
-                                ? "bg-amber-500/15 text-amber-800 dark:text-amber-300"
-                                : "bg-muted text-muted-foreground",
+                          ? "border-sky-600 bg-sky-600 text-white shadow-xs dark:bg-sky-500 dark:border-sky-500 dark:text-slate-950"
+                          : "border-border bg-background hover:border-sky-500/40 text-foreground/85",
                       )}
                     >
-                      {count}
-                    </span>
-                  </button>
-                );
-              })}
+                      <span>{item.label}</span>
+                      <span
+                        className={cn(
+                          "rounded-full px-1.5 py-0.2 font-mono text-[10px] tabular-nums",
+                          active
+                            ? "bg-white/20 text-white dark:bg-slate-950/20 dark:text-slate-950"
+                            : item.tone === "rose" && count > 0
+                              ? "bg-rose-500/15 text-rose-700 dark:text-rose-300"
+                              : item.tone === "emerald" && count > 0
+                                ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                                : item.tone === "amber" && count > 0
+                                  ? "bg-amber-500/15 text-amber-800 dark:text-amber-300"
+                                  : "bg-muted text-muted-foreground",
+                        )}
+                      >
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           ))}
         </CardContent>
@@ -596,8 +601,8 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
           </div>
 
           {/* Search + Multi-Facet Dropdown Toolbar */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative flex-1 min-w-[200px]">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+            <div className="relative col-span-2 sm:col-span-1 w-full sm:flex-1 sm:min-w-[200px]">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
               <Input
                 placeholder="Search name, email, university, department…"
@@ -617,7 +622,7 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
                 setPage(1);
               }}
             >
-              <SelectTrigger className="h-9 w-44 text-xs">
+              <SelectTrigger className="h-9 w-full sm:w-44 text-xs">
                 <SelectValue placeholder="University" />
               </SelectTrigger>
               <SelectContent>
@@ -638,7 +643,7 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
                 setPage(1);
               }}
             >
-              <SelectTrigger className="h-9 w-40 text-xs">
+              <SelectTrigger className="h-9 w-full sm:w-40 text-xs">
                 <SelectValue placeholder="Program" />
               </SelectTrigger>
               <SelectContent>
@@ -659,7 +664,7 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
                 setPage(1);
               }}
             >
-              <SelectTrigger className="h-9 w-32 text-xs">
+              <SelectTrigger className="h-9 w-full sm:w-32 text-xs">
                 <SelectValue placeholder="Role" />
               </SelectTrigger>
               <SelectContent>
@@ -679,7 +684,7 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
                 setPage(1);
               }}
             >
-              <SelectTrigger className="h-9 w-32 text-xs">
+              <SelectTrigger className="h-9 w-full sm:w-32 text-xs">
                 <SelectValue placeholder="XP Tier" />
               </SelectTrigger>
               <SelectContent>
@@ -698,7 +703,7 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
                 setPage(1);
               }}
             >
-              <SelectTrigger className="h-9 w-40 text-xs">
+              <SelectTrigger className="h-9 col-span-2 sm:col-span-1 w-full sm:w-40 text-xs">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -1113,7 +1118,7 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
 
       {/* ── Floating Bulk Actions Bar ── */}
       {selectedIds.size > 0 && (
-        <div className="sticky bottom-4 z-40 mx-auto flex max-w-5xl flex-wrap items-center gap-1.5 rounded-2xl border border-sky-500/40 bg-slate-950/95 p-3 text-white shadow-2xl backdrop-blur">
+        <div className="sticky bottom-20 md:bottom-4 z-40 mx-auto flex max-w-5xl flex-wrap items-center gap-1.5 rounded-2xl border border-sky-500/40 bg-slate-950/95 p-3 text-white shadow-2xl backdrop-blur">
           <span className="px-2 text-xs font-bold tabular-nums">{selectedIds.size} selected</span>
           <Button
             size="sm"

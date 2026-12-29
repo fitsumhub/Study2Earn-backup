@@ -22,6 +22,7 @@ import {
   LogOut,
   Mail,
   Megaphone,
+  Menu,
   Banknote,
   Moon,
   FileImage,
@@ -241,18 +242,23 @@ export function AdminShell({
   useEffect(() => {
     if (!canViewHealth) return;
     let alive = true;
-    void unwrap(adminSystemHealthFn())
-      .then((res) => {
-        if (alive) {
-          setLiveHealth(res);
-          setHealthFailed(false);
-        }
-      })
-      .catch(() => {
-        if (alive) setHealthFailed(true);
-      });
+    const poll = () => {
+      void unwrap(adminSystemHealthFn())
+        .then((res) => {
+          if (alive) {
+            setLiveHealth(res);
+            setHealthFailed(false);
+          }
+        })
+        .catch(() => {
+          if (alive) setHealthFailed(true);
+        });
+    };
+    poll();
+    const timer = window.setInterval(poll, 60_000);
     return () => {
       alive = false;
+      window.clearInterval(timer);
     };
   }, [canViewHealth]);
   const { equipped: equippedFrame } = useFrames();
@@ -508,7 +514,7 @@ export function AdminShell({
       </Sidebar>
 
       <SidebarInset className="min-w-0 overflow-x-clip admin-canvas-bg">
-        <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center gap-2.5 xl:gap-3.5 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/80 dark:bg-[color:var(--s2e-night-bar,#080e1c)]/80 px-4 sm:px-6 backdrop-blur-xl">
+        <header className="sticky top-0 z-20 flex h-14 sm:h-16 shrink-0 items-center gap-1.5 sm:gap-2.5 xl:gap-3.5 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/85 dark:bg-[color:var(--s2e-night-bar,#080e1c)]/85 px-3 sm:px-6 backdrop-blur-xl">
           <SidebarTrigger className="-ml-1 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white rounded-xl" />
           <div className="hidden h-5 w-px bg-slate-200/80 dark:bg-slate-800 sm:block" />
           <div className="flex flex-1 flex-col min-w-0">
@@ -737,7 +743,7 @@ export function AdminShell({
                     size="sm"
                     aria-label="Export"
                     title="Export"
-                    className="hidden gap-1.5 lg:flex h-9 rounded-xl text-xs font-semibold border-slate-200 dark:border-slate-800 bg-card text-slate-700 dark:text-slate-200 hover:bg-slate-50 hover:text-slate-900 dark:hover:bg-slate-800 cursor-pointer"
+                    className="hidden gap-1.5 sm:flex h-9 rounded-xl text-xs font-semibold border-slate-200 dark:border-slate-800 bg-card text-slate-700 dark:text-slate-200 hover:bg-slate-50 hover:text-slate-900 dark:hover:bg-slate-800 cursor-pointer"
                   >
                     <FileText className="size-3.5 text-slate-500" />
                     <span className="hidden 2xl:inline">Export</span>
@@ -778,7 +784,7 @@ export function AdminShell({
               <button
                 type="button"
                 aria-label="Open user menu"
-                className="hidden sm:flex items-center rounded-full ring-1 ring-slate-200 dark:ring-slate-700 hover:ring-sky-500 transition-all cursor-pointer"
+                className="flex items-center rounded-full ring-1 ring-slate-200 dark:ring-slate-700 hover:ring-sky-500 transition-all cursor-pointer shrink-0"
               >
                 <Avatar className="size-8">
                   <AvatarFallback className="p-0 overflow-hidden">
@@ -813,9 +819,15 @@ export function AdminShell({
           </DropdownMenu>
         </header>
 
-        <div className="min-w-0 flex-1 p-4 sm:p-6 lg:p-7 text-slate-900 dark:text-slate-100">
+        <div className="min-w-0 flex-1 p-3.5 sm:p-6 lg:p-7 pb-24 md:pb-6 lg:pb-7 text-slate-900 dark:text-slate-100">
           {children}
         </div>
+        <AdminMobileBottomNav
+          section={section}
+          navBadges={navBadges}
+          canAccess={canAccess}
+          onSelect={setSection}
+        />
       </SidebarInset>
 
       <NotificationSheet
@@ -1108,6 +1120,76 @@ export function AdminStatCard({
       animateKey={animateKey}
       onClick={onClick}
     />
+  );
+}
+
+function AdminMobileBottomNav({
+  section,
+  navBadges,
+  canAccess,
+  onSelect,
+}: {
+  section: AdminSection;
+  navBadges: AdminDashboardState["navBadges"];
+  canAccess: (s: AdminSection) => boolean;
+  onSelect: (s: AdminSection) => void;
+}) {
+  const { setOpenMobile } = useSidebar();
+  const candidates: {
+    section: AdminSection;
+    label: string;
+    icon: typeof LayoutDashboard;
+    badge?: number;
+  }[] = [
+    { section: "overview", label: "Home", icon: LayoutDashboard },
+    { section: "students", label: "Students", icon: Users, badge: navBadges.students },
+    { section: "withdrawals", label: "Payouts", icon: Banknote, badge: navBadges.withdrawals },
+    { section: "moderation", label: "Shields", icon: Shield, badge: navBadges.moderation },
+    { section: "exams", label: "Exams", icon: ClipboardList, badge: navBadges.exams },
+    { section: "leaderboard", label: "Ranks", icon: Trophy },
+  ];
+  const visible = candidates.filter((c) => canAccess(c.section)).slice(0, 4);
+
+  return (
+    <nav
+      aria-label="Mobile admin navigation"
+      className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-slate-200/90 dark:border-slate-800/90 bg-white/95 dark:bg-[color:var(--s2e-night-bar,#080e1c)]/95 px-1.5 py-1.5 backdrop-blur-xl md:hidden"
+    >
+      {visible.map((item) => {
+        const active = section === item.section;
+        return (
+          <button
+            key={item.section}
+            type="button"
+            onClick={() => onSelect(item.section)}
+            className={cn(
+              "relative flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[10px] font-semibold transition-colors cursor-pointer",
+              active
+                ? "text-sky-600 dark:text-sky-400 bg-sky-500/10"
+                : "text-slate-500 dark:text-slate-400",
+            )}
+          >
+            <span className="relative">
+              <item.icon className="size-4" />
+              {item.badge && item.badge > 0 ? (
+                <span className="absolute -right-2 -top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-rose-600 px-1 font-mono text-[8px] font-bold text-white">
+                  {item.badge > 9 ? "9+" : item.badge}
+                </span>
+              ) : null}
+            </span>
+            <span className="truncate">{item.label}</span>
+          </button>
+        );
+      })}
+      <button
+        type="button"
+        onClick={() => setOpenMobile(true)}
+        className="flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[10px] font-semibold text-slate-500 dark:text-slate-400 cursor-pointer"
+      >
+        <Menu className="size-4" />
+        <span>More</span>
+      </button>
+    </nav>
   );
 }
 

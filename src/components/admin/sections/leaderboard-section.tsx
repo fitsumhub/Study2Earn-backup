@@ -1092,7 +1092,7 @@ export function LeaderboardSection() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 pt-3">
-                  <div className="relative flex-1 min-w-[220px]">
+                  <div className="relative w-full sm:flex-1 sm:min-w-[220px]">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
                     <Input
                       id="admin-lb-search"

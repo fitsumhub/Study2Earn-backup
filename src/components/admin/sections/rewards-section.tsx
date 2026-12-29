@@ -825,7 +825,7 @@ export function RewardsSection({ admin }: { admin: AdminDashboardState }) {
           <Card className="admin-3d-card bg-card rounded-2xl">
             <CardContent className="pt-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="relative flex-1 min-w-[220px] max-w-sm">
+                <div className="relative w-full sm:flex-1 sm:min-w-[220px] sm:max-w-sm">
                   <Search className="size-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
                   <Input
                     value={catalogSearch}

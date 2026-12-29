@@ -1019,7 +1019,7 @@ export function ModerationOffendersTab({
                 withdrawals, mute comments, ban paid exams, hide from leaderboard, or suspend.
               </CardDescription>
             </div>
-            <div className="relative w-64">
+            <div className="relative w-full sm:w-64">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
               <Input
                 placeholder="Search any student or email…"
@@ -1258,7 +1258,7 @@ export function ModerationOffendersTab({
                 or suspensions.
               </CardDescription>
             </div>
-            <div className="relative w-64">
+            <div className="relative w-full sm:w-64">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
               <Input
                 placeholder="Search offenders…"

@@ -83,7 +83,7 @@ export function SaveChangesBar() {
     <div
       role="region"
       aria-label="Unsaved changes"
-      className="fixed inset-x-3 bottom-3 z-50 mx-auto max-w-3xl space-y-2.5 rounded-2xl border border-amber-300 bg-white px-4 py-3 shadow-xl dark:border-amber-700 dark:bg-slate-900"
+      className="fixed inset-x-3 bottom-20 md:bottom-3 z-50 mx-auto max-w-3xl space-y-2.5 rounded-2xl border border-amber-300 bg-white px-4 py-3 shadow-xl dark:border-amber-700 dark:bg-slate-900"
     >
       {blockedExams.length > 0 && (
         <div

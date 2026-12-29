@@ -861,7 +861,7 @@ export function IntegritySection({ admin: _admin }: IntegritySectionProps) {
         <div
           role="region"
           aria-label="Unsaved moderation rule changes"
-          className="sticky bottom-4 z-40 mx-auto flex max-w-2xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/40 bg-slate-950/95 px-4 py-3 text-white shadow-2xl backdrop-blur"
+          className="sticky bottom-20 md:bottom-4 z-40 mx-auto flex max-w-2xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/40 bg-slate-950/95 px-4 py-3 text-white shadow-2xl backdrop-blur"
         >
           <div className="flex items-center gap-2 text-xs font-semibold">
             <span className="size-2 rounded-full bg-amber-400 animate-pulse" />
