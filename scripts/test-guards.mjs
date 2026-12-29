@@ -436,6 +436,10 @@ const EXPECT = {
     startSharedUploadFn: "staff",
     finishSharedUploadFn: "staff",
   },
+  "students-admin": {
+    adminStudentsDirectoryFn: ["staff", { category: "all", page: 1, pageSize: 25 }],
+    exportStudentsDirectoryCsvFn: ["staff", { category: "all" }],
+  },
   search: { searchFn: "public", suggestFn: "public", clearSearchHistoryFn: "user" },
   theme: {
     getPublicThemeFn: "public",
