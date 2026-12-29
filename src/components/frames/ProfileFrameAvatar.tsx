@@ -29,8 +29,8 @@ import { cn } from "@/lib/utils";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
-const MAX_TILT_DEG = 8;
-const TILT_PERSPECTIVE = 650;
+const MAX_TILT_DEG = 14;
+const TILT_PERSPECTIVE = 680;
 
 const HOLO_RARITIES: Rarity[] = ["EPIC", "LEGENDARY", "MYTHIC", "SSR"];
 const ORNAMENT_RARITIES: Rarity[] = ["EPIC", "LEGENDARY", "MYTHIC", "SSR"];
@@ -1116,11 +1116,12 @@ export function ProfileFrameAvatar({
   // ── Memoized Styles ───────────────────────────────────────────────────────
   const auraStyle = useMemo<React.CSSProperties | undefined>(() => {
     if (!hasFrame) return undefined;
+    const speed = interacting ? meta!.rotationSecs * 0.55 : meta!.rotationSecs;
     return {
-      animation: `frameAuraRotate ${meta!.rotationSecs}s linear infinite`,
+      animation: `frameAuraRotate ${speed.toFixed(2)}s linear infinite`,
       background: `conic-gradient(from 0deg, transparent 0%, ${auraColor} 25%, transparent 50%, ${glowColor} 75%, transparent 100%)`,
     };
-  }, [hasFrame, meta, auraColor, glowColor]);
+  }, [hasFrame, meta, auraColor, glowColor, interacting]);
 
   const tiltStyle = useMemo<React.CSSProperties>(() => {
     if (reducedMotion) return { width: "100%", height: "100%" };
@@ -1128,15 +1129,22 @@ export function ProfileFrameAvatar({
       width: "100%",
       height: "100%",
       transform: interacting
-        ? `perspective(${TILT_PERSPECTIVE}px) rotateX(${tilt.x.toFixed(2)}deg) rotateY(${tilt.y.toFixed(2)}deg) scale3d(1.045, 1.045, 1.045)`
+        ? `perspective(${TILT_PERSPECTIVE}px) rotateX(${tilt.x.toFixed(2)}deg) rotateY(${tilt.y.toFixed(2)}deg) scale3d(1.06, 1.06, 1.06)`
         : `perspective(${TILT_PERSPECTIVE}px) rotateX(0deg) rotateY(0deg) scale3d(1, 1, 1)`,
       transition: interacting
-        ? "transform 70ms ease-out"
-        : "transform 650ms cubic-bezier(0.34, 1.56, 0.64, 1)",
+        ? "transform 75ms ease-out"
+        : "transform 680ms cubic-bezier(0.34, 1.56, 0.64, 1)",
       transformStyle: "preserve-3d",
       willChange: "transform",
     };
   }, [reducedMotion, interacting, tilt.x, tilt.y]);
+
+  const depthTransition = interacting
+    ? "transform 110ms ease-out, opacity 180ms ease"
+    : "transform 580ms cubic-bezier(0.34, 1.56, 0.64, 1), opacity 300ms ease";
+
+  const glareX = 50 + (tilt.y / MAX_TILT_DEG) * 42;
+  const glareY = 50 - (tilt.x / MAX_TILT_DEG) * 42;
 
   const handleClick = useCallback(() => {
     if (hasFrame && rarity) {
@@ -1151,6 +1159,7 @@ export function ProfileFrameAvatar({
     <div
       ref={containerRef}
       onMouseMove={onMouseMove}
+      onMouseEnter={onMouseMove}
       onMouseLeave={onLeave}
       onTouchMove={onTouchMove}
       onTouchEnd={onLeave}
@@ -1172,15 +1181,21 @@ export function ProfileFrameAvatar({
         className="relative flex items-center justify-center size-full pointer-events-auto"
         style={tiltStyle}
       >
-        {/* ── 1. Deep Livestream Ambient Bloom (Outward Only, Masked from Center) ── */}
+        {/* ── 1. Deep Livestream Ambient Bloom (Outward Only, Recedes in 3D on Hover) ── */}
         {hasFrame && (
           <div
             className="absolute rounded-full pointer-events-none z-0"
             style={{
               inset: -s.border * 1.5,
               background: `radial-gradient(circle, ${glowColor} 0%, ${auraColor} 45%, ${haloColor} 70%, transparent 100%)`,
-              opacity: equipped ? 0.95 : 0.75,
-              filter: `blur(${Math.max(6, s.border * 0.85)}px)`,
+              opacity: interacting ? 1 : equipped ? 0.95 : 0.75,
+              filter: `blur(${Math.max(6, s.border * (interacting ? 1.05 : 0.85))}px)`,
+              transform: reducedMotion
+                ? undefined
+                : interacting
+                  ? "translateZ(-10px) scale(1.12)"
+                  : "translateZ(0px) scale(1)",
+              transition: depthTransition,
               animation: reducedMotion
                 ? undefined
                 : "frameHaloPulse 3s cubic-bezier(0.4, 0, 0.2, 1) infinite",
@@ -1266,6 +1281,12 @@ export function ProfileFrameAvatar({
           style={{
             width: s.avatar,
             height: s.avatar,
+            transform: reducedMotion
+              ? undefined
+              : interacting
+                ? "translateZ(6px)"
+                : "translateZ(0px)",
+            transition: depthTransition,
             boxShadow:
               "inset 0 2px 6px rgba(0,0,0,0.85), inset 0 -1px 2px rgba(255,255,255,0.25), 0 0 0 1px rgba(0,0,0,0.7)",
           }}
@@ -1286,18 +1307,30 @@ export function ProfileFrameAvatar({
           )}
         </div>
 
-        {/* ── 6. 3D Metallic SVG Bezel Chassis (Masked from Avatar Aperture) ── */}
+        {/* ── 6. 3D Metallic SVG Bezel Chassis (Pops Forward on Hover) ── */}
         {hasFrame && (
-          <Metallic3DFrameRing
-            instanceId={instanceId}
-            size={s.outer}
-            metrics={m}
-            rarity={rarity!}
-            equipped={equipped}
-            reducedMotion={reducedMotion}
-            accentGlow={glowColor}
-            accentAura={auraColor}
-          />
+          <div
+            className="absolute inset-0 pointer-events-none z-20"
+            style={{
+              transform: reducedMotion
+                ? undefined
+                : interacting
+                  ? "translateZ(14px)"
+                  : "translateZ(0px)",
+              transition: depthTransition,
+            }}
+          >
+            <Metallic3DFrameRing
+              instanceId={instanceId}
+              size={s.outer}
+              metrics={m}
+              rarity={rarity!}
+              equipped={equipped}
+              reducedMotion={reducedMotion}
+              accentGlow={glowColor}
+              accentAura={auraColor}
+            />
+          </div>
         )}
 
         {/* ── 7. Dynamic Holographic Foil (EPIC+, Bezel Ring Only) ── */}
@@ -1307,6 +1340,22 @@ export function ProfileFrameAvatar({
             holoIntensity={tilt.holoIntensity}
             isInteracting={interacting}
             metrics={m}
+          />
+        )}
+
+        {/* ── 7b. Interactive Cursor Specular Glass Glare (Bezel Ring Only) ── */}
+        {hasFrame && !reducedMotion && (
+          <div
+            className="absolute inset-0 rounded-full pointer-events-none z-[23]"
+            style={{
+              opacity: interacting ? 0.9 : 0,
+              background: `radial-gradient(circle at ${glareX.toFixed(1)}% ${glareY.toFixed(1)}%, rgba(255,255,255,0.85) 0%, rgba(255,255,255,0.22) 26%, transparent 56%)`,
+              mixBlendMode: "overlay",
+              maskImage: `radial-gradient(circle, transparent ${m.innerRadius}px, black ${m.innerRadius + 0.5}px, black ${m.outerRadius}px, transparent ${m.outerRadius + 0.5}px)`,
+              WebkitMaskImage: `radial-gradient(circle, transparent ${m.innerRadius}px, black ${m.innerRadius + 0.5}px, black ${m.outerRadius}px, transparent ${m.outerRadius + 0.5}px)`,
+              transition: interacting ? "opacity 120ms ease" : "opacity 320ms ease",
+              transform: interacting ? "translateZ(16px)" : "translateZ(0px)",
+            }}
           />
         )}
 
@@ -1348,11 +1397,19 @@ export function ProfileFrameAvatar({
           </div>
         )}
 
-        {/* ── 10. 3D Floating Crest Insignia (Mounted above 12 o'clock rim) ── */}
+        {/* ── 10. 3D Floating Crest Insignia (Leaps Forward in 3D on Hover) ── */}
         {hasFrame && frame!.theme && (
           <div
             className="absolute z-30 pointer-events-none flex flex-col items-center"
-            style={{ top: s.crestTop }}
+            style={{
+              top: s.crestTop,
+              transform: reducedMotion
+                ? undefined
+                : interacting
+                  ? "translateZ(28px) translateY(-3px) scale(1.12)"
+                  : "translateZ(0px) translateY(0px) scale(1)",
+              transition: depthTransition,
+            }}
           >
             <div
               style={{

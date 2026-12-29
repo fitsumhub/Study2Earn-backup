@@ -35,6 +35,7 @@ import {
 import { ProfileFrameAvatar } from "@/components/frames/ProfileFrameAvatar";
 import { Education3DIcon } from "@/components/frames/Education3DIcon";
 import { RarityBadge } from "@/components/frames/RarityBadge";
+import { use3DCardTilt } from "@/hooks/use-3d-card-tilt";
 import { useRewardsControl } from "@/hooks/use-rewards-control";
 import {
   FRAME_ACCENT_PRESETS,
@@ -128,6 +129,9 @@ export function FrameDialog({
   // Live Preview Controls
   const [backdrop, setBackdrop] = useState<PreviewBackdrop>("dark");
   const [previewSize, setPreviewSize] = useState<PreviewSize>("lg");
+  const { ref: stageRef, tiltHandlers: stageTiltHandlers } = use3DCardTilt<HTMLDivElement>({
+    maxDeg: 5,
+  });
 
   // Sync state when dialog opens or frame prop changes
   useEffect(() => {
@@ -381,10 +385,16 @@ export function FrameDialog({
                 </div>
               </div>
 
-              {/* Pedestal Stage */}
+              {/* Interactive 3D Pedestal Stage */}
               <div
+                ref={stageRef}
+                {...stageTiltHandlers}
+                data-rarity={rarity}
+                style={{
+                  ["--frame-accent" as string]: livePreviewFrame.accentHex ?? rarityMeta.rimHex,
+                }}
                 className={cn(
-                  "relative w-full min-h-[250px] rounded-2xl border flex items-center justify-center p-6 overflow-hidden transition-colors duration-300",
+                  "frame-3d-card frame-3d-stage group relative w-full min-h-[268px] rounded-2xl border flex items-center justify-center p-6 overflow-hidden transition-colors duration-300",
                   backdrop === "dark"
                     ? "border-slate-700/80 bg-[radial-gradient(circle_at_center,#132b54_0%,#080c14_78%)]"
                     : "border-slate-200 bg-[radial-gradient(circle_at_center,#ffffff_0%,#f1f5f9_85%)]",
@@ -393,7 +403,7 @@ export function FrameDialog({
                 {/* Ambient frame glow bloom on stage */}
                 <div
                   aria-hidden
-                  className="pointer-events-none absolute inset-0 opacity-45 blur-3xl transition-all duration-300"
+                  className="pointer-events-none absolute inset-0 opacity-45 group-hover:opacity-75 blur-3xl transition-all duration-300"
                   style={{
                     background: `radial-gradient(circle at 50% 50%, ${livePreviewFrame.accentHex ?? rarityMeta.rimHex} 0%, transparent 65%)`,
                   }}
@@ -411,7 +421,9 @@ export function FrameDialog({
                     backgroundSize: "18px 18px",
                   }}
                 />
-                <div className="relative z-10">
+                <span aria-hidden className="frame-3d-orbit-ring" />
+                <span aria-hidden className="frame-3d-orbit-ring frame-3d-orbit-ring--secondary" />
+                <div className="frame-3d-avatar-lift relative z-10">
                   <ProfileFrameAvatar
                     initials="S2"
                     size={previewSize}
@@ -419,6 +431,16 @@ export function FrameDialog({
                     equipped
                   />
                 </div>
+                <span
+                  className={cn(
+                    "pointer-events-none absolute bottom-2.5 right-3 z-20 rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider opacity-70 transition-opacity group-hover:opacity-100",
+                    backdrop === "dark"
+                      ? "bg-white/10 text-slate-200 border border-white/15"
+                      : "bg-slate-900/5 text-slate-600 border border-slate-300/60",
+                  )}
+                >
+                  Hover for 3D
+                </span>
               </div>
 
               {/* Live Info Summary Card */}

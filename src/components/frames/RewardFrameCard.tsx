@@ -4,6 +4,7 @@ import { ProfileFrameAvatar } from "@/components/frames/ProfileFrameAvatar";
 import { Education3DIcon } from "@/components/frames/Education3DIcon";
 import { RarityBadge } from "@/components/frames/RarityBadge";
 import { FrameProgress } from "@/components/frames/FrameProgress";
+import { use3DCardTilt } from "@/hooks/use-3d-card-tilt";
 import { useRewardsControl } from "@/hooks/use-rewards-control";
 import { getCollectionMeta, RARITY_META, withHexAlpha, type ProfileFrame } from "@/lib/frame-data";
 import { calcXpToEtb } from "@/lib/rewards-control-store";
@@ -31,10 +32,12 @@ export function RewardFrameCard({
   onTryOn,
 }: RewardFrameCardProps) {
   const { config: rewardsControl } = useRewardsControl();
+  const { ref, tiltHandlers } = use3DCardTilt<HTMLDivElement>({ maxDeg: 6.5 });
   const meta = RARITY_META[frame.rarity];
   const collectionMeta = getCollectionMeta(frame.collection);
   const accentGlow = withHexAlpha(frame.accentHex, 0.85, meta.glowColor);
   const accentAura = withHexAlpha(frame.accentHex, 0.55, meta.auraColor);
+  const accentHex = frame.accentHex ?? meta.rimHex;
   const isXpFrame = frame.type === "xp";
   const canAfford = isXpFrame && !!frame.price && userXp >= frame.price;
   const isLocked = !owned;
@@ -69,17 +72,22 @@ export function RewardFrameCard({
       : "border hover:border-slate-300 shadow-xs";
 
   const cardGlow = equipped
-    ? { boxShadow: `0 0 0 2px ${meta.glowColor}, 0 16px 44px ${meta.auraColor}` }
-    : undefined;
+    ? {
+        boxShadow: `0 0 0 2px ${meta.glowColor}, 0 16px 44px ${meta.auraColor}`,
+        ["--frame-accent" as string]: accentHex,
+      }
+    : { ["--frame-accent" as string]: accentHex };
 
   // ETB value hint for XP frames
   const etbHint = isXpFrame && frame.price ? calcXpToEtb(frame.price, rewardsControl) : null;
 
   return (
     <div
+      ref={ref}
+      {...tiltHandlers}
+      data-rarity={frame.rarity}
       className={cn(
-        "group relative flex flex-col justify-between overflow-hidden rounded-2xl transition-all duration-300",
-        "hover:-translate-y-2 hover:shadow-2xl cursor-pointer",
+        "frame-3d-card group relative flex flex-col justify-between overflow-hidden rounded-2xl cursor-pointer",
         rarityAtmosphere,
         cardBorder,
       )}
@@ -98,19 +106,9 @@ export function RewardFrameCard({
         }}
       />
 
-      {/* ── Holographic Prismatic Foil Sweep on Card Hover ── */}
-      <div
-        className="pointer-events-none absolute -inset-full opacity-0 group-hover:opacity-100 transition-opacity duration-700"
-        style={{
-          background:
-            "linear-gradient(115deg, transparent 35%, rgba(255, 255, 255, 0.15) 45%, rgba(245, 158, 11, 0.12) 50%, rgba(6, 182, 212, 0.12) 55%, transparent 65%)",
-          animation: "framePrismHoloSweep 3s ease-in-out infinite",
-        }}
-      />
-
       {/* ── Top Rarity Shimmer Ribbon ── */}
       <div
-        className="pointer-events-none absolute inset-x-0 top-0 h-1.5 rounded-t-2xl"
+        className="pointer-events-none absolute inset-x-0 top-0 h-1.5 rounded-t-2xl z-10"
         style={{
           background: meta.gradientBar,
         }}
@@ -147,16 +145,18 @@ export function RewardFrameCard({
         </div>
 
         {/* ── Frame avatar preview with 3D showcase pedestal ── */}
-        <div className="relative flex justify-center py-5">
+        <div className="frame-3d-stage relative flex justify-center py-6">
           {/* Subtle theatrical pedestal reflection */}
           <div
-            className="pointer-events-none absolute bottom-1 h-3.5 w-24 rounded-full blur-xs opacity-40 transition-all duration-300 group-hover:w-28 group-hover:opacity-70"
+            className="pointer-events-none absolute bottom-1 h-3.5 w-24 rounded-full blur-xs opacity-40 transition-all duration-300 group-hover:w-28 group-hover:opacity-80"
             style={{
               background: `radial-gradient(ellipse at center, ${accentGlow} 0%, rgba(15,23,42,0.3) 60%, transparent 100%)`,
             }}
           />
+          <span aria-hidden className="frame-3d-orbit-ring" />
+          <span aria-hidden className="frame-3d-orbit-ring frame-3d-orbit-ring--secondary" />
 
-          <div className="relative transition-transform duration-300 group-hover:-translate-y-1.5 group-hover:scale-105">
+          <div className="frame-3d-avatar-lift relative z-10">
             <ProfileFrameAvatar
               initials={initials}
               avatarUrl={avatarUrl}
@@ -176,27 +176,29 @@ export function RewardFrameCard({
         </div>
 
         {/* ── 3D Theme Insignia Pill ── */}
-        <div className="mb-2.5 flex items-center justify-between gap-1.5 rounded-xl bg-white/80 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 border border-slate-200/80 shadow-2xs backdrop-blur-xs">
-          <span className="flex min-w-0 items-center gap-1.5">
-            <Education3DIcon theme={frame.theme} size={16} className="shrink-0" />
-            <span className="truncate">{frame.themeLabel}</span>
-          </span>
-          {(frame.editionLabel || collectionMeta) && (
-            <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-slate-600">
-              {frame.editionLabel || collectionMeta?.shortLabel}
+        <div className="frame-3d-info-lift">
+          <div className="mb-2.5 flex items-center justify-between gap-1.5 rounded-xl bg-white/80 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 border border-slate-200/80 shadow-2xs backdrop-blur-xs">
+            <span className="flex min-w-0 items-center gap-1.5">
+              <Education3DIcon theme={frame.theme} size={16} className="shrink-0" />
+              <span className="truncate">{frame.themeLabel}</span>
             </span>
-          )}
-        </div>
+            {(frame.editionLabel || collectionMeta) && (
+              <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-slate-600">
+                {frame.editionLabel || collectionMeta?.shortLabel}
+              </span>
+            )}
+          </div>
 
-        {/* ── Frame Info ── */}
-        <div className="space-y-1">
-          <h3 className="font-bold leading-snug text-slate-900 text-sm">{frame.name}</h3>
-          {frame.tagline && (
-            <p className="text-[10px] font-semibold text-slate-600">{frame.tagline}</p>
-          )}
-          <p className="line-clamp-2 text-[11px] leading-relaxed text-slate-500">
-            {frame.description}
-          </p>
+          {/* ── Frame Info ── */}
+          <div className="space-y-1">
+            <h3 className="font-bold leading-snug text-slate-900 text-sm">{frame.name}</h3>
+            {frame.tagline && (
+              <p className="text-[10px] font-semibold text-slate-600">{frame.tagline}</p>
+            )}
+            <p className="line-clamp-2 text-[11px] leading-relaxed text-slate-500">
+              {frame.description}
+            </p>
+          </div>
         </div>
       </div>
 

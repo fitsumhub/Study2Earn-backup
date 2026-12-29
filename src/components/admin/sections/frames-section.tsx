@@ -61,6 +61,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { use3DCardTilt } from "@/hooks/use-3d-card-tilt";
 import { useFramesCatalog } from "@/hooks/use-frames-catalog";
 import { usePlatformSession } from "@/hooks/use-platform-session";
 import { useRewardsControl } from "@/hooks/use-rewards-control";
@@ -88,6 +89,273 @@ import { cn } from "@/lib/utils";
 type FilterTab = "all" | "active" | "paused" | "featured" | "xp" | "achievement" | Rarity;
 type SortMode = "rarity" | "featured" | "price_desc" | "price_asc" | "name_asc";
 type ViewMode = "grid" | "table";
+
+function FrameStudioCard({
+  frame,
+  isSelected,
+  isPriceEditing,
+  inlinePriceDraft,
+  toEtb,
+  onToggleSelect,
+  onToggleFeatured,
+  onToggleActive,
+  onStartPriceEdit,
+  onPriceDraftChange,
+  onSavePriceEdit,
+  onCancelPriceEdit,
+  onEdit,
+  onDuplicate,
+  onDelete,
+}: {
+  frame: ProfileFrame;
+  isSelected: boolean;
+  isPriceEditing: boolean;
+  inlinePriceDraft: string;
+  toEtb: (xp: number) => number;
+  onToggleSelect: (id: string) => void;
+  onToggleFeatured: (frame: ProfileFrame) => void;
+  onToggleActive: (frame: ProfileFrame) => void;
+  onStartPriceEdit: (frame: ProfileFrame) => void;
+  onPriceDraftChange: (v: string) => void;
+  onSavePriceEdit: (id: string) => void;
+  onCancelPriceEdit: () => void;
+  onEdit: (frame: ProfileFrame) => void;
+  onDuplicate: (frame: ProfileFrame) => void;
+  onDelete: (frame: ProfileFrame) => void;
+}) {
+  const { ref, tiltHandlers } = use3DCardTilt<HTMLDivElement>({ maxDeg: 7 });
+  const meta = RARITY_META[frame.rarity];
+  const colMeta = getCollectionMeta(frame.collection);
+  const isXp = frame.type === "xp";
+  const isActive = frame.active !== false;
+  const currentPrice = frame.price ?? 0;
+  const etbVal = isXp ? toEtb(currentPrice) : null;
+  const accent = frame.accentHex ?? meta.rimHex;
+
+  return (
+    <Card
+      ref={ref}
+      {...tiltHandlers}
+      data-rarity={frame.rarity}
+      style={{ ["--frame-accent" as string]: accent }}
+      className={cn(
+        "frame-3d-card group relative flex flex-col justify-between overflow-hidden bg-card rounded-2xl border border-border",
+        !isActive && "opacity-80 border-dashed",
+        isSelected && "ring-2 ring-[#ea580c] border-[#ea580c]",
+      )}
+    >
+      {/* Signature Rarity Metallic Top Ribbon */}
+      <div
+        className="relative z-10 h-1.5 w-full shrink-0"
+        style={{ background: meta.gradientBar }}
+      />
+
+      {/* Status Bar */}
+      <div className="relative z-10 flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-border bg-muted/35">
+        <div className="flex items-center gap-2 min-w-0">
+          <input
+            type="checkbox"
+            checked={isSelected}
+            onChange={() => onToggleSelect(frame.id)}
+            aria-label={`Select ${frame.name}`}
+            className="size-3.5 rounded border-slate-300 accent-[#ea580c] cursor-pointer shrink-0"
+          />
+          <RarityBadge rarity={frame.rarity} showTier className="text-[9px]" />
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => onToggleFeatured(frame)}
+            aria-label={frame.featured ? `Unfeature ${frame.name}` : `Feature ${frame.name}`}
+            title={frame.featured ? "Featured frame" : "Mark as featured"}
+            className={cn(
+              "grid size-6 place-items-center rounded-md transition-colors cursor-pointer",
+              frame.featured
+                ? "text-[#ea580c] bg-orange-500/12"
+                : "text-slate-400 hover:text-[#ea580c]",
+            )}
+          >
+            <Star className={cn("size-3.5", frame.featured && "fill-current")} />
+          </button>
+          <Switch
+            checked={isActive}
+            onCheckedChange={() => onToggleActive(frame)}
+            aria-label={`Toggle ${frame.name} active status`}
+            className="scale-75"
+          />
+        </div>
+      </div>
+
+      {/* Interactive 3D Hover Stage with Spinning Orbital Pedestal */}
+      <div className="frame-3d-stage relative z-10 flex justify-center py-7 overflow-visible bg-[radial-gradient(circle_at_center,rgba(11,31,63,0.06)_0%,transparent_72%)] dark:bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.04)_0%,transparent_75%)]">
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-x-8 top-1/2 -translate-y-1/2 h-24 rounded-full blur-2xl opacity-25 group-hover:opacity-60 group-hover:scale-125 transition-all duration-500"
+          style={{ background: accent }}
+        />
+        <span aria-hidden className="frame-3d-orbit-ring" />
+        <span aria-hidden className="frame-3d-orbit-ring frame-3d-orbit-ring--secondary" />
+
+        <div className="frame-3d-avatar-lift relative z-10">
+          <ProfileFrameAvatar initials="S2" size="md" previewFrame={frame} equipped={isActive} />
+        </div>
+
+        {!isActive && (
+          <span className="absolute bottom-2 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-1 rounded-full border border-slate-300 bg-white/90 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-slate-600 shadow-xs dark:border-slate-700 dark:bg-slate-900/90 dark:text-slate-300">
+            <PauseCircle className="size-2.5" /> Paused
+          </span>
+        )}
+      </div>
+
+      {/* Details (subtle Z-lift on hover) */}
+      <div className="frame-3d-info-lift relative z-10 p-4 pt-1 space-y-2.5 flex-1 flex flex-col justify-between">
+        <div className="space-y-1.5">
+          {/* Insignia + Edition */}
+          <div className="flex items-center justify-between gap-1.5">
+            <div className="flex min-w-0 items-center gap-1.5 rounded-lg bg-muted/70 px-2 py-1 text-[10px] font-semibold text-slate-700 dark:text-slate-300 border border-border/70">
+              <Education3DIcon theme={frame.theme} size={14} className="shrink-0" />
+              <span className="truncate">{frame.themeLabel}</span>
+            </div>
+            {(frame.editionLabel || colMeta) && (
+              <span
+                className={cn(
+                  "shrink-0 rounded-md border px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide",
+                  colMeta?.badgeClass ??
+                    "border-border bg-muted text-slate-600 dark:text-slate-300",
+                )}
+              >
+                {frame.editionLabel || colMeta?.shortLabel}
+              </span>
+            )}
+          </div>
+
+          <div>
+            <h4 className="font-serif font-bold text-slate-900 dark:text-white text-base leading-snug">
+              {frame.name}
+            </h4>
+            {frame.tagline && (
+              <p className="text-[10px] font-semibold text-slate-600 dark:text-slate-400">
+                {frame.tagline}
+              </p>
+            )}
+          </div>
+          <p className="line-clamp-2 text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+            {frame.description}
+          </p>
+        </div>
+
+        {/* Price / Milestone Controller */}
+        <div className="pt-3 border-t border-border space-y-2.5">
+          {isXp ? (
+            isPriceEditing ? (
+              <div className="flex items-center gap-1.5">
+                <Input
+                  inputMode="numeric"
+                  value={inlinePriceDraft}
+                  onChange={(e) => onPriceDraftChange(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") onSavePriceEdit(frame.id);
+                    if (e.key === "Escape") onCancelPriceEdit();
+                  }}
+                  aria-label={`New XP price for ${frame.name}`}
+                  className="h-8 text-xs font-bold tabular-nums"
+                  autoFocus
+                />
+                <Button
+                  size="sm"
+                  className="h-8 px-2.5 bg-[#ea580c] hover:bg-[#c2410c] text-white cursor-pointer"
+                  aria-label="Save XP price"
+                  onClick={() => onSavePriceEdit(frame.id)}
+                >
+                  <Check className="size-3.5" />
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-8 px-2 cursor-pointer"
+                  aria-label="Cancel XP price edit"
+                  onClick={onCancelPriceEdit}
+                >
+                  <X className="size-3.5" />
+                </Button>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="flex items-baseline gap-1">
+                    <span className="font-serif font-bold text-slate-900 dark:text-white text-base tabular-nums">
+                      {currentPrice.toLocaleString()}
+                    </span>
+                    <span className="text-[11px] font-semibold text-slate-400">XP</span>
+                  </div>
+                  {etbVal !== null && (
+                    <span className="text-[10px] font-bold text-[#c2410c] dark:text-orange-400 tabular-nums">
+                      ≈ {etbVal.toLocaleString()} ETB
+                    </span>
+                  )}
+                </div>
+
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => onStartPriceEdit(frame)}
+                  className="h-7 px-2 text-[11px] font-semibold text-[#0b1f3f] hover:text-[#ea580c] hover:bg-orange-500/10 dark:text-slate-200 cursor-pointer"
+                >
+                  <Pencil className="size-3 mr-1" /> Price
+                </Button>
+              </div>
+            )
+          ) : (
+            <div className="rounded-xl bg-[#0b1f3f]/[0.04] dark:bg-slate-800/60 border border-[#0b1f3f]/12 dark:border-slate-700 p-2 text-[11px]">
+              <p className="font-bold text-[#0b1f3f] dark:text-slate-100 flex items-center gap-1">
+                <Trophy className="size-3 text-[#ea580c] shrink-0" />
+                <span className="truncate">{frame.requirement?.label || "Achievement Unlock"}</span>
+              </p>
+              <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                {frame.requirement?.description}
+              </p>
+            </div>
+          )}
+
+          {/* Card Action Bar */}
+          <div className="flex items-center gap-1.5">
+            <Button
+              variant="outline"
+              size="sm"
+              className="flex-1 h-8 text-xs font-semibold cursor-pointer"
+              onClick={() => onEdit(frame)}
+            >
+              <SlidersHorizontal className="size-3 mr-1" /> Configure
+            </Button>
+
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-8 px-2 text-slate-500 hover:text-[#0b1f3f] dark:hover:text-white cursor-pointer"
+              onClick={() => onDuplicate(frame)}
+              aria-label={`Duplicate ${frame.name}`}
+              title="Duplicate as draft"
+            >
+              <Copy className="size-3.5" />
+            </Button>
+
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-8 px-2 text-slate-400 hover:text-rose-600 hover:bg-rose-500/10 cursor-pointer"
+              onClick={() => onDelete(frame)}
+              aria-label={`Delete ${frame.name}`}
+              title="Delete frame"
+            >
+              <Trash2 className="size-3.5" />
+            </Button>
+          </div>
+        </div>
+      </div>
+    </Card>
+  );
+}
 
 export function FramesSection() {
   const {
@@ -735,241 +1003,28 @@ export function FramesSection() {
           }
         />
       ) : viewMode === "grid" ? (
-        /* ── Card Grid View ── */
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-          {filteredFrames.map((frame) => {
-            const meta = RARITY_META[frame.rarity];
-            const colMeta = getCollectionMeta(frame.collection);
-            const isXp = frame.type === "xp";
-            const isActive = frame.active !== false;
-            const isSelected = selectedIds.has(frame.id);
-            const isPriceEditing = editingPriceId === frame.id;
-            const currentPrice = frame.price ?? 0;
-            const etbVal = isXp ? toEtb(currentPrice) : null;
-
-            return (
-              <Card
-                key={frame.id}
-                className={cn(
-                  "admin-3d-card admin-3d-card-hover group relative flex flex-col justify-between overflow-hidden bg-card rounded-2xl transition-all",
-                  !isActive && "opacity-75 border-dashed",
-                  isSelected && "ring-2 ring-[#ea580c] border-[#ea580c]",
-                )}
-              >
-                {/* Signature Rarity Metallic Top Ribbon */}
-                <div className="h-1.5 w-full shrink-0" style={{ background: meta.gradientBar }} />
-
-                {/* Status Bar */}
-                <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-border bg-muted/35">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <input
-                      type="checkbox"
-                      checked={isSelected}
-                      onChange={() => toggleSelect(frame.id)}
-                      aria-label={`Select ${frame.name}`}
-                      className="size-3.5 rounded border-slate-300 accent-[#ea580c] cursor-pointer shrink-0"
-                    />
-                    <RarityBadge rarity={frame.rarity} showTier className="text-[9px]" />
-                  </div>
-
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => handleToggleFeatured(frame)}
-                      aria-label={
-                        frame.featured ? `Unfeature ${frame.name}` : `Feature ${frame.name}`
-                      }
-                      title={frame.featured ? "Featured frame" : "Mark as featured"}
-                      className={cn(
-                        "grid size-6 place-items-center rounded-md transition-colors cursor-pointer",
-                        frame.featured
-                          ? "text-[#ea580c] bg-orange-500/12"
-                          : "text-slate-400 hover:text-[#ea580c]",
-                      )}
-                    >
-                      <Star className={cn("size-3.5", frame.featured && "fill-current")} />
-                    </button>
-                    <Switch
-                      checked={isActive}
-                      onCheckedChange={() => handleToggle(frame)}
-                      aria-label={`Toggle ${frame.name} active status`}
-                      className="scale-75"
-                    />
-                  </div>
-                </div>
-
-                {/* 3D Frame Live Preview Stage */}
-                <div className="relative flex justify-center py-6 overflow-hidden bg-[radial-gradient(circle_at_center,rgba(11,31,63,0.06)_0%,transparent_72%)] dark:bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.04)_0%,transparent_75%)]">
-                  <div
-                    aria-hidden
-                    className="pointer-events-none absolute inset-x-10 top-1/2 -translate-y-1/2 h-24 rounded-full blur-2xl opacity-25 group-hover:opacity-45 transition-opacity"
-                    style={{ background: frame.accentHex ?? meta.rimHex }}
-                  />
-                  <div className="relative z-10 transition-transform duration-300 group-hover:scale-105">
-                    <ProfileFrameAvatar
-                      initials="S2"
-                      size="md"
-                      previewFrame={frame}
-                      equipped={isActive}
-                    />
-                  </div>
-                  {!isActive && (
-                    <span className="absolute bottom-2 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-1 rounded-full border border-slate-300 bg-white/90 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-slate-600 shadow-xs dark:border-slate-700 dark:bg-slate-900/90 dark:text-slate-300">
-                      <PauseCircle className="size-2.5" /> Paused
-                    </span>
-                  )}
-                </div>
-
-                {/* Details */}
-                <div className="p-4 pt-1 space-y-2.5 flex-1 flex flex-col justify-between">
-                  <div className="space-y-1.5">
-                    {/* Insignia + Edition */}
-                    <div className="flex items-center justify-between gap-1.5">
-                      <div className="flex min-w-0 items-center gap-1.5 rounded-lg bg-muted/70 px-2 py-1 text-[10px] font-semibold text-slate-700 dark:text-slate-300 border border-border/70">
-                        <Education3DIcon theme={frame.theme} size={14} className="shrink-0" />
-                        <span className="truncate">{frame.themeLabel}</span>
-                      </div>
-                      {(frame.editionLabel || colMeta) && (
-                        <span
-                          className={cn(
-                            "shrink-0 rounded-md border px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide",
-                            colMeta?.badgeClass ??
-                              "border-border bg-muted text-slate-600 dark:text-slate-300",
-                          )}
-                        >
-                          {frame.editionLabel || colMeta?.shortLabel}
-                        </span>
-                      )}
-                    </div>
-
-                    <div>
-                      <h4 className="font-serif font-bold text-slate-900 dark:text-white text-base leading-snug">
-                        {frame.name}
-                      </h4>
-                      {frame.tagline && (
-                        <p className="text-[10px] font-semibold text-slate-600 dark:text-slate-400">
-                          {frame.tagline}
-                        </p>
-                      )}
-                    </div>
-                    <p className="line-clamp-2 text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                      {frame.description}
-                    </p>
-                  </div>
-
-                  {/* Price / Milestone Controller */}
-                  <div className="pt-3 border-t border-border space-y-2.5">
-                    {isXp ? (
-                      isPriceEditing ? (
-                        <div className="flex items-center gap-1.5">
-                          <Input
-                            inputMode="numeric"
-                            value={inlinePriceDraft}
-                            onChange={(e) => setInlinePriceDraft(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") handleSavePriceEdit(frame.id);
-                              if (e.key === "Escape") setEditingPriceId(null);
-                            }}
-                            aria-label={`New XP price for ${frame.name}`}
-                            className="h-8 text-xs font-bold tabular-nums"
-                            autoFocus
-                          />
-                          <Button
-                            size="sm"
-                            className="h-8 px-2.5 bg-[#ea580c] hover:bg-[#c2410c] text-white cursor-pointer"
-                            aria-label="Save XP price"
-                            onClick={() => handleSavePriceEdit(frame.id)}
-                          >
-                            <Check className="size-3.5" />
-                          </Button>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="h-8 px-2 cursor-pointer"
-                            aria-label="Cancel XP price edit"
-                            onClick={() => setEditingPriceId(null)}
-                          >
-                            <X className="size-3.5" />
-                          </Button>
-                        </div>
-                      ) : (
-                        <div className="flex items-center justify-between gap-2">
-                          <div>
-                            <div className="flex items-baseline gap-1">
-                              <span className="font-serif font-bold text-slate-900 dark:text-white text-base tabular-nums">
-                                {currentPrice.toLocaleString()}
-                              </span>
-                              <span className="text-[11px] font-semibold text-slate-400">XP</span>
-                            </div>
-                            {etbVal !== null && (
-                              <span className="text-[10px] font-bold text-[#c2410c] dark:text-orange-400 tabular-nums">
-                                ≈ {etbVal.toLocaleString()} ETB
-                              </span>
-                            )}
-                          </div>
-
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => handleStartPriceEdit(frame)}
-                            className="h-7 px-2 text-[11px] font-semibold text-[#0b1f3f] hover:text-[#ea580c] hover:bg-orange-500/10 dark:text-slate-200 cursor-pointer"
-                          >
-                            <Pencil className="size-3 mr-1" /> Price
-                          </Button>
-                        </div>
-                      )
-                    ) : (
-                      <div className="rounded-xl bg-[#0b1f3f]/[0.04] dark:bg-slate-800/60 border border-[#0b1f3f]/12 dark:border-slate-700 p-2 text-[11px]">
-                        <p className="font-bold text-[#0b1f3f] dark:text-slate-100 flex items-center gap-1">
-                          <Trophy className="size-3 text-[#ea580c] shrink-0" />
-                          <span className="truncate">
-                            {frame.requirement?.label || "Achievement Unlock"}
-                          </span>
-                        </p>
-                        <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                          {frame.requirement?.description}
-                        </p>
-                      </div>
-                    )}
-
-                    {/* Card Action Bar */}
-                    <div className="flex items-center gap-1.5">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="flex-1 h-8 text-xs font-semibold cursor-pointer"
-                        onClick={() => handleOpenEdit(frame)}
-                      >
-                        <SlidersHorizontal className="size-3 mr-1" /> Configure
-                      </Button>
-
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-8 px-2 text-slate-500 hover:text-[#0b1f3f] dark:hover:text-white cursor-pointer"
-                        onClick={() => handleDuplicate(frame)}
-                        aria-label={`Duplicate ${frame.name}`}
-                        title="Duplicate as draft"
-                      >
-                        <Copy className="size-3.5" />
-                      </Button>
-
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-8 px-2 text-slate-400 hover:text-rose-600 hover:bg-rose-500/10 cursor-pointer"
-                        onClick={() => setPendingDelete(frame)}
-                        aria-label={`Delete ${frame.name}`}
-                        title="Delete frame"
-                      >
-                        <Trash2 className="size-3.5" />
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              </Card>
-            );
-          })}
+        /* ── Card Grid View (3D Interactive Hover Cards) ── */
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5 [perspective:1400px]">
+          {filteredFrames.map((frame) => (
+            <FrameStudioCard
+              key={frame.id}
+              frame={frame}
+              isSelected={selectedIds.has(frame.id)}
+              isPriceEditing={editingPriceId === frame.id}
+              inlinePriceDraft={inlinePriceDraft}
+              toEtb={toEtb}
+              onToggleSelect={toggleSelect}
+              onToggleFeatured={handleToggleFeatured}
+              onToggleActive={handleToggle}
+              onStartPriceEdit={handleStartPriceEdit}
+              onPriceDraftChange={setInlinePriceDraft}
+              onSavePriceEdit={handleSavePriceEdit}
+              onCancelPriceEdit={() => setEditingPriceId(null)}
+              onEdit={handleOpenEdit}
+              onDuplicate={handleDuplicate}
+              onDelete={setPendingDelete}
+            />
+          ))}
         </div>
       ) : (
         /* ── Detailed Responsive Table View ── */
