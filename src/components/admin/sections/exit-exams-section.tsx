@@ -35,17 +35,19 @@ import {
   MoreHorizontal,
   Pencil,
   Plus,
+  RefreshCw,
   Search,
   Send,
   Shuffle,
   Trash2,
+  TrendingUp,
   Wrench,
   X,
   Zap,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { AdminEmptyState } from "@/components/admin/admin-ui";
+import { AdminEmptyState, AdminKpiCard } from "@/components/admin/admin-ui";
 import { ExitBlueprintGuide } from "@/components/admin/exit-blueprint-card";
 import { ExitProgramsDirectory } from "@/components/admin/exit-programs-directory";
 import { CmsErrorState, useUrlParamState } from "@/components/admin/exams/cms-shell";
@@ -99,6 +101,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import type { AdminDashboardState } from "@/hooks/use-admin-dashboard";
 import { resolveEffectiveExamQuality, useAdminExamBankReports } from "@/hooks/use-admin-exam-banks";
+import { useAdminRecords } from "@/hooks/use-admin-records";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useModelCatalog } from "@/hooks/use-model-catalog";
 import { useModelExams } from "@/hooks/use-model-exams";
@@ -111,17 +114,30 @@ import {
   summarizeBlockingReasons,
   type ExamQualityReport,
 } from "@/lib/exam-quality";
+import {
+  buildExamTelemetry,
+  examPaperKey,
+  formatAttemptChip,
+  type AttemptStats,
+} from "@/lib/exam-telemetry";
 import { ETHIOPIA_EXIT_EXAM_CATALOG, EXIT_PROGRAM_BLUEPRINTS } from "@/lib/exit-exam-blueprints";
 import { MODEL_CATEGORIES } from "@/lib/model-exams";
 import { cn } from "@/lib/utils";
 
 type ExitView = "overview" | "programs" | "models" | "blueprint" | "archived";
 type ProgramFilter = "all" | "ready" | "needs-fix" | "live";
-type ProgramSort = "default" | "needs-fix" | "ready" | "live" | "name";
+type ProgramSort = "default" | "needs-fix" | "ready" | "live" | "attempts" | "name";
 type ProgramDisplay = "cards" | "list";
 type SittingStatusFilter = "all" | "ready" | "needs-fix" | "live" | "archived";
 type SittingTypeFilter = "all" | "Mock" | "Regular" | "Re-exam";
-type SittingSort = "year-desc" | "year-asc" | "needs-fix" | "bank" | "title" | "recent";
+type SittingSort =
+  | "year-desc"
+  | "year-asc"
+  | "needs-fix"
+  | "bank"
+  | "attempts"
+  | "title"
+  | "recent";
 
 type SittingRow = {
   exam: AdminExam;
@@ -307,6 +323,7 @@ function AdminSittingCard({
   row,
   selected,
   serverMaxXp,
+  attemptStats,
   onToggleSelect,
   onEdit,
   onInspectQuality,
@@ -322,6 +339,7 @@ function AdminSittingCard({
   row: SittingRow;
   selected: boolean;
   serverMaxXp: number;
+  attemptStats?: AttemptStats;
   onToggleSelect: () => void;
   onEdit: () => void;
   onInspectQuality: () => void;
@@ -486,6 +504,12 @@ function AdminSittingCard({
             >
               {exam.xpReward} XP{xpOverCap ? ` (cap ${serverMaxXp})` : ""}
             </span>
+            {(() => {
+              const chip = formatAttemptChip(attemptStats);
+              return chip ? (
+                <span className="font-semibold text-[#c2410c] dark:text-orange-300">{chip}</span>
+              ) : null;
+            })()}
           </div>
 
           {blockingSummary && (
@@ -775,6 +799,26 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
   const { debounced: debouncedSittingSearch } = useDebouncedValue(sittingSearch, 180, {
     immediateEmpty: true,
   });
+  const { records: adminRecords, refresh: refreshRecords } = useAdminRecords();
+  const telemetry = useMemo(
+    () => buildExamTelemetry(adminRecords.attempts, "exit"),
+    [adminRecords.attempts],
+  );
+  const [refreshingAll, setRefreshingAll] = useState(false);
+  const handleRefreshAll = async () => {
+    setRefreshingAll(true);
+    try {
+      await Promise.all([
+        bankReportsQuery.refetch(),
+        refetchDbPrograms(),
+        modelCatalog.refetch(),
+        refreshRecords(),
+      ]);
+      toast.success("Exit exam banks, programs & telemetry refreshed");
+    } finally {
+      setRefreshingAll(false);
+    }
+  };
 
   const exitCourses = useMemo(() => examCourses.filter((c) => c.level === "exit"), []);
   const exitExams = useMemo(
@@ -970,11 +1014,18 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
     if (programSort === "live") {
       return [...list].sort((a, b) => b.percentLive - a.percentLive || b.liveCount - a.liveCount);
     }
+    if (programSort === "attempts") {
+      return [...list].sort(
+        (a, b) =>
+          (telemetry.byCourseId.get(b.course.id)?.attempts ?? 0) -
+            (telemetry.byCourseId.get(a.course.id)?.attempts ?? 0) || a.name.localeCompare(b.name),
+      );
+    }
     if (programSort === "name") {
       return [...list].sort((a, b) => a.name.localeCompare(b.name));
     }
     return list;
-  }, [programSummaries, programFilter, programSort, debouncedProgramSearch]);
+  }, [programSummaries, programFilter, programSort, debouncedProgramSearch, telemetry]);
 
   // Filtered & sorted sittings inside the active program drill-down
   const filteredSittings = useMemo(() => {
@@ -1024,6 +1075,13 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
           );
         case "bank":
           return b.bankCount - a.bankCount || a.title.localeCompare(b.title);
+        case "attempts":
+          return (
+            (telemetry.byPaperKey.get(examPaperKey(b.exam.courseId, b.exam.chapterId))?.attempts ??
+              0) -
+              (telemetry.byPaperKey.get(examPaperKey(a.exam.courseId, a.exam.chapterId))
+                ?.attempts ?? 0) || a.title.localeCompare(b.title)
+          );
         case "title":
           return a.title.localeCompare(b.title);
         case "year-desc":
@@ -1038,6 +1096,7 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
     sittingSort,
     selectedYear,
     debouncedSittingSearch,
+    telemetry.byPaperKey,
   ]);
 
   // Archive view rows
@@ -1304,24 +1363,38 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
 
   return (
     <div className="min-w-0 max-w-full space-y-6">
-      {/* ── Single Soft-Tinted Header + Progress Summary (replaces dark hero + 4 stat cards) ── */}
-      <section className="rounded-3xl border border-sky-200/80 bg-gradient-to-br from-white via-sky-50/75 to-blue-100/55 p-4 shadow-xs sm:p-6 dark:border-slate-800 dark:from-[#0b1324] dark:via-[#0f1b33] dark:to-[#0c1c38]">
+      {/* ── 60-30-10 Executive Header + Progress Summary ── */}
+      <section className="animate-admin-enter rounded-3xl border border-slate-200/85 bg-white p-4 shadow-xs sm:p-6 dark:border-slate-800 dark:bg-[#0f1623]">
         <div className="flex flex-col gap-4 min-[1200px]:flex-row min-[1200px]:items-start min-[1200px]:justify-between">
           <div className="min-w-0 space-y-1">
-            <h1 className="font-serif text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-white">
+            <h1 className="font-serif text-2xl font-bold tracking-tight text-[#0b1f3f] sm:text-3xl dark:text-white">
               Exit Exams
             </h1>
             <p className="text-sm text-slate-600 dark:text-slate-300">
-              Review each program&apos;s sittings, then publish them to students.
+              Review each program&apos;s sittings, monitor live pass rates, and publish to students.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <Button
               type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void handleRefreshAll()}
+              disabled={refreshingAll}
+              className="h-9 gap-1.5 rounded-xl border-slate-200/90 bg-white px-3 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              <RefreshCw
+                className={cn("size-3.5", refreshingAll && "animate-spin")}
+                aria-hidden="true"
+              />
+              Refresh
+            </Button>
+            <Button
+              type="button"
               size="sm"
               onClick={() => openNewSitting()}
-              className="h-9 gap-1.5 rounded-xl bg-gradient-to-r from-sky-600 to-blue-600 px-3.5 text-xs font-semibold text-white shadow-xs hover:from-sky-700 hover:to-blue-700 cursor-pointer"
+              className="admin-sheen-btn h-9 gap-1.5 rounded-xl bg-[#ea580c] px-3.5 text-xs font-semibold text-white shadow-sm shadow-orange-600/20 hover:bg-[#c2410c] cursor-pointer"
             >
               <Plus className="size-3.5" aria-hidden="true" />
               New sitting
@@ -1336,7 +1409,7 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
                 setPrefillCatalogEntry(null);
                 setProgramDialogOpen(true);
               }}
-              className="h-9 gap-1.5 rounded-xl border-sky-200/90 bg-white px-3.5 text-xs font-semibold text-sky-700 shadow-2xs hover:bg-sky-50 dark:border-sky-800 dark:bg-slate-900 dark:text-sky-300 dark:hover:bg-slate-800 cursor-pointer"
+              className="h-9 gap-1.5 rounded-xl border-[#0b1f3f]/20 bg-white px-3.5 text-xs font-semibold text-[#0b1f3f] shadow-2xs hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
             >
               <Plus className="size-3.5" aria-hidden="true" />
               Add program
@@ -1394,7 +1467,7 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
         </div>
 
         {/* One Progress Summary Card */}
-        <div className="mt-4 flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white/95 px-4 py-3.5 shadow-2xs sm:flex-row sm:items-center sm:justify-between sm:px-5 dark:border-slate-800 dark:bg-slate-900/90">
+        <div className="mt-4 flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/75 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5 dark:border-slate-800 dark:bg-slate-900/70">
           <div className="flex min-w-0 items-center gap-3.5">
             <ProgressRing percent={overall.percentLive} />
             <div className="min-w-0">
@@ -1411,7 +1484,7 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
               setSelectedProgram("");
               setTab("programs");
             }}
-            className="inline-flex shrink-0 items-center gap-1.5 self-start text-xs font-medium text-slate-600 transition-colors hover:text-sky-700 sm:self-center dark:text-slate-300 dark:hover:text-sky-400 cursor-pointer"
+            className="inline-flex shrink-0 items-center gap-1.5 self-start text-xs font-medium text-slate-600 transition-colors hover:text-[#ea580c] sm:self-center dark:text-slate-300 dark:hover:text-orange-400 cursor-pointer"
           >
             <span>
               {authoredProgramCount} of {ETHIOPIA_EXIT_EXAM_CATALOG.length} MoE programs have
@@ -1421,6 +1494,78 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
           </button>
         </div>
       </section>
+
+      {activeView === "overview" && !selectedProgram && (
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <AdminKpiCard
+            label="Live Sittings"
+            value={`${overall.liveCount}/${overall.activeTotal}`}
+            accent="blue"
+            icon={ClipboardList}
+            change={`${overall.percentLive}% live`}
+            trend="up"
+            sub={`${overall.readyCount} ready · ${totalArchivedCount} archived`}
+            progress={overall.percentLive}
+            delayMs={0}
+          />
+          <AdminKpiCard
+            label="MoE Programs"
+            value={`${authoredProgramCount}/${ETHIOPIA_EXIT_EXAM_CATALOG.length}`}
+            accent="violet"
+            icon={BookOpenCheck}
+            change={`${exitModelSummary.papers} model papers`}
+            trend="up"
+            sub={`${exitModelSummary.active}/${exitModelSummary.total} model categories live`}
+            progress={Math.round(
+              (authoredProgramCount / Math.max(1, ETHIOPIA_EXIT_EXAM_CATALOG.length)) * 100,
+            )}
+            delayMs={50}
+          />
+          <AdminKpiCard
+            label="Exit Attempts"
+            value={telemetry.totals.attempts.toLocaleString()}
+            accent="amber"
+            icon={TrendingUp}
+            change={
+              telemetry.totals.passRate !== null
+                ? `${telemetry.totals.passRate}% pass rate`
+                : "No attempts yet"
+            }
+            trend={telemetry.totals.attempts > 0 ? "up" : "neutral"}
+            sub={
+              telemetry.totals.avgScore !== null
+                ? `${telemetry.totals.avgScore}% avg score · ${telemetry.totals.xpPaid.toLocaleString()} XP`
+                : "Real Postgres attempts"
+            }
+            progress={telemetry.totals.passRate ?? 0}
+            delayMs={100}
+          />
+          <AdminKpiCard
+            label="Quality Health"
+            value={String(overall.fixCount + overall.skewRows.length)}
+            accent={overall.fixCount > 0 || overall.skewRows.length > 0 ? "rose" : "slate"}
+            icon={Wrench}
+            change={
+              overall.fixCount === 0 && overall.skewRows.length === 0
+                ? "All checks clear"
+                : `${overall.skewRows.length} skew · ${overall.overXpRows.length} XP cap`
+            }
+            trend={overall.fixCount > 0 || overall.skewRows.length > 0 ? "down" : "up"}
+            sub={`${overall.blockingCount} blocking publish`}
+            progress={
+              overall.activeTotal > 0
+                ? Math.max(
+                    8,
+                    Math.round(
+                      ((overall.activeTotal - overall.blockingCount) / overall.activeTotal) * 100,
+                    ),
+                  )
+                : 100
+            }
+            delayMs={150}
+          />
+        </div>
+      )}
 
       {bankReportsQuery.isError && (
         <CmsErrorState
@@ -1750,6 +1895,9 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
                     row={row}
                     selected={selectedIds.has(row.exam.id)}
                     serverMaxXp={serverMaxXp}
+                    attemptStats={telemetry.byPaperKey.get(
+                      examPaperKey(row.exam.courseId, row.exam.chapterId),
+                    )}
                     onToggleSelect={() => toggleSelect(row.exam.id)}
                     onEdit={() => openExamManager(row.exam)}
                     onInspectQuality={() => setInspectRowId(row.exam.id)}
@@ -2133,6 +2281,7 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
                     <SelectItem value="year-asc">Oldest year</SelectItem>
                     <SelectItem value="needs-fix">Needs fix first</SelectItem>
                     <SelectItem value="bank">Most questions</SelectItem>
+                    <SelectItem value="attempts">Most attempted</SelectItem>
                     <SelectItem value="title">Title A–Z</SelectItem>
                     <SelectItem value="recent">Recently edited</SelectItem>
                   </SelectContent>
@@ -2231,6 +2380,9 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
                   row={row}
                   selected={selectedIds.has(row.exam.id)}
                   serverMaxXp={serverMaxXp}
+                  attemptStats={telemetry.byPaperKey.get(
+                    examPaperKey(row.exam.courseId, row.exam.chapterId),
+                  )}
                   onToggleSelect={() => toggleSelect(row.exam.id)}
                   onEdit={() => openExamManager(row.exam)}
                   onInspectQuality={() => setInspectRowId(row.exam.id)}
@@ -2361,6 +2513,7 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
                     <SelectItem value="needs-fix">Needs fix first</SelectItem>
                     <SelectItem value="ready">Most ready</SelectItem>
                     <SelectItem value="live">Most live</SelectItem>
+                    <SelectItem value="attempts">Most attempted</SelectItem>
                     <SelectItem value="name">Name A–Z</SelectItem>
                   </SelectContent>
                 </Select>
@@ -2378,7 +2531,7 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
                     className={cn(
                       "grid size-8 place-items-center rounded-full transition cursor-pointer",
                       programDisplay === "cards"
-                        ? "bg-sky-600 text-white"
+                        ? "bg-[#0b1f3f] text-white dark:bg-[#ea580c]"
                         : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white",
                     )}
                   >
@@ -2392,7 +2545,7 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
                     className={cn(
                       "grid size-8 place-items-center rounded-full transition cursor-pointer",
                       programDisplay === "list"
-                        ? "bg-sky-600 text-white"
+                        ? "bg-[#0b1f3f] text-white dark:bg-[#ea580c]"
                         : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white",
                     )}
                   >
@@ -2605,6 +2758,14 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
                       </div>
 
                       {/* Live Progress Track */}
+                      {(() => {
+                        const progPerf = formatAttemptChip(telemetry.byCourseId.get(course.id));
+                        return progPerf ? (
+                          <p className="mt-2 text-[11px] font-medium tabular-nums text-slate-500 dark:text-slate-400">
+                            {progPerf}
+                          </p>
+                        ) : null;
+                      })()}
                       <div className="mt-4 space-y-2 pt-3 border-t border-slate-100 dark:border-slate-800">
                         <div className="flex items-center justify-between text-xs">
                           <span className="font-medium text-slate-500 dark:text-slate-400">
@@ -2618,7 +2779,7 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
                           <div
                             className={cn(
                               "h-full rounded-full transition-all duration-300",
-                              isComplete ? "bg-emerald-500" : "bg-sky-600",
+                              isComplete ? "bg-emerald-500" : "bg-[#0b1f3f] dark:bg-orange-400",
                             )}
                             style={{ width: `${program.percentLive}%` }}
                           />
@@ -2629,7 +2790,7 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
                         <Button
                           type="button"
                           onClick={() => openProgram(course.id)}
-                          className="h-10 flex-1 rounded-xl bg-gradient-to-r from-sky-600 to-blue-600 text-xs font-bold text-white shadow-xs hover:from-sky-700 hover:to-blue-700 cursor-pointer"
+                          className="admin-sheen-btn h-10 flex-1 rounded-xl bg-[#ea580c] text-xs font-bold text-white shadow-sm shadow-orange-600/20 hover:bg-[#c2410c] cursor-pointer"
                         >
                           Review sittings
                         </Button>
@@ -2879,10 +3040,10 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
           <div
             role="region"
             aria-label="Bulk sitting actions"
-            className="fixed bottom-4 left-1/2 z-40 flex w-[calc(100%-2rem)] max-w-4xl -translate-x-1/2 flex-wrap items-center gap-2 rounded-2xl border border-sky-400/50 bg-white/95 px-3.5 py-2.5 shadow-2xl backdrop-blur-md dark:border-sky-500/40 dark:bg-slate-900/95"
+            className="fixed bottom-20 md:bottom-4 left-1/2 z-40 flex w-[calc(100%-2rem)] max-w-4xl -translate-x-1/2 flex-wrap items-center gap-2 rounded-2xl border border-[#0b1f3f]/25 bg-white/95 px-3.5 py-2.5 shadow-2xl backdrop-blur-md dark:border-slate-700 dark:bg-slate-900/95"
           >
             <span className="inline-flex items-center gap-1.5 text-xs font-bold tabular-nums text-slate-900 dark:text-white">
-              <span className="grid size-5 place-items-center rounded-md bg-sky-600 text-xs font-bold text-white">
+              <span className="grid size-5 place-items-center rounded-md bg-[#ea580c] text-xs font-bold text-white">
                 {selectedIds.size}
               </span>
               selected
@@ -2894,7 +3055,7 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
                   type="button"
                   size="sm"
                   onClick={() => setPendingPublishIds(selectedArray)}
-                  className="h-8 gap-1 rounded-lg bg-gradient-to-r from-sky-600 to-blue-600 px-3 text-xs font-semibold text-white hover:from-sky-700 hover:to-blue-700 cursor-pointer"
+                  className="admin-sheen-btn h-8 gap-1 rounded-lg bg-[#ea580c] px-3 text-xs font-semibold text-white hover:bg-[#c2410c] cursor-pointer"
                 >
                   <Send className="size-3.5" />
                   Publish ({selectedDraftPublishableCount})

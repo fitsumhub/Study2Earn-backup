@@ -30,16 +30,19 @@ import {
   MoreHorizontal,
   Pencil,
   Plus,
+  RefreshCw,
   Search,
   Send,
   Trash2,
+  TrendingUp,
   Undo2,
   X,
   Zap,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { toast } from "sonner";
 
-import { AdminEmptyState } from "@/components/admin/admin-ui";
+import { AdminEmptyState, AdminKpiCard } from "@/components/admin/admin-ui";
 import {
   CmsErrorState,
   CmsTableSkeleton,
@@ -80,12 +83,19 @@ import {
   useAdminExamBankReports,
   type EffectiveExamQuality,
 } from "@/hooks/use-admin-exam-banks";
+import { useAdminRecords } from "@/hooks/use-admin-records";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import type { AdminExam } from "@/lib/admin-types";
 import { editedAgo } from "@/lib/admin-edited-ago";
 import { ExamRewardsPanel } from "@/components/admin/exams/exam-rewards-panel";
 import { examCourses, getCourseById, type ExamCourse } from "@/lib/exam-data";
 import { getMaxChapterXp, summarizeBlockingReasons } from "@/lib/exam-quality";
+import {
+  buildExamTelemetry,
+  examPaperKey,
+  formatAttemptChip,
+  type AttemptStats,
+} from "@/lib/exam-telemetry";
 import { getExamThumbnail } from "@/lib/exam-thumbnails";
 import { cn } from "@/lib/utils";
 
@@ -93,7 +103,7 @@ import { cn } from "@/lib/utils";
 
 type ExamState = "live" | "ready" | "fix" | "archived";
 type StatusFilter = "all" | "ready" | "fix" | "live" | "archived";
-type CourseSort = "default" | "name" | "ready" | "live" | "recent";
+type CourseSort = "default" | "name" | "ready" | "live" | "recent" | "attempts";
 
 type ExamRow = {
   exam: AdminExam;
@@ -133,19 +143,19 @@ const TRACK_ORDER = ["Natural Science", "Social Science", "Common"];
 const OTHER_COURSE_ID = "uncategorized";
 
 const PRIMARY =
-  "rounded-xl bg-gradient-to-r from-sky-600 to-blue-600 font-semibold text-white hover:from-sky-700 hover:to-blue-700 cursor-pointer";
+  "admin-sheen-btn rounded-xl bg-[#ea580c] font-semibold text-white hover:bg-[#c2410c] shadow-sm shadow-orange-600/20 cursor-pointer";
 const NEUTRAL =
-  "rounded-xl border-slate-200 bg-white font-semibold text-slate-700 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white cursor-pointer";
+  "rounded-xl border-slate-200 bg-white font-semibold text-slate-700 hover:border-[#0b1f3f]/30 hover:text-[#0b1f3f] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white cursor-pointer";
 const FIELD =
   "h-9 rounded-full border-slate-200 bg-white text-xs dark:border-slate-700 dark:bg-slate-900";
 const ICON_BUTTON =
-  "size-8 rounded-lg p-0 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white cursor-pointer";
+  "size-8 rounded-lg p-0 text-slate-500 hover:bg-slate-100 hover:text-[#0b1f3f] dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white cursor-pointer";
 const READY_CHIP =
   "border-emerald-200/80 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300";
 const FIX_CHIP =
   "border-amber-200/80 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300";
 const LIVE_CHIP =
-  "border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300";
+  "border-[#0b1f3f]/20 bg-[#0b1f3f]/8 text-[#0b1f3f] dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200";
 const MUTED_CHIP =
   "border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300";
 
@@ -186,19 +196,31 @@ function toRow(exam: AdminExam, quality: EffectiveExamQuality): ExamRow {
   };
 }
 
-/** Exam settings only: questions and answer keys are never exported. */
-function exportExams(rows: ExamRow[], format: "csv" | "json") {
-  const records = rows.map(({ exam, title, state, quality }) => ({
-    id: exam.id,
-    course: getCourseById(exam.courseId)?.name ?? exam.courseId,
-    chapter: title,
-    status: state,
-    questionsDrawn: exam.questions,
-    bankSize: quality.bankCount,
-    minutes: exam.duration,
-    passPercent: exam.passScore,
-    xp: exam.xpReward,
-  }));
+/** Exam settings + live student attempt telemetry. Questions and answer keys are never exported. */
+function exportExams(
+  rows: ExamRow[],
+  format: "csv" | "json",
+  byPaperKey?: Map<string, AttemptStats>,
+) {
+  const records = rows.map(({ exam, title, state, quality }) => {
+    const t = byPaperKey?.get(examPaperKey(exam.courseId, exam.chapterId));
+    return {
+      id: exam.id,
+      course: getCourseById(exam.courseId)?.name ?? exam.courseId,
+      chapter: title,
+      status: state,
+      questionsDrawn: exam.questions,
+      bankSize: quality.bankCount,
+      minutes: exam.duration,
+      passPercent: exam.passScore,
+      xp: exam.xpReward,
+      attempts: t?.attempts ?? 0,
+      passed: t?.passed ?? 0,
+      passRatePct: t?.passRate ?? "",
+      avgScorePct: t?.avgScore ?? "",
+      xpPaid: t?.xpPaid ?? 0,
+    };
+  });
   const cell = csvCell;
   const body =
     format === "json"
@@ -247,7 +269,7 @@ function ProgressRing({ value }: { value: number }) {
             strokeLinecap="round"
             strokeDasharray={length}
             strokeDashoffset={length * (1 - value / 100)}
-            className="text-sky-600 transition-all duration-500 dark:text-sky-400"
+            className="text-[#0b1f3f] transition-all duration-500 dark:text-orange-400"
           />
         )}
       </svg>
@@ -277,7 +299,7 @@ function FilterPill({
       className={cn(
         "inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer",
         active
-          ? "border-sky-600 bg-sky-600 text-white shadow-2xs"
+          ? "border-[#0b1f3f] bg-[#0b1f3f] text-white shadow-2xs dark:border-orange-500 dark:bg-[#ea580c]"
           : "border-slate-200 bg-white text-slate-700 hover:border-sky-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:text-white",
       )}
     >
@@ -412,7 +434,7 @@ function LiveBar({ group }: { group: CourseGroup }) {
       </div>
       <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200/90 dark:bg-slate-700/80">
         <div
-          className="h-full rounded-full bg-sky-600 transition-all duration-300"
+          className="h-full rounded-full bg-[#0b1f3f] transition-all duration-300 dark:bg-orange-400"
           style={{ width: `${percent(group.live, group.active)}%` }}
         />
       </div>
@@ -489,6 +511,21 @@ export function ExamsSection({
   } = admin;
 
   const bankReports = useAdminExamBankReports();
+  const { records: adminRecords, refresh: refreshRecords } = useAdminRecords();
+  const telemetry = useMemo(
+    () => buildExamTelemetry(adminRecords.attempts, "mock"),
+    [adminRecords.attempts],
+  );
+  const [refreshingAll, setRefreshingAll] = useState(false);
+  const handleRefreshAll = async () => {
+    setRefreshingAll(true);
+    try {
+      await Promise.all([bankReports.refetch(), refreshRecords()]);
+      toast.success("Exam banks & attempt telemetry refreshed");
+    } finally {
+      setRefreshingAll(false);
+    }
+  };
   const checkingBanks = bankReports.isLoading && !bankReports.data;
   const maxXp = getMaxChapterXp();
 
@@ -507,7 +544,11 @@ export function ExamsSection({
   const isModels = tab === "models" || tab === "modelsn";
   const view = viewRaw === "list" ? "list" : "cards";
   const sort: CourseSort =
-    sortRaw === "name" || sortRaw === "ready" || sortRaw === "live" || sortRaw === "recent"
+    sortRaw === "name" ||
+    sortRaw === "ready" ||
+    sortRaw === "live" ||
+    sortRaw === "recent" ||
+    sortRaw === "attempts"
       ? sortRaw
       : "default";
   // Older bookmarks used published / draft / attention.
@@ -616,8 +657,15 @@ export function ExamsSection({
     if (sort === "recent") {
       return [...list].sort((a, b) => b.lastEdited - a.lastEdited || a.name.localeCompare(b.name));
     }
+    if (sort === "attempts") {
+      return [...list].sort(
+        (a, b) =>
+          (telemetry.byCourseId.get(b.id)?.attempts ?? 0) -
+            (telemetry.byCourseId.get(a.id)?.attempts ?? 0) || a.name.localeCompare(b.name),
+      );
+    }
     return list;
-  }, [groups, trackFilter, status, tokens, sort]);
+  }, [groups, trackFilter, status, tokens, sort, telemetry]);
 
   const visibleRows = useMemo(
     () =>
@@ -784,103 +832,168 @@ export function ExamsSection({
     </div>
   );
 
-  // ── Hero ──
+  // ── Hero (60-30-10 Executive Layout) ──
   const hero = (
-    <section className="rounded-3xl border border-sky-200/80 bg-gradient-to-br from-white via-sky-50/75 to-blue-100/55 p-4 shadow-xs sm:p-6 dark:border-slate-800 dark:from-[#0b1324] dark:via-[#0f1b33] dark:to-[#0c1c38]">
-      <div className="flex flex-col gap-4 min-[1200px]:flex-row min-[1200px]:items-start min-[1200px]:justify-between">
-        <div className="min-w-0 space-y-1">
-          <h1 className="font-serif text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-white">
-            Mock Exams
-          </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-300">
-            Review each course&apos;s chapter exams, then publish them to students.
-          </p>
-        </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
-          <Button
-            size="sm"
-            onClick={() => newExam(openGroup)}
-            className={cn(PRIMARY, "h-9 gap-1.5 px-3.5 text-xs")}
-          >
-            <Plus className="size-3.5" />
-            New exam
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setTab(isModels ? "exams" : "models")}
-            className="h-9 gap-1.5 rounded-xl border-sky-200/90 bg-white px-3.5 text-xs font-semibold text-sky-700 shadow-2xs hover:bg-sky-50 dark:border-sky-800 dark:bg-slate-900 dark:text-sky-300 dark:hover:bg-slate-800 cursor-pointer"
-          >
-            {isModels ? <ClipboardList className="size-3.5" /> : <Layers className="size-3.5" />}
-            {isModels ? "Chapter exams" : "Model exams"}
-          </Button>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                size="sm"
-                variant="outline"
-                aria-label="More Mock Exams actions"
-                className={cn(NEUTRAL, "h-9 gap-1.5 px-3 text-xs shadow-2xs")}
-              >
-                <MoreHorizontal className="size-4" />
-                More
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-52">
-              <DropdownMenuItem asChild>
-                <a href="/exams" target="_blank" rel="noreferrer">
-                  <ExternalLink className="mr-2 size-3.5" />
-                  View as student
-                </a>
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                disabled={loading || rows.length === 0}
-                onClick={() => exportExams(rows, "csv")}
-              >
-                <FileSpreadsheet className="mr-2 size-3.5 text-emerald-600" />
-                Export CSV ({rows.length})
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                disabled={loading || rows.length === 0}
-                onClick={() => exportExams(rows, "json")}
-              >
-                <FileJson className="mr-2 size-3.5 text-sky-600" />
-                Export JSON ({rows.length})
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      </div>
-
-      <div className="mt-4 flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white/95 px-4 py-3.5 shadow-2xs sm:flex-row sm:items-center sm:justify-between sm:px-5 dark:border-slate-800 dark:bg-slate-900/90">
-        <div className="flex min-w-0 items-center gap-3.5">
-          <ProgressRing value={percent(stats.live, stats.total)} />
-          <div className="min-w-0">
-            <p className="text-sm font-bold tabular-nums text-slate-900 sm:text-base dark:text-white">
-              {stats.live} of {plural(stats.total, "exam")} live
-            </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {loading ? (
-                <span className="inline-flex items-center gap-1.5">
-                  <Loader2 className="size-3 animate-spin" />
-                  Checking question banks…
-                </span>
-              ) : (
-                <>
-                  {stats.ready} ready to publish
-                  {stats.fix > 0 && `, ${stats.fix} need a fix`}
-                </>
-              )}
+    <div className="space-y-4">
+      <section className="animate-admin-enter rounded-3xl border border-slate-200/85 bg-white p-4 shadow-xs sm:p-6 dark:border-slate-800 dark:bg-[#0f1623]">
+        <div className="flex flex-col gap-4 min-[1200px]:flex-row min-[1200px]:items-start min-[1200px]:justify-between">
+          <div className="min-w-0 space-y-1">
+            <h1 className="font-serif text-2xl font-bold tracking-tight text-[#0b1f3f] sm:text-3xl dark:text-white">
+              Mock Exams
+            </h1>
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              Review each course&apos;s chapter exams, inspect real pass rates, and publish to
+              students.
             </p>
           </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void handleRefreshAll()}
+              disabled={refreshingAll}
+              className={cn(NEUTRAL, "h-9 gap-1.5 px-3 text-xs shadow-2xs")}
+            >
+              <RefreshCw className={cn("size-3.5", refreshingAll && "animate-spin")} />
+              Refresh
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => newExam(openGroup)}
+              className={cn(PRIMARY, "h-9 gap-1.5 px-3.5 text-xs")}
+            >
+              <Plus className="size-3.5" />
+              New exam
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setTab(isModels ? "exams" : "models")}
+              className={cn(NEUTRAL, "h-9 gap-1.5 px-3.5 text-xs shadow-2xs")}
+            >
+              {isModels ? <ClipboardList className="size-3.5" /> : <Layers className="size-3.5" />}
+              {isModels ? "Chapter exams" : "Model exams"}
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  aria-label="More Mock Exams actions"
+                  className={cn(NEUTRAL, "h-9 gap-1.5 px-3 text-xs shadow-2xs")}
+                >
+                  <MoreHorizontal className="size-4" />
+                  More
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-52">
+                <DropdownMenuItem asChild>
+                  <a href="/exams" target="_blank" rel="noreferrer">
+                    <ExternalLink className="mr-2 size-3.5" />
+                    View as student
+                  </a>
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  disabled={loading || rows.length === 0}
+                  onClick={() => exportExams(rows, "csv", telemetry.byPaperKey)}
+                >
+                  <FileSpreadsheet className="mr-2 size-3.5 text-emerald-600" />
+                  Export CSV ({rows.length})
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  disabled={loading || rows.length === 0}
+                  onClick={() => exportExams(rows, "json", telemetry.byPaperKey)}
+                >
+                  <FileJson className="mr-2 size-3.5 text-[#0b1f3f] dark:text-slate-300" />
+                  Export JSON ({rows.length})
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         </div>
-        <p className="shrink-0 text-xs font-medium tabular-nums text-slate-600 dark:text-slate-300">
-          {groups.filter((g) => g.active > 0).length} courses
-          {!loading && ` · ${stats.questions.toLocaleString()} questions`}
-        </p>
-      </div>
-    </section>
+
+        <div className="mt-4 flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/75 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5 dark:border-slate-800 dark:bg-slate-900/70">
+          <div className="flex min-w-0 items-center gap-3.5">
+            <ProgressRing value={percent(stats.live, stats.total)} />
+            <div className="min-w-0">
+              <p className="text-sm font-bold tabular-nums text-slate-900 sm:text-base dark:text-white">
+                {stats.live} of {plural(stats.total, "exam")} live
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {loading ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <Loader2 className="size-3 animate-spin" />
+                    Checking question banks…
+                  </span>
+                ) : (
+                  <>
+                    {stats.ready} ready to publish
+                    {stats.fix > 0 && `, ${stats.fix} need a fix`}
+                  </>
+                )}
+              </p>
+            </div>
+          </div>
+          <p className="shrink-0 text-xs font-medium tabular-nums text-slate-600 dark:text-slate-300">
+            {groups.filter((g) => g.active > 0).length} courses
+            {!loading && ` · ${stats.questions.toLocaleString()} questions`}
+          </p>
+        </div>
+      </section>
+
+      {!openGroup && !isModels && (
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <AdminKpiCard
+            label="Live Coverage"
+            value={`${stats.live}/${stats.total}`}
+            accent="blue"
+            icon={ClipboardList}
+            change={`${percent(stats.live, stats.total)}% live`}
+            trend="up"
+            sub={`${stats.ready} ready · ${stats.fix} need fix`}
+            progress={percent(stats.live, stats.total)}
+            delayMs={0}
+          />
+          <AdminKpiCard
+            label="Question Bank"
+            value={loading ? "…" : stats.questions.toLocaleString()}
+            accent="violet"
+            icon={Layers}
+            change={`${groups.filter((g) => g.active > 0).length} courses`}
+            trend="up"
+            sub="Total real bank items across chapters"
+            delayMs={50}
+          />
+          <AdminKpiCard
+            label="Student Attempts"
+            value={telemetry.totals.attempts.toLocaleString()}
+            accent="amber"
+            icon={TrendingUp}
+            change={
+              telemetry.totals.passRate !== null
+                ? `${telemetry.totals.passRate}% pass rate`
+                : "No attempts yet"
+            }
+            trend={telemetry.totals.attempts > 0 ? "up" : "neutral"}
+            sub={`${telemetry.totals.passed} passed · Postgres live`}
+            progress={telemetry.totals.passRate ?? 0}
+            delayMs={100}
+          />
+          <AdminKpiCard
+            label="Avg Score & XP"
+            value={telemetry.totals.avgScore !== null ? `${telemetry.totals.avgScore}%` : "—"}
+            accent={stats.fix > 0 ? "rose" : "slate"}
+            icon={Zap}
+            change={stats.fix > 0 ? `${stats.fix} to fix` : "All banks clear"}
+            trend={stats.fix > 0 ? "down" : "up"}
+            sub={`${telemetry.totals.xpPaid.toLocaleString()} XP paid to students`}
+            progress={telemetry.totals.avgScore ?? 0}
+            delayMs={150}
+          />
+        </div>
+      )}
+    </div>
   );
 
   // Drafts that cannot publish yet, newest edits first, so the fix work is one click away.
@@ -1050,6 +1163,7 @@ export function ExamsSection({
               <SelectItem value="name">Name A–Z</SelectItem>
               <SelectItem value="ready">Most ready</SelectItem>
               <SelectItem value="live">Most live</SelectItem>
+              <SelectItem value="attempts">Most attempted</SelectItem>
               <SelectItem value="recent">Recently edited</SelectItem>
             </SelectContent>
           </Select>
@@ -1069,7 +1183,7 @@ export function ExamsSection({
                 className={cn(
                   "grid size-8 place-items-center rounded-full transition cursor-pointer",
                   view === key
-                    ? "bg-sky-600 text-white"
+                    ? "bg-[#0b1f3f] text-white dark:bg-[#ea580c]"
                     : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white",
                 )}
               >
@@ -1084,62 +1198,70 @@ export function ExamsSection({
         emptyState
       ) : view === "cards" ? (
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {visibleGroups.map((group) => (
-            <article
-              key={group.id}
-              className="group flex min-w-0 flex-col overflow-hidden rounded-3xl border border-slate-200/90 bg-white shadow-xs transition-all duration-300 hover:-translate-y-0.5 hover:border-sky-300 hover:shadow-lg dark:border-slate-800/90 dark:bg-slate-900/90 dark:hover:border-slate-700"
-            >
-              <div
-                aria-hidden="true"
-                onClick={() => openCourse(group.id, status)}
-                className="relative w-full overflow-hidden cursor-pointer"
+          {visibleGroups.map((group) => {
+            const coursePerf = formatAttemptChip(telemetry.byCourseId.get(group.id));
+            return (
+              <article
+                key={group.id}
+                className="admin-card-sheen group flex min-w-0 flex-col overflow-hidden rounded-3xl border border-slate-200/90 bg-white shadow-xs transition-all duration-300 hover:-translate-y-0.5 hover:border-[#0b1f3f]/30 hover:shadow-lg dark:border-slate-800/90 dark:bg-slate-900/90 dark:hover:border-slate-700"
               >
-                <CoverArt group={group} />
-                <span className="absolute right-3 top-3 z-10 rounded-lg border border-white/20 bg-black/65 px-2.5 py-1 font-mono text-xs font-bold tracking-wider text-white backdrop-blur-md">
-                  {group.code}
-                </span>
-                <div className="absolute inset-x-0 bottom-0 z-10 flex items-center justify-between gap-2 p-3.5">
-                  <span className="rounded-full bg-white px-2.5 py-0.5 text-xs font-bold text-slate-900 shadow-xs">
-                    {group.track}
+                <div
+                  aria-hidden="true"
+                  onClick={() => openCourse(group.id, status)}
+                  className="relative w-full overflow-hidden cursor-pointer"
+                >
+                  <CoverArt group={group} />
+                  <span className="absolute right-3 top-3 z-10 rounded-lg border border-white/20 bg-black/65 px-2.5 py-1 font-mono text-xs font-bold tracking-wider text-white backdrop-blur-md">
+                    {group.code}
                   </span>
-                  <span className="rounded-full bg-black/70 px-2.5 py-0.5 text-xs font-semibold tabular-nums text-white backdrop-blur-md">
-                    {plural(group.active, "exam")}
-                  </span>
+                  <div className="absolute inset-x-0 bottom-0 z-10 flex items-center justify-between gap-2 p-3.5">
+                    <span className="rounded-full bg-white px-2.5 py-0.5 text-xs font-bold text-slate-900 shadow-xs">
+                      {group.track}
+                    </span>
+                    <span className="rounded-full bg-black/70 px-2.5 py-0.5 text-xs font-semibold tabular-nums text-white backdrop-blur-md">
+                      {plural(group.active, "exam")}
+                    </span>
+                  </div>
                 </div>
-              </div>
 
-              <div className="flex flex-1 flex-col p-5">
-                <h3 className="font-serif text-lg font-bold leading-snug text-slate-900 dark:text-white">
-                  <button
-                    type="button"
-                    onClick={() => openCourse(group.id, status)}
-                    className="text-left transition-colors group-hover:text-sky-600 dark:group-hover:text-sky-400 cursor-pointer"
-                  >
-                    {group.name}
-                  </button>
-                </h3>
-                <div className="mt-2.5 flex min-h-[1.5rem] flex-wrap items-center gap-1.5">
-                  <CountChips group={group} />
-                </div>
-                <div className="mt-auto pt-4">
-                  <div className="border-t border-slate-100 pt-3 dark:border-slate-800">
-                    <LiveBar group={group} />
-                  </div>
-                  <div className="mt-4 flex items-center gap-2">
-                    <Button
-                      onClick={() =>
-                        group.rows.length > 0 ? openCourse(group.id, status) : newExam(group)
-                      }
-                      className={cn(PRIMARY, "h-10 flex-1 text-xs font-bold shadow-xs")}
+                <div className="flex flex-1 flex-col p-5">
+                  <h3 className="font-serif text-lg font-bold leading-snug text-slate-900 dark:text-white">
+                    <button
+                      type="button"
+                      onClick={() => openCourse(group.id, status)}
+                      className="text-left transition-colors group-hover:text-[#ea580c] dark:group-hover:text-orange-400 cursor-pointer"
                     >
-                      {group.rows.length > 0 ? "Review exams" : "Add first exam"}
-                    </Button>
-                    {courseMenu(group, cn(NEUTRAL, "size-10 shrink-0 p-0"))}
+                      {group.name}
+                    </button>
+                  </h3>
+                  <div className="mt-2.5 flex min-h-[1.5rem] flex-wrap items-center gap-1.5">
+                    <CountChips group={group} />
+                  </div>
+                  {coursePerf && (
+                    <p className="mt-2 text-[11px] font-medium tabular-nums text-slate-500 dark:text-slate-400">
+                      {coursePerf}
+                    </p>
+                  )}
+                  <div className="mt-auto pt-4">
+                    <div className="border-t border-slate-100 pt-3 dark:border-slate-800">
+                      <LiveBar group={group} />
+                    </div>
+                    <div className="mt-4 flex items-center gap-2">
+                      <Button
+                        onClick={() =>
+                          group.rows.length > 0 ? openCourse(group.id, status) : newExam(group)
+                        }
+                        className={cn(PRIMARY, "h-10 flex-1 text-xs font-bold shadow-xs")}
+                      >
+                        {group.rows.length > 0 ? "Review exams" : "Add first exam"}
+                      </Button>
+                      {courseMenu(group, cn(NEUTRAL, "size-10 shrink-0 p-0"))}
+                    </div>
                   </div>
                 </div>
-              </div>
-            </article>
-          ))}
+              </article>
+            );
+          })}
         </div>
       ) : (
         <div className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900/90">
@@ -1291,6 +1413,14 @@ export function ExamsSection({
               </span>
               <span>Pass {exam.passScore}%</span>
               <span>up to {examPassXp(100)} XP</span>
+              {(() => {
+                const chip = formatAttemptChip(
+                  telemetry.byPaperKey.get(examPaperKey(exam.courseId, exam.chapterId)),
+                );
+                return chip ? (
+                  <span className="font-semibold text-[#c2410c] dark:text-orange-300">{chip}</span>
+                ) : null;
+              })()}
             </div>
           </div>
         </div>
@@ -1578,7 +1708,7 @@ export function ExamsSection({
           <div
             role="region"
             aria-label="Bulk actions"
-            className="fixed bottom-4 left-1/2 z-40 flex w-[calc(100%-2rem)] max-w-4xl -translate-x-1/2 flex-wrap items-center gap-2 rounded-2xl border border-sky-300 bg-white/95 px-4 py-2.5 shadow-2xl backdrop-blur-md dark:border-sky-800 dark:bg-slate-900/95"
+            className="fixed bottom-20 md:bottom-4 left-1/2 z-40 flex w-[calc(100%-2rem)] max-w-4xl -translate-x-1/2 flex-wrap items-center gap-2 rounded-2xl border border-[#0b1f3f]/25 bg-white/95 px-4 py-2.5 shadow-2xl backdrop-blur-md dark:border-slate-700 dark:bg-slate-900/95"
           >
             <span className="text-xs font-bold tabular-nums text-slate-900 dark:text-white">
               {selectedRows.length} selected
