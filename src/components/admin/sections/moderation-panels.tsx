@@ -101,6 +101,8 @@ import {
   reviewModerationAttemptsFn,
   searchModerationStudentsFn,
 } from "@/lib/api/moderation.functions";
+import { useRewardsControl } from "@/hooks/use-rewards-control";
+import { calcXpToEtb } from "@/lib/rewards-control-store";
 import type {
   AttemptReviewStatus,
   ModerationActionKind,
@@ -129,8 +131,27 @@ export type PendingModAction = {
   currentXp?: number;
 };
 
-const MINUS_PRESETS = [25, 50, 100, 250, 500, 1000, 2500];
-const PLUS_PRESETS = [50, 100, 250, 500, 1000, 2500, 5000];
+const MAX_BONUS_XP = 5_000_000;
+const MAX_WITHDRAWABLE_GRANT_XP = 50_000;
+const MINUS_PRESETS = [
+  { label: "-50", value: 50 },
+  { label: "-500", value: 500 },
+  { label: "-1k", value: 1_000 },
+  { label: "-5k", value: 5_000 },
+  { label: "-25k", value: 25_000 },
+  { label: "-100k", value: 100_000 },
+  { label: "-500k", value: 500_000 },
+];
+const PLUS_PRESETS = [
+  { label: "+100", value: 100 },
+  { label: "+500", value: 500 },
+  { label: "+1k", value: 1_000 },
+  { label: "+5k", value: 5_000 },
+  { label: "+25k", value: 25_000 },
+  { label: "+100k", value: 100_000 },
+  { label: "+500k", value: 500_000 },
+  { label: "+750k", value: 750_000 },
+];
 const REASON_TEMPLATES: Partial<Record<ModerationActionKind, string[]>> = {
   grant_xp: [
     "Bonus reward",
@@ -176,6 +197,7 @@ export function ModerationActionDialog({
   onClose: () => void;
   onDone: () => Promise<void>;
 }) {
+  const { config: rewardsControl } = useRewardsControl();
   const [reason, setReason] = useState("");
   const [xpText, setXpText] = useState("100");
   const [clampToZero, setClampToZero] = useState(true);
@@ -205,7 +227,13 @@ export function ModerationActionDialog({
     action?.kind === "freeze_withdrawals" ||
     action?.kind === "mute_comments" ||
     action?.kind === "ban_exams";
-  const previewAmount = Math.max(0, Math.min(50_000, Math.round(Number(xpText) || 0)));
+  const rawParsedXp = Math.round(Number(xpText.replace(/[^0-9]/g, "")) || 0);
+  const exceedsBonusCap = rawParsedXp > MAX_BONUS_XP;
+  const exceedsWithdrawableCap =
+    action?.kind === "grant_xp" && withdrawable && rawParsedXp > MAX_WITHDRAWABLE_GRANT_XP;
+  const previewAmount = Math.max(0, rawParsedXp);
+  const etbEquivalent =
+    previewAmount > 0 ? calcXpToEtb(Math.min(MAX_BONUS_XP, previewAmount), rewardsControl) : 0;
   const templates = action ? (REASON_TEMPLATES[action.kind] ?? []) : [];
   const hasCurrentXp = !isBulk && typeof action?.currentXp === "number";
   const projectedXp = hasCurrentXp
@@ -222,11 +250,21 @@ export function ModerationActionDialog({
       toast.error("Provide a clear reason (at least 3 characters).");
       return;
     }
-    const parsedXp = Math.max(0, Math.min(50_000, Math.round(Number(xpText) || 0)));
-    if (isXpAction && parsedXp <= 0) {
+    if (exceedsBonusCap) {
+      toast.error(`Maximum single adjustment is ${MAX_BONUS_XP.toLocaleString()} XP.`);
+      return;
+    }
+    if (isXpAction && rawParsedXp <= 0) {
       toast.error("Enter a positive whole number of XP.");
       return;
     }
+    if (exceedsWithdrawableCap) {
+      toast.error(
+        `Withdrawable grants are capped at ${MAX_WITHDRAWABLE_GRANT_XP.toLocaleString()} XP. Uncheck "Count toward cash withdrawals" for bonus XP.`,
+      );
+      return;
+    }
+    const parsedXp = rawParsedXp;
     const durationHours =
       hasDuration && duration !== "permanent" ? Math.max(1, Number(duration) || 24) : null;
 
@@ -306,58 +344,88 @@ export function ModerationActionDialog({
 
   return (
     <Dialog open={!!action} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-lg max-h-[92vh] overflow-y-auto p-0 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl">
         {action && (
           <>
-            <DialogHeader>
-              <DialogTitle className="font-serif">
-                {isBulk ? `Bulk: ` : ""}
-                {titleMap[action.kind]}
+            <DialogHeader className="p-5 pb-4 bg-gradient-to-r from-[#0b1f3f] via-[#132b54] to-[#0b1f3f] text-white border-b border-white/10">
+              <DialogTitle className="font-serif text-lg text-white flex items-center gap-2">
+                {action.kind === "grant_xp" && <Plus className="size-4 text-emerald-400" />}
+                {action.kind === "deduct_xp" && <Minus className="size-4 text-rose-400" />}
+                <span>
+                  {isBulk ? "Bulk · " : ""}
+                  {titleMap[action.kind]}
+                </span>
               </DialogTitle>
-              <DialogDescription>
+              <DialogDescription className="text-xs text-slate-300">
                 Target:{" "}
-                <strong>
+                <strong className="text-white">
                   {isBulk ? `${action.userIds?.length ?? 0} selected student(s)` : action.userName}
-                </strong>
-                . Saved permanently in Postgres and audit logs.
+                </strong>{" "}
+                · Persisted to PostgreSQL ledger &amp; audit logs.
               </DialogDescription>
             </DialogHeader>
-            <div className="space-y-3 py-2">
+            <div className="p-5 space-y-4">
               {(isXpAction || isStrike) && (
-                <div className="space-y-2">
-                  <Label htmlFor="mod-action-xp">
-                    {action.kind === "deduct_xp"
-                      ? "XP to deduct (minus points)"
-                      : action.kind === "grant_xp"
-                        ? "XP to grant / refund"
-                        : "Optional XP clawback (0 = none)"}
-                  </Label>
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <Label htmlFor="mod-action-xp" className="text-xs font-bold">
+                      {action.kind === "deduct_xp"
+                        ? "XP to deduct (minus points)"
+                        : action.kind === "grant_xp"
+                          ? "XP to grant / refund (up to 5,000,000 bonus)"
+                          : "Optional XP clawback (0 = none)"}
+                    </Label>
+                    {previewAmount > 0 && (
+                      <span className="text-[10px] font-mono font-bold text-[#c2410c] dark:text-orange-300">
+                        ≈ {etbEquivalent.toLocaleString()} ETB
+                      </span>
+                    )}
+                  </div>
                   <div className="flex flex-wrap gap-1.5">
-                    {(action.kind === "grant_xp" ? PLUS_PRESETS : MINUS_PRESETS).map((val) => (
+                    {(action.kind === "grant_xp" ? PLUS_PRESETS : MINUS_PRESETS).map((preset) => (
                       <Button
-                        key={val}
+                        key={preset.value}
                         type="button"
                         size="sm"
-                        variant={Number(xpText) === val ? "default" : "outline"}
-                        className="h-7 px-2 font-mono text-[11px]"
-                        onClick={() => setXpText(String(val))}
+                        variant={rawParsedXp === preset.value ? "default" : "outline"}
+                        className={cn(
+                          "h-7 px-2.5 font-mono text-[11px] font-bold cursor-pointer",
+                          rawParsedXp === preset.value &&
+                            (action.kind === "grant_xp"
+                              ? "bg-[#0b1f3f] text-white hover:bg-[#132b54] dark:bg-[#ea580c]"
+                              : "bg-rose-600 text-white hover:bg-rose-700"),
+                        )}
+                        onClick={() => {
+                          setXpText(String(preset.value));
+                          if (preset.value > MAX_WITHDRAWABLE_GRANT_XP) setWithdrawable(false);
+                        }}
                       >
-                        {action.kind === "grant_xp" ? `+${val}` : `-${val}`}
+                        {preset.label}
                       </Button>
                     ))}
                   </div>
                   <Input
                     id="mod-action-xp"
-                    type="number"
-                    min={0}
-                    max={50000}
+                    inputMode="numeric"
                     value={xpText}
-                    onChange={(e) => setXpText(e.target.value)}
-                    className="font-mono font-bold"
+                    onChange={(e) => {
+                      const next = e.target.value.replace(/[^0-9]/g, "");
+                      setXpText(next);
+                      if (Number(next) > MAX_WITHDRAWABLE_GRANT_XP) setWithdrawable(false);
+                    }}
+                    placeholder="e.g. 500000"
+                    className="h-10 font-mono text-base font-bold tabular-nums"
                   />
+                  {exceedsBonusCap && (
+                    <p className="text-[11px] font-semibold text-rose-600">
+                      Maximum single adjustment is {MAX_BONUS_XP.toLocaleString()} XP.
+                    </p>
+                  )}
                   {hasCurrentXp && (isXpAction || (isStrike && previewAmount > 0)) && (
-                    <div className="flex items-center justify-between rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs font-mono tabular-nums">
-                      <span className="text-muted-foreground">Balance preview</span>
+                    <div className="flex items-center justify-between rounded-xl border border-border bg-muted/40 px-3.5 py-2.5 text-xs font-mono tabular-nums">
+                      <span className="text-muted-foreground font-sans font-semibold">
+                        Balance preview
+                      </span>
                       <span>
                         <strong className="text-foreground">
                           {action!.currentXp!.toLocaleString()}
@@ -385,13 +453,31 @@ export function ModerationActionDialog({
                     </label>
                   )}
                   {action.kind === "grant_xp" && !isBulk && (
-                    <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
-                      <Checkbox
-                        checked={withdrawable}
-                        onCheckedChange={(v) => setWithdrawable(Boolean(v))}
-                      />
-                      Count toward cash withdrawals (off = bonus XP only)
-                    </label>
+                    <div className="space-y-1.5">
+                      <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
+                        <Checkbox
+                          checked={withdrawable}
+                          disabled={rawParsedXp > MAX_WITHDRAWABLE_GRANT_XP}
+                          onCheckedChange={(v) => setWithdrawable(Boolean(v))}
+                        />
+                        <span>
+                          Count toward cash withdrawals (off = bonus XP only, safe for frames)
+                        </span>
+                      </label>
+                      {rawParsedXp > MAX_WITHDRAWABLE_GRANT_XP && (
+                        <p className="rounded-lg border border-orange-500/30 bg-orange-500/10 px-2.5 py-1.5 text-[11px] font-medium text-[#c2410c] dark:text-orange-300">
+                          Bonus-only guardrail: amounts over{" "}
+                          {MAX_WITHDRAWABLE_GRANT_XP.toLocaleString()} XP cannot be marked
+                          withdrawable for cash payouts.
+                        </p>
+                      )}
+                      {withdrawable && rawParsedXp > 5_000 && (
+                        <p className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-[11px] font-medium text-amber-800 dark:text-amber-200">
+                          Treasury notice: withdrawable grant ≈ {etbEquivalent.toLocaleString()} ETB
+                          cash payout liability.
+                        </p>
+                      )}
+                    </div>
                   )}
                 </div>
               )}
@@ -415,18 +501,18 @@ export function ModerationActionDialog({
               )}
 
               <div className="grid gap-1.5">
-                <Label htmlFor="mod-action-reason">
+                <Label htmlFor="mod-action-reason" className="text-xs font-bold">
                   Reason (recorded in audit &amp; notification)
                 </Label>
                 {templates.length > 0 && (
-                  <div className="flex flex-wrap gap-1">
+                  <div className="flex flex-wrap gap-1.5">
                     {templates.map((tpl) => (
                       <button
                         key={tpl}
                         type="button"
                         onClick={() => setReason(tpl)}
                         className={cn(
-                          "rounded-md border px-2 py-0.5 text-[10px] font-semibold transition cursor-pointer",
+                          "rounded-md border px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer",
                           reason === tpl
                             ? "border-[#ea580c] bg-[#ea580c] text-white"
                             : "border-border bg-muted/40 text-muted-foreground hover:border-[#ea580c]/50 hover:text-foreground",
@@ -439,7 +525,7 @@ export function ModerationActionDialog({
                 )}
                 <Textarea
                   id="mod-action-reason"
-                  rows={3}
+                  rows={2}
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
                   placeholder="Describe the penalty, adjustment, restriction, or restoration…"
@@ -456,14 +542,23 @@ export function ModerationActionDialog({
                 )}
               </div>
             </div>
-            <DialogFooter>
-              <Button variant="outline" onClick={onClose}>
+            <DialogFooter className="p-4 px-5 border-t border-border bg-muted/30 flex items-center justify-between gap-2">
+              <Button variant="outline" onClick={onClose} className="cursor-pointer">
                 Cancel
               </Button>
               <Button
                 variant={destructive ? "destructive" : "default"}
-                className="gap-1.5"
-                disabled={submitting || reason.trim().length < 3}
+                className={cn(
+                  "gap-1.5 font-bold cursor-pointer",
+                  !destructive && "bg-[#ea580c] hover:bg-[#c2410c] text-white",
+                )}
+                disabled={
+                  submitting ||
+                  reason.trim().length < 3 ||
+                  exceedsBonusCap ||
+                  exceedsWithdrawableCap ||
+                  (isXpAction && rawParsedXp <= 0)
+                }
                 onClick={() => void handleSubmit()}
               >
                 <Save className="size-3.5" />

@@ -78,6 +78,7 @@ import {
 } from "@/components/ui/select";
 import {
   Sheet,
+  SheetClose,
   SheetContent,
   SheetDescription,
   SheetHeader,
@@ -170,8 +171,18 @@ const avatarTones = [
   "bg-slate-200/80 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
 ];
 
-const EXPRESS_XP_PRESETS = [50, 100, 250, 500, 1000, 2500];
-const EXPRESS_REASONS_PLUS = ["Bonus reward", "Exam refund", "Competition prize", "Bug credit"];
+const EXPRESS_XP_PRESETS = [
+  { label: "100", value: 100 },
+  { label: "1k", value: 1_000 },
+  { label: "5k", value: 5_000 },
+  { label: "25k", value: 25_000 },
+  { label: "100k", value: 100_000 },
+  { label: "500k", value: 500_000 },
+  { label: "750k", value: 750_000 },
+];
+const MAX_BONUS_XP = 5_000_000;
+const MAX_WITHDRAWABLE_GRANT_XP = 50_000;
+const EXPRESS_REASONS_PLUS = ["Bonus reward", "Frame test credit", "Exam refund", "Prize credit"];
 const EXPRESS_REASONS_MINUS = ["Integrity penalty", "Duplicate clawback", "Manual correction"];
 
 function initials(name: string) {
@@ -218,6 +229,7 @@ function StudentExpressDrawer({
   onOpenModAction: (action: PendingModAction) => void;
   onOpenMessage: (userId: string, label: string) => void;
 }) {
+  const [drawerTab, setDrawerTab] = useState<"xp" | "profile" | "safety">("xp");
   const [xpMode, setXpMode] = useState<"grant_xp" | "deduct_xp">("grant_xp");
   const [xpAmount, setXpAmount] = useState("100");
   const [xpReason, setXpReason] = useState("Bonus reward");
@@ -241,15 +253,28 @@ function StudentExpressDrawer({
     staleTime: 15_000,
   });
 
-  const parsedXp = Math.max(0, Math.min(50_000, Math.round(Number(xpAmount) || 0)));
+  const parsedXp = Math.max(0, Math.round(Number(xpAmount.replace(/[^0-9]/g, "")) || 0));
+  const exceedsBonusCap = parsedXp > MAX_BONUS_XP;
+  const exceedsWithdrawableCap =
+    xpMode === "grant_xp" && xpWithdrawable && parsedXp > MAX_WITHDRAWABLE_GRANT_XP;
   const projectedBalance =
     xpMode === "grant_xp"
-      ? student.xpBalance + parsedXp
-      : Math.max(0, student.xpBalance - parsedXp);
+      ? student.xpBalance + Math.min(MAX_BONUS_XP, parsedXp)
+      : Math.max(0, student.xpBalance - Math.min(MAX_BONUS_XP, parsedXp));
 
   const handleApplyExpressXp = async () => {
     if (parsedXp <= 0) {
       toast.error("Enter a positive XP amount.");
+      return;
+    }
+    if (exceedsBonusCap) {
+      toast.error(`Maximum single adjustment is ${MAX_BONUS_XP.toLocaleString()} XP.`);
+      return;
+    }
+    if (exceedsWithdrawableCap) {
+      toast.error(
+        `Withdrawable grants are capped at ${MAX_WITHDRAWABLE_GRANT_XP.toLocaleString()} XP. Uncheck withdrawable for bonus XP.`,
+      );
       return;
     }
     if (xpReason.trim().length < 3) {
@@ -303,19 +328,64 @@ function StudentExpressDrawer({
   const premium = isActiveFuture(student.premiumUntil);
 
   return (
-    <div className="space-y-5">
-      <SheetHeader>
-        <SheetTitle className="font-serif flex items-center gap-2">
-          {student.name}
-          {premium && <Crown className="size-4 text-amber-500" />}
-          {student.isTest && (
-            <Badge variant="outline" className="text-[10px]">
-              Test
+    <div className="space-y-4">
+      {/* Executive Deep Navy Header */}
+      <div className="relative -mx-6 -mt-6 bg-gradient-to-br from-[#0b1f3f] via-[#132b54] to-[#0b1f3f] px-6 pb-5 pt-6 text-white border-b border-white/10">
+        <SheetClose
+          aria-label="Close student drawer"
+          className="absolute right-4 top-4 grid size-8 place-items-center rounded-full border border-white/20 bg-white/10 text-white transition hover:bg-white/20 cursor-pointer"
+        >
+          <X className="size-4" />
+        </SheetClose>
+        <SheetHeader className="text-left space-y-2 pr-8">
+          <div className="flex items-center gap-3">
+            <Avatar className="size-11 border-2 border-orange-400/50 shadow-md">
+              <AvatarFallback className="bg-orange-500/20 text-orange-200 font-bold text-sm">
+                {initials(student.name)}
+              </AvatarFallback>
+            </Avatar>
+            <div className="min-w-0">
+              <SheetTitle className="font-serif text-lg text-white flex items-center gap-1.5 truncate">
+                <span className="truncate">{student.name}</span>
+                {premium && <Crown className="size-4 text-amber-400 shrink-0" />}
+              </SheetTitle>
+              <SheetDescription className="font-mono text-[11px] text-slate-300 truncate">
+                {student.email}
+              </SheetDescription>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-1.5 pt-1">
+            <Badge className="bg-white/10 text-white border border-white/20 text-[10px] uppercase">
+              {ROLE_LABELS[student.role as keyof typeof ROLE_LABELS]?.en ?? student.role}
             </Badge>
-          )}
-        </SheetTitle>
-        <SheetDescription className="font-mono text-xs">{student.email}</SheetDescription>
-      </SheetHeader>
+            <Badge
+              className={cn(
+                "text-[10px] uppercase border",
+                student.status === "suspended"
+                  ? "bg-rose-500/25 text-rose-100 border-rose-400/50"
+                  : "bg-emerald-500/20 text-emerald-100 border-emerald-400/40",
+              )}
+            >
+              {student.status}
+            </Badge>
+            {student.emailVerified && (
+              <Badge className="bg-sky-500/20 text-sky-100 border border-sky-400/35 text-[10px]">
+                Verified
+              </Badge>
+            )}
+            {student.isTest && (
+              <Badge className="bg-amber-500/20 text-amber-100 border border-amber-400/40 text-[10px]">
+                Test
+              </Badge>
+            )}
+            {student.leaderboardExcluded && (
+              <Badge className="bg-slate-500/30 text-slate-200 border border-white/20 text-[10px]">
+                LB Hidden
+              </Badge>
+            )}
+          </div>
+        </SheetHeader>
+      </div>
 
       {/* Live Telemetry Summary Grid */}
       <div className="grid grid-cols-2 gap-2.5 text-xs">
@@ -365,416 +435,496 @@ function StudentExpressDrawer({
         </div>
       </div>
 
-      {/* ── Express Inline Add / Minus XP Controller ── */}
-      <div className="rounded-2xl border border-orange-500/30 bg-orange-500/[0.04] p-3.5 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-xs font-bold flex items-center gap-1.5">
-            <Coins className="size-3.5 text-[#ea580c]" />
-            Adjust XP Points
-          </p>
-          <span className="text-[10px] font-mono tabular-nums text-muted-foreground">
-            {student.xpBalance.toLocaleString()} →{" "}
-            <strong
-              className={
-                xpMode === "grant_xp"
-                  ? "text-emerald-600 dark:text-emerald-400"
-                  : "text-rose-600 dark:text-rose-400"
-              }
-            >
-              {projectedBalance.toLocaleString()}
-            </strong>
-          </span>
+      {/* Active Restriction Alert Strip */}
+      {(frozen || muted || examBanned) && (
+        <div className="flex flex-wrap gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/[0.06] px-3 py-2 text-[11px] font-medium text-rose-700 dark:text-rose-300">
+          {frozen && <span>• Payouts frozen</span>}
+          {muted && <span>• Comments muted</span>}
+          {examBanned && <span>• Paid exams restricted</span>}
         </div>
+      )}
 
-        <div className="grid grid-cols-2 gap-1.5">
+      {/* Segmented Executive Drawer Tabs */}
+      <div className="grid grid-cols-3 gap-1 rounded-xl border border-border bg-muted/40 p-1">
+        {(
+          [
+            { id: "xp", label: "XP & Adjust" },
+            { id: "profile", label: "Profile & Role" },
+            { id: "safety", label: "Flags & Safety" },
+          ] as const
+        ).map((tab) => (
           <button
+            key={tab.id}
             type="button"
-            onClick={() => setXpMode("grant_xp")}
+            onClick={() => setDrawerTab(tab.id)}
             className={cn(
-              "flex items-center justify-center gap-1 rounded-lg border py-1.5 text-xs font-bold transition cursor-pointer",
-              xpMode === "grant_xp"
-                ? "border-emerald-600 bg-emerald-600 text-white"
-                : "border-border bg-card text-foreground/75 hover:border-emerald-500/50",
+              "rounded-lg py-1.5 text-[11px] font-bold transition cursor-pointer",
+              drawerTab === tab.id
+                ? "bg-[#0b1f3f] text-white shadow-xs dark:bg-[#ea580c]"
+                : "text-muted-foreground hover:text-foreground",
             )}
           >
-            <Plus className="size-3.5" /> Add +XP
+            {tab.label}
           </button>
-          <button
-            type="button"
-            onClick={() => setXpMode("deduct_xp")}
-            className={cn(
-              "flex items-center justify-center gap-1 rounded-lg border py-1.5 text-xs font-bold transition cursor-pointer",
-              xpMode === "deduct_xp"
-                ? "border-rose-600 bg-rose-600 text-white"
-                : "border-border bg-card text-foreground/75 hover:border-rose-500/50",
-            )}
-          >
-            <Minus className="size-3.5" /> Minus -XP
-          </button>
-        </div>
+        ))}
+      </div>
 
-        <div className="flex flex-wrap gap-1">
-          {EXPRESS_XP_PRESETS.map((val) => (
-            <button
-              key={val}
-              type="button"
-              onClick={() => setXpAmount(String(val))}
-              className={cn(
-                "rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold transition cursor-pointer",
-                Number(xpAmount) === val
-                  ? "border-[#0b1f3f] bg-[#0b1f3f] text-white dark:border-[#ea580c] dark:bg-[#ea580c]"
-                  : "border-border bg-card text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {xpMode === "grant_xp" ? `+${val}` : `-${val}`}
-            </button>
-          ))}
-        </div>
+      {/* ── TAB 1: XP & Adjust ── */}
+      {drawerTab === "xp" && (
+        <div className="space-y-4">
+          <div className="rounded-2xl border border-orange-500/30 bg-orange-500/[0.04] p-3.5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-bold flex items-center gap-1.5">
+                <Coins className="size-3.5 text-[#ea580c]" />
+                Adjust XP Points
+              </p>
+              <span className="text-[10px] font-mono tabular-nums text-muted-foreground">
+                {student.xpBalance.toLocaleString()} →{" "}
+                <strong
+                  className={
+                    xpMode === "grant_xp"
+                      ? "text-emerald-600 dark:text-emerald-400"
+                      : "text-rose-600 dark:text-rose-400"
+                  }
+                >
+                  {projectedBalance.toLocaleString()}
+                </strong>
+              </span>
+            </div>
 
-        <div className="grid gap-2">
-          <Input
-            type="number"
-            min={1}
-            max={50_000}
-            value={xpAmount}
-            onChange={(e) => setXpAmount(e.target.value)}
-            aria-label="XP points amount"
-            className="h-8 bg-card font-mono text-xs font-bold"
-          />
-          <div className="flex flex-wrap gap-1">
-            {(xpMode === "grant_xp" ? EXPRESS_REASONS_PLUS : EXPRESS_REASONS_MINUS).map((r) => (
+            <div className="grid grid-cols-2 gap-1.5">
               <button
-                key={r}
                 type="button"
-                onClick={() => setXpReason(r)}
+                onClick={() => setXpMode("grant_xp")}
                 className={cn(
-                  "rounded-md border px-1.5 py-0.5 text-[10px] font-semibold transition cursor-pointer",
-                  xpReason === r
-                    ? "border-[#ea580c] bg-[#ea580c]/15 text-[#c2410c] dark:text-orange-300"
-                    : "border-border bg-card text-muted-foreground hover:text-foreground",
+                  "flex items-center justify-center gap-1 rounded-lg border py-1.5 text-xs font-bold transition cursor-pointer",
+                  xpMode === "grant_xp"
+                    ? "border-emerald-600 bg-emerald-600 text-white"
+                    : "border-border bg-card text-foreground/75 hover:border-emerald-500/50",
                 )}
               >
-                {r}
+                <Plus className="size-3.5" /> Add +XP
               </button>
-            ))}
-          </div>
-          <Input
-            value={xpReason}
-            onChange={(e) => setXpReason(e.target.value)}
-            placeholder="Reason (recorded in audit & student bell)"
-            aria-label="XP adjustment reason"
-            className="h-8 bg-card text-xs"
-          />
-          {xpMode === "grant_xp" && (
-            <label className="flex items-center gap-2 text-[11px] text-muted-foreground cursor-pointer">
-              <Checkbox
-                checked={xpWithdrawable}
-                onCheckedChange={(v) => setXpWithdrawable(Boolean(v))}
-              />
-              Count toward cash withdrawals (off = bonus XP only)
-            </label>
-          )}
-          <Button
-            size="sm"
-            disabled={savingXp || parsedXp <= 0 || xpReason.trim().length < 3}
-            onClick={() => void handleApplyExpressXp()}
-            className={cn(
-              "h-8 w-full gap-1.5 font-bold text-xs cursor-pointer",
-              xpMode === "grant_xp"
-                ? "bg-emerald-600 hover:bg-emerald-700 text-white"
-                : "bg-rose-600 hover:bg-rose-700 text-white",
-            )}
-          >
-            {savingXp ? (
-              <Loader2 className="size-3.5 animate-spin" />
-            ) : (
-              <Save className="size-3.5" />
-            )}
-            {savingXp
-              ? "Applying…"
-              : xpMode === "grant_xp"
-                ? `Add +${parsedXp.toLocaleString()} XP`
-                : `Minus -${parsedXp.toLocaleString()} XP`}
-          </Button>
-        </div>
-      </div>
-
-      {/* ── Role & Membership Controls ── */}
-      <div className="space-y-2.5 border-t pt-4">
-        <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-          <UserCog className="size-3.5" /> Role &amp; Membership
-        </p>
-        <div className="flex items-center gap-2">
-          <Select value={roleDraft} onValueChange={(v) => setRoleDraft(v as Role)}>
-            <SelectTrigger className="h-8 flex-1 text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {ROLES.map((r) => (
-                <SelectItem key={r} value={r} className="text-xs">
-                  {ROLE_LABELS[r].en}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={savingRole || roleDraft === student.role}
-            onClick={() => void handleSaveRole()}
-            className="h-8 px-3 text-xs font-semibold cursor-pointer"
-          >
-            {savingRole ? "Saving…" : "Save Role"}
-          </Button>
-        </div>
-
-        <div className="flex flex-wrap gap-1.5">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={busy}
-            className="h-7 px-2 text-[11px] gap-1 cursor-pointer"
-            onClick={() => void onGrantPremium(student.id, 7)}
-          >
-            <Crown className="size-3 text-amber-500" /> +7d Pro
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={busy}
-            className="h-7 px-2 text-[11px] gap-1 cursor-pointer"
-            onClick={() => void onGrantPremium(student.id, 30)}
-          >
-            <Crown className="size-3 text-amber-500" /> +30d Pro
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={busy}
-            className="h-7 px-2 text-[11px] gap-1 cursor-pointer"
-            onClick={() => void onGrantPremium(student.id, 90)}
-          >
-            <Crown className="size-3 text-amber-500" /> +90d Pro
-          </Button>
-          {premium && (
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={busy}
-              className="h-7 px-2 text-[11px] text-rose-600 cursor-pointer"
-              onClick={() => void onGrantPremium(student.id, null)}
-            >
-              Remove Pro
-            </Button>
-          )}
-        </div>
-      </div>
-
-      {/* ── Account Profile Metadata ── */}
-      <div className="space-y-1.5 text-xs border-t pt-4">
-        <p>
-          <strong className="text-muted-foreground">University:</strong>{" "}
-          {student.university || "Not set"}
-        </p>
-        <p>
-          <strong className="text-muted-foreground">Department:</strong>{" "}
-          {student.program || "Not set"}
-        </p>
-        <p>
-          <strong className="text-muted-foreground">Joined:</strong>{" "}
-          {new Date(student.createdAt).toLocaleString()}
-        </p>
-        <p>
-          <strong className="text-muted-foreground">Last login:</strong>{" "}
-          {student.lastLoginAt ? new Date(student.lastLoginAt).toLocaleString() : "Never"}
-        </p>
-      </div>
-
-      {/* ── Moderation & Visibility Controls ── */}
-      <div className="grid grid-cols-2 gap-2 border-t pt-4">
-        <Button
-          size="sm"
-          variant="outline"
-          className="h-8 gap-1 text-xs cursor-pointer"
-          onClick={() => onOpenMessage(student.id, student.name)}
-        >
-          <Mail className="size-3.5" /> Message
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          className="h-8 gap-1 text-xs cursor-pointer"
-          disabled={busy}
-          onClick={() =>
-            void onToggleLbFlag(student.id, student.isTest ? "unmark_test" : "mark_test")
-          }
-        >
-          <FlaskConical className="size-3.5" />
-          {student.isTest ? "Unmark Test" : "Mark Test"}
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          className="h-8 text-xs cursor-pointer"
-          onClick={() =>
-            onOpenModAction({
-              userId: student.id,
-              userName: student.name,
-              kind: frozen ? "unfreeze_withdrawals" : "freeze_withdrawals",
-            })
-          }
-        >
-          {frozen ? "Unfreeze $" : "Freeze $"}
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          className="h-8 text-xs cursor-pointer"
-          onClick={() =>
-            onOpenModAction({
-              userId: student.id,
-              userName: student.name,
-              kind: muted ? "unmute_comments" : "mute_comments",
-            })
-          }
-        >
-          {muted ? "Unmute" : "Mute"}
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          className="h-8 text-xs cursor-pointer"
-          onClick={() =>
-            onOpenModAction({
-              userId: student.id,
-              userName: student.name,
-              kind: examBanned ? "unban_exams" : "ban_exams",
-            })
-          }
-        >
-          {examBanned ? "Allow Exams" : "Ban Exams"}
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          className="h-8 text-xs cursor-pointer"
-          disabled={busy}
-          onClick={() =>
-            void onToggleLbFlag(student.id, student.leaderboardExcluded ? "include" : "exclude")
-          }
-        >
-          {student.leaderboardExcluded ? "Show LB" : "Hide LB"}
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          className="h-8 text-xs cursor-pointer"
-          onClick={() =>
-            onOpenModAction({
-              userId: student.id,
-              userName: student.name,
-              kind: "warning",
-            })
-          }
-        >
-          Issue Warning
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          className="h-8 text-xs cursor-pointer"
-          onClick={() =>
-            onOpenModAction({
-              userId: student.id,
-              userName: student.name,
-              kind: student.activeStrikes > 0 ? "resolve_strikes" : "strike",
-              currentXp: student.xpBalance,
-            })
-          }
-        >
-          {student.activeStrikes > 0 ? `Clear Strikes (${student.activeStrikes})` : "Issue Strike"}
-        </Button>
-        <Button
-          size="sm"
-          className="col-span-2 h-8 text-xs font-bold cursor-pointer"
-          variant={student.status === "suspended" ? "outline" : "destructive"}
-          onClick={() =>
-            onOpenModAction({
-              userId: student.id,
-              userName: student.name,
-              kind: student.status === "suspended" ? "unsuspend" : "suspend",
-            })
-          }
-        >
-          {student.status === "suspended" ? "Reactivate Account" : "Suspend Account"}
-        </Button>
-      </div>
-
-      {/* ── Real XP Ledger Breakdown & Anti-Cheat Flags ── */}
-      {detailQuery.data && detailQuery.data.reasons.length > 0 && (
-        <div className="space-y-2 border-t pt-4">
-          <div className="flex items-center justify-between">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-              XP Ledger Breakdown (Yearly)
-            </p>
-            {detailQuery.data.rank !== null && (
-              <Badge variant="outline" className="text-[10px] font-mono">
-                Rank #{detailQuery.data.rank}
-              </Badge>
-            )}
-          </div>
-          <div className="space-y-1.5 text-xs">
-            {detailQuery.data.reasons.map((row) => (
-              <div
-                key={row.reason}
-                className="flex items-center justify-between rounded-lg border border-border bg-muted/25 px-2.5 py-1.5"
+              <button
+                type="button"
+                onClick={() => setXpMode("deduct_xp")}
+                className={cn(
+                  "flex items-center justify-center gap-1 rounded-lg border py-1.5 text-xs font-bold transition cursor-pointer",
+                  xpMode === "deduct_xp"
+                    ? "border-rose-600 bg-rose-600 text-white"
+                    : "border-border bg-card text-foreground/75 hover:border-rose-500/50",
+                )}
               >
-                <div className="min-w-0">
-                  <span className="font-semibold text-foreground">{row.label}</span>
-                  <span className="ml-1.5 font-mono text-[10px] text-muted-foreground">
-                    ({row.events}×{row.counted ? "" : " · excl."})
-                  </span>
-                </div>
-                <span
+                <Minus className="size-3.5" /> Minus -XP
+              </button>
+            </div>
+
+            <div className="flex flex-wrap gap-1">
+              {EXPRESS_XP_PRESETS.map((preset) => (
+                <button
+                  key={preset.value}
+                  type="button"
+                  onClick={() => {
+                    setXpAmount(String(preset.value));
+                    if (preset.value > MAX_WITHDRAWABLE_GRANT_XP) setXpWithdrawable(false);
+                  }}
                   className={cn(
-                    "font-mono font-bold tabular-nums shrink-0",
-                    row.netXp >= 0
-                      ? "text-emerald-600 dark:text-emerald-400"
-                      : "text-rose-600 dark:text-rose-400",
+                    "rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold transition cursor-pointer",
+                    parsedXp === preset.value
+                      ? "border-[#0b1f3f] bg-[#0b1f3f] text-white dark:border-[#ea580c] dark:bg-[#ea580c]"
+                      : "border-border bg-card text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  {row.netXp >= 0 ? "+" : ""}
-                  {row.netXp.toLocaleString()} XP
-                </span>
+                  {xpMode === "grant_xp" ? `+${preset.label}` : `-${preset.label}`}
+                </button>
+              ))}
+            </div>
+
+            <div className="grid gap-2">
+              <Input
+                inputMode="numeric"
+                value={xpAmount}
+                onChange={(e) => {
+                  const next = e.target.value.replace(/[^0-9]/g, "");
+                  setXpAmount(next);
+                  if (Number(next) > MAX_WITHDRAWABLE_GRANT_XP) setXpWithdrawable(false);
+                }}
+                placeholder="e.g. 500000"
+                aria-label="XP points amount"
+                className="h-9 bg-card font-mono text-sm font-bold tabular-nums"
+              />
+              {exceedsBonusCap && (
+                <p className="text-[10px] font-semibold text-rose-600">
+                  Max single adjustment is {MAX_BONUS_XP.toLocaleString()} XP.
+                </p>
+              )}
+              <div className="flex flex-wrap gap-1">
+                {(xpMode === "grant_xp" ? EXPRESS_REASONS_PLUS : EXPRESS_REASONS_MINUS).map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => setXpReason(r)}
+                    className={cn(
+                      "rounded-md border px-1.5 py-0.5 text-[10px] font-semibold transition cursor-pointer",
+                      xpReason === r
+                        ? "border-[#ea580c] bg-[#ea580c]/15 text-[#c2410c] dark:text-orange-300"
+                        : "border-border bg-card text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {r}
+                  </button>
+                ))}
               </div>
-            ))}
+              <Input
+                value={xpReason}
+                onChange={(e) => setXpReason(e.target.value)}
+                placeholder="Reason (recorded in audit & student bell)"
+                aria-label="XP adjustment reason"
+                className="h-8 bg-card text-xs"
+              />
+              {xpMode === "grant_xp" && (
+                <label className="flex items-center gap-2 text-[11px] text-muted-foreground cursor-pointer">
+                  <Checkbox
+                    checked={xpWithdrawable}
+                    disabled={parsedXp > MAX_WITHDRAWABLE_GRANT_XP}
+                    onCheckedChange={(v) => setXpWithdrawable(Boolean(v))}
+                  />
+                  Count toward cash withdrawals (off = bonus XP, up to 5M)
+                </label>
+              )}
+              <Button
+                size="sm"
+                disabled={
+                  savingXp ||
+                  parsedXp <= 0 ||
+                  exceedsBonusCap ||
+                  exceedsWithdrawableCap ||
+                  xpReason.trim().length < 3
+                }
+                onClick={() => void handleApplyExpressXp()}
+                className={cn(
+                  "h-9 w-full gap-1.5 font-bold text-xs cursor-pointer",
+                  xpMode === "grant_xp"
+                    ? "bg-emerald-600 hover:bg-emerald-700 text-white"
+                    : "bg-rose-600 hover:bg-rose-700 text-white",
+                )}
+              >
+                {savingXp ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  <Save className="size-3.5" />
+                )}
+                {savingXp
+                  ? "Applying…"
+                  : xpMode === "grant_xp"
+                    ? `Add +${parsedXp.toLocaleString()} XP`
+                    : `Minus -${parsedXp.toLocaleString()} XP`}
+              </Button>
+            </div>
+          </div>
+
+          {detailQuery.data && detailQuery.data.reasons.length > 0 && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                  XP Ledger Breakdown (Yearly)
+                </p>
+                {detailQuery.data.rank !== null && (
+                  <Badge variant="outline" className="text-[10px] font-mono">
+                    Rank #{detailQuery.data.rank}
+                  </Badge>
+                )}
+              </div>
+              <div className="space-y-1.5 text-xs">
+                {detailQuery.data.reasons.map((row) => (
+                  <div
+                    key={row.reason}
+                    className="flex items-center justify-between rounded-lg border border-border bg-muted/25 px-2.5 py-1.5"
+                  >
+                    <div className="min-w-0">
+                      <span className="font-semibold text-foreground">{row.label}</span>
+                      <span className="ml-1.5 font-mono text-[10px] text-muted-foreground">
+                        ({row.events}×{row.counted ? "" : " · excl."})
+                      </span>
+                    </div>
+                    <span
+                      className={cn(
+                        "font-mono font-bold tabular-nums shrink-0",
+                        row.netXp >= 0
+                          ? "text-emerald-600 dark:text-emerald-400"
+                          : "text-rose-600 dark:text-rose-400",
+                      )}
+                    >
+                      {row.netXp >= 0 ? "+" : ""}
+                      {row.netXp.toLocaleString()} XP
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ── TAB 2: Profile & Role ── */}
+      {drawerTab === "profile" && (
+        <div className="space-y-4">
+          <div className="rounded-xl border border-border bg-muted/25 p-3.5 space-y-1.5 text-xs">
+            <p>
+              <strong className="text-muted-foreground">University:</strong>{" "}
+              {student.university || "Not set"}
+            </p>
+            <p>
+              <strong className="text-muted-foreground">Department:</strong>{" "}
+              {student.program || "Not set"}
+            </p>
+            <p>
+              <strong className="text-muted-foreground">Joined:</strong>{" "}
+              {new Date(student.createdAt).toLocaleString()}
+            </p>
+            <p>
+              <strong className="text-muted-foreground">Last login:</strong>{" "}
+              {student.lastLoginAt ? new Date(student.lastLoginAt).toLocaleString() : "Never"}
+            </p>
+          </div>
+
+          <div className="space-y-2">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+              <UserCog className="size-3.5" /> Account Role
+            </p>
+            <div className="flex items-center gap-2">
+              <Select value={roleDraft} onValueChange={(v) => setRoleDraft(v as Role)}>
+                <SelectTrigger className="h-9 flex-1 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {ROLES.map((r) => (
+                    <SelectItem key={r} value={r} className="text-xs">
+                      {ROLE_LABELS[r].en}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={savingRole || roleDraft === student.role}
+                onClick={() => void handleSaveRole()}
+                className="h-9 px-3 text-xs font-semibold cursor-pointer"
+              >
+                {savingRole ? "Saving…" : "Save Role"}
+              </Button>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+              <Crown className="size-3.5 text-amber-500" /> Premium Membership
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                className="h-8 px-2.5 text-xs gap-1 cursor-pointer"
+                onClick={() => void onGrantPremium(student.id, 7)}
+              >
+                +7d Pro
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                className="h-8 px-2.5 text-xs gap-1 cursor-pointer"
+                onClick={() => void onGrantPremium(student.id, 30)}
+              >
+                +30d Pro
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                className="h-8 px-2.5 text-xs gap-1 cursor-pointer"
+                onClick={() => void onGrantPremium(student.id, 90)}
+              >
+                +90d Pro
+              </Button>
+              {premium && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy}
+                  className="h-8 px-2.5 text-xs text-rose-600 cursor-pointer"
+                  onClick={() => void onGrantPremium(student.id, null)}
+                >
+                  Remove Pro
+                </Button>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 pt-2 border-t">
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-9 gap-1.5 text-xs cursor-pointer"
+              onClick={() => onOpenMessage(student.id, student.name)}
+            >
+              <Mail className="size-3.5" /> Message
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-9 gap-1.5 text-xs cursor-pointer"
+              disabled={busy}
+              onClick={() =>
+                void onToggleLbFlag(student.id, student.isTest ? "unmark_test" : "mark_test")
+              }
+            >
+              <FlaskConical className="size-3.5" />
+              {student.isTest ? "Unmark Test" : "Mark Test"}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="col-span-2 h-9 gap-1.5 text-xs cursor-pointer"
+              disabled={busy}
+              onClick={() =>
+                void onToggleLbFlag(student.id, student.leaderboardExcluded ? "include" : "exclude")
+              }
+            >
+              {student.leaderboardExcluded ? (
+                <>
+                  <Eye className="size-3.5" /> Restore to Public Leaderboard
+                </>
+              ) : (
+                <>
+                  <EyeOff className="size-3.5" /> Hide from Public Leaderboard
+                </>
+              )}
+            </Button>
           </div>
         </div>
       )}
 
-      {detailQuery.data && detailQuery.data.withheldExams.length > 0 && (
-        <div className="space-y-2 border-t pt-4">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400">
-            Withheld Exams ({detailQuery.data.withheldExams.length})
-          </p>
-          <div className="space-y-1.5 text-xs">
-            {detailQuery.data.withheldExams.slice(0, 5).map((ex) => (
-              <div
-                key={ex.id}
-                className="flex items-center justify-between gap-2 rounded-lg border border-rose-500/25 bg-rose-500/[0.06] px-2.5 py-1.5"
-              >
-                <div className="min-w-0">
-                  <p className="font-semibold truncate">
-                    {ex.courseId} · {ex.chapterId}
-                  </p>
-                  <p className="text-[10px] text-muted-foreground truncate">{ex.reason}</p>
-                </div>
-                <Badge variant="outline" className="text-[10px] font-mono shrink-0">
-                  {ex.score}%
-                </Badge>
-              </div>
-            ))}
+      {/* ── TAB 3: Flags & Safety ── */}
+      {drawerTab === "safety" && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-9 text-xs cursor-pointer"
+              onClick={() =>
+                onOpenModAction({
+                  userId: student.id,
+                  userName: student.name,
+                  kind: frozen ? "unfreeze_withdrawals" : "freeze_withdrawals",
+                })
+              }
+            >
+              {frozen ? "Unfreeze $" : "Freeze $"}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-9 text-xs cursor-pointer"
+              onClick={() =>
+                onOpenModAction({
+                  userId: student.id,
+                  userName: student.name,
+                  kind: muted ? "unmute_comments" : "mute_comments",
+                })
+              }
+            >
+              {muted ? "Unmute" : "Mute"}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-9 text-xs cursor-pointer"
+              onClick={() =>
+                onOpenModAction({
+                  userId: student.id,
+                  userName: student.name,
+                  kind: examBanned ? "unban_exams" : "ban_exams",
+                })
+              }
+            >
+              {examBanned ? "Allow Exams" : "Ban Exams"}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-9 text-xs cursor-pointer"
+              onClick={() =>
+                onOpenModAction({
+                  userId: student.id,
+                  userName: student.name,
+                  kind: "warning",
+                })
+              }
+            >
+              Issue Warning
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="col-span-2 h-9 text-xs cursor-pointer"
+              onClick={() =>
+                onOpenModAction({
+                  userId: student.id,
+                  userName: student.name,
+                  kind: student.activeStrikes > 0 ? "resolve_strikes" : "strike",
+                  currentXp: student.xpBalance,
+                })
+              }
+            >
+              {student.activeStrikes > 0
+                ? `Clear Active Strikes (${student.activeStrikes})`
+                : "Issue Formal Strike"}
+            </Button>
+            <Button
+              size="sm"
+              className="col-span-2 h-9 text-xs font-bold cursor-pointer"
+              variant={student.status === "suspended" ? "outline" : "destructive"}
+              onClick={() =>
+                onOpenModAction({
+                  userId: student.id,
+                  userName: student.name,
+                  kind: student.status === "suspended" ? "unsuspend" : "suspend",
+                })
+              }
+            >
+              {student.status === "suspended" ? "Reactivate Account" : "Suspend Account"}
+            </Button>
           </div>
+
+          {detailQuery.data && detailQuery.data.withheldExams.length > 0 && (
+            <div className="space-y-2 border-t pt-4">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400">
+                Withheld Exams ({detailQuery.data.withheldExams.length})
+              </p>
+              <div className="space-y-1.5 text-xs">
+                {detailQuery.data.withheldExams.slice(0, 6).map((ex) => (
+                  <div
+                    key={ex.id}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-rose-500/25 bg-rose-500/[0.06] px-2.5 py-1.5"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold truncate">
+                        {ex.courseId} · {ex.chapterId}
+                      </p>
+                      <p className="text-[10px] text-muted-foreground truncate">{ex.reason}</p>
+                    </div>
+                    <Badge variant="outline" className="text-[10px] font-mono shrink-0">
+                      {ex.score}%
+                    </Badge>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -2010,7 +2160,7 @@ export function StudentsSection({ admin: _admin }: { admin: AdminDashboardState;
           }
         }}
       >
-        <SheetContent className="w-full sm:max-w-md overflow-y-auto">
+        <SheetContent hideCloseButton className="w-full sm:max-w-md overflow-y-auto">
           {detailStudent && (
             <StudentExpressDrawer
               student={detailStudent}

@@ -796,10 +796,35 @@ export async function issueModerationAction(
     throw new ApiError(403, "forbidden", "Only a superadmin may suspend an administrator.");
   }
 
-  const clawback = Math.max(0, Math.min(50_000, Math.round(input.clawbackXp ?? 0)));
-  const requestedXp = Math.max(0, Math.min(50_000, Math.round(input.amountXp ?? clawback)));
+  const MAX_BONUS_XP = 5_000_000;
+  const MAX_WITHDRAWABLE_GRANT_XP = 50_000;
+  const rawClawback = Math.round(input.clawbackXp ?? 0);
+  const rawRequested = Math.round(input.amountXp ?? rawClawback);
+  if (rawClawback < 0 || rawRequested < 0) {
+    throw new ApiError(400, "bad_amount", "XP amount must be non-negative.");
+  }
+  if (rawClawback > MAX_BONUS_XP || rawRequested > MAX_BONUS_XP) {
+    throw new ApiError(
+      400,
+      "bad_amount",
+      `Maximum single adjustment is ${MAX_BONUS_XP.toLocaleString()} XP.`,
+    );
+  }
+  const clawback = rawClawback;
+  const requestedXp = rawRequested;
   if ((input.kind === "deduct_xp" || input.kind === "grant_xp") && requestedXp <= 0) {
     throw new ApiError(400, "bad_amount", "Enter a positive whole number of XP.");
+  }
+  if (
+    input.kind === "grant_xp" &&
+    input.withdrawable === true &&
+    requestedXp > MAX_WITHDRAWABLE_GRANT_XP
+  ) {
+    throw new ApiError(
+      400,
+      "withdrawable_cap",
+      `Withdrawable cash-out grants are capped at ${MAX_WITHDRAWABLE_GRANT_XP.toLocaleString()} XP per action. Uncheck "Count toward cash withdrawals" to grant up to ${MAX_BONUS_XP.toLocaleString()} bonus XP.`,
+    );
   }
 
   let nextStatus = target.status;
