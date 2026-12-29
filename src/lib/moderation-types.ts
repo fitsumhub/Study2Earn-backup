@@ -157,6 +157,41 @@ export type ModerationAuditItem = {
   createdAt: string;
 };
 
+export type ModerationActionKind =
+  | "warning"
+  | "strike"
+  | "deduct_xp"
+  | "grant_xp"
+  | "suspend"
+  | "unsuspend"
+  | "resolve_strikes"
+  | "freeze_withdrawals"
+  | "unfreeze_withdrawals"
+  | "mute_comments"
+  | "unmute_comments"
+  | "ban_exams"
+  | "unban_exams"
+  | "hide_leaderboard"
+  | "show_leaderboard";
+
+export type ModerationStudentLookup = {
+  userId: string;
+  name: string;
+  email: string;
+  university: string;
+  role: string;
+  status: string;
+  xpBalance: number;
+  withdrawableXp: number;
+  activeStrikes: number;
+  warningCount: number;
+  withdrawalFrozenUntil: string | null;
+  examBannedUntil: string | null;
+  commentMutedUntil: string | null;
+  suspendedUntil: string | null;
+  leaderboardExcluded: boolean;
+};
+
 export type ModerationRulePatch = Partial<
   Record<IntegrityRuleId, { enabled?: boolean; threshold?: number; penalty?: number }>
 >;

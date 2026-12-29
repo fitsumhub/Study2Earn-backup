@@ -496,4 +496,160 @@ await check("multi-suite shield system: payout, syndicate, referral, comment spa
   await mod.saveServerIntegrityRules(ctx(admin), { rules: DEFAULT_RULES });
 });
 
+await check("expanded management methods: minus points, grant XP, freeze/mute/exam-ban live enforcement, bulk, lookup, reopen & refund", async () => {
+  const withdrawals = await import("@/server/services/withdrawals.server");
+  const engagement = await import("@/server/services/engagement.server");
+  const mockExams = await import("@/server/services/mock-exams.server");
+
+  const u1 = await mkUser("Penalty Target One");
+  const u2 = await mkUser("Penalty Target Two");
+  await run(
+    `insert into xp_ledger (user_id, amount, reason, reference_id, is_withdrawable)
+     values ($1, 120, 'exam_pass', 'mgt:1', true), ($2, 80, 'exam_pass', 'mgt:2', true)`,
+    [u1.user.id, u2.user.id],
+  );
+  // 1) Minus points (deduct_xp) with clampToZero
+  const minus = await mod.issueModerationAction(ctx(admin), {
+    userId: u1.user.id,
+    kind: "deduct_xp",
+    amountXp: 50,
+    clampToZero: false,
+    reason: "Manual penalty deduction",
+  });
+  eq(minus.xpApplied, -50);
+
+  // Deduct more than balance WITH clampToZero caps cleanly at 0
+  const minusClamp = await mod.issueModerationAction(ctx(admin), {
+    userId: u2.user.id,
+    kind: "deduct_xp",
+    amountXp: 500,
+    clampToZero: true,
+    reason: "Penalty capped at zero",
+  });
+  assert(minusClamp.balance === 0, "balance clamped to 0");
+
+  // 2) Grant bonus XP
+  const grant = await mod.issueModerationAction(ctx(admin), {
+    userId: u1.user.id,
+    kind: "grant_xp",
+    amountXp: 100,
+    reason: "Verified appeal credit",
+    withdrawable: false,
+  });
+  eq(grant.xpApplied, 100);
+
+  // 3) Freeze withdrawals enforced live
+  await mod.issueModerationAction(ctx(admin), {
+    userId: u1.user.id,
+    kind: "freeze_withdrawals",
+    durationHours: 24,
+    reason: "Fraud review hold",
+  });
+  await rejects(
+    () =>
+      withdrawals.createWithdrawal(ctx(u1), {
+        method: "bank",
+        bankId: "cbe",
+        accountNumber: "1000555444333",
+        accountName: "Penalty Target One",
+        amountEtb: 50,
+        idempotencyKey: "freeze-test-001",
+      }),
+    "withdrawals_frozen",
+  );
+  await mod.issueModerationAction(ctx(admin), {
+    userId: u1.user.id,
+    kind: "unfreeze_withdrawals",
+    reason: "Cleared review",
+  });
+
+  // 4) Comment mute enforced live
+  await mod.issueModerationAction(ctx(admin), {
+    userId: u1.user.id,
+    kind: "mute_comments",
+    durationHours: 24,
+    reason: "Repeated off-topic posts",
+  });
+  const art = await q1(`select id from articles where slug = 'shield-test-art'`);
+  await rejects(
+    () =>
+      engagement.addComment(ctx(u1), u1.user, {
+        articleId: art.id,
+        body: "Trying to comment while muted.",
+      }),
+    "comment_muted",
+  );
+  await mod.issueModerationAction(ctx(admin), {
+    userId: u1.user.id,
+    kind: "unmute_comments",
+    reason: "Mute lifted",
+  });
+
+  // 5) Exam ban enforced live
+  await mod.issueModerationAction(ctx(admin), {
+    userId: u1.user.id,
+    kind: "ban_exams",
+    durationHours: 48,
+    reason: "Proctoring breach",
+  });
+  await rejects(
+    () => mockExams.startAttempt(ctx(u1), { courseId: "general-physics", chapterId: "ch-1" }),
+    "exam_banned",
+  );
+  await mod.issueModerationAction(ctx(admin), {
+    userId: u1.user.id,
+    kind: "unban_exams",
+    reason: "Appeal resolved",
+  });
+
+  // 6) Hide / show on leaderboard
+  await mod.issueModerationAction(ctx(admin), {
+    userId: u1.user.id,
+    kind: "hide_leaderboard",
+    reason: "Under review",
+  });
+  const foundHidden = await mod.searchModerationStudents(ctx(admin), {
+    search: "Penalty Target One",
+  });
+  eq(foundHidden[0]?.leaderboardExcluded, true);
+  await mod.issueModerationAction(ctx(admin), {
+    userId: u1.user.id,
+    kind: "show_leaderboard",
+    reason: "Review completed",
+  });
+
+  // 7) Bulk moderation action
+  const bulk = await mod.bulkModerationAction(ctx(admin), {
+    userIds: [u1.user.id, u2.user.id],
+    kind: "warning",
+    reason: "Bulk policy reminder",
+  });
+  eq(bulk.applied, 2);
+
+  // 8) Reopen & idempotent refund of withheld exam XP
+  const att = await q1(
+    `insert into mock_exam_attempts (user_id, course_id, chapter_id, paper, deadline_at, score, passed, xp_reason, submitted_at)
+     values ($1, 'general-physics', 'ch-3', '[]'::jsonb, now() + interval '1 hour', 85, true, 'too_fast', now() - interval '1 hour')
+     returning id`,
+    [u1.user.id],
+  );
+  const firstRefund = await mod.reopenOrRefundAttempt(ctx(admin), {
+    attemptId: att.id,
+    mode: "refund_xp",
+    note: "Verified network lag",
+  });
+  assert(firstRefund.refundedXp > 0, "first refund pays withheld XP");
+  const secondRefund = await mod.reopenOrRefundAttempt(ctx(admin), {
+    attemptId: att.id,
+    mode: "refund_xp",
+    note: "Duplicate refund attempt",
+  });
+  eq(secondRefund.refundedXp, 0, "refund is idempotent");
+  await mod.reopenOrRefundAttempt(ctx(admin), { attemptId: att.id, mode: "reopen" });
+  const checkMark = await q1(`select status from moderation_attempt_reviews where attempt_id = $1`, [
+    att.id,
+  ]);
+  eq(checkMark, null, "reopen clears review mark");
+});
+
 finish(t0);

@@ -156,6 +156,7 @@ export function IntegritySection({ admin: _admin }: IntegritySectionProps) {
 
   // Server rules draft (saved directly to Postgres `published_state` key `integrity-rules`).
   const [draftRules, setDraftRules] = useState<IntegrityRules | null>(null);
+  const [dirtyRuleIds, setDirtyRuleIds] = useState<Set<IntegrityRuleId>>(new Set());
   const [rulesDirty, setRulesDirty] = useState(false);
   const [savingRules, setSavingRules] = useState(false);
 
@@ -189,6 +190,7 @@ export function IntegritySection({ admin: _admin }: IntegritySectionProps) {
       queryClient.invalidateQueries({ queryKey: ["admin", "mod-overview"] }),
       queryClient.invalidateQueries({ queryKey: ["admin", "mod-attempts"] }),
       queryClient.invalidateQueries({ queryKey: ["admin", "mod-offenders"] }),
+      queryClient.invalidateQueries({ queryKey: ["admin", "mod-students"] }),
       queryClient.invalidateQueries({ queryKey: ["admin", "mod-strikes"] }),
       queryClient.invalidateQueries({ queryKey: ["admin", "mod-syndicates"] }),
       queryClient.invalidateQueries({ queryKey: ["admin", "mod-reports"] }),
@@ -219,6 +221,7 @@ export function IntegritySection({ admin: _admin }: IntegritySectionProps) {
     try {
       const saved = await unwrap(saveServerIntegrityRulesFn({ data: { rules: next } }));
       setDraftRules(saved);
+      setDirtyRuleIds(new Set());
       setRulesDirty(false);
       await invalidateAll();
       toast.success(`Shield profile "${preset.name}" is now LIVE on the server.`);
@@ -234,10 +237,24 @@ export function IntegritySection({ admin: _admin }: IntegritySectionProps) {
     patch: Partial<{ enabled: boolean; threshold: number; penalty: number }>,
   ) => {
     setRulesDirty(true);
-    setDraftRules({
-      ...rules,
-      [id]: { ...rules[id], ...patch },
+    setDirtyRuleIds((prev) => {
+      const next = new Set(prev);
+      next.add(id);
+      return next;
     });
+    setDraftRules((prev) => {
+      const base = prev ?? overview?.rules ?? DEFAULT_RULES;
+      return {
+        ...base,
+        [id]: { ...base[id], ...patch },
+      };
+    });
+  };
+
+  const discardRuleDrafts = () => {
+    setDraftRules(overview?.rules ?? DEFAULT_RULES);
+    setDirtyRuleIds(new Set());
+    setRulesDirty(false);
   };
 
   const handleSaveRules = async () => {
@@ -245,9 +262,10 @@ export function IntegritySection({ admin: _admin }: IntegritySectionProps) {
     try {
       const saved = await unwrap(saveServerIntegrityRulesFn({ data: { rules } }));
       setDraftRules(saved);
+      setDirtyRuleIds(new Set());
       setRulesDirty(false);
       await invalidateAll();
-      toast.success("Anti-cheat rules saved & enforced live on the server.");
+      toast.success("Anti-cheat rules & penalties saved live on the server.");
     } catch (err) {
       toast.error(errorMessage(err, "Could not save server anti-cheat rules."));
     } finally {
@@ -261,6 +279,7 @@ export function IntegritySection({ admin: _admin }: IntegritySectionProps) {
     try {
       const res = await unwrap(toggleServerLockdownFn({ data: { engage } }));
       setDraftRules(res.rules);
+      setDirtyRuleIds(new Set());
       setRulesDirty(false);
       await invalidateAll();
       if (engage) {
@@ -538,20 +557,39 @@ export function IntegritySection({ admin: _admin }: IntegritySectionProps) {
                 className="gap-1.5 text-xs"
                 onClick={() => {
                   setDraftRules(DEFAULT_RULES);
+                  setDirtyRuleIds(new Set(INTEGRITY_RULE_META.map((m) => m.id)));
                   setRulesDirty(true);
                 }}
               >
                 <RotateCcw className="size-3.5" />
                 Reset
               </Button>
+              {rulesDirty && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="text-xs"
+                  disabled={savingRules}
+                  onClick={discardRuleDrafts}
+                >
+                  Discard
+                </Button>
+              )}
               <Button
                 size="sm"
-                className="gap-1.5 text-xs"
+                className={cn(
+                  "gap-1.5 text-xs",
+                  rulesDirty && "bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm",
+                )}
                 disabled={!rulesDirty || savingRules}
                 onClick={() => void handleSaveRules()}
               >
                 <Save className="size-3.5" />
-                {savingRules ? "Saving…" : rulesDirty ? "Save & Enforce Live" : "Saved Live"}
+                {savingRules
+                  ? "Saving…"
+                  : rulesDirty
+                    ? `Save Changes (${dirtyRuleIds.size || 1})`
+                    : "Saved Live"}
               </Button>
             </div>
           </div>
@@ -651,6 +689,11 @@ export function IntegritySection({ admin: _admin }: IntegritySectionProps) {
                                 ? "Live Client Shield"
                                 : "Policy Only"}
                           </Badge>
+                          {dirtyRuleIds.has(meta.id) && (
+                            <Badge className="bg-amber-500/20 text-amber-800 dark:text-amber-200 border border-amber-500/40 text-[10px]">
+                              Unsaved
+                            </Badge>
+                          )}
                         </div>
                         <p className="mt-1 text-xs text-muted-foreground leading-relaxed">
                           {meta.description}
@@ -662,22 +705,35 @@ export function IntegritySection({ admin: _admin }: IntegritySectionProps) {
                         aria-label={`Toggle ${meta.title}`}
                       />
                     </div>
-                    <div className="flex flex-wrap gap-4 border-t border-border pt-3">
-                      <ParamField
-                        label={meta.thresholdLabel}
-                        unit={meta.thresholdUnit}
-                        value={rule.threshold}
-                        disabled={!rule.enabled}
-                        onChange={(v) => patchRule(meta.id, { threshold: v })}
-                      />
-                      {meta.penaltyLabel && (
+                    <div className="flex flex-wrap items-end justify-between gap-4 border-t border-border pt-3">
+                      <div className="flex flex-wrap gap-4">
                         <ParamField
-                          label={meta.penaltyLabel}
-                          unit={meta.penaltyUnit ?? ""}
-                          value={rule.penalty}
+                          label={meta.thresholdLabel}
+                          unit={meta.thresholdUnit}
+                          value={rule.threshold}
                           disabled={!rule.enabled}
-                          onChange={(v) => patchRule(meta.id, { penalty: v })}
+                          onChange={(v) => patchRule(meta.id, { threshold: v })}
                         />
+                        {meta.penaltyLabel && (
+                          <ParamField
+                            label={meta.penaltyLabel}
+                            unit={meta.penaltyUnit ?? ""}
+                            value={rule.penalty}
+                            disabled={!rule.enabled}
+                            onChange={(v) => patchRule(meta.id, { penalty: v })}
+                          />
+                        )}
+                      </div>
+                      {dirtyRuleIds.has(meta.id) && (
+                        <Button
+                          size="sm"
+                          className="h-8 gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                          disabled={savingRules}
+                          onClick={() => void handleSaveRules()}
+                        >
+                          <Save className="size-3.5" />
+                          {savingRules ? "Saving…" : "Save"}
+                        </Button>
                       )}
                     </div>
                   </CardContent>
@@ -801,6 +857,44 @@ export function IntegritySection({ admin: _admin }: IntegritySectionProps) {
         onDone={invalidateAll}
       />
 
+      {rulesDirty && (
+        <div
+          role="region"
+          aria-label="Unsaved moderation rule changes"
+          className="sticky bottom-4 z-40 mx-auto flex max-w-2xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/40 bg-slate-950/95 px-4 py-3 text-white shadow-2xl backdrop-blur"
+        >
+          <div className="flex items-center gap-2 text-xs font-semibold">
+            <span className="size-2 rounded-full bg-amber-400 animate-pulse" />
+            <span>
+              Unsaved changes to {dirtyRuleIds.size || 1} shield rule
+              {(dirtyRuleIds.size || 1) === 1 ? "" : "s"}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 border-white/25 bg-white/10 text-white hover:bg-white/20 text-xs"
+              disabled={savingRules}
+              onClick={discardRuleDrafts}
+            >
+              Discard
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              className="h-8 gap-1.5 bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold text-xs"
+              disabled={savingRules}
+              onClick={() => void handleSaveRules()}
+            >
+              <Save className="size-3.5" />
+              {savingRules ? "Saving…" : "Save Changes"}
+            </Button>
+          </div>
+        </div>
+      )}
+
       <AlertDialog open={confirmLockdown} onOpenChange={setConfirmLockdown}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -854,7 +948,13 @@ function ParamField({
           min={0}
           value={text}
           disabled={disabled}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            const raw = e.target.value;
+            setText(raw);
+            if (raw !== "" && Number.isFinite(Number(raw))) {
+              onChange(Math.max(0, Math.round(Number(raw))));
+            }
+          }}
           onBlur={() => {
             const parsed = Math.max(0, Math.round(Number(text) || 0));
             setText(String(parsed));

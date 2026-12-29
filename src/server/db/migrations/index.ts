@@ -34,6 +34,7 @@ import m035 from "./035_user_state";
 import m036 from "./036_leaderboard_snapshots";
 import m037 from "./037_leaderboard_enhancements";
 import m038 from "./038_moderation_strikes";
+import m039 from "./039_moderation_restrictions";
 
 /** Ordered, append-only. Never edit a migration that has shipped — add a new one. */
 export const MIGRATIONS: { version: number; name: string; sql: string }[] = [
@@ -73,4 +74,5 @@ export const MIGRATIONS: { version: number; name: string; sql: string }[] = [
   { version: 36, name: "leaderboard_snapshots", sql: m036 },
   { version: 37, name: "leaderboard_enhancements", sql: m037 },
   { version: 38, name: "moderation_strikes", sql: m038 },
+  { version: 39, name: "moderation_restrictions", sql: m039 },
 ];

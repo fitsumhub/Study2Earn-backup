@@ -175,7 +175,19 @@ export async function createWithdrawal(ctx: Ctx, input: WithdrawalInput): Promis
     );
     if (existing.rows[0]) return existing.rows[0].id;
 
-    // ── Live Fraud & Payout Shields ──
+    // ── Live Account Freeze & Fraud Shields ──
+    const acctState = await db.query<{ withdrawal_frozen_until: Date | string | null }>(
+      `select withdrawal_frozen_until from users where id = $1`,
+      [user.id],
+    );
+    const frozenUntil = acctState.rows[0]?.withdrawal_frozen_until;
+    if (frozenUntil && new Date(frozenUntil).getTime() > Date.now()) {
+      throw new ApiError(
+        403,
+        "withdrawals_frozen",
+        `Your withdrawals are frozen by moderation until ${new Date(frozenUntil).toISOString().slice(0, 10)}. Contact support if you believe this is an error.`,
+      );
+    }
     if (shields.minWithdrawalReadingHours > 0) {
       const readRow = await db.query<{ s: number }>(
         `select coalesce(sum(seconds), 0)::int as s from reading_days where user_id = $1`,

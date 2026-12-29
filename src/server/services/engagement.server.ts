@@ -98,6 +98,20 @@ export async function addComment(
   const policy = await getSetting("comments.policy");
   if (!policy.enabled)
     throw new ApiError(403, "comments_closed", "Comments are turned off right now.");
+  const muteRow = await q1<{ comment_muted_until: Date | string | null }>(
+    `select comment_muted_until from users where id = $1`,
+    [user.id],
+  );
+  if (
+    muteRow?.comment_muted_until &&
+    new Date(muteRow.comment_muted_until).getTime() > Date.now()
+  ) {
+    throw new ApiError(
+      403,
+      "comment_muted",
+      `Your commenting privileges are temporarily paused until ${new Date(muteRow.comment_muted_until).toISOString().slice(0, 16).replace("T", " ")} UTC.`,
+    );
+  }
   const shields = await integrityRules();
   await enforceSharedRate(`comment:${user.id}`, 20, 3_600_000, "comments");
 

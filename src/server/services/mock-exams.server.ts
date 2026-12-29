@@ -448,6 +448,17 @@ export async function startAttempt(
         );
     }
     if (payable) {
+      const banRow = await q1<{ exam_banned_until: Date | string | null }>(
+        `select exam_banned_until from users where id = $1`,
+        [user.id],
+      );
+      if (banRow?.exam_banned_until && new Date(banRow.exam_banned_until).getTime() > Date.now()) {
+        throw new ApiError(
+          403,
+          "exam_banned",
+          `Paid exams are temporarily restricted on your account until ${new Date(banRow.exam_banned_until).toISOString().slice(0, 16).replace("T", " ")} UTC.`,
+        );
+      }
       const rules = await integrityRules();
       if (rules.examCooldownSeconds > 0) {
         const last = await q1<{ ago: number }>(

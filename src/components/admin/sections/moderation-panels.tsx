@@ -25,12 +25,18 @@ import {
   ExternalLink,
   Flag,
   History,
+  Lock,
   Mail,
   MessageSquare,
+  Minus,
+  Plus,
+  RotateCcw,
+  Save,
   Search,
   ShieldAlert,
   UserCheck,
   UserX,
+  VolumeX,
   X,
 } from "lucide-react";
 import { Fragment, useState } from "react";
@@ -83,6 +89,7 @@ import {
   resolveReportFn,
 } from "@/lib/api/engagement.functions";
 import {
+  bulkModerationActionFn,
   exportModerationCsvFn,
   issueModerationActionFn,
   listModerationAttemptsFn,
@@ -90,9 +97,15 @@ import {
   listModerationOffendersFn,
   listSyndicateAlertsFn,
   listUserStrikesFn,
+  reopenOrRefundAttemptFn,
   reviewModerationAttemptsFn,
+  searchModerationStudentsFn,
 } from "@/lib/api/moderation.functions";
-import type { AttemptReviewStatus, ModerationOverview } from "@/lib/moderation-types";
+import type {
+  AttemptReviewStatus,
+  ModerationActionKind,
+  ModerationOverview,
+} from "@/lib/moderation-types";
 import type { ReportStatus } from "@/lib/platform/constants";
 import { cn } from "@/lib/utils";
 
@@ -107,10 +120,22 @@ const xpWithheldChartConfig = {
 
 export type PendingModAction = {
   userId: string;
+  userIds?: string[];
   userName: string;
-  kind: "warning" | "strike" | "suspend" | "unsuspend" | "resolve_strikes";
+  kind: ModerationActionKind;
   attemptId?: string | null;
+  defaultXp?: number;
 };
+
+const MINUS_PRESETS = [25, 50, 100, 250, 500];
+const PLUS_PRESETS = [50, 100, 250, 500];
+const DURATION_OPTIONS = [
+  { label: "24 hours", value: "24" },
+  { label: "3 days", value: "72" },
+  { label: "7 days", value: "168" },
+  { label: "30 days", value: "720" },
+  { label: "Permanent", value: "permanent" },
+];
 
 export function ModerationActionDialog({
   action,
@@ -122,8 +147,20 @@ export function ModerationActionDialog({
   onDone: () => Promise<void>;
 }) {
   const [reason, setReason] = useState("");
-  const [clawback, setClawback] = useState("0");
+  const [xpText, setXpText] = useState("50");
+  const [clampToZero, setClampToZero] = useState(true);
+  const [withdrawable, setWithdrawable] = useState(false);
+  const [duration, setDuration] = useState("168");
   const [submitting, setSubmitting] = useState(false);
+
+  const isBulk = Boolean(action?.userIds && action.userIds.length > 0);
+  const isXpAction = action?.kind === "deduct_xp" || action?.kind === "grant_xp";
+  const isStrike = action?.kind === "strike";
+  const hasDuration =
+    action?.kind === "suspend" ||
+    action?.kind === "freeze_withdrawals" ||
+    action?.kind === "mute_comments" ||
+    action?.kind === "ban_exams";
 
   const handleSubmit = async () => {
     if (!action) return;
@@ -131,26 +168,57 @@ export function ModerationActionDialog({
       toast.error("Provide a clear reason (at least 3 characters).");
       return;
     }
+    const parsedXp = Math.max(0, Math.min(50_000, Math.round(Number(xpText) || 0)));
+    if (isXpAction && parsedXp <= 0) {
+      toast.error("Enter a positive whole number of XP.");
+      return;
+    }
+    const durationHours =
+      hasDuration && duration !== "permanent" ? Math.max(1, Number(duration) || 24) : null;
+
     setSubmitting(true);
     try {
-      const clawbackXp =
-        action.kind === "strike" ? Math.max(0, Math.round(Number(clawback) || 0)) : 0;
-      await unwrap(
-        issueModerationActionFn({
-          data: {
-            userId: action.userId,
-            kind: action.kind,
-            reason: reason.trim(),
-            clawbackXp,
-            attemptId: action.attemptId ?? null,
-          },
-        }),
-      );
+      if (isBulk && action.userIds) {
+        const res = await unwrap(
+          bulkModerationActionFn({
+            data: {
+              userIds: action.userIds,
+              kind: action.kind,
+              reason: reason.trim(),
+              amountXp: isXpAction || isStrike ? parsedXp : undefined,
+              clampToZero,
+              durationHours,
+            },
+          }),
+        );
+        toast.success(
+          `Applied "${action.kind.replace(/_/g, " ")}" to ${res.applied} student(s)${res.skipped ? ` (${res.skipped} skipped)` : ""}.`,
+        );
+      } else {
+        const res = await unwrap(
+          issueModerationActionFn({
+            data: {
+              userId: action.userId,
+              kind: action.kind,
+              reason: reason.trim(),
+              clawbackXp: isStrike ? parsedXp : 0,
+              amountXp: isXpAction ? parsedXp : undefined,
+              clampToZero,
+              withdrawable: action.kind === "grant_xp" ? withdrawable : false,
+              durationHours,
+              attemptId: action.attemptId ?? null,
+            },
+          }),
+        );
+        const xpNote =
+          res.xpApplied !== 0 ? ` (${res.xpApplied > 0 ? "+" : ""}${res.xpApplied} XP)` : "";
+        toast.success(`Saved: ${action.kind.replace(/_/g, " ")} on ${action.userName}${xpNote}.`);
+      }
       setReason("");
-      setClawback("0");
+      setXpText("50");
+      setWithdrawable(false);
       await onDone();
       onClose();
-      toast.success(`Action "${action.kind.replace("_", " ")}" applied to ${action.userName}.`);
     } catch (err) {
       toast.error(errorMessage(err, "Moderation action failed."));
     } finally {
@@ -158,13 +226,29 @@ export function ModerationActionDialog({
     }
   };
 
-  const titleMap: Record<PendingModAction["kind"], string> = {
+  const titleMap: Record<ModerationActionKind, string> = {
     warning: "Issue Academic Integrity Warning",
     strike: "Issue Formal Strike",
+    deduct_xp: "Minus Points (Deduct XP)",
+    grant_xp: "Grant / Refund XP",
     suspend: "Suspend Account",
     unsuspend: "Reinstate Suspended Account",
     resolve_strikes: "Resolve Active Strikes",
+    freeze_withdrawals: "Freeze Student Withdrawals",
+    unfreeze_withdrawals: "Unfreeze Withdrawals",
+    mute_comments: "Mute Student Comments",
+    unmute_comments: "Unmute Comments",
+    ban_exams: "Restrict Paid Exams",
+    unban_exams: "Restore Paid Exams",
+    hide_leaderboard: "Hide From Leaderboard",
+    show_leaderboard: "Restore to Leaderboard",
   };
+
+  const destructive =
+    action?.kind === "suspend" ||
+    action?.kind === "deduct_xp" ||
+    action?.kind === "freeze_withdrawals" ||
+    action?.kind === "ban_exams";
 
   return (
     <Dialog open={!!action} onOpenChange={(open) => !open && onClose()}>
@@ -172,47 +256,115 @@ export function ModerationActionDialog({
         {action && (
           <>
             <DialogHeader>
-              <DialogTitle className="font-serif">{titleMap[action.kind]}</DialogTitle>
+              <DialogTitle className="font-serif">
+                {isBulk ? `Bulk: ` : ""}
+                {titleMap[action.kind]}
+              </DialogTitle>
               <DialogDescription>
-                Target: <strong>{action.userName}</strong>. Recorded permanently in Postgres and
-                audit logs.
+                Target:{" "}
+                <strong>
+                  {isBulk ? `${action.userIds?.length ?? 0} selected student(s)` : action.userName}
+                </strong>
+                . Saved permanently in Postgres and audit logs.
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-3 py-2">
+              {(isXpAction || isStrike) && (
+                <div className="space-y-2">
+                  <Label htmlFor="mod-action-xp">
+                    {action.kind === "deduct_xp"
+                      ? "XP to deduct (minus points)"
+                      : action.kind === "grant_xp"
+                        ? "XP to grant / refund"
+                        : "Optional XP clawback (0 = none)"}
+                  </Label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(action.kind === "grant_xp" ? PLUS_PRESETS : MINUS_PRESETS).map((val) => (
+                      <Button
+                        key={val}
+                        type="button"
+                        size="sm"
+                        variant={Number(xpText) === val ? "default" : "outline"}
+                        className="h-7 px-2 font-mono text-[11px]"
+                        onClick={() => setXpText(String(val))}
+                      >
+                        {action.kind === "grant_xp" ? `+${val}` : `-${val}`}
+                      </Button>
+                    ))}
+                  </div>
+                  <Input
+                    id="mod-action-xp"
+                    type="number"
+                    min={0}
+                    max={50000}
+                    value={xpText}
+                    onChange={(e) => setXpText(e.target.value)}
+                    className="font-mono"
+                  />
+                  {(action.kind === "deduct_xp" || isStrike) && (
+                    <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
+                      <Checkbox
+                        checked={clampToZero}
+                        onCheckedChange={(v) => setClampToZero(Boolean(v))}
+                      />
+                      Cap deduction at 0 XP if student balance is lower
+                    </label>
+                  )}
+                  {action.kind === "grant_xp" && !isBulk && (
+                    <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
+                      <Checkbox
+                        checked={withdrawable}
+                        onCheckedChange={(v) => setWithdrawable(Boolean(v))}
+                      />
+                      Count toward cash withdrawals (off = bonus XP only)
+                    </label>
+                  )}
+                </div>
+              )}
+
+              {hasDuration && (
+                <div className="grid gap-1.5">
+                  <Label>Duration</Label>
+                  <Select value={duration} onValueChange={setDuration}>
+                    <SelectTrigger className="h-9 text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {DURATION_OPTIONS.map((opt) => (
+                        <SelectItem key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+
               <div className="grid gap-1.5">
-                <Label htmlFor="mod-action-reason">Reason (shown in student notification)</Label>
+                <Label htmlFor="mod-action-reason">
+                  Reason (recorded in audit &amp; notification)
+                </Label>
                 <Textarea
                   id="mod-action-reason"
                   rows={3}
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
-                  placeholder="Describe the violation or resolution…"
+                  placeholder="Describe the penalty, adjustment, restriction, or restoration…"
                 />
               </div>
-              {action.kind === "strike" && (
-                <div className="grid gap-1.5">
-                  <Label htmlFor="mod-action-clawback">Optional XP Clawback (0 = none)</Label>
-                  <Input
-                    id="mod-action-clawback"
-                    type="number"
-                    min={0}
-                    max={50000}
-                    value={clawback}
-                    onChange={(e) => setClawback(e.target.value)}
-                  />
-                </div>
-              )}
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={onClose}>
                 Cancel
               </Button>
               <Button
-                variant={action.kind === "suspend" ? "destructive" : "default"}
+                variant={destructive ? "destructive" : "default"}
+                className="gap-1.5"
                 disabled={submitting || reason.trim().length < 3}
                 onClick={() => void handleSubmit()}
               >
-                {submitting ? "Applying…" : "Confirm Action"}
+                <Save className="size-3.5" />
+                {submitting ? "Saving…" : "Save & Apply"}
               </Button>
             </DialogFooter>
           </>
@@ -640,14 +792,15 @@ export function ModerationAttemptsTab({
                       </Badge>
                     </TableCell>
                     <TableCell className="text-right">
-                      <div className="flex justify-end gap-1">
-                        {row.reviewStatus === "auto" && (
+                      <div className="flex flex-wrap justify-end gap-1">
+                        {row.reviewStatus === "auto" ? (
                           <>
                             <Button
                               variant="outline"
                               size="sm"
                               className="h-7 px-2 text-[11px]"
                               disabled={busy}
+                              title="Confirm violation"
                               onClick={() => void handleReview([row.id], "reviewed")}
                             >
                               <Check className="size-3" />
@@ -657,12 +810,86 @@ export function ModerationAttemptsTab({
                               size="sm"
                               className="h-7 px-2 text-[11px]"
                               disabled={busy}
+                              title="Pardon violation"
                               onClick={() => void handleReview([row.id], "dismissed")}
                             >
                               <X className="size-3" />
                             </Button>
                           </>
+                        ) : (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 px-2 text-[11px]"
+                            disabled={busy}
+                            title="Reopen for review"
+                            onClick={async () => {
+                              setBusy(true);
+                              try {
+                                await unwrap(
+                                  reopenOrRefundAttemptFn({
+                                    data: { attemptId: row.id, mode: "reopen" },
+                                  }),
+                                );
+                                await Promise.all([query.refetch(), onChanged()]);
+                                toast.success("Attempt reopened for review.");
+                              } catch (err) {
+                                toast.error(errorMessage(err, "Could not reopen attempt."));
+                              } finally {
+                                setBusy(false);
+                              }
+                            }}
+                          >
+                            <RotateCcw className="size-3" />
+                          </Button>
                         )}
+                        {row.xpWithheld > 0 && row.reviewStatus !== "reviewed" && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-7 px-2 text-[11px] text-emerald-700"
+                            disabled={busy}
+                            title="Pardon and refund withheld XP"
+                            onClick={async () => {
+                              setBusy(true);
+                              try {
+                                const res = await unwrap(
+                                  reopenOrRefundAttemptFn({
+                                    data: { attemptId: row.id, mode: "refund_xp" },
+                                  }),
+                                );
+                                await Promise.all([query.refetch(), onChanged()]);
+                                toast.success(
+                                  res.refundedXp > 0
+                                    ? `Refunded +${res.refundedXp} XP to ${row.studentName}.`
+                                    : "Pardoned (XP was already paid or refunded).",
+                                );
+                              } catch (err) {
+                                toast.error(errorMessage(err, "Could not refund XP."));
+                              } finally {
+                                setBusy(false);
+                              }
+                            }}
+                          >
+                            +XP
+                          </Button>
+                        )}
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="h-7 px-2 text-[11px] text-rose-700"
+                          title="Minus Points (-XP)"
+                          onClick={() =>
+                            onTriggerAction({
+                              userId: row.userId,
+                              userName: row.studentName,
+                              kind: "deduct_xp",
+                              attemptId: row.id,
+                            })
+                          }
+                        >
+                          -XP
+                        </Button>
                         <Button
                           variant="outline"
                           size="sm"
@@ -725,10 +952,17 @@ export function ModerationOffendersTab({
   onTriggerAction: (a: PendingModAction) => void;
 }) {
   const [search, setSearch] = useState("");
+  const [studentQuery, setStudentQuery] = useState("");
+  const [selectedOffenders, setSelectedOffenders] = useState<Set<string>>(new Set());
   const [msgTarget, setMsgTarget] = useState<{ id: string; name: string } | null>(null);
   const [msgBody, setMsgBody] = useState("");
   const [sending, setSending] = useState(false);
 
+  const studentsLookupQuery = useQuery({
+    queryKey: ["admin", "mod-students", studentQuery],
+    queryFn: () =>
+      unwrap(searchModerationStudentsFn({ data: { search: studentQuery, limit: 10 } })),
+  });
   const offendersQuery = useQuery({
     queryKey: ["admin", "mod-offenders", search],
     queryFn: () => unwrap(listModerationOffendersFn({ data: { search, minIncidents: 1 } })),
@@ -737,6 +971,20 @@ export function ModerationOffendersTab({
     queryKey: ["admin", "mod-strikes"],
     queryFn: () => unwrap(listUserStrikesFn({ data: { onlyOpen: false } })),
   });
+
+  const offenders = offendersQuery.data ?? [];
+  const allOffSelected =
+    offenders.length > 0 && offenders.every((o) => selectedOffenders.has(o.userId));
+  const triggerBulk = (kind: ModerationActionKind) => {
+    const ids = [...selectedOffenders];
+    if (ids.length === 0) return;
+    onTriggerAction({
+      userId: ids[0],
+      userIds: ids,
+      userName: `${ids.length} students`,
+      kind,
+    });
+  };
 
   const handleSendMessage = async () => {
     if (!msgTarget || !msgBody.trim()) return;
@@ -757,17 +1005,257 @@ export function ModerationOffendersTab({
 
   return (
     <div className="space-y-6">
+      {/* ── Direct Student Points (-XP/+XP) & Restrictions Manager ── */}
       <Card className="admin-3d-card rounded-2xl">
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <CardTitle className="font-serif text-base flex items-center gap-2">
-                <UserX className="size-4 text-rose-500" />
-                Repeat Offenders &amp; Enforcement (Real Postgres Accounts)
+                <Minus className="size-4 text-rose-500" />
+                Points (-XP / +XP) &amp; Account Restrictions Manager
               </CardTitle>
               <CardDescription>
-                Every action writes to Postgres, updates account status immediately, and notifies
-                the student.
+                Search any student in Postgres to deduct XP (minus points), refund/grant XP, freeze
+                withdrawals, mute comments, ban paid exams, hide from leaderboard, or suspend.
+              </CardDescription>
+            </div>
+            <div className="relative w-64">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
+              <Input
+                placeholder="Search any student or email…"
+                value={studentQuery}
+                onChange={(e) => setStudentQuery(e.target.value)}
+                className="pl-8 h-8 text-xs"
+              />
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="overflow-x-auto">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Student</TableHead>
+                <TableHead className="text-right">XP Balance</TableHead>
+                <TableHead>Active Restrictions</TableHead>
+                <TableHead className="text-right">Management Methods</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {studentsLookupQuery.isPending ? (
+                <TableRow>
+                  <TableCell colSpan={4} className="py-6 text-center text-xs text-muted-foreground">
+                    Searching students…
+                  </TableCell>
+                </TableRow>
+              ) : studentsLookupQuery.isError ? (
+                <TableRow>
+                  <TableCell colSpan={4} className="py-6 text-center text-xs text-rose-600">
+                    {errorMessage(studentsLookupQuery.error, "Could not search students.")}
+                  </TableCell>
+                </TableRow>
+              ) : (studentsLookupQuery.data ?? []).length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={4} className="py-6 text-center text-xs text-muted-foreground">
+                    No students matched that search.
+                  </TableCell>
+                </TableRow>
+              ) : (
+                (studentsLookupQuery.data ?? []).map((st) => {
+                  const now = Date.now();
+                  const frozen =
+                    !!st.withdrawalFrozenUntil &&
+                    new Date(st.withdrawalFrozenUntil).getTime() > now;
+                  const muted =
+                    !!st.commentMutedUntil && new Date(st.commentMutedUntil).getTime() > now;
+                  const examBanned =
+                    !!st.examBannedUntil && new Date(st.examBannedUntil).getTime() > now;
+                  return (
+                    <TableRow key={st.userId}>
+                      <TableCell className="text-xs">
+                        <div className="font-semibold">{st.name}</div>
+                        <div className="text-[10px] text-muted-foreground">
+                          {st.email} · {st.activeStrikes}S / {st.warningCount}W
+                        </div>
+                      </TableCell>
+                      <TableCell className="text-right font-mono text-xs">
+                        <div className="font-bold">{st.xpBalance.toLocaleString()} XP</div>
+                        <div className="text-[10px] text-muted-foreground">
+                          {st.withdrawableXp.toLocaleString()} withdrawable
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex flex-wrap gap-1">
+                          {st.status === "suspended" && (
+                            <Badge variant="destructive" className="text-[9px]">
+                              Suspended
+                            </Badge>
+                          )}
+                          {frozen && (
+                            <Badge
+                              variant="outline"
+                              className="text-[9px] border-amber-500/40 text-amber-700"
+                            >
+                              Payouts Frozen
+                            </Badge>
+                          )}
+                          {muted && (
+                            <Badge
+                              variant="outline"
+                              className="text-[9px] border-sky-500/40 text-sky-700"
+                            >
+                              Muted
+                            </Badge>
+                          )}
+                          {examBanned && (
+                            <Badge
+                              variant="outline"
+                              className="text-[9px] border-rose-500/40 text-rose-700"
+                            >
+                              Exam Ban
+                            </Badge>
+                          )}
+                          {st.leaderboardExcluded && (
+                            <Badge variant="secondary" className="text-[9px]">
+                              LB Hidden
+                            </Badge>
+                          )}
+                          {st.status !== "suspended" &&
+                            !frozen &&
+                            !muted &&
+                            !examBanned &&
+                            !st.leaderboardExcluded && (
+                              <span className="text-[10px] text-muted-foreground">Clean</span>
+                            )}
+                        </div>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <div className="flex flex-wrap justify-end gap-1">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 px-2 text-[11px] text-rose-700 gap-0.5"
+                            onClick={() =>
+                              onTriggerAction({
+                                userId: st.userId,
+                                userName: st.name,
+                                kind: "deduct_xp",
+                              })
+                            }
+                          >
+                            <Minus className="size-3" />
+                            XP
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 px-2 text-[11px] text-emerald-700 gap-0.5"
+                            onClick={() =>
+                              onTriggerAction({
+                                userId: st.userId,
+                                userName: st.name,
+                                kind: "grant_xp",
+                              })
+                            }
+                          >
+                            <Plus className="size-3" />
+                            XP
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 px-2 text-[10px] gap-1"
+                            onClick={() =>
+                              onTriggerAction({
+                                userId: st.userId,
+                                userName: st.name,
+                                kind: frozen ? "unfreeze_withdrawals" : "freeze_withdrawals",
+                              })
+                            }
+                          >
+                            <Lock className="size-3" />
+                            {frozen ? "Unfreeze" : "Freeze $"}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 px-2 text-[10px] gap-1"
+                            onClick={() =>
+                              onTriggerAction({
+                                userId: st.userId,
+                                userName: st.name,
+                                kind: muted ? "unmute_comments" : "mute_comments",
+                              })
+                            }
+                          >
+                            <VolumeX className="size-3" />
+                            {muted ? "Unmute" : "Mute"}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 px-2 text-[10px]"
+                            onClick={() =>
+                              onTriggerAction({
+                                userId: st.userId,
+                                userName: st.name,
+                                kind: examBanned ? "unban_exams" : "ban_exams",
+                              })
+                            }
+                          >
+                            {examBanned ? "Allow Exams" : "Ban Exams"}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 px-2 text-[10px]"
+                            onClick={() =>
+                              onTriggerAction({
+                                userId: st.userId,
+                                userName: st.name,
+                                kind: st.leaderboardExcluded
+                                  ? "show_leaderboard"
+                                  : "hide_leaderboard",
+                              })
+                            }
+                          >
+                            {st.leaderboardExcluded ? "Show LB" : "Hide LB"}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 px-2 text-[10px]"
+                            onClick={() =>
+                              onTriggerAction({
+                                userId: st.userId,
+                                userName: st.name,
+                                kind: st.status === "suspended" ? "unsuspend" : "suspend",
+                              })
+                            }
+                          >
+                            {st.status === "suspended" ? "Restore" : "Suspend"}
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })
+              )}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+
+      <Card className="admin-3d-card rounded-2xl">
+        <CardHeader className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <CardTitle className="font-serif text-base flex items-center gap-2">
+                <UserX className="size-4 text-rose-500" />
+                Repeat Offenders &amp; Bulk Enforcement
+              </CardTitle>
+              <CardDescription>
+                Select multiple accounts for bulk minus points, strikes, freezes, mutes, exam bans,
+                or suspensions.
               </CardDescription>
             </div>
             <div className="relative w-64">
@@ -780,11 +1268,105 @@ export function ModerationOffendersTab({
               />
             </div>
           </div>
+
+          {selectedOffenders.size > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs">
+              <span className="font-semibold">{selectedOffenders.size} offender(s) selected</span>
+              <div className="flex flex-wrap gap-1.5">
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  className="h-7 text-[11px]"
+                  onClick={() => triggerBulk("deduct_xp")}
+                >
+                  Bulk -XP
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7 text-[11px]"
+                  onClick={() => triggerBulk("warning")}
+                >
+                  Bulk Warn
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7 text-[11px]"
+                  onClick={() => triggerBulk("strike")}
+                >
+                  Bulk Strike
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7 text-[11px]"
+                  onClick={() => triggerBulk("freeze_withdrawals")}
+                >
+                  Bulk Freeze $
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7 text-[11px]"
+                  onClick={() => triggerBulk("mute_comments")}
+                >
+                  Bulk Mute
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7 text-[11px]"
+                  onClick={() => triggerBulk("ban_exams")}
+                >
+                  Bulk Exam Ban
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7 text-[11px]"
+                  onClick={() => triggerBulk("resolve_strikes")}
+                >
+                  Bulk Clear
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7 text-[11px] text-rose-700"
+                  onClick={() => triggerBulk("suspend")}
+                >
+                  Bulk Suspend
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 text-[11px]"
+                  onClick={() => setSelectedOffenders(new Set())}
+                >
+                  Clear Selection
+                </Button>
+              </div>
+            </div>
+          )}
         </CardHeader>
         <CardContent className="overflow-x-auto">
           <Table>
             <TableHeader>
               <TableRow>
+                <TableHead className="w-8">
+                  <Checkbox
+                    aria-label="Select all offenders"
+                    checked={allOffSelected}
+                    onCheckedChange={(checked) => {
+                      const next = new Set(selectedOffenders);
+                      for (const o of offenders) {
+                        if (checked) next.add(o.userId);
+                        else next.delete(o.userId);
+                      }
+                      setSelectedOffenders(next);
+                    }}
+                  />
+                </TableHead>
                 <TableHead>Student</TableHead>
                 <TableHead>Risk</TableHead>
                 <TableHead className="text-right">Violations</TableHead>
@@ -796,25 +1378,37 @@ export function ModerationOffendersTab({
             <TableBody>
               {offendersQuery.isPending ? (
                 <TableRow>
-                  <TableCell colSpan={6} className="py-8 text-center text-xs text-muted-foreground">
+                  <TableCell colSpan={7} className="py-8 text-center text-xs text-muted-foreground">
                     Loading offender profiles…
                   </TableCell>
                 </TableRow>
               ) : offendersQuery.isError ? (
                 <TableRow>
-                  <TableCell colSpan={6} className="py-8 text-center text-xs text-rose-600">
+                  <TableCell colSpan={7} className="py-8 text-center text-xs text-rose-600">
                     {errorMessage(offendersQuery.error, "Could not load offender profiles.")}
                   </TableCell>
                 </TableRow>
-              ) : (offendersQuery.data ?? []).length === 0 ? (
+              ) : offenders.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={6} className="py-8 text-center text-xs text-muted-foreground">
+                  <TableCell colSpan={7} className="py-8 text-center text-xs text-muted-foreground">
                     No repeat offenders or suspended accounts found.
                   </TableCell>
                 </TableRow>
               ) : (
-                (offendersQuery.data ?? []).map((o) => (
+                offenders.map((o) => (
                   <TableRow key={o.userId}>
+                    <TableCell>
+                      <Checkbox
+                        aria-label={`Select ${o.name}`}
+                        checked={selectedOffenders.has(o.userId)}
+                        onCheckedChange={(checked) => {
+                          const next = new Set(selectedOffenders);
+                          if (checked) next.add(o.userId);
+                          else next.delete(o.userId);
+                          setSelectedOffenders(next);
+                        }}
+                      />
+                    </TableCell>
                     <TableCell className="text-xs">
                       <div className="font-semibold flex items-center gap-1.5">
                         {o.name}
@@ -852,6 +1446,20 @@ export function ModerationOffendersTab({
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex flex-wrap justify-end gap-1">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 px-2 text-[11px] text-rose-700"
+                          onClick={() =>
+                            onTriggerAction({
+                              userId: o.userId,
+                              userName: o.name,
+                              kind: "deduct_xp",
+                            })
+                          }
+                        >
+                          -XP
+                        </Button>
                         <Button
                           size="sm"
                           variant="outline"

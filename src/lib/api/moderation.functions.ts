@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import type {
   AttemptReviewStatus,
+  ModerationActionKind,
   ModerationRangeDays,
   ModerationRulePatch,
 } from "../moderation-types";
@@ -43,12 +44,50 @@ const strikesQuerySchema = z.object({
   userId: z.string().uuid().optional(),
   onlyOpen: z.boolean().optional(),
 });
+const moderationActionKindSchema = z.enum([
+  "warning",
+  "strike",
+  "deduct_xp",
+  "grant_xp",
+  "suspend",
+  "unsuspend",
+  "resolve_strikes",
+  "freeze_withdrawals",
+  "unfreeze_withdrawals",
+  "mute_comments",
+  "unmute_comments",
+  "ban_exams",
+  "unban_exams",
+  "hide_leaderboard",
+  "show_leaderboard",
+]);
 const moderationActionSchema = z.object({
   userId: z.string().uuid(),
-  kind: z.enum(["warning", "strike", "suspend", "unsuspend", "resolve_strikes"]),
+  kind: moderationActionKindSchema,
   reason: z.string().trim().min(3).max(300),
   clawbackXp: z.number().int().min(0).max(50_000).optional(),
+  amountXp: z.number().int().min(0).max(50_000).optional(),
+  clampToZero: z.boolean().optional(),
+  withdrawable: z.boolean().optional(),
+  durationHours: z.number().finite().min(1).max(87_600).nullish(),
   attemptId: z.string().uuid().nullish(),
+});
+const bulkModerationSchema = z.object({
+  userIds: z.array(z.string().uuid()).min(1).max(100),
+  kind: moderationActionKindSchema,
+  reason: z.string().trim().min(3).max(300),
+  amountXp: z.number().int().min(0).max(50_000).optional(),
+  clampToZero: z.boolean().optional(),
+  durationHours: z.number().finite().min(1).max(87_600).nullish(),
+});
+const searchStudentsSchema = z.object({
+  search: z.string().trim().max(120).optional(),
+  limit: z.number().int().min(5).max(50).optional(),
+});
+const reopenRefundSchema = z.object({
+  attemptId: z.string().uuid(),
+  mode: z.enum(["reopen", "refund_xp"]),
+  note: z.string().trim().max(300).optional(),
 });
 const syndicateQuerySchema = z.object({
   minAccounts: z.number().int().min(2).max(20).optional(),
@@ -132,15 +171,51 @@ export const issueModerationActionFn = createServerFn({ method: "POST" })
   .validator(
     input<{
       userId: string;
-      kind: "warning" | "strike" | "suspend" | "unsuspend" | "resolve_strikes";
+      kind: ModerationActionKind;
       reason: string;
       clawbackXp?: number;
+      amountXp?: number;
+      clampToZero?: boolean;
+      withdrawable?: boolean;
+      durationHours?: number | null;
       attemptId?: string | null;
     }>(),
   )
   .handler(async ({ data }) => {
     const { apiRun, parse, svc } = await wrap();
     return apiRun((ctx) => svc.issueModerationAction(ctx, parse(moderationActionSchema, data)));
+  });
+
+export const bulkModerationActionFn = createServerFn({ method: "POST" })
+  .validator(
+    input<{
+      userIds: string[];
+      kind: ModerationActionKind;
+      reason: string;
+      amountXp?: number;
+      clampToZero?: boolean;
+      durationHours?: number | null;
+    }>(),
+  )
+  .handler(async ({ data }) => {
+    const { apiRun, parse, svc } = await wrap();
+    return apiRun((ctx) => svc.bulkModerationAction(ctx, parse(bulkModerationSchema, data)));
+  });
+
+export const searchModerationStudentsFn = createServerFn({ method: "POST" })
+  .validator(input<{ search?: string; limit?: number } | undefined>())
+  .handler(async ({ data }) => {
+    const { apiRun, parse, svc } = await wrap();
+    return apiRun((ctx) =>
+      svc.searchModerationStudents(ctx, parse(searchStudentsSchema, data ?? {})),
+    );
+  });
+
+export const reopenOrRefundAttemptFn = createServerFn({ method: "POST" })
+  .validator(input<{ attemptId: string; mode: "reopen" | "refund_xp"; note?: string }>())
+  .handler(async ({ data }) => {
+    const { apiRun, parse, svc } = await wrap();
+    return apiRun((ctx) => svc.reopenOrRefundAttempt(ctx, parse(reopenRefundSchema, data)));
   });
 
 export const listSyndicateAlertsFn = createServerFn({ method: "POST" })

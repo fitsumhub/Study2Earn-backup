@@ -17,23 +17,32 @@ import { addisDate } from "../../lib/leaderboard-period";
 import { getModelCategory, MODEL_COURSE_ID, parseModelPaperId } from "../../lib/model-exams";
 import type {
   AttemptReviewStatus,
+  ModerationActionKind,
   ModerationAttemptsPage,
   ModerationAuditItem,
   ModerationOffender,
   ModerationOverview,
   ModerationRangeDays,
   ModerationStrikeRecord,
+  ModerationStudentLookup,
   ModerationTopExam,
   ModerationTrendPoint,
   SyndicateAlert,
 } from "../../lib/moderation-types";
+import { normalizeLeaderboardConfig } from "../../lib/leaderboard-config";
 import { ApiError } from "../../lib/platform/constants";
 import { requirePerm, type Ctx } from "../auth/ctx.server";
 import { q, q1, tx } from "../db/client.server";
 import { plainText } from "../html/sanitize.server";
 import { audit, listAudit } from "./audit.server";
 import { invalidateCache } from "./cache.server";
-import { assertCanSpend, credit, lockUser } from "./ledger.server";
+import {
+  assertCanSpend,
+  balanceOf,
+  credit,
+  lockUser,
+  withdrawableBalanceOf,
+} from "./ledger.server";
 import { integrityRules, publishedJson } from "./money-settings.server";
 import { notifyUser } from "./notifications.server";
 import { getSetting, setSetting } from "./settings.server";
@@ -726,19 +735,46 @@ export async function listUserStrikes(
   }));
 }
 
+const PERMANENT_HOURS = 24 * 3650;
+
+function futureTimestamp(durationHours?: number | null): string {
+  const hrs =
+    durationHours && Number.isFinite(durationHours) && durationHours > 0
+      ? Math.min(PERMANENT_HOURS, Math.round(durationHours))
+      : PERMANENT_HOURS;
+  return new Date(Date.now() + hrs * 3_600_000).toISOString();
+}
+
 export async function issueModerationAction(
   ctx: Ctx,
   input: {
     userId: string;
-    kind: "warning" | "strike" | "suspend" | "unsuspend" | "resolve_strikes";
+    kind: ModerationActionKind;
     reason: string;
     clawbackXp?: number;
+    amountXp?: number;
+    clampToZero?: boolean;
+    withdrawable?: boolean;
+    durationHours?: number | null;
     attemptId?: string | null;
   },
-): Promise<{ ok: true; status: string; activeStrikes: number }> {
+): Promise<{
+  ok: true;
+  status: string;
+  activeStrikes: number;
+  balance: number;
+  xpApplied: number;
+}> {
   const actor = requirePerm(ctx, "users.manage");
-  if (input.userId === actor.id && input.kind === "suspend") {
-    throw new ApiError(400, "self_action", "You cannot suspend your own account.");
+  if (
+    input.userId === actor.id &&
+    (input.kind === "suspend" || input.kind === "ban_exams" || input.kind === "freeze_withdrawals")
+  ) {
+    throw new ApiError(
+      400,
+      "self_action",
+      "You cannot apply this restriction to your own account.",
+    );
   }
   const reason = plainText(input.reason, 300).trim();
   if (reason.length < 3) {
@@ -761,88 +797,188 @@ export async function issueModerationAction(
   }
 
   const clawback = Math.max(0, Math.min(50_000, Math.round(input.clawbackXp ?? 0)));
+  const requestedXp = Math.max(0, Math.min(50_000, Math.round(input.amountXp ?? clawback)));
+  if ((input.kind === "deduct_xp" || input.kind === "grant_xp") && requestedXp <= 0) {
+    throw new ApiError(400, "bad_amount", "Enter a positive whole number of XP.");
+  }
+
   let nextStatus = target.status;
+  let xpApplied = 0;
+  let finalBalance = 0;
+  const nonce = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
-  await tx(async (db) => {
-    await lockUser(db, target.id);
-    if (input.kind === "warning" || input.kind === "strike") {
-      if (input.kind === "strike" && clawback > 0) {
-        await assertCanSpend(db, target.id, clawback);
-        await credit(
-          db,
-          target.id,
-          -clawback,
-          "admin_adjust",
-          `mod-strike:${target.id}:${Date.now()}`,
-          `Moderation clawback: ${reason}`,
-          { withdrawable: false },
-        );
-      }
-      await db.query(
-        `insert into moderation_strikes (user_id, severity, reason, source_attempt_id, xp_clawback, issued_by)
-         values ($1, $2, $3, $4, $5, $6)`,
-        [
-          target.id,
-          input.kind,
-          reason,
-          input.attemptId ?? null,
-          input.kind === "strike" ? clawback : 0,
-          actor.id,
-        ],
-      );
-    } else if (input.kind === "suspend") {
-      await db.query(`update users set status = 'suspended' where id = $1`, [target.id]);
-      nextStatus = "suspended";
-      await db.query(
-        `insert into moderation_strikes (user_id, severity, reason, source_attempt_id, xp_clawback, issued_by)
-         values ($1, 'suspension', $2, $3, 0, $4)`,
-        [target.id, reason, input.attemptId ?? null, actor.id],
-      );
-    } else if (input.kind === "unsuspend") {
-      await db.query(`update users set status = 'active' where id = $1`, [target.id]);
-      nextStatus = "active";
-      await db.query(
-        `update moderation_strikes
-            set resolved_at = now(), resolved_by = $2
-          where user_id = $1 and severity = 'suspension' and resolved_at is null`,
-        [target.id, actor.id],
-      );
-    } else if (input.kind === "resolve_strikes") {
-      await db.query(
-        `update moderation_strikes
-            set resolved_at = now(), resolved_by = $2
-          where user_id = $1 and resolved_at is null`,
-        [target.id, actor.id],
-      );
-    }
-
+  if (input.kind === "hide_leaderboard" || input.kind === "show_leaderboard") {
+    const raw = await getSetting("leaderboard.config");
+    const cfg = normalizeLeaderboardConfig(raw);
+    const set = new Set(cfg.excludedUserIds);
+    if (input.kind === "hide_leaderboard") set.add(target.id);
+    else set.delete(target.id);
+    await setSetting("leaderboard.config", { ...cfg, excludedUserIds: [...set] }, actor.id);
+    invalidateCache("leaderboard:");
     await audit(
       ctx,
       `moderation.action.${input.kind}`,
       { type: "user", id: target.id },
-      `${input.kind} on ${target.name} <${target.email}>: ${reason}${clawback > 0 ? ` (-${clawback} XP)` : ""}`,
-      { kind: input.kind, clawbackXp: clawback, attemptId: input.attemptId ?? null },
-      db,
+      `${input.kind === "hide_leaderboard" ? "Hid" : "Restored"} ${target.name} <${target.email}> on leaderboard: ${reason}`,
+      { kind: input.kind },
     );
-  });
+    finalBalance = await tx((db) => balanceOf(db, target.id));
+  } else {
+    await tx(async (db) => {
+      await lockUser(db, target.id);
+      if (input.kind === "deduct_xp") {
+        const cur = await balanceOf(db, target.id);
+        const take = input.clampToZero ? Math.min(Math.max(0, cur), requestedXp) : requestedXp;
+        if (!input.clampToZero) await assertCanSpend(db, target.id, take);
+        if (take > 0) {
+          await credit(
+            db,
+            target.id,
+            -take,
+            "admin_adjust",
+            `mod-minus:${target.id}:${nonce}`,
+            `Minus points: ${reason}`,
+            { withdrawable: false },
+          );
+          xpApplied = -take;
+        }
+      } else if (input.kind === "grant_xp") {
+        await credit(
+          db,
+          target.id,
+          requestedXp,
+          "admin_adjust",
+          `mod-grant:${target.id}:${nonce}`,
+          `Moderation XP grant: ${reason}`,
+          { withdrawable: input.withdrawable === true },
+        );
+        xpApplied = requestedXp;
+      } else if (input.kind === "warning" || input.kind === "strike") {
+        if (input.kind === "strike" && clawback > 0) {
+          const cur = await balanceOf(db, target.id);
+          const take = input.clampToZero ? Math.min(Math.max(0, cur), clawback) : clawback;
+          if (!input.clampToZero) await assertCanSpend(db, target.id, take);
+          if (take > 0) {
+            await credit(
+              db,
+              target.id,
+              -take,
+              "admin_adjust",
+              `mod-strike:${target.id}:${nonce}`,
+              `Moderation clawback: ${reason}`,
+              { withdrawable: false },
+            );
+            xpApplied = -take;
+          }
+        }
+        await db.query(
+          `insert into moderation_strikes (user_id, severity, reason, source_attempt_id, xp_clawback, issued_by)
+           values ($1, $2, $3, $4, $5, $6)`,
+          [
+            target.id,
+            input.kind,
+            reason,
+            input.attemptId ?? null,
+            input.kind === "strike" ? Math.abs(xpApplied) : 0,
+            actor.id,
+          ],
+        );
+      } else if (input.kind === "suspend") {
+        const until =
+          input.durationHours && input.durationHours > 0
+            ? futureTimestamp(input.durationHours)
+            : null;
+        await db.query(
+          `update users set status = 'suspended', suspended_until = $2 where id = $1`,
+          [target.id, until],
+        );
+        nextStatus = "suspended";
+        await db.query(
+          `insert into moderation_strikes (user_id, severity, reason, source_attempt_id, xp_clawback, issued_by)
+           values ($1, 'suspension', $2, $3, 0, $4)`,
+          [target.id, reason, input.attemptId ?? null, actor.id],
+        );
+      } else if (input.kind === "unsuspend") {
+        await db.query(`update users set status = 'active', suspended_until = null where id = $1`, [
+          target.id,
+        ]);
+        nextStatus = "active";
+        await db.query(
+          `update moderation_strikes
+              set resolved_at = now(), resolved_by = $2
+            where user_id = $1 and severity = 'suspension' and resolved_at is null`,
+          [target.id, actor.id],
+        );
+      } else if (input.kind === "resolve_strikes") {
+        await db.query(
+          `update moderation_strikes
+              set resolved_at = now(), resolved_by = $2
+            where user_id = $1 and resolved_at is null`,
+          [target.id, actor.id],
+        );
+      } else if (input.kind === "freeze_withdrawals") {
+        await db.query(`update users set withdrawal_frozen_until = $2 where id = $1`, [
+          target.id,
+          futureTimestamp(input.durationHours),
+        ]);
+      } else if (input.kind === "unfreeze_withdrawals") {
+        await db.query(`update users set withdrawal_frozen_until = null where id = $1`, [
+          target.id,
+        ]);
+      } else if (input.kind === "mute_comments") {
+        await db.query(`update users set comment_muted_until = $2 where id = $1`, [
+          target.id,
+          futureTimestamp(input.durationHours),
+        ]);
+      } else if (input.kind === "unmute_comments") {
+        await db.query(`update users set comment_muted_until = null where id = $1`, [target.id]);
+      } else if (input.kind === "ban_exams") {
+        await db.query(`update users set exam_banned_until = $2 where id = $1`, [
+          target.id,
+          futureTimestamp(input.durationHours),
+        ]);
+      } else if (input.kind === "unban_exams") {
+        await db.query(`update users set exam_banned_until = null where id = $1`, [target.id]);
+      }
 
-  if (input.kind === "warning" || input.kind === "strike" || input.kind === "suspend") {
-    const title =
-      input.kind === "warning"
-        ? "Academic Integrity Warning"
-        : input.kind === "strike"
-          ? "Academic Integrity Strike Issued"
-          : "Account Suspended";
+      finalBalance = await balanceOf(db, target.id);
+      await audit(
+        ctx,
+        `moderation.action.${input.kind}`,
+        { type: "user", id: target.id },
+        `${input.kind} on ${target.name} <${target.email}>: ${reason}${xpApplied !== 0 ? ` (${xpApplied > 0 ? "+" : ""}${xpApplied} XP)` : ""}`,
+        {
+          kind: input.kind,
+          xpApplied,
+          clawbackXp: clawback,
+          durationHours: input.durationHours ?? null,
+          attemptId: input.attemptId ?? null,
+        },
+        db,
+      );
+    });
+  }
+
+  const notifTitleMap: Partial<Record<ModerationActionKind, string>> = {
+    warning: "Academic Integrity Warning",
+    strike: "Academic Integrity Strike Issued",
+    deduct_xp: "XP Penalty Applied",
+    grant_xp: "Bonus / Refund XP Added",
+    suspend: "Account Suspended",
+    unsuspend: "Account Reinstated",
+    freeze_withdrawals: "Withdrawals Temporarily Frozen",
+    unfreeze_withdrawals: "Withdrawals Re-enabled",
+    mute_comments: "Commenting Temporarily Paused",
+    unmute_comments: "Commenting Restored",
+    ban_exams: "Paid Exams Temporarily Restricted",
+    unban_exams: "Paid Exams Restored",
+  };
+  const title = notifTitleMap[input.kind];
+  if (title) {
     await notifyUser(target.id, {
       kind: `moderation.${input.kind}`,
       title,
-      body: clawback > 0 ? `${reason} (-${clawback} XP clawback)` : reason,
-    });
-  } else if (input.kind === "unsuspend") {
-    await notifyUser(target.id, {
-      kind: "moderation.unsuspend",
-      title: "Account Reinstated",
-      body: reason,
+      body: xpApplied !== 0 ? `${reason} (${xpApplied > 0 ? "+" : ""}${xpApplied} XP)` : reason,
     });
   }
 
@@ -850,7 +986,217 @@ export async function issueModerationAction(
     `select count(*)::int as n from moderation_strikes where user_id = $1 and resolved_at is null`,
     [target.id],
   );
-  return { ok: true, status: nextStatus, activeStrikes: Number(openRow?.n ?? 0) };
+  return {
+    ok: true,
+    status: nextStatus,
+    activeStrikes: Number(openRow?.n ?? 0),
+    balance: finalBalance,
+    xpApplied,
+  };
+}
+
+export async function bulkModerationAction(
+  ctx: Ctx,
+  input: {
+    userIds: string[];
+    kind: ModerationActionKind;
+    reason: string;
+    amountXp?: number;
+    clampToZero?: boolean;
+    durationHours?: number | null;
+  },
+): Promise<{ ok: true; applied: number; skipped: number; totalXpDelta: number }> {
+  const actor = requirePerm(ctx, "users.manage");
+  const ids = [...new Set(input.userIds)].slice(0, 100);
+  if (ids.length === 0) throw new ApiError(400, "empty", "Select at least one student.");
+  let applied = 0;
+  let skipped = 0;
+  let totalXpDelta = 0;
+  for (const userId of ids) {
+    try {
+      const res = await issueModerationAction(ctx, {
+        userId,
+        kind: input.kind,
+        reason: input.reason,
+        amountXp: input.amountXp,
+        clawbackXp: input.kind === "strike" ? input.amountXp : undefined,
+        clampToZero: input.clampToZero ?? true,
+        durationHours: input.durationHours,
+      });
+      applied++;
+      totalXpDelta += res.xpApplied;
+    } catch {
+      skipped++;
+    }
+  }
+  await audit(
+    ctx,
+    `moderation.bulk.${input.kind}`,
+    { type: "users", id: actor.id },
+    `Bulk ${input.kind} applied to ${applied} student(s) (${skipped} skipped): ${plainText(input.reason, 200)}`,
+    { count: applied, skipped, totalXpDelta, userIds: ids.slice(0, 50) },
+  );
+  return { ok: true, applied, skipped, totalXpDelta };
+}
+
+export async function searchModerationStudents(
+  ctx: Ctx,
+  input: { search?: string; limit?: number } = {},
+): Promise<ModerationStudentLookup[]> {
+  requirePerm(ctx, "users.manage");
+  const limit = Math.max(5, Math.min(50, input.limit ?? 20));
+  const rawSearch = (input.search ?? "").trim().toLowerCase();
+  const params: unknown[] = [];
+  let whereSql = "";
+  if (rawSearch) {
+    params.push(`%${rawSearch}%`);
+    whereSql = `where lower(u.name) like $1 or lower(u.email) like $1 or lower(coalesce(u.university, '')) like $1`;
+  }
+  const rows = await q<{
+    id: string;
+    name: string;
+    email: string;
+    university: string | null;
+    role: string;
+    status: string;
+    withdrawal_frozen_until: Date | string | null;
+    exam_banned_until: Date | string | null;
+    comment_muted_until: Date | string | null;
+    suspended_until: Date | string | null;
+    active_strikes: number;
+    warning_count: number;
+  }>(
+    `select u.id, u.name, u.email, u.university, u.role, u.status,
+            u.withdrawal_frozen_until, u.exam_banned_until, u.comment_muted_until, u.suspended_until,
+            (select count(*)::int from moderation_strikes s where s.user_id = u.id and s.resolved_at is null and s.severity in ('strike', 'suspension')) as active_strikes,
+            (select count(*)::int from moderation_strikes s where s.user_id = u.id and s.resolved_at is null and s.severity = 'warning') as warning_count
+       from users u
+      ${whereSql}
+      order by u.created_at desc
+      limit ${limit}`,
+    params,
+  );
+  const cfg = normalizeLeaderboardConfig(await getSetting("leaderboard.config"));
+  const excludedSet = new Set(cfg.excludedUserIds);
+  const out: ModerationStudentLookup[] = [];
+  await tx(async (db) => {
+    for (const r of rows) {
+      const xpBalance = await balanceOf(db, r.id);
+      const withdrawableXp = await withdrawableBalanceOf(db, r.id);
+      out.push({
+        userId: r.id,
+        name: r.name,
+        email: r.email,
+        university: (r.university ?? "").trim(),
+        role: r.role,
+        status: r.status,
+        xpBalance,
+        withdrawableXp,
+        activeStrikes: Number(r.active_strikes ?? 0),
+        warningCount: Number(r.warning_count ?? 0),
+        withdrawalFrozenUntil: r.withdrawal_frozen_until
+          ? new Date(r.withdrawal_frozen_until).toISOString()
+          : null,
+        examBannedUntil: r.exam_banned_until ? new Date(r.exam_banned_until).toISOString() : null,
+        commentMutedUntil: r.comment_muted_until
+          ? new Date(r.comment_muted_until).toISOString()
+          : null,
+        suspendedUntil: r.suspended_until ? new Date(r.suspended_until).toISOString() : null,
+        leaderboardExcluded: excludedSet.has(r.id),
+      });
+    }
+  });
+  return out;
+}
+
+export async function reopenOrRefundAttempt(
+  ctx: Ctx,
+  input: { attemptId: string; mode: "reopen" | "refund_xp"; note?: string },
+): Promise<{ ok: true; refundedXp: number }> {
+  const actor = requirePerm(ctx, "users.manage");
+  const note = plainText(input.note ?? "", 300).trim();
+  const attempt = await q1<{
+    id: string;
+    user_id: string | null;
+    course_id: string;
+    chapter_id: string;
+    score: number;
+    xp_reason: string | null;
+    submitted_at: Date | string | null;
+  }>(
+    `select id, user_id, course_id, chapter_id, coalesce(score, 0)::int as score, xp_reason, submitted_at
+       from mock_exam_attempts where id = $1`,
+    [input.attemptId],
+  );
+  if (!attempt || !attempt.user_id) {
+    throw new ApiError(404, "not_found", "Exam attempt not found.");
+  }
+
+  let refundedXp = 0;
+  await tx(async (db) => {
+    if (input.mode === "reopen") {
+      await db.query(`delete from moderation_attempt_reviews where attempt_id = $1`, [attempt.id]);
+      await audit(
+        ctx,
+        "moderation.attempt.reopen",
+        { type: "mock_exam_attempt", id: attempt.id },
+        `Reopened attempt ${attempt.id} for review${note ? `: ${note}` : ""}`,
+        { attemptId: attempt.id },
+        db,
+      );
+      return;
+    }
+
+    // Idempotent refund: refuse if already paid before or refunded once via mod-refund:<id>
+    await lockUser(db, attempt.user_id!);
+    const alreadyPaid = await db.query(
+      `select 1 from xp_ledger
+        where user_id = $1
+          and ((reason = 'exam_pass' and reference_id = $2) or (reason = 'admin_adjust' and reference_id = $3))`,
+      [attempt.user_id, `${attempt.course_id}:${attempt.chapter_id}`, `mod-refund:${attempt.id}`],
+    );
+    const amount = examPassXp(Number(attempt.score));
+    if (!alreadyPaid.rows.length && amount > 0) {
+      await credit(
+        db,
+        attempt.user_id!,
+        amount,
+        "admin_adjust",
+        `mod-refund:${attempt.id}`,
+        note || `Refunded withheld exam XP (${attempt.course_id}:${attempt.chapter_id})`,
+        { withdrawable: true },
+      );
+      refundedXp = amount;
+    }
+    await db.query(
+      `insert into moderation_attempt_reviews (attempt_id, status, note, reviewed_by, reviewed_at)
+       values ($1, 'dismissed', $2, $3, now())
+       on conflict (attempt_id) do update
+         set status = 'dismissed', note = excluded.note, reviewed_by = excluded.reviewed_by, reviewed_at = now()`,
+      [
+        attempt.id,
+        note || (refundedXp > 0 ? `Pardoned & refunded +${refundedXp} XP` : "Pardoned"),
+        actor.id,
+      ],
+    );
+    await audit(
+      ctx,
+      "moderation.attempt.refund_xp",
+      { type: "mock_exam_attempt", id: attempt.id },
+      `Pardoned attempt ${attempt.id} and refunded +${refundedXp} XP`,
+      { attemptId: attempt.id, refundedXp },
+      db,
+    );
+  });
+
+  if (refundedXp > 0) {
+    await notifyUser(attempt.user_id, {
+      kind: "moderation.refund_xp",
+      title: "Withheld Exam XP Refunded",
+      body: `After review, +${refundedXp} XP was credited to your account.`,
+    });
+  }
+  return { ok: true, refundedXp };
 }
 
 export async function listSyndicateAlerts(
