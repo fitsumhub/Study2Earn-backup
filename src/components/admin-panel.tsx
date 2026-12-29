@@ -447,6 +447,37 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
           )
         : null;
 
+    let readingSecondsInWindow = 0;
+    let totalReadingSeconds = 0;
+    let activeReadersInWindow = 0;
+    for (const entry of Object.values(records.reading)) {
+      totalReadingSeconds += entry.totalSeconds;
+      let userHasWindowReading = false;
+      for (const [day, secs] of Object.entries(entry.dailySeconds)) {
+        if (secs <= 0) continue;
+        const ts = Date.parse(`${day}T12:00:00+03:00`);
+        if (horizonMs === Infinity || (Number.isFinite(ts) && now - ts <= horizonMs)) {
+          readingSecondsInWindow += secs;
+          userHasWindowReading = true;
+        }
+      }
+      if (userHasWindowReading) activeReadersInWindow += 1;
+    }
+
+    const referralsInWindow = referralLedger.filter(
+      (r) => horizonMs === Infinity || now - r.ts <= horizonMs,
+    );
+    const countedReferralsInWindow = referralsInWindow.filter((r) => r.counted).length;
+    const referralXpInWindow = referralsInWindow.reduce((sum, r) => sum + r.xp, 0);
+
+    const disbursedInWindow = withdrawals.filter((w) => {
+      if (w.status !== "paid" && w.status !== "approved") return false;
+      if (horizonMs === Infinity) return true;
+      const ts = parseAdminTs(w.requestedAt);
+      return Number.isFinite(ts) && now - ts <= horizonMs;
+    });
+    const disbursedEtbInWindow = disbursedInWindow.reduce((sum, w) => sum + w.amountEtb, 0);
+
     return {
       totalAttempts: attemptsInWindow.length,
       passedCount: attemptsInWindow.filter((a) => a.passed).length,
@@ -455,8 +486,17 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
       activeUsersCount,
       activeRatio,
       avgPassRate,
+      readingHoursInWindow: Math.round((readingSecondsInWindow / 3600) * 10) / 10,
+      readingMinutesInWindow: Math.round(readingSecondsInWindow / 60),
+      totalReadingHours: Math.round((totalReadingSeconds / 3600) * 10) / 10,
+      activeReadersInWindow,
+      referralsInWindow: referralsInWindow.length,
+      countedReferralsInWindow,
+      referralXpInWindow,
+      disbursedCountInWindow: disbursedInWindow.length,
+      disbursedEtbInWindow,
     };
-  }, [records, redemptions, users, timeRange]);
+  }, [records, redemptions, users, referralLedger, withdrawals, timeRange]);
 
   // Real 7-day trend series (oldest → newest) for the KPI sparklines.
   const trends = useMemo(() => {
@@ -466,14 +506,34 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
     const payouts = withdrawals
       .filter((w) => w.status === "pending")
       .map((w) => ({ ts: parseAdminTs(w.requestedAt), weight: w.amountEtb }));
+    const disbursed = withdrawals
+      .filter((w) => w.status === "paid" || w.status === "approved")
+      .map((w) => ({ ts: parseAdminTs(w.requestedAt), weight: w.amountEtb }));
+    const readingItems: Array<{ ts: number; weight: number }> = [];
+    for (const entry of Object.values(records.reading)) {
+      for (const [day, secs] of Object.entries(entry.dailySeconds)) {
+        if (secs > 0)
+          readingItems.push({ ts: Date.parse(`${day}T12:00:00+03:00`), weight: secs / 60 });
+      }
+    }
+    const referralItems = referralLedger.map((r) => ({ ts: r.ts }));
+    const securityItems = records.events
+      .filter((e) =>
+        /moderation|flag|shield|strike|suspend|ban|freeze|mute|withheld/i.test(e.action),
+      )
+      .map((e) => ({ ts: parseAdminTs(e.at) }));
     const pad = (arr: number[]) => (arr.some((v) => v > 0) ? arr : arr.map(() => 0));
     return {
       students: pad(dailyBuckets(joined)),
       attempts: pad(dailyBuckets(attempts)),
       claims: pad(dailyBuckets(claims)),
       payouts: pad(dailyBuckets(payouts)),
+      disbursed: pad(dailyBuckets(disbursed)),
+      reading: pad(dailyBuckets(readingItems)),
+      referrals: pad(dailyBuckets(referralItems)),
+      security: pad(dailyBuckets(securityItems)),
     };
-  }, [users, records, redemptions, withdrawals]);
+  }, [users, records, redemptions, withdrawals, referralLedger]);
 
   const horizonLabel =
     timeRange === "today"
@@ -511,7 +571,7 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
           ? `No scored attempts (${horizonLabel})`
           : `${horizonMetrics.avgPassRate}% avg score (${horizonLabel})`,
       trend: "up" as const,
-      sub: `${horizonMetrics.passedCount} passed · ${exams.filter((e) => e.published).length}/${exams.length} exam banks published`,
+      sub: `${horizonMetrics.passedCount} passed · ${exams.filter((e) => e.published).length}/${exams.length} banks live`,
       accent: "violet" as const,
       sparkline: trends.attempts,
       progress: horizonMetrics.avgPassRate ?? 0,
@@ -546,6 +606,64 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
           ? Math.round((disbursedEtb / (pendingEtb + disbursedEtb)) * 100)
           : 100,
       target: "withdrawals" as const,
+    },
+    {
+      label: "Total Reading Time",
+      value:
+        horizonMetrics.readingHoursInWindow >= 1
+          ? `${horizonMetrics.readingHoursInWindow.toLocaleString()} hrs`
+          : `${horizonMetrics.readingMinutesInWindow} min`,
+      change: `${horizonMetrics.activeReadersInWindow} readers (${horizonLabel})`,
+      trend: "up" as const,
+      sub: `${horizonMetrics.totalReadingHours.toLocaleString()} hrs all-time logged`,
+      accent: "blue" as const,
+      sparkline: trends.reading,
+      progress:
+        users.length > 0
+          ? Math.min(100, Math.round((horizonMetrics.activeReadersInWindow / users.length) * 100))
+          : 0,
+      target: "analytics" as const,
+    },
+    {
+      label: "ETB Disbursed",
+      value: `${horizonMetrics.disbursedEtbInWindow.toLocaleString()} ETB`,
+      change: `${horizonMetrics.disbursedCountInWindow} paid / approved (${horizonLabel})`,
+      trend: "up" as const,
+      sub: `${disbursedEtb.toLocaleString()} ETB all-time settled`,
+      accent: "emerald" as const,
+      sparkline: trends.disbursed,
+      progress:
+        pendingEtb + disbursedEtb > 0
+          ? Math.round((disbursedEtb / (pendingEtb + disbursedEtb)) * 100)
+          : 0,
+      target: "withdrawals" as const,
+    },
+    {
+      label: "Campus Referrals",
+      value: horizonMetrics.referralsInWindow.toLocaleString(),
+      change: `${horizonMetrics.countedReferralsInWindow} counted (${horizonLabel})`,
+      trend: referralControl.enabled ? ("up" as const) : ("down" as const),
+      sub: `${horizonMetrics.referralXpInWindow.toLocaleString()} XP · ${referralControl.enabled ? "program online" : "paused"}`,
+      accent: "amber" as const,
+      sparkline: trends.referrals,
+      progress:
+        horizonMetrics.referralsInWindow > 0
+          ? Math.round(
+              (horizonMetrics.countedReferralsInWindow / horizonMetrics.referralsInWindow) * 100,
+            )
+          : 100,
+      target: "referrals" as const,
+    },
+    {
+      label: "Moderation & Flags",
+      value: openFlags.toLocaleString(),
+      change: openFlags === 0 ? "All shields clear" : `${openFlags} open incidents`,
+      trend: openFlags > 0 ? ("down" as const) : ("up" as const),
+      sub: `${suspendedCount} suspended · ${openFlags === 0 ? "zero backlog" : "review queue"}`,
+      accent: openFlags > 0 ? ("rose" as const) : ("slate" as const),
+      sparkline: trends.security,
+      progress: openFlags === 0 ? 100 : Math.max(8, 100 - openFlags * 12),
+      target: "moderation" as const,
     },
   ];
 

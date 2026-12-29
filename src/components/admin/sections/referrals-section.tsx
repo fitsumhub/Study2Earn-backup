@@ -3,11 +3,15 @@ import {
   Download,
   Eye,
   Gift,
+  Loader2,
   PauseCircle,
   PlayCircle,
   Plus,
+  RefreshCw,
   RotateCcw,
+  Save,
   Share2,
+  StickyNote,
   Trash2,
   Trophy,
   UserCheck,
@@ -45,16 +49,20 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { AdminDashboardState } from "@/hooks/use-admin-dashboard";
+import { usePlatformSession } from "@/hooks/use-platform-session";
 import { useAdminReferrals } from "@/hooks/use-referral";
 import { useReferralControl } from "@/hooks/use-referral-control";
 import { useReferralTiers } from "@/hooks/use-referral-tiers";
+import { errorMessage } from "@/lib/api/client";
 import { csvCell } from "@/lib/csv";
+import { refresh as refreshPublishState, saveChanges, usePublishState } from "@/lib/publish-client";
 import {
   canUserRefer,
   computeReferralLeaderboard,
   patchReferralControl,
   setUserCountingStopped,
   setUserReferralAccess,
+  type ReferralControl,
   type ReferralLedgerEntry,
   type ReferralPeriod,
   type ReferralRankReward,
@@ -62,15 +70,7 @@ import {
 import type { ReferralTierConfig } from "@/lib/referral-tiers-store";
 import { cn } from "@/lib/utils";
 
-/** Private notes the admin writes about a referral. Kept in the admin's own browser. */
-const NOTES_KEY = "study2earn-referral-notes";
-function readNotes(): Record<string, string> {
-  try {
-    return JSON.parse(localStorage.getItem(NOTES_KEY) ?? "{}") as Record<string, string>;
-  } catch {
-    return {};
-  }
-}
+const REFERRAL_SLICES = ["referral-control", "referral-tiers"] as const;
 
 const fmtDate = (ts: number) =>
   new Date(ts).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
@@ -111,18 +111,41 @@ function NumberField({
 
 export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
   const { searchQuery } = admin;
+  const { can } = usePlatformSession();
+  const canPublish = can("settings.manage");
+  const { changed, saving: publishing } = usePublishState();
+  const hasUnsavedRules = changed.some((id) => (REFERRAL_SLICES as readonly string[]).includes(id));
   const control = useReferralControl();
-  const { ledger, awards, students, error, grant, setCounted } = useAdminReferrals();
-  const [notes, setNotes] = useState<Record<string, string>>({});
-  useEffect(() => setNotes(readNotes()), []);
+  const { ledger, awards, students, loading, error, refresh, grant, setCounted, saveNote } =
+    useAdminReferrals();
+
+  const patchControl = (patch: Partial<ReferralControl>) => {
+    patchReferralControl(patch);
+    refreshPublishState();
+  };
+
+  const publishReferralRules = async () => {
+    try {
+      await saveChanges(REFERRAL_SLICES);
+      toast.success("Referral rules saved to database");
+    } catch (e) {
+      toast.error("Could not save referral rules", { description: errorMessage(e) });
+    }
+  };
 
   const [period, setPeriod] = useState<ReferralPeriod>("all");
   const [userFilter, setUserFilter] = useState("");
   const [grantTarget, setGrantTarget] = useState<{ id: string; name: string } | null>(null);
   const [grantXp, setGrantXp] = useState("100");
   const [grantReason, setGrantReason] = useState("Admin bonus");
+  const [isGranting, setIsGranting] = useState(false);
+  const [isPaying, setIsPaying] = useState(false);
+  const [isSavingNote, setIsSavingNote] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [confirmAward, setConfirmAward] = useState(false);
-  const [activityFilter, setActivityFilter] = useState<"all" | "counted" | "uncounted">("all");
+  const [activityFilter, setActivityFilter] = useState<"all" | "counted" | "uncounted" | "noted">(
+    "all",
+  );
   const [activitySearch, setActivitySearch] = useState("");
   const [detail, setDetail] = useState<ReferralLedgerEntry | null>(null);
   const [noteDraft, setNoteDraft] = useState("");
@@ -138,21 +161,27 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
   );
 
   const uncountedCount = ledger.filter((e) => !e.counted).length;
+  const notedCount = ledger.filter((e) => Boolean(e.note)).length;
+  const hasLedgerFilter = activityFilter !== "all" || activitySearch.trim().length > 0;
   const filteredLedger = ledger.filter((e) => {
     if (activityFilter === "counted" && !e.counted) return false;
     if (activityFilter === "uncounted" && e.counted) return false;
+    if (activityFilter === "noted" && !e.note) return false;
     const t = activitySearch.trim().toLowerCase();
     if (!t) return true;
     return (
       e.referrerName.toLowerCase().includes(t) ||
+      (e.referrerCode ?? "").toLowerCase().includes(t) ||
       e.referredName.toLowerCase().includes(t) ||
       (e.referredEmail ?? "").toLowerCase().includes(t) ||
+      (e.note ?? "").toLowerCase().includes(t) ||
       e.university.toLowerCase().includes(t)
     );
   });
 
   const exportLedgerCsv = () => {
     const esc = csvCell;
+    const source = hasLedgerFilter ? filteredLedger : ledger;
     const rows = [
       [
         "Date",
@@ -166,7 +195,7 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
         "Reason",
         "Note",
       ],
-      ...ledger.map((e) => [
+      ...source.map((e) => [
         new Date(e.ts).toISOString(),
         e.referrerName,
         e.referrerCode ?? "",
@@ -176,7 +205,7 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
         e.counted ? "yes" : "no",
         e.xp,
         e.reason ?? "",
-        notes[e.id] ?? "",
+        e.note ?? "",
       ]),
     ];
     const url = URL.createObjectURL(
@@ -184,51 +213,89 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
     );
     const a = document.createElement("a");
     a.href = url;
-    a.download = "referral-activity.csv";
+    a.download = hasLedgerFilter ? "referral-activity-filtered.csv" : "referral-activity.csv";
     a.click();
     URL.revokeObjectURL(url);
   };
 
   const sortedRewards = [...control.rankRewards].sort((a, b) => a.rank - b.rank);
   const updateReward = (id: string, patch: Partial<ReferralRankReward>) =>
-    patchReferralControl({
+    patchControl({
       rankRewards: control.rankRewards.map((r) => (r.id === id ? { ...r, ...patch } : r)),
     });
 
   const periodLabel =
     period === "all" ? "all time" : period === "month" ? "last 30 days" : "last 7 days";
 
-  const awardRankRewards = async () => {
-    setConfirmAward(false);
-    let given = 0;
-    const failed: string[] = [];
-    for (const reward of sortedRewards) {
-      const winner = board.find((r) => r.rank === reward.rank);
-      if (!winner || reward.xp <= 0) continue;
-      const result = await grant(
-        winner.userId,
-        reward.xp,
-        `${reward.label} — #${reward.rank} referrer (${periodLabel})`,
-      );
-      if (result.ok) given += 1;
-      else failed.push(`${winner.name}: ${result.error}`);
+  const handleRefresh = async () => {
+    setIsRefreshing(true);
+    try {
+      await refresh();
+      toast.success("Referrals refreshed");
+    } finally {
+      setIsRefreshing(false);
     }
-    if (failed.length) toast.error("Some rewards were not paid", { description: failed.join(" ") });
-    if (given > 0) toast.success(`Rank rewards paid to ${given} student${given !== 1 ? "s" : ""}`);
-    else if (!failed.length) toast.info("No ranked referrers to reward yet");
+  };
+
+  const awardRankRewards = async () => {
+    if (isPaying) return;
+    setIsPaying(true);
+    setConfirmAward(false);
+    try {
+      let given = 0;
+      const failed: string[] = [];
+      for (const reward of sortedRewards) {
+        const winner = board.find((r) => r.rank === reward.rank);
+        if (!winner || reward.xp <= 0) continue;
+        const result = await grant(
+          winner.userId,
+          reward.xp,
+          `${reward.label} — #${reward.rank} referrer (${periodLabel})`,
+        );
+        if (result.ok) given += 1;
+        else failed.push(`${winner.name}: ${result.error}`);
+      }
+      if (failed.length)
+        toast.error("Some rewards were not paid", { description: failed.join(" ") });
+      if (given > 0)
+        toast.success(`Rank rewards paid to ${given} student${given !== 1 ? "s" : ""}`);
+      else if (!failed.length) toast.info("No ranked referrers to reward yet");
+    } finally {
+      setIsPaying(false);
+    }
   };
 
   const submitGrant = async () => {
+    if (isGranting) return;
     const xp = Math.round(Number(grantXp));
     if (!grantTarget || !Number.isFinite(xp) || xp === 0) {
       toast.error("Enter a non-zero XP amount");
       return;
     }
-    const target = grantTarget;
-    setGrantTarget(null);
-    const result = await grant(target.id, xp, grantReason.trim() || "Admin bonus");
-    if (result.ok) toast.success(`${xp > 0 ? "+" : ""}${xp} XP applied to ${target.name}`);
-    else toast.error(result.error);
+    setIsGranting(true);
+    try {
+      const result = await grant(grantTarget.id, xp, grantReason.trim() || "Admin bonus");
+      if (result.ok) {
+        toast.success(`${xp > 0 ? "+" : ""}${xp} XP applied to ${grantTarget.name}`);
+        setGrantTarget(null);
+      } else toast.error(result.error);
+    } finally {
+      setIsGranting(false);
+    }
+  };
+
+  const submitNote = async () => {
+    if (!liveDetail || isSavingNote) return;
+    setIsSavingNote(true);
+    try {
+      const result = await saveNote(liveDetail.id, noteDraft);
+      if (result.ok) {
+        toast.success(result.note ? "Note saved to database" : "Note cleared");
+        setDetail(null);
+      } else toast.error("Could not save note", { description: result.error });
+    } finally {
+      setIsSavingNote(false);
+    }
   };
 
   const toggleCounted = async (entry: ReferralLedgerEntry) => {
@@ -280,16 +347,72 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
           </Badge>
         }
         actions={
-          <div className="flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-1.5">
-            <span className="text-xs font-semibold">{control.enabled ? "ON" : "OFF"}</span>
-            <Switch
-              checked={control.enabled}
-              onCheckedChange={(v) => patchReferralControl({ enabled: v })}
-              aria-label="Toggle referral program"
-            />
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-9 gap-1.5 rounded-xl"
+              onClick={() => void handleRefresh()}
+              disabled={isRefreshing || loading}
+            >
+              <RefreshCw className={cn("size-3.5", (isRefreshing || loading) && "animate-spin")} />
+              Refresh
+            </Button>
+            {hasUnsavedRules && canPublish && (
+              <Button
+                size="sm"
+                className="h-9 gap-1.5 rounded-xl bg-amber-600 text-white hover:bg-amber-700"
+                onClick={() => void publishReferralRules()}
+                disabled={publishing}
+              >
+                {publishing ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  <Save className="size-3.5" />
+                )}
+                Save rules
+              </Button>
+            )}
+            <div className="flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-1.5">
+              <span className="text-xs font-semibold">{control.enabled ? "ON" : "OFF"}</span>
+              <Switch
+                checked={control.enabled}
+                onCheckedChange={(v) => patchControl({ enabled: v })}
+                aria-label="Toggle referral program"
+              />
+            </div>
           </div>
         }
       />
+
+      {hasUnsavedRules && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:text-amber-200"
+        >
+          <span>
+            You have unpublished referral rule or milestone tier changes.{" "}
+            {canPublish
+              ? "Click Save rules to apply them to the server and all students."
+              : "A superadmin with settings permission must save them to go live."}
+          </span>
+          {canPublish && (
+            <Button
+              size="sm"
+              className="h-8 gap-1.5 bg-amber-600 text-white hover:bg-amber-700"
+              onClick={() => void publishReferralRules()}
+              disabled={publishing}
+            >
+              {publishing ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <Save className="size-3.5" />
+              )}
+              Save rules
+            </Button>
+          )}
+        </div>
+      )}
 
       {error && (
         <p role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-sm">
@@ -334,19 +457,19 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
             <CardTitle className="font-serif text-slate-900 dark:text-white">
               Program rules
             </CardTitle>
-            <CardDescription>Changes apply instantly.</CardDescription>
+            <CardDescription>Saved to the database when you click Save rules.</CardDescription>
           </CardHeader>
           <CardContent className="grid gap-4">
             <NumberField
               label="XP to referrer (per friend)"
               value={control.referrerXp}
-              onCommit={(n) => patchReferralControl({ referrerXp: n })}
+              onCommit={(n) => patchControl({ referrerXp: n })}
               hint="Paid instantly when a friend signs up with their code."
             />
             <NumberField
               label="Bonus XP to new friend"
               value={control.friendBonusXp}
-              onCommit={(n) => patchReferralControl({ friendBonusXp: n })}
+              onCommit={(n) => patchControl({ friendBonusXp: n })}
             />
             <div className="flex items-center justify-between rounded-xl border border-border p-3">
               <div>
@@ -357,14 +480,14 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
               </div>
               <Switch
                 checked={control.leaderboardVisible}
-                onCheckedChange={(v) => patchReferralControl({ leaderboardVisible: v })}
+                onCheckedChange={(v) => patchControl({ leaderboardVisible: v })}
               />
             </div>
             <div className="grid gap-1.5">
               <Label>Who can refer</Label>
               <AdminSegmentedControl
                 value={control.mode}
-                onChange={(m) => patchReferralControl({ mode: m })}
+                onChange={(m) => patchControl({ mode: m })}
                 options={[
                   { key: "everyone", label: "Everyone" },
                   { key: "selected", label: "Selected only" },
@@ -419,37 +542,39 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
                 description="Rankings appear as students invite friends."
               />
             ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="w-12">#</TableHead>
-                    <TableHead>Student</TableHead>
-                    <TableHead>Referrals</TableHead>
-                    <TableHead>XP</TableHead>
-                    <TableHead className="text-right">Reward</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {board.slice(0, 15).map((row) => (
-                    <TableRow key={row.userId}>
-                      <TableCell className="font-bold">{row.rank}</TableCell>
-                      <TableCell className="font-medium">{row.name}</TableCell>
-                      <TableCell>{row.count}</TableCell>
-                      <TableCell className="font-mono">{row.xp.toLocaleString()}</TableCell>
-                      <TableCell className="text-right">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-7 gap-1 text-xs"
-                          onClick={() => setGrantTarget({ id: row.userId, name: row.name })}
-                        >
-                          <Gift className="size-3" /> Reward
-                        </Button>
-                      </TableCell>
+              <div className="overflow-x-auto">
+                <Table className="min-w-[460px]">
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="w-12">#</TableHead>
+                      <TableHead>Student</TableHead>
+                      <TableHead>Referrals</TableHead>
+                      <TableHead>XP</TableHead>
+                      <TableHead className="text-right">Reward</TableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                  </TableHeader>
+                  <TableBody>
+                    {board.slice(0, 15).map((row) => (
+                      <TableRow key={row.userId}>
+                        <TableCell className="font-bold">{row.rank}</TableCell>
+                        <TableCell className="font-medium">{row.name}</TableCell>
+                        <TableCell>{row.count}</TableCell>
+                        <TableCell className="font-mono">{row.xp.toLocaleString()}</TableCell>
+                        <TableCell className="text-right">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 gap-1 text-xs"
+                            onClick={() => setGrantTarget({ id: row.userId, name: row.name })}
+                          >
+                            <Gift className="size-3" /> Reward
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
             )}
           </CardContent>
         </Card>
@@ -480,14 +605,14 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
             </div>
             <Switch
               checked={!control.countingPaused}
-              onCheckedChange={(v) => patchReferralControl({ countingPaused: !v })}
+              onCheckedChange={(v) => patchControl({ countingPaused: !v })}
               aria-label="Toggle referral counting"
             />
           </div>
           <NumberField
             label="Max counted referrals per student"
             value={control.maxPerUser}
-            onCommit={(n) => patchReferralControl({ maxPerUser: n })}
+            onCommit={(n) => patchControl({ maxPerUser: n })}
             hint="0 = unlimited. Extra referrals are logged but not counted."
           />
           <div className="grid gap-1.5">
@@ -495,7 +620,7 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
             <Input
               type="date"
               value={control.campaignStart}
-              onChange={(e) => patchReferralControl({ campaignStart: e.target.value })}
+              onChange={(e) => patchControl({ campaignStart: e.target.value })}
             />
           </div>
           <div className="grid gap-1.5">
@@ -503,12 +628,13 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
             <Input
               type="date"
               value={control.campaignEnd}
-              onChange={(e) => patchReferralControl({ campaignEnd: e.target.value })}
+              onChange={(e) => patchControl({ campaignEnd: e.target.value })}
             />
           </div>
           <p className="text-[11px] text-slate-500 md:col-span-2 lg:col-span-4">
-            Outside the campaign dates referrals aren&apos;t counted (leave blank for none).
-            Duplicate people (same email) are never counted twice.
+            Campaign dates use Addis Ababa time (EAT, UTC+3). Outside the dates referrals
+            aren&apos;t counted (leave blank for open-ended). Duplicate people are never counted
+            twice.
           </p>
         </CardContent>
       </Card>
@@ -530,7 +656,7 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
               size="sm"
               className="gap-1.5"
               onClick={() =>
-                patchReferralControl({
+                patchControl({
                   rankRewards: [
                     ...control.rankRewards,
                     {
@@ -549,9 +675,14 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
               size="sm"
               className="gap-1.5"
               onClick={() => setConfirmAward(true)}
-              disabled={board.length === 0}
+              disabled={board.length === 0 || isPaying}
             >
-              <Trophy className="size-3.5" /> Pay rewards
+              {isPaying ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <Trophy className="size-3.5" />
+              )}{" "}
+              Pay rewards
             </Button>
           </div>
         </CardHeader>
@@ -560,39 +691,16 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
             <p className="text-sm text-slate-500">No rank rewards configured.</p>
           )}
           {sortedRewards.map((r) => (
-            <div key={r.id} className="grid items-end gap-3 sm:grid-cols-[90px_1fr_140px_auto]">
-              <NumberField
-                label="Rank"
-                value={r.rank}
-                onCommit={(n) => updateReward(r.id, { rank: Math.max(1, n) })}
-              />
-              <div className="grid gap-1.5">
-                <Label>Label</Label>
-                <Input
-                  defaultValue={r.label}
-                  onBlur={(e) =>
-                    e.target.value !== r.label && updateReward(r.id, { label: e.target.value })
-                  }
-                />
-              </div>
-              <NumberField
-                label="XP"
-                value={r.xp}
-                onCommit={(n) => updateReward(r.id, { xp: n })}
-              />
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="Remove rank reward"
-                onClick={() =>
-                  patchReferralControl({
-                    rankRewards: control.rankRewards.filter((x) => x.id !== r.id),
-                  })
-                }
-              >
-                <Trash2 className="size-4 text-rose-500" />
-              </Button>
-            </div>
+            <RankRewardRow
+              key={r.id}
+              reward={r}
+              onUpdate={(patch) => updateReward(r.id, patch)}
+              onRemove={() =>
+                patchControl({
+                  rankRewards: control.rankRewards.filter((x) => x.id !== r.id),
+                })
+              }
+            />
           ))}
         </CardContent>
       </Card>
@@ -613,7 +721,7 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
             placeholder="Search students…"
             value={userFilter}
             onChange={(e) => setUserFilter(e.target.value)}
-            className="h-9 w-56"
+            className="h-9 w-full sm:w-56"
           />
         </CardHeader>
         <CardContent className="overflow-x-auto">
@@ -634,7 +742,7 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
                     <p className="font-medium">{u.name}</p>
                     <p className="text-[11px] text-slate-500">{u.email}</p>
                   </TableCell>
-                  <TableCell className="text-sm">{u.university}</TableCell>
+                  <TableCell className="text-sm">{u.university || "—"}</TableCell>
                   <TableCell>
                     {ledger.filter((e) => e.referrerId === u.id && e.counted).length}
                     <span className="text-slate-400">
@@ -644,7 +752,10 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
                   <TableCell>
                     <Switch
                       checked={!control.stoppedCountUserIds.includes(u.id)}
-                      onCheckedChange={(v) => setUserCountingStopped(u.id, !v)}
+                      onCheckedChange={(v) => {
+                        setUserCountingStopped(u.id, !v);
+                        refreshPublishState();
+                      }}
                       aria-label={`Count referrals for ${u.name}`}
                     />
                   </TableCell>
@@ -652,7 +763,10 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
                     <Switch
                       checked={canUserRefer(u.id, control)}
                       disabled={!control.enabled}
-                      onCheckedChange={(v) => setUserReferralAccess(u.id, v)}
+                      onCheckedChange={(v) => {
+                        setUserReferralAccess(u.id, v);
+                        refreshPublishState();
+                      }}
                       aria-label={`Allow ${u.name} to refer`}
                     />
                   </TableCell>
@@ -667,6 +781,11 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
               )}
             </TableBody>
           </Table>
+          {filteredStudents.length > 50 && (
+            <p className="mt-2 text-xs text-slate-500">
+              Showing 50 of {filteredStudents.length} students — search to narrow results.
+            </p>
+          )}
         </CardContent>
       </Card>
 
@@ -687,9 +806,9 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
                 size="sm"
                 className="h-8 gap-1.5"
                 onClick={exportLedgerCsv}
-                disabled={ledger.length === 0}
+                disabled={(hasLedgerFilter ? filteredLedger : ledger).length === 0}
               >
-                <Download className="size-3.5" /> CSV
+                <Download className="size-3.5" /> {hasLedgerFilter ? "CSV (filtered)" : "CSV"}
               </Button>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -701,13 +820,14 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
                   { key: "all", label: `All ${ledger.length}` },
                   { key: "counted", label: "Counted" },
                   { key: "uncounted", label: `Not counted ${uncountedCount}` },
+                  { key: "noted", label: `Noted ${notedCount}` },
                 ]}
               />
               <Input
-                placeholder="Search name, email, university…"
+                placeholder="Search name, code, email, note…"
                 value={activitySearch}
                 onChange={(e) => setActivitySearch(e.target.value)}
-                className="h-8 w-56 text-xs"
+                className="h-8 w-full sm:w-56 text-xs"
               />
             </div>
           </CardHeader>
@@ -719,50 +839,63 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
                 description="They appear here the moment a friend signs up with a code."
               />
             ) : (
-              filteredLedger.slice(0, 100).map((e) => (
-                <div
-                  key={e.id}
-                  className={cn(
-                    "flex items-center gap-2 rounded-lg border p-3",
-                    e.counted ? "border-border" : "border-amber-500/30 bg-amber-500/5",
-                  )}
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold">
-                      {e.referrerName} <span className="font-normal text-slate-500">invited</span>{" "}
-                      {e.referredName}
-                    </p>
-                    <p className="truncate text-[11px] text-slate-500">
-                      {e.university} · {fmtDate(e.ts)} ·{" "}
-                      {e.counted ? `+${e.xp} XP` : (e.reason ?? "Not counted")}
-                    </p>
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label="View details"
-                    onClick={() => {
-                      setDetail(e);
-                      setNoteDraft(notes[e.id] ?? "");
-                    }}
-                  >
-                    <Eye className="size-4" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={e.counted ? "Stop counting" : "Resume counting"}
-                    title={e.counted ? "Stop counting this referral" : "Count this referral"}
-                    onClick={() => void toggleCounted(e)}
-                  >
-                    {e.counted ? (
-                      <PauseCircle className="size-4 text-amber-500" />
-                    ) : (
-                      <PlayCircle className="size-4 text-emerald-500" />
+              <>
+                {filteredLedger.slice(0, 100).map((e) => (
+                  <div
+                    key={e.id}
+                    className={cn(
+                      "flex items-center gap-2 rounded-lg border p-3",
+                      e.counted ? "border-border" : "border-amber-500/30 bg-amber-500/5",
                     )}
-                  </Button>
-                </div>
-              ))
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold">
+                        {e.referrerName} <span className="font-normal text-slate-500">invited</span>{" "}
+                        {e.referredName}
+                      </p>
+                      <p className="truncate text-[11px] text-slate-500">
+                        {e.university || "—"} · {fmtDate(e.ts)} ·{" "}
+                        {e.counted ? `+${e.xp} XP` : (e.reason ?? "Not counted")}
+                      </p>
+                      {e.note && (
+                        <p className="mt-1 flex items-center gap-1 truncate text-[11px] text-sky-700 dark:text-sky-300">
+                          <StickyNote className="size-3 shrink-0" />
+                          <span className="truncate">{e.note}</span>
+                        </p>
+                      )}
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label="View details"
+                      onClick={() => {
+                        setDetail(e);
+                        setNoteDraft(e.note ?? "");
+                      }}
+                    >
+                      <Eye className="size-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={e.counted ? "Stop counting" : "Resume counting"}
+                      title={e.counted ? "Stop counting this referral" : "Count this referral"}
+                      onClick={() => void toggleCounted(e)}
+                    >
+                      {e.counted ? (
+                        <PauseCircle className="size-4 text-amber-500" />
+                      ) : (
+                        <PlayCircle className="size-4 text-emerald-500" />
+                      )}
+                    </Button>
+                  </div>
+                ))}
+                {filteredLedger.length > 100 && (
+                  <p className="pt-1 text-center text-xs text-slate-500">
+                    Showing 100 of {filteredLedger.length} referrals — search or export CSV for all.
+                  </p>
+                )}
+              </>
             )}
           </CardContent>
         </Card>
@@ -772,7 +905,9 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
             <CardTitle className="font-serif text-slate-900 dark:text-white">
               Bonus history
             </CardTitle>
-            <CardDescription>Rank rewards and manual bonuses you have granted.</CardDescription>
+            <CardDescription>
+              XP adjustments, rank rewards, and manual bonuses recorded in the ledger.
+            </CardDescription>
           </CardHeader>
           <CardContent className="max-h-[360px] space-y-2 overflow-y-auto">
             {awards.length === 0 ? (
@@ -825,9 +960,10 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
               {(
                 [
                   ["Referrer", liveDetail.referrerName],
+                  ["Invite code", liveDetail.referrerCode ?? "—"],
                   ["New student", liveDetail.referredName],
                   ["Email", liveDetail.referredEmail ?? "—"],
-                  ["University", liveDetail.university],
+                  ["University", liveDetail.university || "—"],
                   ["Signed up", new Date(liveDetail.ts).toLocaleString()],
                   ["XP credited", `${liveDetail.xp} XP`],
                   ["Status", liveDetail.counted ? "Counted" : (liveDetail.reason ?? "Not counted")],
@@ -842,37 +978,32 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
                 </div>
               ))}
               <div className="grid gap-1.5 pt-1">
-                <Label>Admin note (private)</Label>
+                <Label>Admin note (private, saved in database)</Label>
                 <Input
                   value={noteDraft}
+                  maxLength={500}
                   onChange={(e) => setNoteDraft(e.target.value)}
                   placeholder="e.g. verified by phone"
                 />
+                <p className="text-[11px] text-slate-500">
+                  Leave empty and save to clear. Visible only to staff.
+                </p>
               </div>
             </div>
           )}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setDetail(null)}>
+            <Button variant="outline" onClick={() => setDetail(null)} disabled={isSavingNote}>
               Close
             </Button>
-            <Button
-              onClick={() => {
-                if (liveDetail) {
-                  const next = { ...notes, [liveDetail.id]: noteDraft.trim() };
-                  localStorage.setItem(NOTES_KEY, JSON.stringify(next));
-                  setNotes(next);
-                }
-                toast.success("Note saved");
-                setDetail(null);
-              }}
-            >
+            <Button onClick={() => void submitNote()} disabled={isSavingNote}>
+              {isSavingNote && <Loader2 className="mr-1.5 size-3.5 animate-spin" />}
               Save note
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      <Dialog open={!!grantTarget} onOpenChange={(o) => !o && setGrantTarget(null)}>
+      <Dialog open={!!grantTarget} onOpenChange={(o) => !o && !isGranting && setGrantTarget(null)}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Reward {grantTarget?.name}</DialogTitle>
@@ -891,15 +1022,18 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setGrantTarget(null)}>
+            <Button variant="outline" onClick={() => setGrantTarget(null)} disabled={isGranting}>
               Cancel
             </Button>
-            <Button onClick={() => void submitGrant()}>Apply</Button>
+            <Button onClick={() => void submitGrant()} disabled={isGranting}>
+              {isGranting && <Loader2 className="mr-1.5 size-3.5 animate-spin" />}
+              Apply
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      <Dialog open={confirmAward} onOpenChange={setConfirmAward}>
+      <Dialog open={confirmAward} onOpenChange={(o) => !isPaying && setConfirmAward(o)}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Pay rank rewards?</DialogTitle>
@@ -922,10 +1056,13 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
             })}
           </ul>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setConfirmAward(false)}>
+            <Button variant="outline" onClick={() => setConfirmAward(false)} disabled={isPaying}>
               Cancel
             </Button>
-            <Button onClick={() => void awardRankRewards()}>Pay rewards</Button>
+            <Button onClick={() => void awardRankRewards()} disabled={isPaying}>
+              {isPaying && <Loader2 className="mr-1.5 size-3.5 animate-spin" />}
+              Pay rewards
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -933,8 +1070,66 @@ export function ReferralsSection({ admin }: { admin: AdminDashboardState }) {
   );
 }
 
+function RankRewardRow({
+  reward,
+  onUpdate,
+  onRemove,
+}: {
+  reward: ReferralRankReward;
+  onUpdate: (patch: Partial<ReferralRankReward>) => void;
+  onRemove: () => void;
+}) {
+  const [labelDraft, setLabelDraft] = useState(reward.label);
+  useEffect(() => setLabelDraft(reward.label), [reward.label]);
+
+  const commitLabel = () => {
+    const trimmed = labelDraft.trim();
+    if (trimmed && trimmed !== reward.label) onUpdate({ label: trimmed });
+    else setLabelDraft(reward.label);
+  };
+
+  return (
+    <div className="grid items-end gap-3 sm:grid-cols-[90px_1fr_140px_auto]">
+      <NumberField
+        label="Rank"
+        value={reward.rank}
+        onCommit={(n) => onUpdate({ rank: Math.max(1, n) })}
+      />
+      <div className="grid gap-1.5">
+        <Label>Label</Label>
+        <Input
+          value={labelDraft}
+          onChange={(e) => setLabelDraft(e.target.value)}
+          onBlur={commitLabel}
+          onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => e.key === "Enter" && commitLabel()}
+        />
+      </div>
+      <NumberField label="XP" value={reward.xp} onCommit={(n) => onUpdate({ xp: n })} />
+      <Button variant="ghost" size="icon" aria-label="Remove rank reward" onClick={onRemove}>
+        <Trash2 className="size-4 text-rose-500" />
+      </Button>
+    </div>
+  );
+}
+
 function MilestoneTiersCard() {
   const { tiers, addTier, updateTier, removeTier, resetToDefaults } = useReferralTiers();
+  const handleAdd = () => {
+    addTier();
+    refreshPublishState();
+  };
+  const handleUpdate = (id: string, patch: Partial<Omit<ReferralTierConfig, "id">>) => {
+    updateTier(id, patch);
+    refreshPublishState();
+  };
+  const handleRemove = (id: string) => {
+    removeTier(id);
+    refreshPublishState();
+  };
+  const handleReset = () => {
+    resetToDefaults();
+    refreshPublishState();
+  };
 
   return (
     <Card className="shadow-sm">
@@ -946,11 +1141,10 @@ function MilestoneTiersCard() {
               Milestone tiers
             </CardTitle>
             <CardDescription>
-              Bonus XP unlocked when referrers hit invite targets — shown on the student referral
-              panel
+              Bonus XP unlocked when referrers hit invite targets — click Save rules to apply live
             </CardDescription>
           </div>
-          <Button variant="outline" size="sm" className="gap-1.5" onClick={resetToDefaults}>
+          <Button variant="outline" size="sm" className="gap-1.5" onClick={handleReset}>
             <RotateCcw className="size-3.5" />
             Reset to defaults
           </Button>
@@ -961,11 +1155,11 @@ function MilestoneTiersCard() {
           <TierRow
             key={tier.id}
             tier={tier}
-            onUpdate={(patch) => updateTier(tier.id, patch)}
-            onRemove={() => removeTier(tier.id)}
+            onUpdate={(patch) => handleUpdate(tier.id, patch)}
+            onRemove={() => handleRemove(tier.id)}
           />
         ))}
-        <Button variant="outline" className="gap-2" onClick={addTier}>
+        <Button variant="outline" className="gap-2" onClick={handleAdd}>
           <Plus className="size-4" />
           Add milestone
         </Button>
@@ -1055,6 +1249,7 @@ function TierRow({
       <Button
         variant="ghost"
         size="icon"
+        aria-label="Remove milestone"
         className="mt-5 shrink-0 text-destructive hover:bg-destructive/10"
         onClick={onRemove}
       >

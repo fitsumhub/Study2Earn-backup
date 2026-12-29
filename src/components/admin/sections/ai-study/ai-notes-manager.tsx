@@ -525,7 +525,7 @@ export function AiNotesManager() {
         value={activeNotesSubTab}
         onValueChange={(v) => setActiveNotesSubTab(v as typeof activeNotesSubTab)}
       >
-        <TabsList className="grid w-64 grid-cols-2 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 p-1 text-xs">
+        <TabsList className="grid w-full sm:w-64 grid-cols-2 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 p-1 text-xs">
           <TabsTrigger value="edit" className="rounded-lg text-xs gap-1.5">
             <Edit className="size-3.5" />
             Field Editor

@@ -1071,6 +1071,8 @@ const statIconMap: Record<string, { icon: typeof Users; accent: AdminAccent }> =
   "Rewards Redeemed": { icon: Wallet, accent: "amber" },
   "Pending Payouts": { icon: Banknote, accent: "emerald" },
   "Total Reading Time": { icon: BookOpen, accent: "blue" },
+  "Campus Referrals": { icon: Share2, accent: "amber" },
+  "Moderation & Flags": { icon: Shield, accent: "rose" },
   "Exit Exam Pass Rate": { icon: ClipboardList, accent: "violet" },
   "Active Study Streaks": { icon: Zap, accent: "amber" },
   "ETB Disbursed": { icon: Banknote, accent: "emerald" },

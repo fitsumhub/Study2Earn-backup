@@ -15,6 +15,7 @@ import {
   adminListReferralsFn,
   adminListXpAdjustmentsFn,
   adminSetReferralCountedFn,
+  adminSetReferralNoteFn,
   myReferralsFn,
   referralBoardFn,
 } from "@/lib/api/money.functions";
@@ -56,7 +57,11 @@ export function useReferral() {
 
   const completed = referrals.filter((r) => r.status === "completed").length;
   const totalReferralXp = referrals.reduce((sum, r) => sum + r.xpEarned, 0) + (data?.tierXp ?? 0);
-  const nextTier = referralTiers.find((t) => completed < t.count) ?? null;
+  const effectiveTiers = useMemo(
+    () => (data?.tiers && data.tiers.length > 0 ? data.tiers : referralTiers),
+    [data?.tiers, referralTiers],
+  );
+  const nextTier = effectiveTiers.find((t) => completed < t.count) ?? null;
   const code = data?.code ?? "";
 
   const copyToClipboard = useCallback(async (text: string) => {
@@ -67,6 +72,12 @@ export function useReferral() {
     referrals,
     code,
     canRefer: data?.canRefer ?? true,
+    enabled: data?.enabled,
+    leaderboardVisible: data?.leaderboardVisible,
+    referrerXp: data?.referrerXp,
+    friendBonusXp: data?.friendBonusXp,
+    rankRewards: data?.rankRewards,
+    tiers: effectiveTiers,
     referralLink: code ? getReferralLink(code) : "",
     completed,
     signedUp: referrals.length,
@@ -150,6 +161,19 @@ export function useAdminReferrals() {
     [changed],
   );
 
+  const saveNote = useCallback(
+    async (id: string, note: string) => {
+      try {
+        const res = await unwrap(adminSetReferralNoteFn({ data: { id, note } }));
+        await qc.invalidateQueries({ queryKey: [...REFERRALS_KEY, "all"] });
+        return { ok: true as const, note: res.note };
+      } catch (e) {
+        return { ok: false as const, error: errorMessage(e) };
+      }
+    },
+    [qc],
+  );
+
   const students = useMemo(
     () =>
       ((isAdmin ? accounts.data : undefined) ?? [])
@@ -169,8 +193,11 @@ export function useAdminReferrals() {
     ledger: (isAdmin ? (list.data as ReferralLedgerEntry[] | undefined) : undefined) ?? NO_LEDGER,
     awards: (isAdmin ? grants.data : undefined) ?? NO_AWARDS,
     students,
+    loading: isAdmin && (list.isLoading || grants.isLoading || accounts.isLoading),
     error: isAdmin && failure ? errorMessage(failure) : null,
+    refresh: changed,
     grant,
     setCounted,
+    saveNote,
   };
 }

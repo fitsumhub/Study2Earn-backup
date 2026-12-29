@@ -172,8 +172,11 @@ export function evaluateReferralCounting(
   if (control.countingPaused) return { counted: false, reason: "Counting is paused for everyone" };
   if (control.stoppedCountUserIds.includes(referrerId))
     return { counted: false, reason: "Counting stopped for this referrer" };
-  const day = (s: string, end: boolean) =>
-    s ? new Date(`${s}T${end ? "23:59:59" : "00:00:00"}`).getTime() : NaN;
+  const day = (s: string, end: boolean) => {
+    const trimmed = s.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return NaN;
+    return new Date(`${trimmed}T${end ? "23:59:59.999" : "00:00:00.000"}+03:00`).getTime();
+  };
   const start = day(control.campaignStart, false);
   const end = day(control.campaignEnd, true);
   if (Number.isFinite(start) && now < start)

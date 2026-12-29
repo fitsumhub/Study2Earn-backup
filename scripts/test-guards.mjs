@@ -419,6 +419,7 @@ const EXPECT = {
     myReferralsFn: "user",
     adminListReferralsFn: "staff",
     adminSetReferralCountedFn: "staff",
+    adminSetReferralNoteFn: "staff",
     adminAdjustXpFn: "staff",
     adminListBalancesFn: "staff",
     adminListXpAdjustmentsFn: "staff",

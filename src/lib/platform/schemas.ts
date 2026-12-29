@@ -433,6 +433,10 @@ export const adjustXpSchema = z.object({
   key: requestKey,
 });
 export const referralCountSchema = z.object({ id: z.string().uuid(), counted: z.boolean() });
+export const referralNoteSchema = z.object({
+  id: z.string().uuid(),
+  note: z.string().trim().max(500).nullish(),
+});
 export const referralBoardSchema = z.object({ period: z.enum(["week", "month", "all"]) });
 export const leaderboardSchema = z.object({ period: z.enum(["weekly", "monthly", "yearly"]) });
 export const universityBoardSchema = leaderboardSchema.extend({
@@ -512,7 +516,14 @@ export const leaderboardConfigPatchSchema = z.object({
   excludeStaff: z.boolean().optional(),
   excludeTestAccounts: z.boolean().optional(),
   countedReasons: z
-    .array(z.string().trim().min(1).max(60).regex(/^[a-z0-9_]+$/))
+    .array(
+      z
+        .string()
+        .trim()
+        .min(1)
+        .max(60)
+        .regex(/^[a-z0-9_]+$/),
+    )
     .max(50)
     .optional(),
   excludedUserIds: z.array(z.string().trim().min(1).max(120)).max(1000).optional(),

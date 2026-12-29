@@ -385,7 +385,7 @@ export function WrittenTestsAdmin() {
 
       {/* ── Subtabs: Questions Bank vs Rubric Auto-Grader Sandbox ── */}
       <Tabs defaultValue="bank">
-        <TabsList className="grid w-80 grid-cols-2 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 p-1 text-xs">
+        <TabsList className="grid w-full sm:w-80 grid-cols-2 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 p-1 text-xs">
           <TabsTrigger value="bank" className="rounded-lg text-xs gap-1.5">
             <GraduationCap className="size-3.5" />
             Question Bank ({writtenQuestions.length})

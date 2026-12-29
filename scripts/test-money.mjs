@@ -721,6 +721,116 @@ await check("the server ranks referrers and decides who may refer", async () => 
   invalidateCache("published:");
 });
 
+await check("referral admin notes persist in Postgres, expose invite code, and enforce RBAC", async () => {
+  const a = await newStudent();
+  const mine = await referrals.myReferrals(ctx(a));
+  eq(mine.enabled, true);
+  eq(mine.leaderboardVisible, true);
+  assert(Array.isArray(mine.tiers) && mine.tiers.length > 0, "tiers should be returned");
+  const b = await newStudent({ referralCode: mine.code });
+  const list = await referrals.adminListReferrals(ctx(admin));
+  const row = list.find((r) => r.referredId === b.user.id);
+  assert(row, "referral row should exist");
+  eq(row.referrerCode, mine.code);
+  await rejects(
+    () => referrals.adminSetReferralNote(ctx(null), { id: row.id, note: "nope" }),
+    "unauthenticated",
+    401,
+  );
+  await rejects(
+    () => referrals.adminSetReferralNote(ctx(a), { id: row.id, note: "nope" }),
+    "forbidden",
+    403,
+  );
+  await rejects(
+    () =>
+      referrals.adminSetReferralNote(ctx(admin), {
+        id: "00000000-0000-0000-0000-000000000000",
+        note: "missing",
+      }),
+    "not_found",
+    404,
+  );
+  const saved = await referrals.adminSetReferralNote(ctx(admin), {
+    id: row.id,
+    note: "  Verified by phone  ",
+  });
+  eq(saved.note, "Verified by phone");
+  const reloaded = (await referrals.adminListReferrals(ctx(admin))).find((r) => r.id === row.id);
+  eq(reloaded.note, "Verified by phone");
+  const cleared = await referrals.adminSetReferralNote(ctx(admin), { id: row.id, note: "   " });
+  eq(cleared.note, null);
+});
+
+await check("referralBoard hides rows from students when leaderboardVisible is false", async () => {
+  const a = await newStudent();
+  const mine = await referrals.myReferrals(ctx(a));
+  await newStudent({ referralCode: mine.code });
+  await run(
+    `insert into published_state (key, value, updated_at) values ('referral-control', $1, now())
+     on conflict (key) do update set value = excluded.value`,
+    [JSON.stringify({ json: JSON.stringify({ leaderboardVisible: false }) })],
+  );
+  invalidateCache("published:");
+  try {
+    eq((await referrals.myReferrals(ctx(a))).leaderboardVisible, false);
+    eq((await referrals.referralBoard(ctx(a), { period: "all" })).length, 0);
+    assert(
+      (await referrals.referralBoard(ctx(admin), { period: "all" })).length >= 1,
+      "staff can still inspect referral board",
+    );
+  } finally {
+    await run(`delete from published_state where key = 'referral-control'`);
+    invalidateCache("published:");
+  }
+});
+
+await check("referral campaign dates evaluate using Addis Ababa (UTC+3) boundaries", async () => {
+  const { DEFAULT_REFERRAL_CONTROL, evaluateReferralCounting } =
+    await import("@/lib/referral-control-store");
+  const control = {
+    ...DEFAULT_REFERRAL_CONTROL,
+    campaignStart: "2026-12-01",
+    campaignEnd: "2026-12-31",
+  };
+  // 2026-11-30T20:59:59Z == 2026-11-30 23:59:59 EAT (before start)
+  eq(
+    evaluateReferralCounting(
+      "ref-1",
+      "f1@example.com",
+      "u-1",
+      control,
+      [],
+      Date.parse("2026-11-30T20:59:59Z"),
+    ).counted,
+    false,
+  );
+  // 2026-11-30T21:00:01Z == 2026-12-01 00:00:01 EAT (inside campaign)
+  eq(
+    evaluateReferralCounting(
+      "ref-1",
+      "f1@example.com",
+      "u-1",
+      control,
+      [],
+      Date.parse("2026-11-30T21:00:01Z"),
+    ).counted,
+    true,
+  );
+  // 2026-12-31T21:00:01Z == 2027-01-01 00:00:01 EAT (after end)
+  eq(
+    evaluateReferralCounting(
+      "ref-1",
+      "f1@example.com",
+      "u-1",
+      control,
+      [],
+      Date.parse("2026-12-31T21:00:01Z"),
+    ).counted,
+    false,
+  );
+});
+
 await check("manual XP grants are listed for admins, with the account's name", async () => {
   const s = await newStudent();
   await wallet.adminAdjustXp(ctx(admin), {

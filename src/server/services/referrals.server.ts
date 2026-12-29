@@ -1,7 +1,7 @@
 /** Invite codes and their XP, recorded when the invited person creates a server account. */
 import { randomInt } from "node:crypto";
 
-import { ApiError } from "../../lib/platform/constants";
+import { ApiError, roleCan } from "../../lib/platform/constants";
 import {
   computeReferralLeaderboard,
   DEFAULT_REFERRAL_CONTROL,
@@ -85,7 +85,7 @@ export async function creditSignup(
   );
   const verdict = evaluateReferralCounting(
     referrer.id,
-    undefined,
+    friend.email,
     friend.id,
     {
       ...rules,
@@ -162,13 +162,21 @@ export async function myReferrals(ctx: Ctx) {
       where user_id = $1 and reason = 'referral_tier'`,
     [user.id],
   );
-  const me = await q1<{ legacy_id: string | null }>(`select legacy_id from users where id = $1`, [
-    user.id,
+  const [me, rules, tiers] = await Promise.all([
+    q1<{ legacy_id: string | null }>(`select legacy_id from users where id = $1`, [user.id]),
+    control(),
+    publishedJson<ReferralTierConfig[]>("referral-tiers", DEFAULT_REFERRAL_TIERS),
   ]);
   return {
     code,
-    canRefer: mayRefer({ id: user.id, legacyId: me?.legacy_id }, await control()),
+    canRefer: mayRefer({ id: user.id, legacyId: me?.legacy_id }, rules),
     tierXp: tier?.n ?? 0,
+    enabled: rules.enabled,
+    leaderboardVisible: rules.leaderboardVisible,
+    referrerXp: rules.referrerXp,
+    friendBonusXp: rules.friendBonusXp,
+    rankRewards: Array.isArray(rules.rankRewards) ? rules.rankRewards : [],
+    tiers: Array.isArray(tiers) && tiers.length > 0 ? tiers : DEFAULT_REFERRAL_TIERS,
     referrals: rows.map((r) => ({
       id: r.id,
       name: r.name,
@@ -183,6 +191,8 @@ export async function myReferrals(ctx: Ctx) {
 /** Top referrers for a period. Only names and counts, plus which row is the caller's. */
 export async function referralBoard(ctx: Ctx, input: { period: ReferralPeriod }) {
   const user = requireUser(ctx);
+  const rules = await control();
+  if (!rules.leaderboardVisible && !roleCan(user.role, "users.manage")) return [];
   const rows = await q<{
     referrer_id: string;
     name: string;
@@ -218,6 +228,7 @@ export async function adminListReferrals(ctx: Ctx) {
     id: string;
     referrer_id: string;
     referrer_name: string;
+    referrer_code: string | null;
     referred_id: string;
     referred_name: string;
     referred_email: string;
@@ -225,10 +236,12 @@ export async function adminListReferrals(ctx: Ctx) {
     counted: boolean;
     xp: number;
     reason: string | null;
+    admin_note: string | null;
     created_at: Date | string;
   }>(
-    `select r.id, r.referrer_id, a.name as referrer_name, r.referred_id, b.name as referred_name,
-            b.email as referred_email, b.university, r.counted, r.xp, r.reason, r.created_at
+    `select r.id, r.referrer_id, a.name as referrer_name, a.referral_code as referrer_code,
+            r.referred_id, b.name as referred_name, b.email as referred_email, b.university,
+            r.counted, r.xp, r.reason, r.admin_note, r.created_at
        from referrals r
        join users a on a.id = r.referrer_id
        join users b on b.id = r.referred_id
@@ -238,6 +251,7 @@ export async function adminListReferrals(ctx: Ctx) {
     id: r.id,
     referrerId: r.referrer_id,
     referrerName: r.referrer_name,
+    referrerCode: r.referrer_code ?? undefined,
     referredId: r.referred_id,
     referredName: r.referred_name,
     referredEmail: r.referred_email,
@@ -245,8 +259,31 @@ export async function adminListReferrals(ctx: Ctx) {
     counted: r.counted,
     xp: r.counted ? r.xp : 0,
     reason: r.reason ?? undefined,
+    note: r.admin_note ?? undefined,
     ts: new Date(r.created_at).getTime(),
   }));
+}
+
+/** Save or clear a private staff note on a referral row in Postgres. */
+export async function adminSetReferralNote(
+  ctx: Ctx,
+  input: { id: string; note?: string | null },
+): Promise<{ updated: boolean; note: string | null }> {
+  const actor = requirePerm(ctx, "users.manage");
+  const clean = input.note ? input.note.trim().slice(0, 500) || null : null;
+  const row = await q1<{ id: string }>(
+    `update referrals set admin_note = $2 where id = $1 returning id`,
+    [input.id, clean],
+  );
+  if (!row) throw new ApiError(404, "not_found", "That referral record was not found.");
+  await audit(
+    { user: actor, ipHash: ctx.ipHash },
+    "referral.note_updated",
+    { type: "referral", id: input.id },
+    clean ? "Updated referral admin note" : "Cleared referral admin note",
+    { hasNote: Boolean(clean) },
+  );
+  return { updated: true, note: clean };
 }
 
 /** Stop or resume counting one referral, taking back or returning the referrer's XP. */

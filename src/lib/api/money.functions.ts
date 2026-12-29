@@ -308,6 +308,18 @@ export const adminSetReferralCountedFn = createServerFn({ method: "POST" })
     });
   });
 
+export const adminSetReferralNoteFn = createServerFn({ method: "POST" })
+  .validator(input<{ id: string; note?: string | null }>())
+  .handler(async ({ data }) => {
+    const { apiRun, parse, schemas } = await mods();
+    const { adminSetReferralNote } = await import("../../server/services/referrals.server");
+    const assertStaff = await staffOnly();
+    return apiRun(async (ctx) => {
+      assertStaff(ctx);
+      return adminSetReferralNote(ctx, parse(schemas.referralNoteSchema, data));
+    });
+  });
+
 // ── XP administration ───────────────────────────────────────────────────────
 
 export const adminAdjustXpFn = createServerFn({ method: "POST" })

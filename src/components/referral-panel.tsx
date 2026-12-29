@@ -42,6 +42,12 @@ export function ReferralPanel() {
     code,
     referralLink,
     canRefer,
+    enabled: serverEnabled,
+    leaderboardVisible: serverLeaderboardVisible,
+    referrerXp: serverReferrerXp,
+    friendBonusXp: serverFriendBonusXp,
+    rankRewards: serverRankRewards,
+    tiers: serverTiers,
     completed,
     signedUp,
     totalReferralXp,
@@ -49,9 +55,14 @@ export function ReferralPanel() {
     progressToNext,
     copyToClipboard,
   } = useReferral();
-  const { tiers: referralTiers } = useReferralTiers();
+  const { tiers: fallbackTiers } = useReferralTiers();
   const control = useReferralControl();
-  const REFERRAL_FRIEND_BONUS = control.friendBonusXp;
+  const programEnabled = serverEnabled ?? control.enabled;
+  const leaderboardVisible = serverLeaderboardVisible ?? control.leaderboardVisible;
+  const referrerXp = serverReferrerXp ?? control.referrerXp;
+  const REFERRAL_FRIEND_BONUS = serverFriendBonusXp ?? control.friendBonusXp;
+  const rankRewards = serverRankRewards ?? control.rankRewards;
+  const referralTiers = serverTiers.length > 0 ? serverTiers : fallbackTiers;
   const [period, setPeriod] = useState<ReferralPeriod>("all");
   const board = useReferralBoard(period);
   const myRow = board.find((r) => r.mine);
@@ -104,14 +115,18 @@ export function ReferralPanel() {
           <Lock className="mt-0.5 size-5 shrink-0" />
           <div>
             <p className="font-semibold">
-              {control.enabled
+              {programEnabled
                 ? "Referrals aren't enabled for your account"
                 : "Referrals are paused"}
             </p>
             <p className="text-sm text-amber-800/80">
-              {control.enabled
-                ? "An admin chooses which students can refer. You can still follow the leaderboard below."
-                : "The referral program is switched off right now. Existing history and the leaderboard stay visible."}
+              {programEnabled
+                ? leaderboardVisible
+                  ? "An admin chooses which students can refer. You can still follow the leaderboard below."
+                  : "An admin chooses which students can refer. Existing history stays visible."
+                : leaderboardVisible
+                  ? "The referral program is switched off right now. Existing history and the leaderboard stay visible."
+                  : "The referral program is switched off right now. Existing history stays visible."}
             </p>
           </div>
         </div>
@@ -132,7 +147,7 @@ export function ReferralPanel() {
             <h3 className="font-serif text-2xl font-bold">Your referral code</h3>
             <p className="mt-2 text-sm text-white/70">
               Friends get <strong className="text-brand-gold">{REFERRAL_FRIEND_BONUS} XP</strong> on
-              signup. You earn <strong className="text-brand-gold">{control.referrerXp} XP</strong>{" "}
+              signup. You earn <strong className="text-brand-gold">{referrerXp} XP</strong>{" "}
               instantly for every friend who registers with your code.
             </p>
 
@@ -235,7 +250,7 @@ export function ReferralPanel() {
           {
             step: "03",
             title: "You both earn",
-            desc: `You earn ${control.referrerXp} XP instantly for every friend who joins with your code.`,
+            desc: `You earn ${referrerXp} XP instantly for every friend who joins with your code.`,
             icon: Gift,
           },
         ].map((item) => (
@@ -250,7 +265,7 @@ export function ReferralPanel() {
         ))}
       </div>
 
-      {control.leaderboardVisible && (
+      {leaderboardVisible && (
         <div className="mb-6 rounded-xl border border-slate-200 bg-white p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
@@ -279,10 +294,10 @@ export function ReferralPanel() {
               ))}
             </div>
           </div>
-          {control.rankRewards.length > 0 && (
+          {rankRewards.length > 0 && (
             <p className="mt-2 text-xs text-slate-500">
               Rank rewards:{" "}
-              {control.rankRewards
+              {rankRewards
                 .slice()
                 .sort((a, b) => a.rank - b.rank)
                 .map((r) => `#${r.rank} ${r.label} +${r.xp.toLocaleString()} XP`)
@@ -394,7 +409,7 @@ export function ReferralPanel() {
               const unlocked = completed >= tier.count;
               return (
                 <div
-                  key={tier.count}
+                  key={tier.id ?? tier.count}
                   className={cn(
                     "flex items-center gap-4 rounded-lg border p-4 transition",
                     unlocked
