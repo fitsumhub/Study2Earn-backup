@@ -342,139 +342,245 @@ export function ModerationActionDialog({
     action?.kind === "freeze_withdrawals" ||
     action?.kind === "ban_exams";
 
+  const headerAccentClass =
+    action?.kind === "grant_xp"
+      ? "bg-emerald-500/20 text-emerald-300 border-emerald-400/30"
+      : destructive
+        ? "bg-rose-500/20 text-rose-300 border-rose-400/30"
+        : "bg-orange-500/20 text-orange-300 border-orange-400/30";
+  const reasonValid = reason.trim().length >= 3;
+  const saveDisabled =
+    submitting ||
+    !reasonValid ||
+    exceedsBonusCap ||
+    exceedsWithdrawableCap ||
+    (isXpAction && rawParsedXp <= 0);
+
   return (
     <Dialog open={!!action} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-lg max-h-[92vh] overflow-y-auto p-0 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl">
+      <DialogContent className="w-[calc(100vw-1rem)] sm:w-full max-w-lg max-h-[88dvh] flex flex-col gap-0 overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 p-0 shadow-[0_32px_90px_-18px_rgba(2,6,23,0.65)] [&>button:last-child]:top-3.5 [&>button:last-child]:right-3.5 [&>button:last-child]:size-8 [&>button:last-child]:rounded-full [&>button:last-child]:text-white/80 [&>button:last-child]:hover:bg-white/15 [&>button:last-child]:hover:text-white">
         {action && (
           <>
-            <DialogHeader className="p-5 pb-4 bg-gradient-to-r from-[#0b1f3f] via-[#132b54] to-[#0b1f3f] text-white border-b border-white/10">
-              <DialogTitle className="font-serif text-lg text-white flex items-center gap-2">
-                {action.kind === "grant_xp" && <Plus className="size-4 text-emerald-400" />}
-                {action.kind === "deduct_xp" && <Minus className="size-4 text-rose-400" />}
-                <span>
-                  {isBulk ? "Bulk · " : ""}
-                  {titleMap[action.kind]}
+            {/* ── Pinned Executive Navy Header ── */}
+            <DialogHeader className="shrink-0 bg-gradient-to-r from-[#0b1f3f] via-[#132b54] to-[#0b1f3f] px-4 py-3.5 sm:px-5 sm:py-4 pr-12 text-left text-white border-b border-white/10 space-y-1">
+              <div className="flex items-center gap-2.5">
+                <span
+                  className={cn(
+                    "grid size-8 shrink-0 place-items-center rounded-xl border",
+                    headerAccentClass,
+                  )}
+                >
+                  {action.kind === "grant_xp" ? (
+                    <Plus className="size-4" />
+                  ) : action.kind === "deduct_xp" ? (
+                    <Minus className="size-4" />
+                  ) : (
+                    <ShieldAlert className="size-4" />
+                  )}
                 </span>
-              </DialogTitle>
-              <DialogDescription className="text-xs text-slate-300">
-                Target:{" "}
-                <strong className="text-white">
-                  {isBulk ? `${action.userIds?.length ?? 0} selected student(s)` : action.userName}
-                </strong>{" "}
-                · Persisted to PostgreSQL ledger &amp; audit logs.
-              </DialogDescription>
+                <div className="min-w-0">
+                  <DialogTitle className="font-serif text-base sm:text-lg leading-tight text-white truncate">
+                    {isBulk ? "Bulk · " : ""}
+                    {titleMap[action.kind]}
+                  </DialogTitle>
+                  <DialogDescription className="text-[11px] text-slate-300 truncate mt-0.5">
+                    Target:{" "}
+                    <strong className="text-white">
+                      {isBulk
+                        ? `${action.userIds?.length ?? 0} selected student(s)`
+                        : action.userName}
+                    </strong>{" "}
+                    · Audited in PostgreSQL
+                  </DialogDescription>
+                </div>
+              </div>
             </DialogHeader>
-            <div className="p-5 space-y-4">
+
+            {/* ── Scrollable Responsive Body ── */}
+            <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 sm:px-5 space-y-3.5">
               {(isXpAction || isStrike) && (
-                <div className="space-y-2.5">
+                <div className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <Label htmlFor="mod-action-xp" className="text-xs font-bold">
+                    <Label htmlFor="mod-action-xp" className="text-xs font-bold text-foreground">
                       {action.kind === "deduct_xp"
-                        ? "XP to deduct (minus points)"
+                        ? "Amount to deduct"
                         : action.kind === "grant_xp"
-                          ? "XP to grant / refund (up to 5,000,000 bonus)"
-                          : "Optional XP clawback (0 = none)"}
+                          ? "Amount to grant"
+                          : "Optional XP clawback"}
                     </Label>
-                    {previewAmount > 0 && (
-                      <span className="text-[10px] font-mono font-bold text-[#c2410c] dark:text-orange-300">
-                        ≈ {etbEquivalent.toLocaleString()} ETB
-                      </span>
-                    )}
+                    <span className="text-[10px] font-semibold text-muted-foreground">
+                      {action.kind === "grant_xp"
+                        ? "Max 5M bonus · 50k cash-out"
+                        : "0 = no penalty"}
+                    </span>
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {(action.kind === "grant_xp" ? PLUS_PRESETS : MINUS_PRESETS).map((preset) => (
-                      <Button
-                        key={preset.value}
-                        type="button"
-                        size="sm"
-                        variant={rawParsedXp === preset.value ? "default" : "outline"}
-                        className={cn(
-                          "h-7 px-2.5 font-mono text-[11px] font-bold cursor-pointer",
-                          rawParsedXp === preset.value &&
-                            (action.kind === "grant_xp"
-                              ? "bg-[#0b1f3f] text-white hover:bg-[#132b54] dark:bg-[#ea580c]"
-                              : "bg-rose-600 text-white hover:bg-rose-700"),
-                        )}
-                        onClick={() => {
-                          setXpText(String(preset.value));
-                          if (preset.value > MAX_WITHDRAWABLE_GRANT_XP) setWithdrawable(false);
-                        }}
-                      >
-                        {preset.label}
-                      </Button>
-                    ))}
+
+                  {/* Symmetrical Responsive Preset Grid */}
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {(action.kind === "grant_xp" ? PLUS_PRESETS : MINUS_PRESETS).map((preset) => {
+                      const active = rawParsedXp === preset.value;
+                      return (
+                        <button
+                          key={preset.value}
+                          type="button"
+                          onClick={() => {
+                            setXpText(String(preset.value));
+                            if (preset.value > MAX_WITHDRAWABLE_GRANT_XP) setWithdrawable(false);
+                          }}
+                          className={cn(
+                            "h-8 rounded-lg border font-mono text-[11px] font-bold transition cursor-pointer",
+                            active
+                              ? action.kind === "grant_xp"
+                                ? "border-[#0b1f3f] bg-[#0b1f3f] text-white shadow-xs dark:border-[#ea580c] dark:bg-[#ea580c]"
+                                : "border-rose-600 bg-rose-600 text-white shadow-xs"
+                              : "border-border bg-card text-foreground/80 hover:border-[#ea580c]/50 hover:bg-muted/50",
+                          )}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
                   </div>
-                  <Input
-                    id="mod-action-xp"
-                    inputMode="numeric"
-                    value={xpText}
-                    onChange={(e) => {
-                      const next = e.target.value.replace(/[^0-9]/g, "");
-                      setXpText(next);
-                      if (Number(next) > MAX_WITHDRAWABLE_GRANT_XP) setWithdrawable(false);
-                    }}
-                    placeholder="e.g. 500000"
-                    className="h-10 font-mono text-base font-bold tabular-nums"
-                  />
+
+                  {/* Clean XP Amount Input with Inline Unit & ETB Pill */}
+                  <div className="relative">
+                    <Input
+                      id="mod-action-xp"
+                      inputMode="numeric"
+                      value={xpText}
+                      onChange={(e) => {
+                        const next = e.target.value.replace(/[^0-9]/g, "");
+                        setXpText(next);
+                        if (Number(next) > MAX_WITHDRAWABLE_GRANT_XP) setWithdrawable(false);
+                      }}
+                      placeholder="e.g. 500000"
+                      className="h-11 pr-28 font-mono text-base font-bold tabular-nums bg-card border-border focus-visible:ring-[#ea580c]/40"
+                    />
+                    <div className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
+                      {previewAmount > 0 && (
+                        <span className="rounded-md bg-orange-500/12 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#c2410c] dark:text-orange-300 tabular-nums">
+                          ≈ {etbEquivalent.toLocaleString()} ETB
+                        </span>
+                      )}
+                      <span className="text-[11px] font-bold text-muted-foreground">XP</span>
+                    </div>
+                  </div>
+
                   {exceedsBonusCap && (
                     <p className="text-[11px] font-semibold text-rose-600">
                       Maximum single adjustment is {MAX_BONUS_XP.toLocaleString()} XP.
                     </p>
                   )}
+
+                  {/* Crisp 3-Column Live Balance Projection */}
                   {hasCurrentXp && (isXpAction || (isStrike && previewAmount > 0)) && (
-                    <div className="flex items-center justify-between rounded-xl border border-border bg-muted/40 px-3.5 py-2.5 text-xs font-mono tabular-nums">
-                      <span className="text-muted-foreground font-sans font-semibold">
-                        Balance preview
+                    <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2.5">
+                      <div className="min-w-0">
+                        <p className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground">
+                          Current
+                        </p>
+                        <p className="font-mono text-sm font-bold tabular-nums text-foreground truncate">
+                          {action!.currentXp!.toLocaleString()} XP
+                        </p>
+                      </div>
+                      <span
+                        className={cn(
+                          "rounded-full px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums shrink-0",
+                          action!.kind === "grant_xp"
+                            ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                            : "bg-rose-500/15 text-rose-700 dark:text-rose-300",
+                        )}
+                      >
+                        {action!.kind === "grant_xp" ? "+" : "-"}
+                        {previewAmount.toLocaleString()}
                       </span>
-                      <span>
-                        <strong className="text-foreground">
-                          {action!.currentXp!.toLocaleString()}
-                        </strong>
-                        <span className="mx-1.5 text-muted-foreground">→</span>
-                        <strong
-                          className={
+                      <div className="min-w-0 text-right">
+                        <p className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground">
+                          New Balance
+                        </p>
+                        <p
+                          className={cn(
+                            "font-mono text-sm font-bold tabular-nums truncate",
                             action!.kind === "grant_xp"
                               ? "text-emerald-600 dark:text-emerald-400"
-                              : "text-rose-600 dark:text-rose-400"
-                          }
+                              : "text-rose-600 dark:text-rose-400",
+                          )}
                         >
                           {projectedXp!.toLocaleString()} XP
-                        </strong>
-                      </span>
+                        </p>
+                      </div>
                     </div>
                   )}
+
+                  {/* Tactile Option Card: Clamp to 0 */}
                   {(action.kind === "deduct_xp" || isStrike) && (
-                    <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
-                      <Checkbox
-                        checked={clampToZero}
-                        onCheckedChange={(v) => setClampToZero(Boolean(v))}
-                      />
-                      Cap deduction at 0 XP if student balance is lower
+                    <label className="flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/25 px-3 py-2.5 text-xs cursor-pointer hover:bg-muted/40 transition-colors">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <Checkbox
+                          checked={clampToZero}
+                          onCheckedChange={(v) => setClampToZero(Boolean(v))}
+                        />
+                        <span className="font-medium text-foreground truncate">
+                          Floor balance at 0 XP
+                        </span>
+                      </div>
+                      <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                        Safe
+                      </span>
                     </label>
                   )}
+
+                  {/* Tactile Option Card: Bonus vs Withdrawable */}
                   {action.kind === "grant_xp" && !isBulk && (
                     <div className="space-y-1.5">
-                      <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
-                        <Checkbox
-                          checked={withdrawable}
-                          disabled={rawParsedXp > MAX_WITHDRAWABLE_GRANT_XP}
-                          onCheckedChange={(v) => setWithdrawable(Boolean(v))}
-                        />
-                        <span>
-                          Count toward cash withdrawals (off = bonus XP only, safe for frames)
+                      <label
+                        className={cn(
+                          "flex items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-xs transition-colors",
+                          rawParsedXp > MAX_WITHDRAWABLE_GRANT_XP
+                            ? "border-border bg-muted/30 opacity-75 cursor-not-allowed"
+                            : withdrawable
+                              ? "border-amber-500/50 bg-amber-500/[0.06] cursor-pointer"
+                              : "border-border bg-muted/25 hover:bg-muted/40 cursor-pointer",
+                        )}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <Checkbox
+                            checked={withdrawable}
+                            disabled={rawParsedXp > MAX_WITHDRAWABLE_GRANT_XP}
+                            onCheckedChange={(v) => setWithdrawable(Boolean(v))}
+                          />
+                          <div className="min-w-0">
+                            <p className="font-semibold text-foreground leading-tight">
+                              Count toward cash withdrawals
+                            </p>
+                            <p className="text-[10px] text-muted-foreground leading-tight mt-0.5">
+                              {withdrawable
+                                ? "Eligible for ETB / USDT payout requests"
+                                : "Off = bonus XP only (frames & testing)"}
+                            </p>
+                          </div>
+                        </div>
+                        <span
+                          className={cn(
+                            "shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-bold",
+                            withdrawable
+                              ? "bg-amber-500/20 text-amber-800 dark:text-amber-200"
+                              : "bg-[#0b1f3f]/10 text-[#0b1f3f] dark:bg-slate-800 dark:text-slate-200",
+                          )}
+                        >
+                          {withdrawable ? "Cash-Out" : "Bonus"}
                         </span>
                       </label>
                       {rawParsedXp > MAX_WITHDRAWABLE_GRANT_XP && (
                         <p className="rounded-lg border border-orange-500/30 bg-orange-500/10 px-2.5 py-1.5 text-[11px] font-medium text-[#c2410c] dark:text-orange-300">
-                          Bonus-only guardrail: amounts over{" "}
-                          {MAX_WITHDRAWABLE_GRANT_XP.toLocaleString()} XP cannot be marked
-                          withdrawable for cash payouts.
+                          Bonus-only guardrail: grants above{" "}
+                          {MAX_WITHDRAWABLE_GRANT_XP.toLocaleString()} XP cannot be cash-out
+                          withdrawable.
                         </p>
                       )}
                       {withdrawable && rawParsedXp > 5_000 && (
                         <p className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-[11px] font-medium text-amber-800 dark:text-amber-200">
-                          Treasury notice: withdrawable grant ≈ {etbEquivalent.toLocaleString()} ETB
-                          cash payout liability.
+                          Treasury alert: ≈ {etbEquivalent.toLocaleString()} ETB payout liability.
                         </p>
                       )}
                     </div>
@@ -484,7 +590,7 @@ export function ModerationActionDialog({
 
               {hasDuration && (
                 <div className="grid gap-1.5">
-                  <Label>Duration</Label>
+                  <Label className="text-xs font-bold">Duration</Label>
                   <Select value={duration} onValueChange={setDuration}>
                     <SelectTrigger className="h-9 text-xs">
                       <SelectValue />
@@ -500,9 +606,10 @@ export function ModerationActionDialog({
                 </div>
               )}
 
-              <div className="grid gap-1.5">
-                <Label htmlFor="mod-action-reason" className="text-xs font-bold">
-                  Reason (recorded in audit &amp; notification)
+              {/* Reason Selector & Input */}
+              <div className="space-y-2 pt-0.5">
+                <Label htmlFor="mod-action-reason" className="text-xs font-bold text-foreground">
+                  Reason <span className="text-muted-foreground font-normal">(audit log)</span>
                 </Label>
                 {templates.length > 0 && (
                   <div className="flex flex-wrap gap-1.5">
@@ -512,10 +619,10 @@ export function ModerationActionDialog({
                         type="button"
                         onClick={() => setReason(tpl)}
                         className={cn(
-                          "rounded-md border px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer",
+                          "rounded-full border px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer",
                           reason === tpl
-                            ? "border-[#ea580c] bg-[#ea580c] text-white"
-                            : "border-border bg-muted/40 text-muted-foreground hover:border-[#ea580c]/50 hover:text-foreground",
+                            ? "border-[#0b1f3f] bg-[#0b1f3f] text-white dark:border-[#ea580c] dark:bg-[#ea580c]"
+                            : "border-border bg-card text-muted-foreground hover:border-[#ea580c]/50 hover:text-foreground",
                         )}
                       >
                         {tpl}
@@ -526,40 +633,57 @@ export function ModerationActionDialog({
                 <Textarea
                   id="mod-action-reason"
                   rows={2}
+                  maxLength={300}
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
-                  placeholder="Describe the penalty, adjustment, restriction, or restoration…"
+                  placeholder="Describe the adjustment, reward, or reason…"
+                  className="resize-none text-xs bg-card focus-visible:ring-[#ea580c]/40"
                 />
-                {reason.trim().length > 0 && reason.trim().length < 3 && (
-                  <p className="text-[11px] font-medium text-rose-600">
-                    Enter at least 3 characters or tap a quick reason above.
-                  </p>
-                )}
-                {reason.trim().length === 0 && (
-                  <p className="text-[11px] text-muted-foreground">
-                    Tap a quick reason above or type at least 3 characters to enable Save.
-                  </p>
-                )}
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span
+                    className={cn(
+                      reason.trim().length > 0 && !reasonValid
+                        ? "font-medium text-rose-600"
+                        : reasonValid
+                          ? "font-medium text-emerald-600 dark:text-emerald-400"
+                          : "text-muted-foreground",
+                    )}
+                  >
+                    {reasonValid
+                      ? "Ready to apply"
+                      : reason.trim().length > 0
+                        ? "Enter at least 3 characters"
+                        : "Select a quick reason or type 3+ chars"}
+                  </span>
+                  <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
+                    {reason.length}/300
+                  </span>
+                </div>
               </div>
             </div>
-            <DialogFooter className="p-4 px-5 border-t border-border bg-muted/30 flex items-center justify-between gap-2">
-              <Button variant="outline" onClick={onClose} className="cursor-pointer">
+
+            {/* ── Pinned Responsive Footer ── */}
+            <DialogFooter className="shrink-0 grid grid-cols-2 sm:flex sm:flex-row sm:items-center sm:justify-between gap-2 border-t border-border bg-muted/40 px-4 py-3 sm:px-5">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={onClose}
+                className="h-9 sm:px-5 font-semibold cursor-pointer"
+              >
                 Cancel
               </Button>
               <Button
-                variant={destructive ? "destructive" : "default"}
-                className={cn(
-                  "gap-1.5 font-bold cursor-pointer",
-                  !destructive && "bg-[#ea580c] hover:bg-[#c2410c] text-white",
-                )}
-                disabled={
-                  submitting ||
-                  reason.trim().length < 3 ||
-                  exceedsBonusCap ||
-                  exceedsWithdrawableCap ||
-                  (isXpAction && rawParsedXp <= 0)
-                }
+                type="button"
+                variant={destructive && !saveDisabled ? "destructive" : "default"}
+                disabled={saveDisabled}
                 onClick={() => void handleSubmit()}
+                className={cn(
+                  "h-9 sm:px-6 gap-1.5 font-bold cursor-pointer transition-all",
+                  "disabled:bg-slate-200 disabled:text-slate-500 disabled:opacity-100 dark:disabled:bg-slate-800 dark:disabled:text-slate-400",
+                  !saveDisabled &&
+                    !destructive &&
+                    "bg-[#ea580c] hover:bg-[#c2410c] text-white shadow-sm",
+                )}
               >
                 <Save className="size-3.5" />
                 {submitting ? "Saving…" : "Save & Apply"}
