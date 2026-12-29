@@ -36,14 +36,8 @@ function jumpToAiTab(setSection: (s: AdminSection) => void, tab: string) {
 
 export function AdminActionQueue({ admin }: { admin: AdminDashboardState }) {
   const { canAccess } = useAdminAccess();
-  const {
-    setSection,
-    pendingWithdrawals,
-    openFlags,
-    unsyncedContent,
-    draftExams,
-    navBadges,
-  } = admin;
+  const { setSection, pendingWithdrawals, openFlags, unsyncedContent, draftExams, navBadges } =
+    admin;
 
   const queues = [
     {
@@ -170,13 +164,13 @@ export function AdminActionQueue({ admin }: { admin: AdminDashboardState }) {
   if (queues.length === 0 && quickOps.length === 0) return null;
 
   return (
-    <Card className="admin-3d-card rounded-2xl border-slate-200/80 dark:border-slate-800/80 bg-card overflow-hidden">
+    <Card className="admin-3d-card animate-admin-enter rounded-2xl border-slate-200/80 dark:border-slate-800/80 bg-card overflow-hidden">
       <CardContent className="p-4 sm:p-5 space-y-4">
         {/* Pending Queue Strip */}
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-center gap-2.5">
             {totalQueued > 0 ? (
-              <span className="flex size-8 items-center justify-center rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 font-mono text-xs font-bold border border-amber-500/25">
+              <span className="admin-queue-beacon admin-badge-pulse flex size-8 items-center justify-center rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 font-mono text-xs font-bold border border-amber-500/25">
                 {totalQueued}
               </span>
             ) : (
@@ -186,7 +180,9 @@ export function AdminActionQueue({ admin }: { admin: AdminDashboardState }) {
             )}
             <div>
               <h3 className="text-sm font-bold text-foreground leading-tight">
-                {totalQueued > 0 ? "Action Queue — Needs Your Review" : "All Clear — Zero Pending Queues"}
+                {totalQueued > 0
+                  ? "Action Queue — Needs Your Review"
+                  : "All Clear — Zero Pending Queues"}
               </h3>
               <p className="text-[11.5px] text-muted-foreground">
                 {totalQueued > 0
@@ -198,13 +194,14 @@ export function AdminActionQueue({ admin }: { admin: AdminDashboardState }) {
 
           {actionable.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
-              {actionable.map((q) => (
+              {actionable.map((q, idx) => (
                 <button
                   key={q.id}
                   type="button"
                   onClick={() => setSection(q.section)}
+                  style={{ animationDelay: `${idx * 45}ms` }}
                   className={cn(
-                    "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition hover:brightness-95 dark:hover:brightness-110 cursor-pointer",
+                    "animate-admin-chip admin-press inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition-all duration-200 hover:-translate-y-0.5 hover:brightness-95 dark:hover:brightness-110 cursor-pointer",
                     q.tone,
                   )}
                 >
@@ -225,16 +222,17 @@ export function AdminActionQueue({ admin }: { admin: AdminDashboardState }) {
         {/* Quick Ops Launchpad */}
         {quickOps.length > 0 && (
           <div className="grid gap-2 border-t border-border/60 pt-3.5 sm:grid-cols-2 lg:grid-cols-5">
-            {quickOps.map((op) => (
+            {quickOps.map((op, idx) => (
               <button
                 key={op.label}
                 type="button"
                 onClick={op.onClick}
-                className="group flex items-center gap-2.5 rounded-xl border border-border/70 bg-muted/25 p-2.5 text-left transition hover:border-sky-500/40 hover:bg-muted/60 cursor-pointer"
+                style={{ animationDelay: `${120 + idx * 50}ms` }}
+                className="animate-admin-chip admin-card-sheen admin-press group flex items-center gap-2.5 rounded-xl border border-border/70 bg-muted/25 p-2.5 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-sky-500/40 hover:bg-muted/60 hover:shadow-sm cursor-pointer"
               >
                 <span
                   className={cn(
-                    "flex size-8 shrink-0 items-center justify-center rounded-lg transition-transform group-hover:scale-105",
+                    "flex size-8 shrink-0 items-center justify-center rounded-lg transition-transform duration-300 ease-out group-hover:scale-110 group-hover:-rotate-3",
                     op.accent,
                   )}
                 >
@@ -248,7 +246,7 @@ export function AdminActionQueue({ admin }: { admin: AdminDashboardState }) {
                     {op.sub}
                   </span>
                 </span>
-                <ArrowRight className="size-3.5 shrink-0 text-muted-foreground opacity-0 -translate-x-1 transition-all group-hover:opacity-100 group-hover:translate-x-0" />
+                <ArrowRight className="size-3.5 shrink-0 text-muted-foreground opacity-0 -translate-x-1 transition-all duration-200 group-hover:opacity-100 group-hover:translate-x-0" />
               </button>
             ))}
           </div>

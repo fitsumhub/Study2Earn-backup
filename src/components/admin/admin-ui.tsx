@@ -1,5 +1,14 @@
 import { ArrowDownRight, ArrowUpRight, TrendingUp, type LucideIcon } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -228,6 +237,7 @@ export function AdminKpiCard({
 }) {
   const Wrapper = onClick ? "button" : "div";
   const style = adminAccentStyles[accent];
+  const gradId = `kpi-grad-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const rawDisplay = typeof value === "number" ? value.toLocaleString() : value;
   const geom = sparkline
     ? buildSparklineGeometry(sparkline)
@@ -235,31 +245,57 @@ export function AdminKpiCard({
   const numericNonce = typeof animateKey === "number" ? animateKey : 0;
   const animatedValue = useAnimatedMetricValue(rawDisplay, numericNonce);
 
+  const handlePointerMove = (e: ReactPointerEvent<HTMLElement>) => {
+    if (e.pointerType !== "mouse") return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const px = rect.width > 0 ? x / rect.width : 0.5;
+    const py = rect.height > 0 ? y / rect.height : 0.5;
+    e.currentTarget.style.setProperty("--mx", `${x.toFixed(1)}px`);
+    e.currentTarget.style.setProperty("--my", `${y.toFixed(1)}px`);
+    e.currentTarget.style.setProperty("--ry", `${((px - 0.5) * 4.4).toFixed(2)}deg`);
+    e.currentTarget.style.setProperty("--rx", `${((0.5 - py) * 3.8).toFixed(2)}deg`);
+  };
+
+  const handlePointerLeave = (e: ReactPointerEvent<HTMLElement>) => {
+    e.currentTarget.style.removeProperty("--rx");
+    e.currentTarget.style.removeProperty("--ry");
+  };
+
+  const cardVars = {
+    animationDelay: delayMs ? `${delayMs}ms` : undefined,
+    "--spot-color": style.fill,
+    "--beam-delay": `${delayMs + 400}ms`,
+  } as CSSProperties;
+
   return (
     <Wrapper
       type={onClick ? "button" : undefined}
       onClick={onClick}
-      style={delayMs ? { animationDelay: `${delayMs}ms` } : undefined}
+      onPointerMove={handlePointerMove}
+      onPointerLeave={handlePointerLeave}
+      style={cardVars}
       className={cn(
-        "admin-3d-card group relative overflow-hidden rounded-2xl bg-card p-4 sm:p-5 text-left animate-admin-enter",
-        onClick && "admin-3d-card-hover cursor-pointer focus-visible:rounded-2xl",
+        "admin-3d-card admin-spotlight-card admin-card-sheen group relative overflow-hidden rounded-2xl bg-card p-4 sm:p-5 text-left animate-admin-enter",
+        onClick && "admin-3d-card-hover admin-press cursor-pointer focus-visible:rounded-2xl",
         active && style.activeRing,
         className,
       )}
     >
-      <div className={cn("absolute inset-x-0 top-0 h-[3px]", style.topBar)} />
+      <div className={cn("admin-top-bar-shimmer absolute inset-x-0 top-0 h-[3px]", style.topBar)} />
       <div
         className={cn(
-          "pointer-events-none absolute -right-10 -top-10 size-28 rounded-full blur-2xl opacity-75 transition-opacity duration-300 group-hover:opacity-100",
+          "pointer-events-none absolute -right-10 -top-10 size-28 rounded-full blur-2xl opacity-75 transition-all duration-500 group-hover:opacity-100 group-hover:scale-125",
           style.orbGlow,
         )}
         aria-hidden="true"
       />
 
-      <div className="flex items-start justify-between gap-2.5 pt-0.5">
+      <div className="relative z-10 flex items-start justify-between gap-2.5 pt-0.5">
         <div
           className={cn(
-            "flex size-9 shrink-0 items-center justify-center rounded-xl transition-transform duration-200 group-hover:scale-105",
+            "flex size-9 shrink-0 items-center justify-center rounded-xl transition-transform duration-300 ease-out group-hover:scale-110 group-hover:-rotate-3",
             style.iconBox,
           )}
         >
@@ -276,7 +312,7 @@ export function AdminKpiCard({
           {change && (
             <span
               className={cn(
-                "inline-flex items-center gap-0.5 rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold shrink-0",
+                "inline-flex items-center gap-0.5 rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold shrink-0 transition-transform duration-200 group-hover:-translate-y-0.5",
                 trend === "up" &&
                   "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
                 trend === "down" &&
@@ -293,12 +329,12 @@ export function AdminKpiCard({
         </div>
       </div>
 
-      <div className="mt-3.5 flex items-end justify-between gap-2">
+      <div className="relative z-10 mt-3.5 flex items-end justify-between gap-2">
         <div className="min-w-0 flex-1">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 truncate">
             {label}
           </p>
-          <p className="mt-1 font-sans text-xl sm:text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-white whitespace-nowrap">
+          <p className="mt-1 font-sans text-xl sm:text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-white whitespace-nowrap transition-transform duration-200 origin-left group-hover:scale-[1.02]">
             {animatedValue}
           </p>
         </div>
@@ -313,7 +349,13 @@ export function AdminKpiCard({
             className="shrink-0 mb-0.5 overflow-visible"
             aria-hidden="true"
           >
-            <polygon points={geom.area} fill={style.fill} />
+            <defs>
+              <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={style.stroke} stopOpacity="0.28" />
+                <stop offset="100%" stopColor={style.stroke} stopOpacity="0.02" />
+              </linearGradient>
+            </defs>
+            <polygon points={geom.area} fill={`url(#${gradId})`} className="admin-area-reveal" />
             <polyline
               fill="none"
               stroke={style.stroke}
@@ -323,13 +365,21 @@ export function AdminKpiCard({
               points={geom.line}
               className="animate-admin-spark"
             />
+            <circle
+              cx={geom.lastX}
+              cy={geom.lastY}
+              r="3.2"
+              fill={style.stroke}
+              fillOpacity="0.35"
+              className="admin-spark-beacon"
+            />
             <circle cx={geom.lastX} cy={geom.lastY} r="2.4" fill={style.stroke} />
           </svg>
         )}
       </div>
 
       {typeof progress === "number" && (
-        <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800/90">
+        <div className="relative z-10 mt-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800/90">
           <div
             key={`bar-${animateKey}`}
             className={cn("h-full rounded-full animate-admin-progress", style.progress)}
@@ -342,7 +392,7 @@ export function AdminKpiCard({
       )}
 
       {(sub || onClick) && (
-        <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px]">
+        <div className="relative z-10 mt-2.5 flex items-center justify-between gap-2 text-[11px]">
           <span className="truncate text-slate-500 dark:text-slate-400">{sub ?? ""}</span>
           {onClick && (
             <span
@@ -352,7 +402,7 @@ export function AdminKpiCard({
               )}
             >
               {actionLabel}
-              <ArrowUpRight className="size-3 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+              <ArrowUpRight className="size-3 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
             </span>
           )}
         </div>
@@ -388,19 +438,26 @@ export function AdminSectionBanner({
   return (
     <div
       className={cn(
-        "relative overflow-hidden rounded-2xl p-5 sm:p-6",
+        "animate-admin-enter relative overflow-hidden rounded-2xl p-5 sm:p-6",
         isNavy ? "admin-hero-panel text-white" : "admin-3d-card bg-card text-card-foreground",
       )}
     >
+      <div
+        aria-hidden="true"
+        className="admin-shimmer-line pointer-events-none absolute top-0 left-0 h-[2px] w-1/3 bg-gradient-to-r from-transparent via-sky-400/70 to-transparent"
+      />
       {isNavy && (
         <>
           <div className="pointer-events-none absolute inset-0 admin-grid-overlay opacity-75" />
-          <div className="pointer-events-none absolute -right-16 -top-16 size-64 rounded-full bg-sky-400/20 blur-3xl" />
-          <div className="pointer-events-none absolute -left-16 -bottom-16 size-56 rounded-full bg-indigo-500/15 blur-3xl" />
+          <div className="admin-aurora-a pointer-events-none absolute -right-16 -top-16 size-64 rounded-full bg-sky-400/20 blur-3xl" />
+          <div className="admin-aurora-b pointer-events-none absolute -left-16 -bottom-16 size-56 rounded-full bg-indigo-500/15 blur-3xl" />
         </>
       )}
       {!isNavy && (
-        <div className="pointer-events-none absolute -right-16 -top-16 size-48 rounded-full bg-sky-500/5 dark:bg-sky-400/10 blur-3xl" />
+        <>
+          <div className="admin-aurora-a pointer-events-none absolute -right-16 -top-16 size-52 rounded-full bg-sky-500/10 dark:bg-sky-400/12 blur-3xl" />
+          <div className="admin-aurora-b pointer-events-none absolute left-1/3 -bottom-20 size-44 rounded-full bg-indigo-500/8 dark:bg-indigo-400/10 blur-3xl" />
+        </>
       )}
 
       <div className="relative z-10 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">

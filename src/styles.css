@@ -1908,6 +1908,90 @@ html.dark .s2e-bank-card:hover {
   }
 }
 
+@keyframes adminPageEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.992);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes adminChipPop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.94);
+  }
+  70% {
+    opacity: 1;
+    transform: translate3d(0, -1px, 0) scale(1.015);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes adminSparkBeacon {
+  0% {
+    transform: scale(1);
+    opacity: 0.72;
+  }
+  75%,
+  100% {
+    transform: scale(2.85);
+    opacity: 0;
+  }
+}
+
+@keyframes adminAreaReveal {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes adminTopBarBeam {
+  0% {
+    transform: translateX(-110%);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.95;
+  }
+  82% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translateX(320%);
+    opacity: 0;
+  }
+}
+
+@keyframes adminQueuePulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.42);
+  }
+  70%,
+  100% {
+    box-shadow: 0 0 0 9px rgba(245, 158, 11, 0);
+  }
+}
+
+@keyframes adminBadgeGlow {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.06);
+  }
+}
+
 .admin-motion-header {
   position: relative;
   overflow: hidden;
@@ -1964,6 +2048,118 @@ html.dark .admin-motion-header {
   animation: adminLiveCountdown 30s linear both;
 }
 
+.animate-admin-page {
+  animation: adminPageEnter 0.36s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-admin-chip {
+  animation: adminChipPop 0.38s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.admin-area-reveal {
+  animation: adminAreaReveal 0.8s ease-out 0.28s both;
+}
+
+.admin-spark-beacon {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: adminSparkBeacon 2.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.admin-top-bar-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.admin-top-bar-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 34%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.72), transparent);
+  animation: adminTopBarBeam 4.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  animation-delay: var(--beam-delay, 0ms);
+}
+
+.admin-spotlight-card {
+  transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transform-style: preserve-3d;
+  transition:
+    transform 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.24s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.24s ease;
+  will-change: transform;
+}
+
+.admin-spotlight-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    220px circle at var(--mx, 50%) var(--my, 50%),
+    var(--spot-color, rgba(14, 165, 233, 0.14)),
+    transparent 68%
+  );
+  opacity: 0;
+  transition: opacity 0.25s ease;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.admin-spotlight-card:hover::before {
+  opacity: 1;
+}
+
+.admin-spotlight-card.admin-3d-card-hover:hover,
+html.dark .admin-spotlight-card.admin-3d-card-hover:hover {
+  transform: perspective(900px) translateY(-3px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+}
+
+.admin-spotlight-card.admin-3d-card-hover:active {
+  transform: perspective(900px) translateY(0) scale(0.982);
+}
+
+.admin-card-sheen {
+  position: relative;
+  overflow: hidden;
+}
+
+.admin-card-sheen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 36%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.26), transparent);
+  transform: translateX(-140%) skewX(-20deg);
+  pointer-events: none;
+  z-index: 1;
+}
+
+html.dark .admin-card-sheen::after {
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.09), transparent);
+}
+
+.admin-card-sheen:hover::after {
+  animation: adminSheenSweep 0.85s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.admin-queue-beacon {
+  animation: adminQueuePulse 2.3s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.admin-badge-pulse {
+  animation: adminBadgeGlow 2.4s ease-in-out infinite;
+}
+
+.admin-press {
+  transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.admin-press:active {
+  transform: scale(0.972);
+}
+
 .admin-sheen-btn {
   position: relative;
   overflow: hidden;
@@ -1986,7 +2182,12 @@ html.dark .admin-motion-header {
 @media (prefers-reduced-motion: reduce) {
   .animate-admin-enter,
   .animate-admin-slide-x,
+  .animate-admin-page,
+  .animate-admin-chip,
   .animate-admin-spark,
+  .admin-area-reveal,
+  .admin-spark-beacon,
+  .admin-top-bar-shimmer::after,
   .animate-admin-progress,
   .animate-admin-progress::after,
   .animate-admin-beam,
@@ -1997,9 +2198,16 @@ html.dark .admin-motion-header {
   .admin-orbit-spin,
   .admin-orbit-spin-rev,
   .admin-live-countdown,
+  .admin-queue-beacon,
+  .admin-badge-pulse,
+  .admin-card-sheen::after,
   .admin-sheen-btn::after {
     animation: none !important;
     transition: none !important;
+  }
+
+  .admin-spotlight-card {
+    transform: none !important;
   }
 }
 

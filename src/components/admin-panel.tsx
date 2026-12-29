@@ -287,7 +287,7 @@ export function AdminPanel({ admin }: { admin: AdminDashboardState }) {
   };
 
   return (
-    <div key={section} className="animate-in fade-in duration-200 ease-out">
+    <div key={section} className="animate-admin-page">
       <Suspense fallback={<PageLoader label="Loading admin module…" />}>{renderSection()}</Suspense>
     </div>
   );
@@ -1363,7 +1363,7 @@ function OverviewSection({ admin }: { admin: AdminDashboardState }) {
               type="button"
               onClick={() => setSection(tile.target)}
               style={{ animationDelay: `${idx * 55}ms` }}
-              className="admin-3d-card admin-3d-card-hover animate-admin-slide-x group flex items-center gap-3 rounded-xl bg-card px-3.5 py-3 text-left cursor-pointer focus-visible:rounded-xl"
+              className="admin-3d-card admin-3d-card-hover admin-card-sheen admin-press animate-admin-slide-x group flex items-center gap-3 rounded-xl bg-card px-3.5 py-3 text-left cursor-pointer focus-visible:rounded-xl"
             >
               <div
                 className={cn(
