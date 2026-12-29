@@ -19,6 +19,7 @@ const FIELDS = ["questions", "minutes"] as const;
 export function ModelExamsCard({ level }: { level: "freshman" | "exit" }) {
   const { config, save } = useModelExams();
   const [open, setOpen] = useState(false);
+  const [errors, setErrors] = useState<Partial<Record<string, string>>>({});
 
   const visibleCategories = MODEL_CATEGORIES.filter((c) => c.level === level);
   const activeCount = config.enabled
@@ -57,7 +58,7 @@ export function ModelExamsCard({ level }: { level: "freshman" | "exit" }) {
           <span className="text-xs font-semibold text-foreground">Model Exams</span>
           <span
             className={cn(
-              "rounded-md px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums",
+              "rounded-md px-1.5 py-0.5 font-mono text-xs font-medium tabular-nums",
               activeCount > 0
                 ? "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
                 : "bg-muted text-muted-foreground",
@@ -70,7 +71,7 @@ export function ModelExamsCard({ level }: { level: "freshman" | "exit" }) {
               {sampleSettings.questions} Q · {sampleSettings.minutes} min
             </span>
           )}
-          <span className="hidden md:inline text-[11px] text-muted-foreground">
+          <span className="hidden md:inline text-xs text-muted-foreground">
             Practice only · no XP
           </span>
         </button>
@@ -99,7 +100,7 @@ export function ModelExamsCard({ level }: { level: "freshman" | "exit" }) {
 
       {open && (
         <div className="border-t border-border bg-muted/15 p-3.5 space-y-2.5">
-          <p className="text-[11.5px] text-muted-foreground">
+          <p className="text-xs leading-relaxed text-muted-foreground">
             Full-length papers mixed evenly from each track&apos;s question banks (practice only, no
             XP). Edits appear in the <strong className="text-foreground">Save changes</strong> bar
             at the bottom until you publish them.
@@ -110,67 +111,89 @@ export function ModelExamsCard({ level }: { level: "freshman" | "exit" }) {
               const settings = config.categories[category.id];
               const sourceCount = coursesInModelCategory(category).length;
               const switchId = `model-exam-toggle-${category.id}`;
+              const rowError = errors[category.id];
               return (
                 <div
                   key={category.id}
                   className={cn(
-                    "flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-border bg-card px-3 py-2.5 transition-opacity",
+                    "space-y-2 rounded-lg border border-border bg-card px-3 py-2.5 transition-opacity",
                     !config.enabled && "opacity-60",
                   )}
                 >
-                  <div className="flex min-w-44 flex-1 items-center gap-2.5">
-                    <Switch
-                      id={switchId}
-                      aria-label={`Show the ${category.name} model exam`}
-                      checked={settings.enabled}
-                      disabled={!config.enabled}
-                      onCheckedChange={(enabled) => update(category.id, { enabled })}
-                    />
-                    <label htmlFor={switchId} className="min-w-0 cursor-pointer">
-                      <span className="block text-xs font-semibold text-foreground">
-                        {category.name}
-                      </span>
-                      <span className="block text-[11px] text-muted-foreground">
-                        Mixed from {sourceCount} {sourceCount === 1 ? "course" : "courses"}
-                      </span>
-                    </label>
-                  </div>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                    <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:min-w-44">
+                      <Switch
+                        id={switchId}
+                        aria-label={`Show the ${category.name} model exam`}
+                        checked={settings.enabled}
+                        disabled={!config.enabled}
+                        onCheckedChange={(enabled) => update(category.id, { enabled })}
+                      />
+                      <label htmlFor={switchId} className="min-w-0 cursor-pointer">
+                        <span className="block text-xs font-semibold text-foreground">
+                          {category.name}
+                        </span>
+                        <span className="block text-xs text-muted-foreground">
+                          Mixed from {sourceCount} {sourceCount === 1 ? "course" : "courses"}
+                        </span>
+                      </label>
+                    </div>
 
-                  <div className="flex items-center gap-3">
-                    {FIELDS.map((field) => {
-                      const inputId = `model-exam-${category.id}-${field}`;
-                      return (
-                        <label
-                          key={field}
-                          htmlFor={inputId}
-                          className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground capitalize"
-                        >
-                          {field}
-                          {/* Saved on blur so a half-typed number isn't clamped mid-way. */}
-                          <Input
-                            id={inputId}
-                            name={inputId}
-                            key={settings[field]}
-                            type="number"
-                            className="h-8 w-20 bg-background text-xs tabular-nums"
-                            min={MODEL_LIMITS[field].min}
-                            max={MODEL_LIMITS[field].max}
-                            disabled={!config.enabled}
-                            defaultValue={settings[field]}
-                            onBlur={(e) => {
-                              const { min, max } = MODEL_LIMITS[field];
-                              const n = Math.round(Number(e.target.value));
-                              const value =
-                                n > 0 ? Math.min(max, Math.max(min, n)) : settings[field];
-                              e.target.value = String(value);
-                              if (value !== settings[field])
-                                update(category.id, { [field]: value });
-                            }}
-                          />
-                        </label>
-                      );
-                    })}
+                    <div className="flex flex-wrap items-center gap-3">
+                      {FIELDS.map((field) => {
+                        const inputId = `model-exam-${category.id}-${field}`;
+                        return (
+                          <label
+                            key={field}
+                            htmlFor={inputId}
+                            className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground capitalize"
+                          >
+                            {field}
+                            {/* Saved on blur so a half-typed number isn't clamped mid-way. */}
+                            <Input
+                              id={inputId}
+                              name={inputId}
+                              key={settings[field]}
+                              type="number"
+                              className="h-8 w-20 bg-background text-xs tabular-nums"
+                              min={MODEL_LIMITS[field].min}
+                              max={MODEL_LIMITS[field].max}
+                              disabled={!config.enabled}
+                              defaultValue={settings[field]}
+                              onChange={() => {
+                                if (rowError)
+                                  setErrors((prev) => ({ ...prev, [category.id]: undefined }));
+                              }}
+                              onBlur={(e) => {
+                                const { min, max } = MODEL_LIMITS[field];
+                                const raw = Number(e.target.value);
+                                const n = Math.round(raw);
+                                if (!Number.isFinite(raw) || n < min || n > max) {
+                                  setErrors((prev) => ({
+                                    ...prev,
+                                    [category.id]: `${field === "questions" ? "Questions" : "Minutes"} must be a whole number from ${min} to ${max}.`,
+                                  }));
+                                  e.target.value = String(settings[field]);
+                                  return;
+                                }
+                                setErrors((prev) => ({ ...prev, [category.id]: undefined }));
+                                e.target.value = String(n);
+                                if (n !== settings[field]) update(category.id, { [field]: n });
+                              }}
+                            />
+                          </label>
+                        );
+                      })}
+                    </div>
                   </div>
+                  {rowError && (
+                    <p
+                      role="alert"
+                      className="text-xs font-medium text-rose-600 dark:text-rose-400"
+                    >
+                      {rowError}
+                    </p>
+                  )}
                 </div>
               );
             })}

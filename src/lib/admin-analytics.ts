@@ -7,7 +7,12 @@ export type AnalyticsRange = "today" | "7d" | "30d" | "all";
 type Bucket = { label: string; start: number; end: number; days: string[] };
 
 const DAY = 24 * 60 * 60 * 1000;
-const dayKey = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+/** The calendar date shown for a moment, as the database writes days: YYYY-MM-DD. */
+const dayKey = (ms: number) => {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
 
 function startOfDay(ms: number) {
   const d = new Date(ms);

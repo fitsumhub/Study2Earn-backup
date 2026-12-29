@@ -29,6 +29,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { csvCell } from "@/lib/csv";
 import type { AdminExam, AdminExamQuestion } from "@/lib/admin-types";
 import { errorMessage, unwrap } from "@/lib/api/client";
 import { adminCuratedBankFn } from "@/lib/api/money.functions";
@@ -58,12 +59,6 @@ export type ExitSittingExportRow = {
 };
 
 // ── Export helpers ────────────────────────────────────────────────────────────
-
-function csvCell(value: string | number | boolean | null | undefined): string {
-  const s = value === null || value === undefined ? "" : String(value);
-  if (/[",\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
-  return s;
-}
 
 function downloadText(filename: string, content: string, mime: string) {
   const blob = new Blob([content], { type: mime });

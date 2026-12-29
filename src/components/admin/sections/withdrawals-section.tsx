@@ -67,7 +67,11 @@ import {
   type WithdrawalRequest,
   type WithdrawalStatus,
 } from "@/lib/withdrawal-data";
-import { downloadBankBatchFile, downloadWithdrawalsCsv } from "@/lib/withdrawal-export";
+import {
+  bankBatchRequests,
+  downloadBankBatchFile,
+  downloadWithdrawalsCsv,
+} from "@/lib/withdrawal-export";
 import { cn } from "@/lib/utils";
 
 type Filter = WithdrawalStatus | "all";
@@ -291,6 +295,8 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
       return b.id.localeCompare(a.id, undefined, { numeric: true }); // newest by default
     });
   }, [withdrawals, filter, methodFilter, bankFilter, search, sortBy]);
+  /** Approved bank payouts among the requests on screen: what the bank batch file holds. */
+  const batchCount = useMemo(() => bankBatchRequests(visible).length, [visible]);
 
   // Selection helpers
   const allVisibleSelected = visible.length > 0 && visible.every((w) => selectedIds.has(w.id));
@@ -428,12 +434,25 @@ export function WithdrawalsSection({ admin }: { admin: AdminDashboardState }) {
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => downloadBankBatchFile(visible)}
+              disabled={batchCount === 0}
+              onClick={() => {
+                const count = downloadBankBatchFile(visible);
+                toast.success(
+                  `Bank batch file: ${count} approved payout${count !== 1 ? "s" : ""}`,
+                  {
+                    description: "Mark them as paid here after the bank confirms the transfers.",
+                  },
+                );
+              }}
               className="bg-white/10 hover:bg-white/20 text-white border-white/20 text-xs font-semibold h-9 rounded-xl backdrop-blur transition cursor-pointer"
-              title="Download standard CBE bulk batch file"
+              title={
+                batchCount === 0
+                  ? "Approve bank requests first: only approved, unpaid requests go in this file"
+                  : "Approved bank payouts that are not paid yet, grouped by bank"
+              }
             >
               <FileSpreadsheet className="size-3.5 mr-1.5 text-sky-300" />
-              CBE Batch Payroll
+              Bank Batch File ({batchCount})
             </Button>
 
             <Button

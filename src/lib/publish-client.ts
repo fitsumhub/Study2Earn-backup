@@ -381,8 +381,25 @@ async function shareFiles(value: unknown, done: Map<string, string>): Promise<un
   return value;
 }
 
-/** Publish every changed section. Throws with a readable message when it can't. */
-export async function saveChanges() {
+/** The server refused some newly published exams: a broken bank, or settings out of range. */
+export function isExamPublishBlock(e: unknown): boolean {
+  return (
+    e instanceof ApiError &&
+    (e.code === "exam_quality_blocked" || e.code === "invalid_exam_settings")
+  );
+}
+
+/** True when this browser holds changes that are not live yet, in these sections or in any. */
+export function hasUnsavedChanges(only?: readonly SliceId[]): boolean {
+  refresh();
+  return only ? changed.some((id) => only.includes(id)) : changed.length > 0;
+}
+
+/**
+ * Publish every changed section, or only the ones named, so a page's own Save button never
+ * publishes unfinished work from another page. Throws with a readable message when it can't.
+ */
+export async function saveChanges(only?: readonly SliceId[]) {
   if (saving || !changed.length) return;
   saving = true;
   emit();
@@ -392,7 +409,7 @@ export async function saveChanges() {
     const files = new Map<string, string>();
     const changes: { id: SliceId; value: string; baseRevision: number }[] = [];
     for (const slice of PUBLISH_SLICES) {
-      if (!changed.includes(slice.id)) continue;
+      if (!changed.includes(slice.id) || (only && !only.includes(slice.id))) continue;
       const local = read(slice);
       if (local === null) continue;
       let value = local;
@@ -427,7 +444,7 @@ export async function saveChanges() {
     } catch (e) {
       // Server blocked newly-published exams with quality issues: revert only their publish flag
       // so the admin keeps every other unsaved edit intact.
-      if (e instanceof ApiError && e.code === "exam_quality_blocked") {
+      if (isExamPublishBlock(e)) {
         const blocked = parseBlockedExams(e);
         revertExamPublishFlags(new Set(blocked.map((b) => b.id)));
         throw e;

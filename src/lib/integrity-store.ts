@@ -1,3 +1,4 @@
+import { csvRow } from "@/lib/csv";
 /**
  * Integrity / anti-abuse engine — localStorage-backed configuration for the
  * rules that keep students honest (so people can't just farm rewards without
@@ -287,6 +288,48 @@ export function updateIntegrityRule(id: IntegrityRuleId, patch: Partial<Integrit
   writeIntegrityRules(next);
 }
 
+/** The strict limits of an emergency exam lockdown. */
+const LOCKDOWN_RULES: Partial<Record<IntegrityRuleId, Partial<IntegrityRuleConfig>>> = {
+  tabSwitchProctor: { threshold: 1, penalty: 100, enabled: true },
+  copyPasteBlock: { threshold: 1, penalty: 50, enabled: true },
+  examRush: { threshold: 120, enabled: true },
+  devtoolsBlock: { threshold: 1, penalty: 200, enabled: true },
+};
+const BEFORE_LOCKDOWN_KEY = "study2earn-integrity-before-lockdown";
+
+/** Read from the rules themselves, so it is still known after a reload or on another device. */
+export function isLockedDown(rules: IntegrityRules): boolean {
+  return Object.entries(LOCKDOWN_RULES).every(([id, wanted]) =>
+    Object.entries(wanted!).every(
+      ([field, value]) =>
+        rules[id as IntegrityRuleId][field as keyof IntegrityRuleConfig] === value,
+    ),
+  );
+}
+
+export function engageLockdown() {
+  const current = readIntegrityRules();
+  if (isLockedDown(current)) return;
+  localStorage.setItem(BEFORE_LOCKDOWN_KEY, JSON.stringify(current));
+  const next = { ...current };
+  for (const [id, patch] of Object.entries(LOCKDOWN_RULES))
+    next[id as IntegrityRuleId] = { ...next[id as IntegrityRuleId], ...patch };
+  writeIntegrityRules(next);
+}
+
+/** Put back the rules from before the lockdown (the defaults if this browser never held them). */
+export function liftLockdown() {
+  let before: IntegrityRules = DEFAULT_RULES;
+  try {
+    const saved = JSON.parse(localStorage.getItem(BEFORE_LOCKDOWN_KEY) ?? "null");
+    if (saved && typeof saved === "object") before = { ...DEFAULT_RULES, ...saved };
+  } catch {
+    before = DEFAULT_RULES;
+  }
+  localStorage.removeItem(BEFORE_LOCKDOWN_KEY);
+  writeIntegrityRules(before);
+}
+
 export function resetIntegrityRules() {
   writeIntegrityRules(DEFAULT_RULES);
 }
@@ -426,18 +469,20 @@ export function downloadIntegrityAuditCsv(events: IntegrityEvent[] = readIntegri
     ...events.map((e) => [
       e.id,
       e.rule,
-      `"${e.student.replace(/"/g, '""')}"`,
+      e.student,
       e.severity,
       e.penalty,
-      `"${e.at}"`,
+      e.at,
       e.status,
-      `"${e.detail.replace(/"/g, '""')}"`,
+      e.detail,
     ]),
   ];
-  const csvContent = "data:text/csv;charset=utf-8," + rows.map((r) => r.join(",")).join("\n");
-  const encodedUri = encodeURI(csvContent);
+  // A blob, not a data: address, which would end at the first "#" in a detail.
+  const url = URL.createObjectURL(
+    new Blob([rows.map(csvRow).join("\n")], { type: "text/csv;charset=utf-8;" }),
+  );
   const link = document.createElement("a");
-  link.setAttribute("href", encodedUri);
+  link.href = url;
   link.setAttribute(
     "download",
     `study2earn-anti-cheat-audit-${new Date().toISOString().slice(0, 10)}.csv`,
@@ -445,4 +490,5 @@ export function downloadIntegrityAuditCsv(events: IntegrityEvent[] = readIntegri
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 }

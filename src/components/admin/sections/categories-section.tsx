@@ -581,8 +581,9 @@ export function CategoriesSection({ admin }: { admin: AdminDashboardState }) {
             <AlertDialogDescription>
               {deleteCount > 0 ? (
                 <>
-                  {deleteCount} book{deleteCount !== 1 ? "s" : ""} currently use this track. Move
-                  them to another track below so students can still filter them on /library.
+                  {deleteCount} book{deleteCount !== 1 ? "s" : ""} currently use
+                  {deleteCount === 1 ? "s" : ""} this track. Move them to another track below so
+                  students can still filter them on /library.
                 </>
               ) : (
                 "This category will be removed from the library filters. This can't be undone."

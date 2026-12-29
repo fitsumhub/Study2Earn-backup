@@ -68,8 +68,13 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useIntegrity } from "@/hooks/use-integrity";
+import { hasUnsavedChanges, saveChanges } from "@/lib/publish-client";
+import { errorMessage } from "@/lib/api/client";
 import {
+  engageLockdown,
   INTEGRITY_RULE_META,
+  isLockedDown,
+  liftLockdown,
   type IntegrityEvent,
   type IntegrityRuleId,
   type IntegritySeverity,
@@ -132,7 +137,9 @@ export function IntegritySection({ admin }: IntegritySectionProps) {
   const [severityFilter, setSeverityFilter] = useState<"all" | "high" | "medium" | "low">("all");
   const [ruleFilter, setRuleFilter] = useState<IntegrityRuleId | "all">("all");
   const [searchQuery, setSearchQuery] = useState("");
-  const [emergencyLockdown, setEmergencyLockdown] = useState(false);
+  const emergencyLockdown = isLockedDown(rules);
+  const [confirmLockdown, setConfirmLockdown] = useState(false);
+  const [applyingLockdown, setApplyingLockdown] = useState(false);
   const [isSimulating, setIsSimulating] = useState(false);
   const [confirmClearLogs, setConfirmClearLogs] = useState(false);
 
@@ -239,21 +246,25 @@ export function IntegritySection({ admin }: IntegritySectionProps) {
     }, 400);
   };
 
-  // Emergency lockdown handler
-  const toggleEmergencyLockdown = () => {
-    const nextState = !emergencyLockdown;
-    setEmergencyLockdown(nextState);
-    if (nextState) {
-      updateRule("tabSwitchProctor", { threshold: 1, penalty: 100, enabled: true });
-      updateRule("copyPasteBlock", { threshold: 1, penalty: 50, enabled: true });
-      updateRule("examRush", { threshold: 120, enabled: true });
-      updateRule("devtoolsBlock", { threshold: 1, penalty: 200, enabled: true });
-      toast.error("Emergency Exam Lockdown Engaged", {
-        description: "Zero-tolerance thresholds applied to all active examinations.",
+  // An emergency can't wait for "Save changes": these rules, and only these, go live at once.
+  const applyLockdown = async (engage: boolean) => {
+    setConfirmLockdown(false);
+    setApplyingLockdown(true);
+    if (engage) engageLockdown();
+    else liftLockdown();
+    try {
+      if (hasUnsavedChanges(["integrity-rules"])) await saveChanges(["integrity-rules"]);
+      if (engage)
+        toast.warning("Emergency exam lockdown is live", {
+          description: "One tab switch, or finishing in under 2 minutes, now withholds exam XP.",
+        });
+      else toast.success("Exam lockdown lifted. The earlier limits are live again.");
+    } catch (e) {
+      toast.error(engage ? "The lockdown is not live yet" : "The lockdown is not lifted yet", {
+        description: `${errorMessage(e)} Press Save changes to try again.`,
       });
-    } else {
-      resetRules();
-      toast.success("Exam Lockdown Lifted: Default anti-abuse thresholds restored.");
+    } finally {
+      setApplyingLockdown(false);
     }
   };
 
@@ -286,7 +297,10 @@ export function IntegritySection({ admin }: IntegritySectionProps) {
               type="button"
               variant={emergencyLockdown ? "destructive" : "outline"}
               size="sm"
-              onClick={toggleEmergencyLockdown}
+              disabled={applyingLockdown}
+              onClick={() =>
+                emergencyLockdown ? void applyLockdown(false) : setConfirmLockdown(true)
+              }
               className={cn(
                 "h-9 rounded-xl gap-1.5 text-xs font-semibold transition cursor-pointer",
                 emergencyLockdown
@@ -316,13 +330,14 @@ export function IntegritySection({ admin }: IntegritySectionProps) {
             <div className="flex items-center gap-2">
               <AlertTriangle className="size-4 shrink-0 text-rose-600 dark:text-rose-400" />
               <p className="font-semibold">
-                Maximum Security Protocol Active: Any tab switch or clipboard copy attempt during
-                mock exams immediately voids attempt XP and logs high-priority flags.
+                Exam lockdown is on: one tab switch, or finishing an exam in under 2 minutes,
+                withholds the XP of that attempt.
               </p>
             </div>
             <button
               type="button"
-              onClick={toggleEmergencyLockdown}
+              disabled={applyingLockdown}
+              onClick={() => void applyLockdown(false)}
               className="font-bold underline text-rose-700 dark:text-rose-300 hover:text-rose-900 cursor-pointer shrink-0"
             >
               Deactivate
@@ -1242,6 +1257,28 @@ export function IntegritySection({ admin }: IntegritySectionProps) {
           </TabsContent>
         )}
       </Tabs>
+
+      <AlertDialog open={confirmLockdown} onOpenChange={setConfirmLockdown}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Start an emergency exam lockdown?</AlertDialogTitle>
+            <AlertDialogDescription>
+              It applies to every student at once, including exams in progress: one tab switch, or
+              finishing in under 2 minutes, withholds the exam&apos;s XP. Your current limits are
+              kept and come back when you lift the lockdown.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-white hover:bg-destructive/90"
+              onClick={() => void applyLockdown(true)}
+            >
+              Start lockdown
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={confirmClearLogs} onOpenChange={setConfirmClearLogs}>
         <AlertDialogContent>
