@@ -23,11 +23,16 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { getAiStudySetDetailFn, recordAiStudyQuizAttemptFn } from "@/lib/api/ai-study-db.functions";
+import {
+  getAiStudySetDetailFn,
+  gradeFillBlankFn,
+  recordAiStudyQuizAttemptFn,
+} from "@/lib/api/ai-study-db.functions";
 import { getBlob, putBlob } from "@/lib/aplus/blob";
 import type { APlusQuestion, Difficulty, ExamQType } from "@/lib/aplus/types";
 import {
   isValueAnswer,
+  normalizeClozeAnswer,
   offlineShare,
   sameValue,
   shuffle,
@@ -127,6 +132,15 @@ function loadHistory(id: string): History {
 }
 
 type Answer = { value: string | number | Record<string, string> | null; self?: 0 | 0.5 | 1 };
+type ServerGrade = {
+  isCorrect: boolean;
+  answer: string;
+  acceptable?: string[];
+  explanation?: string;
+};
+
+const isRedactedBlank = (q: APlusQuestion) =>
+  q.type === "fill-blank" && (q.redacted === true || !q.answer);
 
 /** Has the student put anything down for this question? */
 function isAnswered(a: Answer | undefined): boolean {
@@ -135,29 +149,43 @@ function isAnswered(a: Answer | undefined): boolean {
   return true;
 }
 
-/** Score one answer 0..1 (null = needs self-grading and none given yet). */
-function score(q: APlusQuestion, a: Answer | undefined): number {
+/** Score one answer 0..1 without crashing on server-redacted fill-blank items. */
+function score(
+  q: APlusQuestion,
+  a: Answer | undefined,
+  serverGrades?: Record<string, ServerGrade>,
+): number {
   if (!a || a.value === null || a.value === "") return 0;
   switch (q.type) {
     case "mcq":
     case "scenario":
     case "true-false":
-      return a.value === q.correctIndex ? 1 : 0;
+      return typeof q.correctIndex === "number" && a.value === q.correctIndex ? 1 : 0;
     case "fill-blank": {
-      const ok = [q.answer, ...(q.acceptable ?? [])].map((x) => x.trim().toLowerCase());
-      return ok.includes(String(a.value).trim().toLowerCase()) ? 1 : 0;
+      const sg = serverGrades?.[q.id];
+      if (sg) return sg.isCorrect ? 1 : 0;
+      if (q.redacted || typeof q.answer !== "string" || !q.answer.trim()) return 0;
+      const ok = [q.answer, ...(q.acceptable ?? [])]
+        .filter((x): x is string => typeof x === "string" && x.trim().length > 0)
+        .map(normalizeClozeAnswer);
+      const given = normalizeClozeAnswer(String(a.value));
+      return Boolean(given) && ok.includes(given) ? 1 : 0;
     }
     case "matching": {
       const given = a.value as Record<string, string>;
-      const right = (q.pairs ?? []).filter((p) => given[p.left] === p.right).length;
-      return (q.pairs?.length ?? 0) ? right / q.pairs!.length : 0;
+      const pairs = q.pairs ?? [];
+      const right = pairs.filter((p) => given[p.left] === p.right).length;
+      return pairs.length ? right / pairs.length : 0;
     }
     default: {
       // The learner's own judgement wins; otherwise grade by key-term coverage.
       if (a.self !== undefined) return a.self;
+      const modelAnswer = typeof q.answer === "string" ? q.answer : "";
       // A bare numeric result is right or wrong: word overlap would skip the number itself.
-      if (isValueAnswer(q.answer)) {
-        const accepted = [q.answer, ...(q.acceptable ?? [])];
+      if (isValueAnswer(modelAnswer)) {
+        const accepted = [modelAnswer, ...(q.acceptable ?? [])].filter(
+          (x): x is string => typeof x === "string" && x.trim().length > 0,
+        );
         return accepted.some((x) => sameValue(x, String(a.value))) ? 1 : 0;
       }
       const words = (t: string) =>
@@ -168,7 +196,7 @@ function score(q: APlusQuestion, a: Answer | undefined): number {
             .split(/\s+/)
             .filter((w) => w.length > 3),
         );
-      const model = words(q.answer);
+      const model = words(modelAnswer);
       if (model.size === 0) return 0;
       const given = words(String(a.value));
       let hit = 0;
@@ -275,6 +303,9 @@ export function APlusExam({
     () => savedAttempt?.checked ?? {},
   );
   const [marked, setMarked] = useState<Record<string, boolean>>(() => savedAttempt?.marked ?? {}); // flagged "come back to this"
+  const [serverGrades, setServerGrades] = useState<Record<string, ServerGrade>>({});
+  const [gradingId, setGradingId] = useState<string | null>(null);
+  const [gradeError, setGradeError] = useState<string | null>(null);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [endsAt, setEndsAt] = useState<number | null>(() => savedAttempt?.endsAt ?? null);
   const [left, setLeft] = useState(() =>
@@ -332,6 +363,9 @@ export function APlusExam({
     setAnswers({});
     setChecked({});
     setMarked({});
+    setServerGrades({});
+    setGradingId(null);
+    setGradeError(null);
     setConfirmEnd(false);
     setSummary(null);
     setReviewFilter("all");
@@ -395,119 +429,180 @@ export function APlusExam({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [left, stage, timed, endsAt]);
 
-  const grade = () => paper.map((q) => ({ q, s: score(q, answers[q.id]) ?? 0 }));
+  const grade = (grades: Record<string, ServerGrade> = serverGrades) =>
+    paper.map((q) => ({ q, s: score(q, answers[q.id], grades) ?? 0 }));
 
-  const finish = () => {
+  const gradeRedactedItem = async (
+    item: APlusQuestion,
+    rawValue: unknown,
+  ): Promise<{ grade?: ServerGrade; error?: string }> => {
+    const answerText = String(rawValue ?? "").trim();
+    if (!answerText) return { error: "Type an answer before checking." };
+    try {
+      const res = await gradeFillBlankFn({
+        data: { studySetId: studySet.id, blankId: item.id, answer: answerText },
+      });
+      if (!res.ok) return { error: res.error.message };
+      return {
+        grade: {
+          isCorrect: res.data.isCorrect,
+          answer: res.data.blankAnswer,
+          acceptable: res.data.acceptedAlternatives,
+          explanation: res.data.explanation,
+        },
+      };
+    } catch (err) {
+      return {
+        error: err instanceof Error ? err.message : "Could not grade fill-in-the-blank on server.",
+      };
+    }
+  };
+
+  const finish = async () => {
     if (finished.current) return;
     finished.current = true;
-    const graded = grade();
-    const total = graded.reduce((a, g) => a + g.s, 0);
-    const pct = Math.round((total / Math.max(1, paper.length)) * 100);
-    const wrong = { ...history.wrong };
-    graded.forEach(({ q, s }) => {
-      if (s < 0.6) wrong[q.id] = (wrong[q.id] ?? 0) + 1;
-      else if (wrong[q.id]) delete wrong[q.id]; // mastered on a later attempt
-    });
-    const next: History = {
-      wrong,
-      attempts: [
-        ...history.attempts.slice(-30),
-        { at: Date.now(), mode, pct, total: paper.length },
-      ],
-    };
-    setSummary({
-      seconds: Math.max(1, Math.round((Date.now() - startedAt.current) / 1000)),
-      prevPct: history.attempts.length ? history.attempts[history.attempts.length - 1].pct : null,
-    });
-    setReviewFilter(graded.some((g) => g.s < 0.99) ? "review" : "all");
-    setConfirmEnd(false);
-    setHistory(next);
+    setGradeError(null);
     try {
-      localStorage.setItem(hKey(studySet.id), JSON.stringify(next));
-    } catch {
-      /* ignore */
-    }
-    const byChapter = new Map<string, { t: number; n: number }>();
-    const wrongIds: string[] = [];
-    const masteredIds: string[] = [];
-    const mistakes: Array<{
-      questionId: string;
-      chapterTitle: string;
-      questionText: string;
-      correctAnswer: string;
-      userAnswer: string;
-      explanation: string;
-      sourceRef?: string;
-    }> = [];
-    graded.forEach(({ q, s }) => {
-      const c = byChapter.get(q.chapterTitle) ?? { t: 0, n: 0 };
-      byChapter.set(q.chapterTitle, { t: c.t + s, n: c.n + 1 });
-      if (s < 0.6) {
-        wrongIds.push(q.id);
-        const given = answers[q.id];
-        const userAns =
-          given?.value === null || given?.value === undefined
-            ? "Unanswered"
-            : typeof given.value === "number" && q.options
-              ? (q.options[given.value] ?? String(given.value))
-              : typeof given.value === "object"
-                ? JSON.stringify(given.value)
-                : String(given.value);
-        mistakes.push({
-          questionId: q.id,
-          chapterTitle: q.chapterTitle,
-          questionText: q.question,
-          correctAnswer: q.answer,
-          userAnswer: userAns,
-          explanation: q.explanation,
-          sourceRef: q.sourceRef,
-        });
-      } else {
-        masteredIds.push(q.id);
+      const pendingBlanks = paper.filter(
+        (item) => isRedactedBlank(item) && isAnswered(answers[item.id]) && !serverGrades[item.id],
+      );
+      let mergedGrades = serverGrades;
+      if (pendingBlanks.length > 0) {
+        const fetched = await Promise.all(
+          pendingBlanks.map(async (item) => ({
+            id: item.id,
+            result: await gradeRedactedItem(item, answers[item.id]?.value),
+          })),
+        );
+        const nextGrades = { ...serverGrades };
+        for (const entry of fetched) {
+          if (entry.result.grade) nextGrades[entry.id] = entry.result.grade;
+        }
+        mergedGrades = nextGrades;
+        setServerGrades(nextGrades);
       }
-    });
-    const weakTopics = [...byChapter].filter(([, v]) => v.t / v.n < 0.6).map(([k]) => k);
-    const correctCount = graded.filter((g) => g.s >= 0.99).length;
-    const durationSec = Math.max(1, Math.round((Date.now() - startedAt.current) / 1000));
-    const hasUnverifiedOrOffline = paper.some(
-      (q) => q.offline || (checkable(q) && q.verification !== "verified"),
-    );
-    const verifiedCorrectCount = graded.filter(
-      ({ q, s }) => s >= 0.99 && !q.offline && (!checkable(q) || q.verification === "verified"),
-    ).length;
-    recordQuizAttempt(studySet.id, {
-      scorePct: pct,
-      weakTopics,
-      verifiedOnly: !hasUnverifiedOrOffline && verifiedCorrectCount > 0,
-    });
-    if (getActiveStorageUserId()) {
-      void recordAiStudyQuizAttemptFn({
-        data: {
-          studySetId: studySet.id,
-          mode,
-          totalQuestions: paper.length,
-          correctCount,
+
+      const graded = grade(mergedGrades);
+      const total = graded.reduce((a, g) => a + g.s, 0);
+      const pct = Math.round((total / Math.max(1, paper.length)) * 100);
+      const wrong = { ...history.wrong };
+      graded.forEach(({ q, s }) => {
+        if (s < 0.6) wrong[q.id] = (wrong[q.id] ?? 0) + 1;
+        else if (wrong[q.id]) delete wrong[q.id]; // mastered on a later attempt
+      });
+      const next: History = {
+        wrong,
+        attempts: [
+          ...history.attempts.slice(-30),
+          { at: Date.now(), mode, pct, total: paper.length },
+        ],
+      };
+      setSummary({
+        seconds: Math.max(1, Math.round((Date.now() - startedAt.current) / 1000)),
+        prevPct: history.attempts.length ? history.attempts[history.attempts.length - 1].pct : null,
+      });
+      setReviewFilter(graded.some((g) => g.s < 0.99) ? "review" : "all");
+      setConfirmEnd(false);
+      setHistory(next);
+      try {
+        localStorage.setItem(hKey(studySet.id), JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+      const byChapter = new Map<string, { t: number; n: number }>();
+      const wrongIds: string[] = [];
+      const masteredIds: string[] = [];
+      const mistakes: Array<{
+        questionId: string;
+        chapterTitle: string;
+        questionText: string;
+        correctAnswer: string;
+        userAnswer: string;
+        explanation: string;
+        sourceRef?: string;
+      }> = [];
+      graded.forEach(({ q, s }) => {
+        const c = byChapter.get(q.chapterTitle) ?? { t: 0, n: 0 };
+        byChapter.set(q.chapterTitle, { t: c.t + s, n: c.n + 1 });
+        if (s < 0.6) {
+          wrongIds.push(q.id);
+          const given = answers[q.id];
+          const sg = mergedGrades[q.id];
+          const userAns =
+            given?.value === null || given?.value === undefined
+              ? "Unanswered"
+              : typeof given.value === "number" && q.options
+                ? (q.options[given.value] ?? String(given.value))
+                : typeof given.value === "object"
+                  ? JSON.stringify(given.value)
+                  : String(given.value);
+          mistakes.push({
+            questionId: q.id,
+            chapterTitle: q.chapterTitle,
+            questionText: q.question,
+            correctAnswer: sg?.answer ?? q.answer ?? "",
+            userAnswer: userAns,
+            explanation: sg?.explanation ?? q.explanation ?? "",
+            sourceRef: q.sourceRef,
+          });
+        } else {
+          masteredIds.push(q.id);
+        }
+      });
+      const weakTopics = [...byChapter].filter(([, v]) => v.t / v.n < 0.6).map(([k]) => k);
+      const correctCount = graded.filter((g) => g.s >= 0.99).length;
+      const durationSec = Math.max(1, Math.round((Date.now() - startedAt.current) / 1000));
+      const hasUnverifiedOrOffline = paper.some(
+        (q) => q.offline || (checkable(q) && q.verification !== "verified"),
+      );
+      const verifiedCorrectCount = graded.filter(
+        ({ q, s }) => s >= 0.99 && !q.offline && (!checkable(q) || q.verification === "verified"),
+      ).length;
+      try {
+        recordQuizAttempt(studySet.id, {
           scorePct: pct,
-          durationSec,
           weakTopics,
-          wrongIds,
-          masteredIds,
-          mistakes,
-          details: {
-            xpEligible: !hasUnverifiedOrOffline,
-            unverifiedCount: paper.filter((q) => checkable(q) && q.verification !== "verified")
-              .length,
-            offlineCount: paper.filter((q) => q.offline).length,
+          verifiedOnly: !hasUnverifiedOrOffline && verifiedCorrectCount > 0,
+        });
+      } catch {
+        // Local storage quota errors must never block displaying graded results.
+      }
+      if (getActiveStorageUserId()) {
+        void recordAiStudyQuizAttemptFn({
+          data: {
+            studySetId: studySet.id,
+            mode,
+            totalQuestions: paper.length,
+            correctCount,
+            scorePct: pct,
+            durationSec,
+            weakTopics,
+            wrongIds,
+            masteredIds,
+            mistakes,
+            details: {
+              xpEligible: !hasUnverifiedOrOffline,
+              unverifiedCount: paper.filter((q) => checkable(q) && q.verification !== "verified")
+                .length,
+              offlineCount: paper.filter((q) => q.offline).length,
+            },
           },
-        },
-      }).catch(() => {});
+        }).catch(() => {});
+      }
+      if (!hasUnverifiedOrOffline && verifiedCorrectCount > 0) {
+        try {
+          logActivity(Math.min(10, verifiedCorrectCount));
+        } catch {
+          /* ignore */
+        }
+      }
+      clearAPlusAttempt(studySet.id);
+      setEndsAt(null);
+      setStage("result");
+    } catch (err) {
+      finished.current = false;
+      setGradeError(err instanceof Error ? err.message : "Could not grade this exam.");
     }
-    if (!hasUnverifiedOrOffline && verifiedCorrectCount > 0) {
-      logActivity(Math.min(10, verifiedCorrectCount));
-    }
-    clearAPlusAttempt(studySet.id);
-    setEndsAt(null);
-    setStage("result");
   };
 
   const q = paper[i];
@@ -523,20 +618,35 @@ export function APlusExam({
   const markedCount = paper.filter((p) => marked[p.id]).length;
   const canCheck = immediate && !showFeedback && (answered || selfGraded);
 
-  const check = () => q && setChecked((p) => ({ ...p, [q.id]: true }));
+  const check = async () => {
+    if (!q || gradingId === q.id) return;
+    if (isRedactedBlank(q) && isAnswered(ans) && !serverGrades[q.id]) {
+      setGradingId(q.id);
+      setGradeError(null);
+      const outcome = await gradeRedactedItem(q, ans!.value);
+      setGradingId(null);
+      if (!outcome.grade) {
+        setGradeError(outcome.error ?? "Could not check answer on server.");
+        return;
+      }
+      setServerGrades((p) => ({ ...p, [q.id]: outcome.grade! }));
+    }
+    setChecked((p) => ({ ...p, [q.id]: true }));
+  };
   const toggleMark = () => q && setMarked((p) => ({ ...p, [q.id]: !p[q.id] }));
   /** Finishing asks first when something is unanswered or flagged, and always in a timed paper. */
   const requestFinish = () => {
     if (timed || unanswered > 0 || markedCount > 0) setConfirmEnd(true);
-    else finish();
+    else void finish();
   };
   const goTo = (k: number) => {
     setConfirmEnd(false);
+    setGradeError(null);
     setI(k);
   };
   /** Enter: check the answer, or move on. */
   const primaryAction = () => {
-    if (canCheck) check();
+    if (canCheck) void check();
     else if (immediate && !showFeedback)
       return; // nothing chosen yet
     else if (!last) setI(i + 1);
@@ -1111,7 +1221,7 @@ export function APlusExam({
                   />
                 </summary>
                 <div className="border-t border-border px-3 pb-3">
-                  <Reveal q={rq} a={answers[rq.id]} review />
+                  <Reveal q={rq} a={answers[rq.id]} serverGrade={serverGrades[rq.id]} review />
                 </div>
               </details>
             </li>
@@ -1125,7 +1235,7 @@ export function APlusExam({
   const dotState = (p: APlusQuestion) => {
     const a = answers[p.id];
     if (immediate && checked[p.id]) {
-      const s = score(p, a);
+      const s = score(p, a, serverGrades);
       return s >= 0.99 ? "right" : s > 0 ? "partly" : "wrong";
     }
     return isAnswered(a) ? "answered" : "open";
@@ -1344,7 +1454,7 @@ export function APlusExam({
 
         {showFeedback && (
           <div className="space-y-3 rounded-xl bg-muted/50 p-4 text-sm">
-            <Reveal q={q} a={ans} />
+            <Reveal q={q} a={ans} serverGrade={serverGrades[q.id]} />
             {selfGraded && (
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-semibold text-muted-foreground">How did you do?</span>
@@ -1437,6 +1547,15 @@ export function APlusExam({
         </div>
       )}
 
+      {gradeError && (
+        <p
+          role="alert"
+          className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300"
+        >
+          {gradeError}
+        </p>
+      )}
+
       <div ref={actionsRef} className="flex flex-wrap items-center justify-between gap-2">
         <button
           type="button"
@@ -1450,11 +1569,12 @@ export function APlusExam({
           {canCheck && (
             <button
               type="button"
-              onClick={check}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-700"
+              disabled={gradingId === q.id}
+              onClick={() => void check()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
             >
               <Target className="size-4" aria-hidden />{" "}
-              {selfGraded ? "Show model answer" : "Check answer"}
+              {gradingId === q.id ? "Checking…" : selfGraded ? "Show model answer" : "Check answer"}
             </button>
           )}
           {timed && !last && (
@@ -1570,13 +1690,29 @@ function MatchingInput({
   );
 }
 
-function Reveal({ q, a, review }: { q: APlusQuestion; a?: Answer; review?: boolean }) {
+function Reveal({
+  q,
+  a,
+  serverGrade,
+  review,
+}: {
+  q: APlusQuestion;
+  a?: Answer;
+  serverGrade?: ServerGrade;
+  review?: boolean;
+}) {
   // Decide by question type, not by whether `options` exists: models fill every field of the schema,
   // so a fill-in-the-blank can arrive with "options": [] and "correctIndex": 0.
   const mc =
     (q.type === "mcq" || q.type === "scenario" || q.type === "true-false") &&
     q.correctIndex !== undefined &&
     q.options?.[q.correctIndex] !== undefined;
+  const displayAnswer = mc
+    ? q.options![q.correctIndex!]
+    : q.type === "matching"
+      ? (q.pairs ?? []).map((p) => `${p.left} → ${p.right}`).join("; ")
+      : (serverGrade?.answer ?? q.answer ?? "Check your answer after grading.");
+  const displayExplanation = serverGrade?.explanation ?? q.explanation ?? "";
   return (
     <div className="mt-2 space-y-1.5 text-sm">
       {isAnswered(a) ? (
@@ -1601,13 +1737,9 @@ function Reveal({ q, a, review }: { q: APlusQuestion; a?: Answer; review?: boole
         <strong className="text-emerald-600">
           {q.verification === "review" ? "Marked answer:" : "Correct answer:"}
         </strong>{" "}
-        {mc
-          ? q.options![q.correctIndex!]
-          : q.type === "matching"
-            ? q.pairs!.map((p) => `${p.left} → ${p.right}`).join("; ")
-            : q.answer}
+        {displayAnswer}
       </p>
-      <p className="text-muted-foreground">{q.explanation}</p>
+      {displayExplanation && <p className="text-muted-foreground">{displayExplanation}</p>}
       {review && q.offline && <OfflineChip />}
       {q.verification === "unverified" && (
         <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">

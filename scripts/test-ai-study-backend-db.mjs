@@ -574,4 +574,92 @@ await check(
   },
 );
 
+await check(
+  "Saving a redacted client snapshot never wipes fill-blank or aplusExam grading keys in Postgres",
+  async () => {
+    const GRADE_SET = "set-grading-preserve-test";
+    await svc.saveStudySet(userA, {
+      id: GRADE_SET,
+      title: "Grading Integrity Set",
+      subject: "Physics",
+      courseCode: "PHYS 1011",
+      description: "Verifies redacted saves preserve grading keys",
+      data: {
+        fillBlanks: [
+          {
+            id: "fb-phys-1",
+            sentenceWithBlank: "Net ____ equals rate of change of momentum.",
+            blankAnswer: "force",
+            acceptedAlternatives: ["net force"],
+            explanation: "F_net = dp/dt.",
+            topic: "Newton Laws",
+          },
+        ],
+      },
+      aplusExam: {
+        questions: [
+          {
+            id: "ap-fb-1",
+            chapterId: "ch1",
+            chapterTitle: "Motion",
+            type: "fill-blank",
+            difficulty: "medium",
+            question: "SI unit of force is the ____.",
+            answer: "newton",
+            acceptable: ["N"],
+            explanation: "1 N = 1 kg·m/s².",
+          },
+        ],
+      },
+    });
+
+    // Client loads redacted study set & detail.
+    const detail = await svc.getStudySetDetail(userA, GRADE_SET);
+    assert.equal(detail.data.fillBlanks[0].redacted, true);
+    assert.equal(detail.data.fillBlanks[0].blankAnswer, undefined);
+    assert.equal(detail.aplusExam.questions[0].redacted, true);
+    assert.equal(detail.aplusExam.questions[0].answer, undefined);
+
+    // Client later saves redacted snapshot (e.g., after toggling favorite or reviewing a card).
+    await svc.saveStudySet(userA, {
+      id: GRADE_SET,
+      title: "Grading Integrity Set",
+      subject: "Physics",
+      courseCode: "PHYS 1011",
+      description: "Verifies redacted saves preserve grading keys",
+      isFavorite: true,
+      data: detail.data,
+      aplusExam: detail.aplusExam,
+    });
+
+    // Grading both fillBlanks and aplusExam fill-blank still marks correct answers right.
+    const g1 = await svc.gradeFillBlank(userA, {
+      studySetId: GRADE_SET,
+      blankId: "fb-phys-1",
+      answer: "  Force. ",
+    });
+    assert.equal(g1.isCorrect, true);
+    assert.equal(g1.blankAnswer, "force");
+    assert.equal(g1.explanation, "F_net = dp/dt.");
+
+    const g1Wrong = await svc.gradeFillBlank(userA, {
+      studySetId: GRADE_SET,
+      blankId: "fb-phys-1",
+      answer: "velocity",
+    });
+    assert.equal(g1Wrong.isCorrect, false);
+
+    const g2 = await svc.gradeFillBlank(userA, {
+      studySetId: GRADE_SET,
+      blankId: "ap-fb-1",
+      answer: "Newton",
+    });
+    assert.equal(g2.isCorrect, true);
+    assert.equal(g2.blankAnswer, "newton");
+    assert.equal(g2.explanation, "1 N = 1 kg·m/s².");
+
+    await svc.deleteStudySet(ctxA, userA, GRADE_SET);
+  },
+);
+
 console.log(`\n🎉 All ${passed} AI Study backend DB & security integration tests PASSED!\n`);

@@ -7,7 +7,12 @@ import { createHash, randomUUID } from "node:crypto";
 import process from "node:process";
 
 import { RECOMMENDED_TUTOR_PROMPT } from "../../lib/ai-prompt-templates";
-import { redactStudentAplusExam, redactStudentStudySetData } from "../../lib/aplus/validate";
+import {
+  preserveRedactedAplusExam,
+  preserveRedactedFillBlanks,
+  redactStudentAplusExam,
+  redactStudentStudySetData,
+} from "../../lib/aplus/validate";
 import {
   sourceOfResults,
   sourceOfSet,
@@ -635,13 +640,27 @@ export async function saveStudySet(user: SessionUser, input: PersistedStudySetPa
   if (!input.id || input.id.length > 120) {
     throw new ApiError(400, "invalid_id", "Invalid study set id.");
   }
-  const existingOwner = await q1<{ user_id: string }>(
-    `select user_id from ai_study_sets where id = $1`,
-    [input.id],
-  );
+  const existingOwner = await q1<{
+    user_id: string;
+    data_json: unknown;
+    aplus_exam_json: unknown;
+  }>(`select user_id, data_json, aplus_exam_json from ai_study_sets where id = $1`, [input.id]);
   if (existingOwner && existingOwner.user_id !== user.id) {
     throw new ApiError(403, "forbidden", "You do not own this study set.");
   }
+
+  const safeData = existingOwner
+    ? preserveRedactedFillBlanks(input.data ?? {}, asJson<JsonObj>(existingOwner.data_json, {}))
+    : (input.data ?? {});
+  const safeExam =
+    input.aplusExam !== undefined
+      ? existingOwner
+        ? preserveRedactedAplusExam(
+            input.aplusExam as { questions?: unknown[] } | null,
+            asJson<{ questions?: unknown[] } | null>(existingOwner.aplus_exam_json, null),
+          )
+        : input.aplusExam
+      : undefined;
 
   let folderId: string | null = input.folderId?.trim() || null;
   if (folderId) {
@@ -685,9 +704,9 @@ export async function saveStudySet(user: SessionUser, input: PersistedStudySetPa
       (input.description || "").slice(0, 2000),
       Boolean(input.isFavorite),
       Boolean(input.isArchived),
-      JSON.stringify(input.data ?? {}),
+      JSON.stringify(safeData),
       input.aplusNotes !== undefined ? JSON.stringify(input.aplusNotes) : null,
-      input.aplusExam !== undefined ? JSON.stringify(input.aplusExam) : null,
+      safeExam !== undefined ? JSON.stringify(safeExam) : null,
       input.createdAt || null,
       input.lastStudiedAt || null,
     ],
@@ -2169,11 +2188,24 @@ export async function adminSaveStudySet(
   if (!input.id || input.id.length > 120) {
     throw new ApiError(400, "invalid_id", "Invalid study set id.");
   }
-  const existing = await q1<{ user_id: string }>(
-    `select user_id from ai_study_sets where id = $1`,
-    [input.id],
-  );
+  const existing = await q1<{
+    user_id: string;
+    data_json: unknown;
+    aplus_exam_json: unknown;
+  }>(`select user_id, data_json, aplus_exam_json from ai_study_sets where id = $1`, [input.id]);
   const ownerId = existing?.user_id ?? actor.id;
+  const safeData = existing
+    ? preserveRedactedFillBlanks(input.data ?? {}, asJson<JsonObj>(existing.data_json, {}))
+    : (input.data ?? {});
+  const safeExam =
+    input.aplusExam !== undefined
+      ? existing
+        ? preserveRedactedAplusExam(
+            input.aplusExam as { questions?: unknown[] } | null,
+            asJson<{ questions?: unknown[] } | null>(existing.aplus_exam_json, null),
+          )
+        : input.aplusExam
+      : undefined;
 
   let folderId: string | null = input.folderId?.trim() || null;
   if (folderId) {
@@ -2214,9 +2246,9 @@ export async function adminSaveStudySet(
       (input.description || "").slice(0, 2000),
       Boolean(input.isFavorite),
       Boolean(input.isArchived),
-      JSON.stringify(input.data ?? {}),
+      JSON.stringify(safeData),
       input.aplusNotes !== undefined ? JSON.stringify(input.aplusNotes) : null,
-      input.aplusExam !== undefined ? JSON.stringify(input.aplusExam) : null,
+      safeExam !== undefined ? JSON.stringify(safeExam) : null,
       input.createdAt || null,
       input.lastStudiedAt || null,
     ],

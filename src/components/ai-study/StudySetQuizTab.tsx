@@ -21,7 +21,7 @@ import React, { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useIntegrations } from "@/hooks/use-integrations";
-import { buildShuffledOptionOrder, shuffle } from "@/lib/aplus/validate";
+import { applyOptionOrder, buildShuffledOptionOrder, shuffle } from "@/lib/aplus/validate";
 import { generateMoreQuizQuestionsFn } from "@/lib/api/ai-study.functions";
 import {
   clearSimpleQuizAttempt,
@@ -61,7 +61,9 @@ export function StudySetQuizTab({
   const [retryMissedOnly, setRetryMissedOnly] = useState(
     () => savedAttempt?.retryMissedOnly ?? false,
   );
-  const [missedIndices, setMissedIndices] = useState<number[]>([]);
+  const [missedQuestionIds, setMissedQuestionIds] = useState<string[]>(
+    () => savedAttempt?.missedQuestionIds ?? [],
+  );
   const [timeSpentSeconds, setTimeSpentSeconds] = useState(0);
   const [questionOrder, setQuestionOrder] = useState<string[]>(
     () => savedAttempt?.questionOrder ?? [],
@@ -84,8 +86,9 @@ export function StudySetQuizTab({
   // Filtered pool
   const basePool = React.useMemo(() => {
     let pool = studySet.quizzes;
-    if (retryMissedOnly && missedIndices.length > 0) {
-      pool = pool.filter((_, idx) => missedIndices.includes(idx));
+    if (retryMissedOnly && missedQuestionIds.length > 0) {
+      const missedSet = new Set(missedQuestionIds);
+      pool = pool.filter((q) => missedSet.has(q.id));
     } else {
       if (focusWeakOnly && studySet.weakTopics.length > 0) {
         const weakPool = pool.filter((q) => studySet.weakTopics.includes(q.topic));
@@ -103,7 +106,7 @@ export function StudySetQuizTab({
     focusWeakOnly,
     filterDifficulty,
     retryMissedOnly,
-    missedIndices,
+    missedQuestionIds,
   ]);
 
   // Sliced questions with stable per-attempt shuffled option order (skipping T/F & All of the above).
@@ -116,15 +119,7 @@ export function StudySetQuizTab({
     const extraIds = basePool.map((q) => q.id).filter((id) => !orderedIds.includes(id));
     const ordered = [...orderedIds, ...extraIds].map((id) => byId.get(id)!);
     const sliced = quizCountOption === "all" ? ordered : ordered.slice(0, quizCountOption);
-    return sliced.map((q) => {
-      const ord = optionOrders[q.id];
-      if (!ord || ord.length !== q.options.length) return q;
-      return {
-        ...q,
-        options: ord.map((oi) => q.options[oi]),
-        correctIndex: ord.indexOf(q.correctIndex),
-      };
-    });
+    return sliced.map((q) => applyOptionOrder(q, optionOrders[q.id]));
   }, [basePool, quizCountOption, questionOrder, optionOrders]);
 
   // Initialize stable option shuffling once when an attempt starts.
@@ -145,19 +140,13 @@ export function StudySetQuizTab({
   }, [basePool.length]);
 
   const [currentIndex, setCurrentIndex] = useState(() => savedAttempt?.currentIndex ?? 0);
-  const [selectedAnswers, setSelectedAnswers] = useState<Record<number, number>>(() => {
-    if (!savedAttempt) return {};
-    const out: Record<number, number> = {};
-    for (const [k, v] of Object.entries(savedAttempt.selectedAnswers)) out[Number(k)] = v;
-    return out;
-  });
-  const [showExplanation, setShowExplanation] = useState<Record<number, boolean>>(() => {
-    if (!savedAttempt) return {};
-    const out: Record<number, boolean> = {};
-    for (const [k, v] of Object.entries(savedAttempt.expandedExplainWhy)) out[Number(k)] = v;
-    return out;
-  });
-  const [explainDifferently, setExplainDifferently] = useState<Record<number, boolean>>({});
+  const [selectedAnswers, setSelectedAnswers] = useState<Record<string, number>>(
+    () => savedAttempt?.selectedAnswers ?? {},
+  );
+  const [showExplanation, setShowExplanation] = useState<Record<string, boolean>>(
+    () => savedAttempt?.expandedExplainWhy ?? {},
+  );
+  const [explainDifferently, setExplainDifferently] = useState<Record<string, boolean>>({});
   const [isFinished, setIsFinished] = useState(() => savedAttempt?.isFinished ?? false);
 
   // Time tracker
@@ -238,17 +227,13 @@ export function StudySetQuizTab({
       clearSimpleQuizAttempt(studySet.id);
       return;
     }
-    const serializedAnswers: Record<string, number> = {};
-    for (const [k, v] of Object.entries(selectedAnswers)) serializedAnswers[k] = v;
-    const serializedExplain: Record<string, boolean> = {};
-    for (const [k, v] of Object.entries(showExplanation)) serializedExplain[k] = v;
     saveSimpleQuizAttempt(studySet.id, {
       questionOrder,
       optionOrders,
-      selectedAnswers: serializedAnswers,
-      expandedExplainWhy: serializedExplain,
+      selectedAnswers,
+      expandedExplainWhy: showExplanation,
       flaggedIds,
-      missedQuestionIds: missedIndices.map((idx) => questions[idx]?.id).filter(Boolean),
+      missedQuestionIds,
       retryMissedOnly,
       mode: feedbackMode,
       currentIndex,
@@ -265,7 +250,7 @@ export function StudySetQuizTab({
     selectedAnswers,
     showExplanation,
     flaggedIds,
-    missedIndices,
+    missedQuestionIds,
     retryMissedOnly,
     feedbackMode,
     currentIndex,
@@ -318,6 +303,9 @@ export function StudySetQuizTab({
           onClick={() => {
             setFilterDifficulty("all");
             setFocusWeakOnly(false);
+            setRetryMissedOnly(false);
+            setMissedQuestionIds([]);
+            setCurrentIndex(0);
           }}
           className="mt-4"
         >
@@ -328,52 +316,68 @@ export function StudySetQuizTab({
   }
 
   const handleSelectOption = (optIdx: number) => {
-    if (selectedAnswers[currentIndex] !== undefined && feedbackMode === "immediate") return; // already answered in immediate mode
-    setSelectedAnswers((prev) => ({ ...prev, [currentIndex]: optIdx }));
+    if (selectedAnswers[currentQ.id] !== undefined && feedbackMode === "immediate") return; // already answered in immediate mode
+    setSelectedAnswers((prev) => ({ ...prev, [currentQ.id]: optIdx }));
     if (feedbackMode === "immediate") {
-      setShowExplanation((prev) => ({ ...prev, [currentIndex]: true }));
+      setShowExplanation((prev) => ({ ...prev, [currentQ.id]: true }));
     }
   };
 
   const handleFinish = () => {
     setIsFinished(true);
 
-    // Calculate score & missed questions
+    // Calculate score & missed questions using stable question IDs.
     let correct = 0;
     const missedTopics: string[] = [];
-    const missed: number[] = [];
+    const missedIds: string[] = [];
 
-    questions.forEach((q, idx) => {
-      const ans = selectedAnswers[idx];
+    questions.forEach((q) => {
+      const ans = selectedAnswers[q.id];
       if (ans === q.correctIndex) {
         correct++;
       } else {
-        missed.push(idx);
+        missedIds.push(q.id);
         if (q.topic) missedTopics.push(q.topic);
       }
     });
 
-    setMissedIndices(missed);
+    setMissedQuestionIds(missedIds);
 
     const scorePct = total > 0 ? Math.round((correct / total) * 100) : 0;
     clearSimpleQuizAttempt(studySet.id);
     setEndsAt(null);
-    recordQuizAttempt(studySet.id, {
-      scorePct,
-      weakTopics: Array.from(new Set(missedTopics)),
-    });
-    onStudySetUpdated?.();
+    try {
+      recordQuizAttempt(studySet.id, {
+        scorePct,
+        weakTopics: Array.from(new Set(missedTopics)),
+      });
+      onStudySetUpdated?.();
+    } catch {
+      // Grading screen stays visible even if browser storage is full.
+    }
   };
 
-  const handleRestart = () => {
-    const nextOrder = shuffle(studySet.quizzes.map((q) => q.id));
+  const handleRestart = (nextCount?: 5 | 10 | 20 | 25 | "all") => {
+    const countToUse = nextCount ?? quizCountOption;
+    let pool = studySet.quizzes;
+    if (focusWeakOnly && studySet.weakTopics.length > 0) {
+      const weakPool = pool.filter((q) => studySet.weakTopics.includes(q.topic));
+      if (weakPool.length > 0) pool = weakPool;
+    }
+    if (filterDifficulty !== "all") {
+      const diffPool = pool.filter((q) => q.difficulty === filterDifficulty);
+      if (diffPool.length > 0) pool = diffPool;
+    }
+    const nextOrder = shuffle(pool.map((q) => q.id));
     const nextOpts: Record<string, number[]> = {};
-    for (const q of studySet.quizzes) {
+    for (const q of pool) {
       nextOpts[q.id] = buildShuffledOptionOrder(q.options, q.correctIndex).order;
     }
+    const nextLen = countToUse === "all" ? pool.length : Math.min(pool.length, countToUse);
     const now = Date.now();
     clearSimpleQuizAttempt(studySet.id);
     setRetryMissedOnly(false);
+    setMissedQuestionIds([]);
     setSelectedAnswers({});
     setShowExplanation({});
     setExplainDifferently({});
@@ -383,13 +387,14 @@ export function StudySetQuizTab({
     setCurrentIndex(0);
     setIsFinished(false);
     setStartedAt(now);
-    setEndsAt(timerEnabled ? now + total * 45 * 1000 : null);
-    setTimeLeft(total * 45);
+    setEndsAt(timerEnabled ? now + nextLen * 45 * 1000 : null);
+    setTimeLeft(nextLen * 45);
     setTimeSpentSeconds(0);
   };
 
   const handleRetryMissed = () => {
-    const missedQs = missedIndices.map((idx) => questions[idx]).filter(Boolean);
+    const missedSet = new Set(missedQuestionIds);
+    const missedQs = studySet.quizzes.filter((q) => missedSet.has(q.id));
     const nextOpts: Record<string, number[]> = {};
     for (const q of missedQs) {
       nextOpts[q.id] = buildShuffledOptionOrder(q.options, q.correctIndex).order;
@@ -404,19 +409,13 @@ export function StudySetQuizTab({
     setCurrentIndex(0);
     setIsFinished(false);
     setStartedAt(now);
-    setEndsAt(timerEnabled ? now + missedIndices.length * 45 * 1000 : null);
-    setTimeLeft(missedIndices.length * 45);
+    setEndsAt(timerEnabled ? now + missedQs.length * 45 * 1000 : null);
+    setTimeLeft(missedQs.length * 45);
     setTimeSpentSeconds(0);
   };
 
-  // Score stats
-  let correctCount = 0;
-  Object.entries(selectedAnswers).forEach(([idxStr, ans]) => {
-    const qIdx = Number(idxStr);
-    if (questions[qIdx] && ans === questions[qIdx].correctIndex) {
-      correctCount++;
-    }
-  });
+  // Score stats (always aligned by question ID, never stale positional index).
+  const correctCount = questions.filter((q) => selectedAnswers[q.id] === q.correctIndex).length;
 
   /* ── Results Screen ── */
   if (isFinished) {
@@ -487,19 +486,19 @@ export function StudySetQuizTab({
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-2.5">
-            {missedIndices.length > 0 && (
+            {missedQuestionIds.length > 0 && (
               <Button
                 type="button"
                 onClick={handleRetryMissed}
                 className="bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-xl h-9 shadow-xs"
               >
                 <RotateCcw className="size-3.5 mr-1.5" />
-                Retry Incorrect Questions ({missedIndices.length})
+                Retry Incorrect Questions ({missedQuestionIds.length})
               </Button>
             )}
             <Button
               type="button"
-              onClick={handleRestart}
+              onClick={() => handleRestart()}
               variant="outline"
               className="font-bold text-xs rounded-xl h-9"
             >
@@ -530,7 +529,7 @@ export function StudySetQuizTab({
                 variant="outline"
                 onClick={() => {
                   setQuizCountOption(cnt);
-                  handleRestart();
+                  handleRestart(cnt);
                 }}
                 className={cn(
                   "text-xs font-bold rounded-xl h-8 cursor-pointer",
@@ -573,7 +572,7 @@ export function StudySetQuizTab({
           </h3>
 
           {questions.map((q, idx) => {
-            const userAns = selectedAnswers[idx];
+            const userAns = selectedAnswers[q.id];
             const isCorrect = userAns === q.correctIndex;
             return (
               <div
@@ -624,8 +623,8 @@ export function StudySetQuizTab({
     );
   }
 
-  const answeredThis = selectedAnswers[currentIndex] !== undefined;
-  const isCorrectChoice = answeredThis && selectedAnswers[currentIndex] === currentQ.correctIndex;
+  const answeredThis = selectedAnswers[currentQ.id] !== undefined;
+  const isCorrectChoice = answeredThis && selectedAnswers[currentQ.id] === currentQ.correctIndex;
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -689,7 +688,10 @@ export function StudySetQuizTab({
             Boolean(studySet.lastStudiedAt) && (
               <button
                 type="button"
-                onClick={() => setFocusWeakOnly(!focusWeakOnly)}
+                onClick={() => {
+                  setFocusWeakOnly((v) => !v);
+                  setCurrentIndex(0);
+                }}
                 className={cn(
                   "flex items-center gap-1.5 rounded-xl px-2.5 py-1 text-xs font-bold transition cursor-pointer border",
                   focusWeakOnly
@@ -837,13 +839,13 @@ export function StudySetQuizTab({
 
       {/* ── Question Navigator Ribbon ── */}
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar p-1">
-        {questions.map((_, idx) => {
-          const isAns = selectedAnswers[idx] !== undefined;
+        {questions.map((qItem, idx) => {
+          const isAns = selectedAnswers[qItem.id] !== undefined;
           const isCurr = currentIndex === idx;
-          const isRight = isAns && selectedAnswers[idx] === questions[idx].correctIndex;
+          const isRight = isAns && selectedAnswers[qItem.id] === qItem.correctIndex;
           return (
             <button
-              key={idx}
+              key={qItem.id}
               type="button"
               onClick={() => setCurrentIndex(idx)}
               className={cn(
@@ -876,7 +878,7 @@ export function StudySetQuizTab({
         {/* 4 Multiple Choice Options */}
         <div className="space-y-3">
           {currentQ.options.map((option, optIdx) => {
-            const isSelected = selectedAnswers[currentIndex] === optIdx;
+            const isSelected = selectedAnswers[currentQ.id] === optIdx;
             const isCorrect = optIdx === currentQ.correctIndex;
             const isRevealed = feedbackMode === "immediate" ? answeredThis : isFinished;
 
@@ -898,11 +900,11 @@ export function StudySetQuizTab({
                 "border-purple-500 bg-purple-50/70 text-purple-950 dark:border-purple-600 dark:bg-purple-950/40 dark:text-purple-200 font-semibold shadow-xs";
             }
 
-            const letters = ["A", "B", "C", "D"];
+            const letters = ["A", "B", "C", "D", "E", "F"];
 
             return (
               <button
-                key={optIdx}
+                key={`${currentQ.id}-opt-${optIdx}`}
                 type="button"
                 onClick={() => handleSelectOption(optIdx)}
                 disabled={answeredThis && feedbackMode === "immediate"}
@@ -924,7 +926,7 @@ export function StudySetQuizTab({
                             : "bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200",
                     )}
                   >
-                    {letters[optIdx]}
+                    {letters[optIdx] ?? String(optIdx + 1)}
                   </span>
                   <span className="font-medium leading-relaxed">{option}</span>
                 </div>
@@ -977,7 +979,7 @@ export function StudySetQuizTab({
                 onClick={() =>
                   setExplainDifferently((prev) => ({
                     ...prev,
-                    [currentIndex]: !prev[currentIndex],
+                    [currentQ.id]: !prev[currentQ.id],
                   }))
                 }
                 className="inline-flex items-center gap-1.5 text-xs font-bold text-purple-600 hover:underline dark:text-purple-400 cursor-pointer"
@@ -986,7 +988,7 @@ export function StudySetQuizTab({
                 <span>Explain this differently (Intuitive First-Principles Breakdown)</span>
               </button>
 
-              {explainDifferently[currentIndex] && (
+              {explainDifferently[currentQ.id] && (
                 <div className="mt-2.5 rounded-xl bg-white p-4 text-xs text-slate-700 dark:bg-slate-900 dark:text-slate-300 leading-relaxed border border-purple-200/80 dark:border-purple-900/60 shadow-2xs">
                   <p className="font-bold text-purple-700 dark:text-purple-400 mb-1 flex items-center gap-1.5">
                     💡 Pedagogical Intuition:

@@ -29,6 +29,7 @@ import {
   withTimeout,
 } from "../src/lib/aplus/concurrency.ts";
 import {
+  applyOptionOrder,
   balanceDifficulty,
   buildReport,
   cleanCards,
@@ -38,7 +39,12 @@ import {
   isValueAnswer,
   mulberry32,
   normaliseQuestion,
+  normalizeClozeAnswer,
+  preserveRedactedAplusExam,
+  preserveRedactedFillBlanks,
   questionIssue,
+  redactStudentAplusExam,
+  redactStudentStudySetData,
   sameValue,
   shuffleQuestion,
   stripRefs,
@@ -1789,6 +1795,96 @@ console.log("\n[18] Universal book & document formats");
   const mdRes = await extractForAplus(asFile(strToU8("# Ethics\nMoral philosophy examines right and wrong conduct."), "ethics.md"), { legacyFallback: legacy });
   assert.match(mdRes.text, /Moral philosophy/);
   ok("FB2, HTML, XPS, XLSX, LaTeX, CSV, and Markdown all extract cleanly");
+}
+
+/* ── 19. Grading integrity & redaction preservation ───────── */
+console.log("\n[19] Grading integrity & redaction preservation");
+{
+  // applyOptionOrder must reorder options, correctIndex, AND distractorRationale together.
+  const q = {
+    id: "phys-q1",
+    question: "Why do passengers lean backward when a bus accelerates?",
+    options: ["Centripetal force", "Gravity", "Action-reaction pair", "Pseudo-force"],
+    correctIndex: 3,
+    distractorRationale: [
+      "Wrong A: centripetal",
+      "Wrong B: gravity",
+      "Wrong C: third law",
+      "Right D: pseudo-force",
+    ],
+  };
+  const shuffled = applyOptionOrder(q, [2, 3, 0, 1]);
+  assert.deepEqual(shuffled.options, [
+    "Action-reaction pair",
+    "Pseudo-force",
+    "Centripetal force",
+    "Gravity",
+  ]);
+  assert.equal(shuffled.correctIndex, 1);
+  assert.equal(shuffled.options[shuffled.correctIndex], "Pseudo-force");
+  assert.equal(shuffled.distractorRationale[shuffled.correctIndex], "Right D: pseudo-force");
+  assert.deepEqual(shuffled.distractorRationale, [
+    "Wrong C: third law",
+    "Right D: pseudo-force",
+    "Wrong A: centripetal",
+    "Wrong B: gravity",
+  ]);
+  // Invalid permutations leave the question intact instead of producing correctIndex = -1.
+  assert.deepEqual(applyOptionOrder(q, [0, 0, 1, 2]), q);
+  assert.deepEqual(applyOptionOrder(q, [0, 1]), q);
+  assert.deepEqual(applyOptionOrder(q, [0, 1, 2, 9]), q);
+  ok("applyOptionOrder keeps options, correctIndex, and distractorRationale aligned and rejects bad orders");
+
+  // normalizeClozeAnswer matches server normalization.
+  assert.equal(normalizeClozeAnswer("  Force. "), "force");
+  assert.equal(normalizeClozeAnswer("Newton's   Second  Law!"), "newton's second law");
+  assert.equal(normalizeClozeAnswer('"Inertia;"'), "inertia");
+  ok("normalizeClozeAnswer strips edge punctuation, case, and repeated whitespace");
+
+  // Redacting then saving back preserves DB answer keys for both fillBlanks and aplusExam.
+  const originalData = {
+    fillBlanks: [
+      {
+        id: "fb-1",
+        sentenceWithBlank: "F = m * [acceleration].",
+        blankAnswer: "acceleration",
+        acceptedAlternatives: ["acc"],
+        hint: "Rate of change of velocity (acceleration)",
+        explanation: "Newton's second law.",
+      },
+    ],
+  };
+  const redactedData = redactStudentStudySetData(originalData);
+  assert.equal(redactedData.fillBlanks[0].redacted, true);
+  assert.equal(redactedData.fillBlanks[0].blankAnswer, undefined);
+  const restoredData = preserveRedactedFillBlanks(redactedData, originalData);
+  assert.equal(restoredData.fillBlanks[0].redacted, undefined);
+  assert.equal(restoredData.fillBlanks[0].blankAnswer, "acceleration");
+  assert.deepEqual(restoredData.fillBlanks[0].acceptedAlternatives, ["acc"]);
+  assert.equal(restoredData.fillBlanks[0].explanation, "Newton's second law.");
+  assert.equal(restoredData.fillBlanks[0].sentenceWithBlank, "F = m * [acceleration].");
+
+  const originalExam = {
+    questions: [
+      {
+        id: "aq-1",
+        type: "fill-blank",
+        question: "Rate of change of momentum is net ____.",
+        answer: "force",
+        acceptable: ["net force"],
+        explanation: "F_net = dp/dt.",
+      },
+    ],
+  };
+  const redactedExam = redactStudentAplusExam(originalExam);
+  assert.equal(redactedExam.questions[0].redacted, true);
+  assert.equal(redactedExam.questions[0].answer, undefined);
+  const restoredExam = preserveRedactedAplusExam(redactedExam, originalExam);
+  assert.equal(restoredExam.questions[0].redacted, undefined);
+  assert.equal(restoredExam.questions[0].answer, "force");
+  assert.deepEqual(restoredExam.questions[0].acceptable, ["net force"]);
+  assert.equal(restoredExam.questions[0].explanation, "F_net = dp/dt.");
+  ok("preserveRedactedFillBlanks and preserveRedactedAplusExam protect server answer keys");
 }
 
 console.log(`\nAll ${passed} A+ engine checks passed.\n`);

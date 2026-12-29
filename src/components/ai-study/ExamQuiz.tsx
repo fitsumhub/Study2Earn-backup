@@ -13,7 +13,7 @@ import {
   XCircle,
 } from "lucide-react";
 import React, { useEffect, useMemo } from "react";
-import { buildShuffledOptionOrder, shuffle } from "@/lib/aplus/validate";
+import { applyOptionOrder, buildShuffledOptionOrder, shuffle } from "@/lib/aplus/validate";
 import type { StudySetQuizQuestion } from "@/lib/study-set-store";
 import { cn } from "@/lib/utils";
 import type { QuizSessionProgress } from "./workspace-types";
@@ -56,15 +56,7 @@ export function ExamQuiz({
     const finalList = [...orderedIds, ...missingIds]
       .slice(0, progress.questionLimit)
       .map((id) => byId.get(id)!);
-    return finalList.map((q) => {
-      const savedOrder = progress.optionOrders?.[q.id];
-      if (!savedOrder || savedOrder.length !== q.options.length) return q;
-      return {
-        ...q,
-        options: savedOrder.map((oi) => q.options[oi]),
-        correctIndex: savedOrder.indexOf(q.correctIndex),
-      };
-    });
+    return finalList.map((q) => applyOptionOrder(q, progress.optionOrders?.[q.id]));
   }, [
     questions,
     progress.retryMissedOnly,
@@ -103,7 +95,7 @@ export function ExamQuiz({
       startedAt: progress.startedAt || Date.now(),
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [questions.length, progress.retryMissedOnly, progress.isFinished]);
+  }, [questions.length, progress.retryMissedOnly, progress.isFinished, progress.questionLimit]);
 
   const total = activeQuestions.length;
   const safeIndex = total > 0 ? Math.min(progress.currentIndex, total - 1) : 0;

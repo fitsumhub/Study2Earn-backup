@@ -263,6 +263,51 @@ export function buildShuffledOptionOrder(
   };
 }
 
+/** True when `order` is a valid permutation of `0..length-1`. */
+export function isValidOptionOrder(order: readonly number[] | undefined, length: number): boolean {
+  if (!Array.isArray(order) || order.length !== length) return false;
+  const seen = new Set<number>();
+  for (const idx of order) {
+    if (!Number.isInteger(idx) || idx < 0 || idx >= length || seen.has(idx)) return false;
+    seen.add(idx);
+  }
+  return seen.size === length;
+}
+
+/**
+ * Apply a saved option shuffle order to a quiz question, keeping `correctIndex` and per-option
+ * `distractorRationale` aligned with the displayed option order. Returns `q` unchanged if invalid.
+ */
+export function applyOptionOrder<
+  T extends {
+    options: readonly string[];
+    correctIndex: number;
+    distractorRationale?: readonly string[];
+  },
+>(q: T, savedOrder: readonly number[] | undefined): T {
+  if (!isValidOptionOrder(savedOrder, q.options.length)) return q;
+  const order = savedOrder!;
+  const nextCorrect = order.indexOf(q.correctIndex);
+  if (nextCorrect < 0) return q;
+  return {
+    ...q,
+    options: order.map((oi) => q.options[oi]),
+    correctIndex: nextCorrect,
+    ...(Array.isArray(q.distractorRationale) && q.distractorRationale.length === q.options.length
+      ? { distractorRationale: order.map((oi) => q.distractorRationale![oi]) }
+      : {}),
+  };
+}
+
+/** Normalize cloze / fill-in-the-blank answers identically on browser and server. */
+export function normalizeClozeAnswer(s: string): string {
+  return s
+    .trim()
+    .toLowerCase()
+    .replace(/^[.,;:!?"'`]+|[.,;:!?"'`]+$/g, "")
+    .replace(/\s+/g, " ");
+}
+
 /** Randomise option order and keep the answer key correct; skip True/False and All/None/Both options. */
 export function shuffleQuestion(q: APlusQuestion, rng: Rng = Math.random): APlusQuestion {
   if ((q.type === "mcq" || q.type === "scenario") && q.options && q.correctIndex !== undefined) {
@@ -1192,6 +1237,111 @@ export function redactStudentAplusExam<T extends { questions?: unknown[] } | nul
       if (safeHint === undefined) delete out.hint;
       else out.hint = safeHint;
       return out;
+    }),
+  };
+}
+
+/**
+ * Restores authoritative cloze answer fields from Postgres when a client snapshot sends back
+ * redacted (`redacted: true`) or answer-stripped `fillBlanks` items, preventing saves from ever
+ * wiping grading keys in the database.
+ */
+export function preserveRedactedFillBlanks<T extends Record<string, unknown>>(
+  incomingData: T,
+  existingData: Record<string, unknown> | null | undefined,
+): T {
+  if (!incomingData || typeof incomingData !== "object") return incomingData;
+  if (!Array.isArray(incomingData.fillBlanks)) return incomingData;
+  if (!existingData || !Array.isArray(existingData.fillBlanks)) return incomingData;
+  const existingById = new Map<string, Record<string, unknown>>();
+  for (const raw of existingData.fillBlanks) {
+    if (!raw || typeof raw !== "object") continue;
+    const item = raw as Record<string, unknown>;
+    const id = typeof item.id === "string" ? item.id : "";
+    if (id) existingById.set(id, item);
+  }
+  return {
+    ...incomingData,
+    fillBlanks: incomingData.fillBlanks.map((raw) => {
+      if (!raw || typeof raw !== "object") return raw;
+      const fb = raw as Record<string, unknown>;
+      const id = typeof fb.id === "string" ? fb.id : "";
+      const prev = id ? existingById.get(id) : undefined;
+      if (!prev) return raw;
+      const hasPrevAnswer = typeof prev.blankAnswer === "string" && prev.blankAnswer.trim() !== "";
+      const incomingBlank =
+        fb.redacted === true ||
+        (hasPrevAnswer && (typeof fb.blankAnswer !== "string" || fb.blankAnswer.trim() === ""));
+      if (!incomingBlank) return raw;
+      const merged: Record<string, unknown> = { ...fb };
+      if (hasPrevAnswer) merged.blankAnswer = prev.blankAnswer;
+      if (merged.acceptedAlternatives === undefined && prev.acceptedAlternatives !== undefined) {
+        merged.acceptedAlternatives = prev.acceptedAlternatives;
+      }
+      if (
+        (merged.explanation === undefined || merged.explanation === "") &&
+        prev.explanation !== undefined
+      ) {
+        merged.explanation = prev.explanation;
+      }
+      if (merged.hint === undefined && prev.hint !== undefined) merged.hint = prev.hint;
+      if (typeof prev.sentenceWithBlank === "string" && prev.sentenceWithBlank.trim()) {
+        merged.sentenceWithBlank = prev.sentenceWithBlank;
+      }
+      delete merged.redacted;
+      return merged;
+    }),
+  };
+}
+
+/**
+ * Restores authoritative `fill-blank` grading keys inside `aplus_exam_json` when a client sync
+ * sends back redacted `fill-blank` items hydrated from the server.
+ */
+export function preserveRedactedAplusExam<T extends { questions?: unknown[] } | null>(
+  incomingExam: T,
+  existingExam: { questions?: unknown[] } | null | undefined,
+): T {
+  if (!incomingExam || !Array.isArray(incomingExam.questions)) return incomingExam;
+  if (!existingExam || !Array.isArray(existingExam.questions)) return incomingExam;
+  const existingById = new Map<string, Record<string, unknown>>();
+  for (const raw of existingExam.questions) {
+    if (!raw || typeof raw !== "object") continue;
+    const q = raw as Record<string, unknown>;
+    const id = typeof q.id === "string" ? q.id : "";
+    if (q.type === "fill-blank" && id) existingById.set(id, q);
+  }
+  return {
+    ...incomingExam,
+    questions: incomingExam.questions.map((raw) => {
+      if (!raw || typeof raw !== "object") return raw;
+      const q = raw as Record<string, unknown>;
+      if (q.type !== "fill-blank") return raw;
+      const id = typeof q.id === "string" ? q.id : "";
+      const prev = id ? existingById.get(id) : undefined;
+      if (!prev) return raw;
+      const hasPrevAnswer = typeof prev.answer === "string" && prev.answer.trim() !== "";
+      const incomingBlank =
+        q.redacted === true ||
+        (hasPrevAnswer && (typeof q.answer !== "string" || q.answer.trim() === ""));
+      if (!incomingBlank) return raw;
+      const merged: Record<string, unknown> = { ...q };
+      if (hasPrevAnswer) merged.answer = prev.answer;
+      if (merged.acceptable === undefined && prev.acceptable !== undefined) {
+        merged.acceptable = prev.acceptable;
+      }
+      if (
+        (merged.explanation === undefined || merged.explanation === "") &&
+        prev.explanation !== undefined
+      ) {
+        merged.explanation = prev.explanation;
+      }
+      if (merged.hint === undefined && prev.hint !== undefined) merged.hint = prev.hint;
+      if (typeof prev.question === "string" && prev.question.trim()) {
+        merged.question = prev.question;
+      }
+      delete merged.redacted;
+      return merged;
     }),
   };
 }

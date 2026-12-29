@@ -147,6 +147,7 @@ export function StudySetWrittenTab({
     setIsEvaluating(true);
     setEvalError(null);
 
+    let res: Awaited<ReturnType<typeof evaluateWrittenAnswerFn>> | null = null;
     try {
       const provider = config.aiStudy?.provider || "gemini";
       const settings = config.aiStudy?.providers?.[provider];
@@ -154,7 +155,7 @@ export function StudySetWrittenTab({
       const baseUrl = settings?.baseUrl;
       const model = settings?.model;
 
-      const res = await evaluateWrittenAnswerFn({
+      res = await evaluateWrittenAnswerFn({
         data: {
           prompt: currentQ.prompt,
           modelAnswer: currentQ.modelAnswer,
@@ -166,20 +167,6 @@ export function StudySetWrittenTab({
           model,
         },
       });
-
-      // Save to store
-      recordWrittenTestEvaluation(studySet.id, currentQ.id, userAnswer.trim(), {
-        scorePct: res.scorePct,
-        whatWasCorrect: res.whatWasCorrect,
-        whatWasMissing: res.whatWasMissing,
-        whatWasIncorrect: res.whatWasIncorrect,
-        aiFeedback: res.aiFeedback,
-        keywordCheckOnly: res.source !== "ai",
-        evaluatedAt: new Date().toISOString(),
-      });
-      onStudySetUpdated?.();
-
-      setIsEvaluating(false);
     } catch (err) {
       console.warn("Server evaluation error, falling back to heuristic rubric analysis:", err);
       // Client-side heuristic rubric evaluator fallback
@@ -211,24 +198,45 @@ export function StudySetWrittenTab({
         Math.max(20, Math.round(coverageRatio * 75 + Math.min(25, words.length * 0.5))),
       );
 
+      try {
+        recordWrittenTestEvaluation(studySet.id, currentQ.id, userAnswer.trim(), {
+          scorePct,
+          whatWasCorrect:
+            correct.length > 0 ? correct : ["Answer submitted for institutional evaluation."],
+          whatWasMissing: missing,
+          whatWasIncorrect:
+            words.length < 15
+              ? ["Response is very concise; provide step-by-step reasoning for maximum score."]
+              : [],
+          aiFeedback:
+            "Keyword check only (the grading service could not be reached): the score counts the rubric's key words in your answer and cannot judge whether it is correct. Compare it with the model answer.",
+          keywordCheckOnly: true,
+          evaluatedAt: new Date().toISOString(),
+        });
+        onStudySetUpdated?.();
+      } catch {
+        // Ignore local storage quota errors.
+      }
+      toast.info("AI grading is unavailable: showing a keyword check instead.");
+      setIsEvaluating(false);
+      return;
+    }
+
+    try {
       recordWrittenTestEvaluation(studySet.id, currentQ.id, userAnswer.trim(), {
-        scorePct,
-        whatWasCorrect:
-          correct.length > 0 ? correct : ["Answer submitted for institutional evaluation."],
-        whatWasMissing: missing,
-        whatWasIncorrect:
-          words.length < 15
-            ? ["Response is very concise; provide step-by-step reasoning for maximum score."]
-            : [],
-        aiFeedback:
-          "Keyword check only (the grading service could not be reached): the score counts the rubric's key words in your answer and cannot judge whether it is correct. Compare it with the model answer.",
-        keywordCheckOnly: true,
+        scorePct: res.scorePct,
+        whatWasCorrect: res.whatWasCorrect,
+        whatWasMissing: res.whatWasMissing,
+        whatWasIncorrect: res.whatWasIncorrect,
+        aiFeedback: res.aiFeedback,
+        keywordCheckOnly: res.source !== "ai",
         evaluatedAt: new Date().toISOString(),
       });
       onStudySetUpdated?.();
-      toast.info("AI grading is unavailable: showing a keyword check instead.");
-      setIsEvaluating(false);
+    } catch {
+      // Ignore local storage quota errors so server-graded feedback still renders.
     }
+    setIsEvaluating(false);
   };
 
   const handleTryAgain = () => {

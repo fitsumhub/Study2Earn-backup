@@ -109,6 +109,8 @@ export interface APlusQuestion {
   flag?: string;
   /** Written by the offline engine, without AI: it needs the student's review. */
   offline?: boolean;
+  /** True when server stripped fill-blank answer fields until the student submits. */
+  redacted?: boolean;
 }
 
 export interface APlusCardDraft {

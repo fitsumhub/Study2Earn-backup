@@ -7067,10 +7067,37 @@ export function synthesizeDefaultCheatSheet(params: {
 }
 
 /* ── Store Helpers ── */
+const memorySetsFallback = new Map<string, StudySet[]>();
+
+function safeSetLocalStorage(key: string, value: string): boolean {
+  try {
+    localStorage.setItem(key, value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function stripHeavySourceText(sets: StudySet[]): StudySet[] {
+  return sets.map((set) => {
+    if (!Array.isArray(set.sources) || set.sources.every((s) => (s.fullText?.length ?? 0) <= 500)) {
+      return set;
+    }
+    return {
+      ...set,
+      sources: set.sources.map((s) =>
+        (s.fullText?.length ?? 0) > 500 ? { ...s, fullText: undefined } : s,
+      ),
+    };
+  });
+}
+
 function readStudySets(): StudySet[] {
   if (typeof window === "undefined") return SEED_STUDY_SETS;
   try {
     const key = STORAGE_KEY();
+    const cached = memorySetsFallback.get(key);
+    if (cached) return cached;
     let raw = localStorage.getItem(key);
     // Backward compatibility: migrate v2 only for guest store
     if (!raw && !getActiveStorageUserId()) {
@@ -7080,12 +7107,12 @@ function readStudySets(): StudySet[] {
       }
     }
     if (!raw) {
-      localStorage.setItem(key, JSON.stringify(SEED_STUDY_SETS));
+      safeSetLocalStorage(key, JSON.stringify(SEED_STUDY_SETS));
       return SEED_STUDY_SETS;
     }
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed) || parsed.length === 0) {
-      localStorage.setItem(key, JSON.stringify(SEED_STUDY_SETS));
+      safeSetLocalStorage(key, JSON.stringify(SEED_STUDY_SETS));
       return SEED_STUDY_SETS;
     }
 
@@ -7173,7 +7200,9 @@ function readStudySets(): StudySet[] {
     }
 
     if (modified || !localStorage.getItem(key)) {
-      localStorage.setItem(key, JSON.stringify(parsed));
+      if (!safeSetLocalStorage(key, JSON.stringify(parsed))) {
+        safeSetLocalStorage(key, JSON.stringify(stripHeavySourceText(parsed)));
+      }
     }
     return parsed as StudySet[];
   } catch {
@@ -7183,7 +7212,15 @@ function readStudySets(): StudySet[] {
 
 function writeStudySets(sets: StudySet[]) {
   if (typeof window === "undefined") return;
-  localStorage.setItem(STORAGE_KEY(), JSON.stringify(sets));
+  const key = STORAGE_KEY();
+  const wroteFull = safeSetLocalStorage(key, JSON.stringify(sets));
+  if (wroteFull) {
+    memorySetsFallback.delete(key);
+  } else {
+    // Preserve full in-session state in memory so grading/saving never throws on QuotaExceededError.
+    memorySetsFallback.set(key, sets);
+    safeSetLocalStorage(key, JSON.stringify(stripHeavySourceText(sets)));
+  }
   window.dispatchEvent(new Event("study-sets-change"));
 }
 
@@ -7656,7 +7693,7 @@ export function getStudySetFolders(): StudySetFolder[] {
   try {
     const raw = localStorage.getItem(FOLDERS_STORAGE_KEY());
     if (!raw) {
-      localStorage.setItem(FOLDERS_STORAGE_KEY(), JSON.stringify(SEED_FOLDERS));
+      safeSetLocalStorage(FOLDERS_STORAGE_KEY(), JSON.stringify(SEED_FOLDERS));
       return SEED_FOLDERS;
     }
     return JSON.parse(raw) as StudySetFolder[];
@@ -7675,7 +7712,7 @@ export function createStudySetFolder(name: string, color: string = "#3B82F6"): S
   };
   const updated = [...folders, newFolder];
   if (typeof window !== "undefined") {
-    localStorage.setItem(FOLDERS_STORAGE_KEY(), JSON.stringify(updated));
+    safeSetLocalStorage(FOLDERS_STORAGE_KEY(), JSON.stringify(updated));
     window.dispatchEvent(new Event("study-sets-change"));
   }
   syncToServerIfSignedIn(async () => {
@@ -7792,7 +7829,7 @@ export function hydrateStudySetsFromServer(payload: {
         createdAt: f.created_at,
       });
     }
-    localStorage.setItem(FOLDERS_STORAGE_KEY(), JSON.stringify(Array.from(fMap.values())));
+    safeSetLocalStorage(FOLDERS_STORAGE_KEY(), JSON.stringify(Array.from(fMap.values())));
     window.dispatchEvent(new Event("study-sets-change"));
   }
 }
@@ -7800,7 +7837,12 @@ export function hydrateStudySetsFromServer(payload: {
 /* ── Admin Management & Backup Helpers ── */
 export function resetToDefaultSeedStudySets(): StudySet[] {
   if (typeof window !== "undefined") {
-    localStorage.setItem(STORAGE_KEY(), JSON.stringify(SEED_STUDY_SETS));
+    const key = STORAGE_KEY();
+    if (safeSetLocalStorage(key, JSON.stringify(SEED_STUDY_SETS))) {
+      memorySetsFallback.delete(key);
+    } else {
+      memorySetsFallback.set(key, SEED_STUDY_SETS);
+    }
     window.dispatchEvent(new Event("study-sets-change"));
   }
   return SEED_STUDY_SETS;

@@ -19,7 +19,7 @@ import { Input } from "@/components/ui/input";
 import { useIntegrations } from "@/hooks/use-integrations";
 import { generateMoreFillBlanksFn } from "@/lib/api/ai-study.functions";
 import { gradeFillBlankFn } from "@/lib/api/ai-study-db.functions";
-import { maskClozeSentence } from "@/lib/aplus/validate";
+import { maskClozeSentence, normalizeClozeAnswer } from "@/lib/aplus/validate";
 import {
   recordFillBlankAttempt,
   updateStudySet,
@@ -153,6 +153,12 @@ export function StudySetFillBlanksTab({
     // Server-backed / redacted items are ALWAYS graded on the server so the answer never ships early.
     if (currentB.redacted || !currentB.blankAnswer) {
       setIsGrading(true);
+      let graded: {
+        isCorrect: boolean;
+        blankAnswer: string;
+        explanation?: string;
+        acceptedAlternatives?: string[];
+      } | null = null;
       try {
         const res = await gradeFillBlankFn({
           data: {
@@ -165,47 +171,52 @@ export function StudySetFillBlanksTab({
           toast.error(res.error.message);
           return;
         }
-        setRevealed((prev) => ({
-          ...prev,
-          [currentB.id]: {
-            blankAnswer: res.data.blankAnswer,
-            explanation: res.data.explanation,
-            acceptedAlternatives: res.data.acceptedAlternatives,
-          },
-        }));
-        setIsCorrect(res.data.isCorrect);
-        setIsChecked(true);
-        recordFillBlankAttempt(studySet.id, currentB.id, userInput.trim(), res.data.isCorrect);
-        onStudySetUpdated?.();
+        graded = res.data;
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Could not grade answer on server.");
+        return;
       } finally {
         setIsGrading(false);
+      }
+      setRevealed((prev) => ({
+        ...prev,
+        [currentB.id]: {
+          blankAnswer: graded.blankAnswer,
+          explanation: graded.explanation,
+          acceptedAlternatives: graded.acceptedAlternatives,
+        },
+      }));
+      setIsCorrect(graded.isCorrect);
+      setIsChecked(true);
+      try {
+        recordFillBlankAttempt(studySet.id, currentB.id, userInput.trim(), graded.isCorrect);
+        onStudySetUpdated?.();
+      } catch {
+        // Grading succeeded on server; ignore local storage persistence failures.
       }
       return;
     }
 
     // Local-only / offline fallback sets: graded locally (earns 0 XP).
-    const normalize = (s: string) =>
-      s
-        .trim()
-        .toLowerCase()
-        .replace(/^[.,;:!?"'"`]+|[.,;:!?"'"`]+$/g, "")
-        .replace(/\s+/g, " ");
+    const cleanInput = normalizeClozeAnswer(userInput);
+    const cleanTarget = normalizeClozeAnswer(currentB.blankAnswer);
 
-    const cleanInput = normalize(userInput);
-    const cleanTarget = normalize(currentB.blankAnswer);
-
-    let matched = cleanInput === cleanTarget;
+    let matched = Boolean(cleanInput) && cleanInput === cleanTarget;
     if (!matched && currentB.acceptedAlternatives) {
-      matched = currentB.acceptedAlternatives.some((alt) => normalize(alt) === cleanInput);
+      matched = currentB.acceptedAlternatives.some(
+        (alt) => normalizeClozeAnswer(alt) === cleanInput,
+      );
     }
 
     setIsCorrect(matched);
     setIsChecked(true);
 
-    recordFillBlankAttempt(studySet.id, currentB.id, userInput.trim(), matched);
-    onStudySetUpdated?.();
+    try {
+      recordFillBlankAttempt(studySet.id, currentB.id, userInput.trim(), matched);
+      onStudySetUpdated?.();
+    } catch {
+      // Ignore local storage errors so grading feedback still renders.
+    }
   };
 
   const handleNext = () => {
@@ -342,6 +353,9 @@ export function StudySetFillBlanksTab({
             className="flex flex-col sm:flex-row gap-2.5"
           >
             <Input
+              id={`cloze-input-${currentB.id}`}
+              name="clozeAnswer"
+              aria-label="Fill in the blank answer"
               autoFocus
               placeholder="Type missing canonical term here..."
               value={userInput}
