@@ -941,7 +941,7 @@ export function BackToTop() {
 
 // Statements that are true of the app itself: no live figures, rankings or named students.
 const FOOTER_TELEMETRY_ITEMS = [
-  { icon: "📘", text: "16 freshman courses, each with chapter practice exams" },
+  { icon: "📘", text: "Freshman course books and timed chapter practice exams" },
   { icon: "🎓", text: "Exit exam practice sets for 6 degree programmes" },
   { icon: "📝", text: "Practice questions only, not official Ministry of Education exam papers" },
   { icon: "⚡", text: "10 XP = 1 ETB • Cash out from 50 ETB to a bank, Telebirr or Binance USDT" },
@@ -1053,7 +1053,7 @@ export function SiteFooter() {
             </div>
 
             <p className="text-xs sm:text-[13px] text-slate-600 dark:text-slate-400 leading-relaxed max-w-sm">
-              Ethiopia&apos;s freshman &amp; MoE exit-exam study network. Read verified textbooks,
+              Ethiopia&apos;s freshman &amp; MoE exit-exam study network. Read course textbooks,
               practice timed CBT mock exams, master AI study sets, and cash out earned XP with 0%
               withdrawal fees.
             </p>

@@ -578,9 +578,9 @@ export async function submitAttempt(
     let xp = 0;
     let reason: XpReason | null = null;
     if (row.course_id === MODEL_COURSE_ID) reason = "practice";
+    else if (!row.user_id) reason = "signed_out";
     // Started as a draft: graded and shown, but it never pays. NULL (started earlier) pays as before.
     else if (row.xp_eligible === false) reason = "draft";
-    else if (!row.user_id) reason = "signed_out";
     else if (!passed) reason = "not_passed";
     else if (rushed) reason = "too_fast";
     else if (tooManyTabs) reason = "tab_switches";

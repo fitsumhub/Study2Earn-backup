@@ -1,4 +1,5 @@
 import { hydrateCoachSrsFromServer, logActivity, reviewCard } from "@/lib/study-coach-store";
+import { deleteLocalFile } from "@/lib/media-store";
 import { getActiveStorageUserId, scopedKey } from "@/lib/user-scope";
 /**
  * Study Set Store — Comprehensive persistence and state management for
@@ -7723,6 +7724,7 @@ export function hydrateStudySetsFromServer(payload: {
   if (typeof window === "undefined") return;
   const current = readStudySets();
   const byId = new Map(current.map((s) => [s.id, s]));
+  const staleRefs: string[] = [];
 
   for (const row of payload.sets) {
     const serverSet = {
@@ -7741,8 +7743,17 @@ export function hydrateStudySetsFromServer(payload: {
     } as StudySet;
     const local = byId.get(row.id);
     if (!local || new Date(serverSet.updatedAt).getTime() >= new Date(local.updatedAt).getTime()) {
+      // Rebuilt, restored or finished on the server: this browser's cached notes and exam are old.
+      // Drop them so the pages fetch the new ones, and so they are never uploaded over them.
+      if (local?.aplus && local.aplus.generatedAt !== serverSet.aplus?.generatedAt) {
+        staleRefs.push(local.aplus.notesRef, local.aplus.examRef);
+        if (serverSet.aplus) staleRefs.push(serverSet.aplus.notesRef, serverSet.aplus.examRef);
+      }
       byId.set(row.id, serverSet);
     }
+  }
+  for (const ref of new Set(staleRefs)) {
+    if (ref) deleteLocalFile(ref);
   }
 
   if (payload.flashcardProgress?.length) {

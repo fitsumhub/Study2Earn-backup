@@ -1,5 +1,5 @@
 import { useLiveRates } from "@/hooks/use-live-rates";
-import { RULES } from "@/lib/business-rules";
+import { fullScoreExamsForXp, readingHoursForXp } from "@/lib/business-rules";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   ArrowRight,
@@ -174,8 +174,8 @@ function StudyEarningsCard({
   value: number;
 }) {
   const rates = useLiveRates();
-  const hoursStudied = (xp / 100).toFixed(1);
-  const examsPassed = Math.round(xp / 180);
+  const hoursStudied = readingHoursForXp(xp).toFixed(1);
+  const examsPassed = fullScoreExamsForXp(xp);
 
   return (
     <div className="relative flex flex-col p-5 sm:p-5.5 rounded-2xl bg-[#0b1220] text-white border border-slate-700/60 shadow-xl">
@@ -217,7 +217,7 @@ function StudyEarningsCard({
         <div className="rounded-xl bg-[#141d30] p-3 sm:p-3.5 border border-slate-700/50">
           <div className="flex items-center justify-between">
             <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">
-              Mocks Passed
+              Or Mocks Passed
             </p>
             <Award className="size-3 text-brand-gold" />
           </div>
@@ -226,7 +226,7 @@ function StudyEarningsCard({
             <span className="text-xs font-sans text-slate-400 font-normal">tests</span>
           </p>
           <p className="text-[10px] text-brand-gold mt-1.5 flex items-center gap-1 font-medium">
-            <Award className="size-3 shrink-0" /> {RULES.examPassPercent}%+ Pass Score
+            <Award className="size-3 shrink-0" /> At 100% score
           </p>
         </div>
       </div>
@@ -870,13 +870,12 @@ function HomePage() {
                 Real Financial Rewards
               </div>
               <h2 className="font-serif text-2xl sm:text-3xl lg:text-4xl font-bold text-brand-navy dark:text-white leading-tight">
-                Direct Cash Payouts to Any Ethiopian Bank, Telebirr or Binance USDT
+                Direct Cash Payouts to Ethiopian Banks, Telebirr or Binance USDT
               </h2>
               <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
-                Study2Earn is the first education platform in Ethiopia that pays you real Birr for
-                studying. Convert verified reading minutes and mock exam high scores into cash. We
-                deposit directly to your bank account or Binance crypto wallet with zero transaction
-                fees.
+                Study2Earn pays you real Birr for studying. Convert verified reading minutes and
+                mock exam high scores into cash. We deposit directly to your bank account or Binance
+                crypto wallet with zero transaction fees.
               </p>
 
               {/* Bank logos showcase tiles */}

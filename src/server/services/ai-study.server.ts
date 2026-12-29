@@ -7,6 +7,10 @@ import { createHash, randomUUID } from "node:crypto";
 import process from "node:process";
 
 import { RECOMMENDED_TUTOR_PROMPT } from "../../lib/ai-prompt-templates";
+import {
+  restoreRedactedAplusExam,
+  restoreRedactedStudySetData,
+} from "../../lib/aplus/restore-redacted";
 import { redactStudentAplusExam, redactStudentStudySetData } from "../../lib/aplus/validate";
 import {
   sourceOfResults,
@@ -634,13 +638,24 @@ export async function saveStudySet(user: SessionUser, input: PersistedStudySetPa
   if (!input.id || input.id.length > 120) {
     throw new ApiError(400, "invalid_id", "Invalid study set id.");
   }
-  const existingOwner = await q1<{ user_id: string }>(
-    `select user_id from ai_study_sets where id = $1`,
-    [input.id],
-  );
+  const existingOwner = await q1<{
+    user_id: string;
+    data_json: unknown;
+    aplus_exam_json: unknown;
+  }>(`select user_id, data_json, aplus_exam_json from ai_study_sets where id = $1`, [input.id]);
   if (existingOwner && existingOwner.user_id !== user.id) {
     throw new ApiError(403, "forbidden", "You do not own this study set.");
   }
+
+  // The browser only has a copy with hidden answers: never let it erase the stored ones.
+  const data = restoreRedactedStudySetData(
+    input.data ?? {},
+    asJson<JsonObj>(existingOwner?.data_json, {}),
+  );
+  const aplusExam = restoreRedactedAplusExam(
+    input.aplusExam,
+    asJson<JsonObj>(existingOwner?.aplus_exam_json, {}),
+  );
 
   let folderId: string | null = input.folderId?.trim() || null;
   if (folderId) {
@@ -684,9 +699,9 @@ export async function saveStudySet(user: SessionUser, input: PersistedStudySetPa
       (input.description || "").slice(0, 2000),
       Boolean(input.isFavorite),
       Boolean(input.isArchived),
-      JSON.stringify(input.data ?? {}),
+      JSON.stringify(data),
       input.aplusNotes !== undefined ? JSON.stringify(input.aplusNotes) : null,
-      input.aplusExam !== undefined ? JSON.stringify(input.aplusExam) : null,
+      aplusExam !== undefined ? JSON.stringify(aplusExam) : null,
       input.createdAt || null,
       input.lastStudiedAt || null,
     ],
