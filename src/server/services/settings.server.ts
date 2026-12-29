@@ -1,4 +1,9 @@
 /** Typed site settings stored as JSON in `site_settings`, with defaults and a short cache. */
+import {
+  DEFAULT_LEADERBOARD_CONFIG,
+  normalizeLeaderboardConfig,
+  type LeaderboardConfig,
+} from "../../lib/leaderboard-config";
 import type { PermissionOverrides } from "../../lib/platform/constants";
 import { DEFAULT_HERO, normalizeHero, type HeroCard } from "../../lib/platform/hero-card";
 import {
@@ -53,6 +58,7 @@ export const SETTING_DEFAULTS = {
   },
   "rbac.policy": DEFAULT_RBAC_POLICY as RbacPolicyDto,
   "rbac.permissions": { overrides: {} as PermissionOverrides },
+  "leaderboard.config": DEFAULT_LEADERBOARD_CONFIG as LeaderboardConfig,
 } as const;
 
 export type SettingKey = keyof typeof SETTING_DEFAULTS;
@@ -78,7 +84,9 @@ export async function getSetting<K extends SettingKey>(key: K): Promise<SettingV
   const merged = (
     key === "home.hero"
       ? normalizeHero(row?.value)
-      : { ...(SETTING_DEFAULTS[key] as object), ...(row?.value ?? {}) }
+      : key === "leaderboard.config"
+        ? normalizeLeaderboardConfig(row?.value)
+        : { ...(SETTING_DEFAULTS[key] as object), ...(row?.value ?? {}) }
   ) as SettingValue<K>;
   cache.set(key, { v: merged, at: Date.now() });
   return merged;

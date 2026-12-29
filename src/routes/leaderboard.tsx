@@ -1,6 +1,7 @@
 import { useLiveRates } from "@/hooks/use-live-rates";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
+  AlertCircle,
   ArrowLeft,
   Award,
   BookOpen,
@@ -18,6 +19,9 @@ import {
   Gem,
   GraduationCap,
   Medal,
+  Megaphone,
+  PauseCircle,
+  RefreshCw,
   Search,
   Share2,
   Shield,
@@ -57,7 +61,6 @@ import {
 import { useAuth } from "@/hooks/use-auth";
 import { useFrames } from "@/hooks/use-frames";
 import { useLeaderboard, useUniversityBoard } from "@/hooks/use-leaderboard";
-import { useLeaderboardPrizes } from "@/hooks/use-leaderboard-prizes";
 import { PRIZE_ICON_MAP, PRIZE_TINT_MAP, isExamplePrizes } from "@/lib/leaderboard-prizes-store";
 import { getEthiopianYear } from "@/lib/ethiopian-calendar";
 import { periodBounds } from "@/lib/leaderboard-period";
@@ -119,18 +122,13 @@ const TABS: {
   },
 ];
 
-const ETHIOPIAN_UNIVERSITIES = [
-  "All Universities",
-  "Addis Ababa University",
-  "Bahir Dar University",
-  "Hawassa University",
-  "Mekelle University",
-  "Jimma University",
-  "Adama Science and Technology University",
-  "Arba Minch University",
-  "University of Gondar",
-  "Haramaya University",
-];
+function plural(n: number, singular: string, pluralWord = `${singular}s`): string {
+  return `${n.toLocaleString()} ${n === 1 ? singular : pluralWord}`;
+}
+
+function uniShort(uni: string): string {
+  return uni ? uni.replace(" University", "") : "University not set";
+}
 
 function initials(name: string) {
   return name
@@ -299,7 +297,6 @@ function LeaderboardContent() {
   const rates = useLiveRates();
   const { user } = useAuth();
   const { equipped: equippedFrame } = useFrames();
-  const { config: prizesConfig } = useLeaderboardPrizes();
 
   const [activeTab, setActiveTab] = useState<Tab>("weekly");
   const [selectedUniversity, setSelectedUniversity] = useState<string | null>(null);
@@ -324,13 +321,37 @@ function LeaderboardContent() {
   const isUniversity = activeTab === "university";
   const period = activeTab === "university" ? "yearly" : activeTab;
   const board = useLeaderboard(period);
+  const cfg = board.config;
+  const prizesConfig = cfg.prizes;
+
+  const visibleTabs = useMemo(
+    () => TABS.filter((t) => cfg.visiblePeriods[t.id] !== false),
+    [cfg.visiblePeriods],
+  );
+
+  // If the currently selected tab is disabled by admin, switch to the first visible tab.
+  useEffect(() => {
+    if (visibleTabs.length > 0 && !visibleTabs.some((t) => t.id === activeTab)) {
+      setActiveTab(visibleTabs[0].id);
+      setSelectedUniversity(null);
+      setSearchQuery("");
+    }
+  }, [visibleTabs, activeTab]);
+
+  const universityOptions = useMemo(() => {
+    const names = new Set<string>(board.allUniversities);
+    if (filterUniversity !== "All Universities") names.add(filterUniversity);
+    return ["All Universities", ...[...names].sort((a, b) => a.localeCompare(b))];
+  }, [board.allUniversities, filterUniversity]);
+
   const rawStudentData = useMemo(
     () => (isUniversity ? [] : board.students),
     [isUniversity, board.students],
   );
   const uniData = isUniversity ? board.universities : [];
 
-  const { students: uniStudents } = useUniversityBoard(period, selectedUniversity);
+  const uniBoard = useUniversityBoard(period, selectedUniversity);
+  const uniStudents = uniBoard.students;
   const uniInfo = uniData.find((u) => u.name === selectedUniversity);
 
   // Filter student dataset based on search, university dropdown, quick filter, and track
@@ -377,16 +398,17 @@ function LeaderboardContent() {
     });
   }, [rawStudentData, filterUniversity, filterTrack, quickFilter, user?.university, isUniversity]);
 
-  // The podium needs three students; with fewer, everyone is listed in the table instead.
+  // The podium needs three students and is hidden while searching so matches aren't duplicated.
   const [first, second, third] = studentData;
-  const rest = third ? studentData.slice(3) : studentData;
   const [firstUni, secondUni, thirdUni] = uniData;
   const myEntry = board.me;
   const myXp = board.me?.xp ?? 0;
 
-  const tabInfo = TABS.find((t) => t.id === activeTab)!;
+  const tabInfo = visibleTabs.find((t) => t.id === activeTab) ?? TABS[0];
 
   const query = searchQuery.trim().toLowerCase();
+  const showStudentPodium = !isUniversity && !query && Boolean(first && second && third);
+  const rest = showStudentPodium ? studentData.slice(3) : studentData;
   const filteredRest = query
     ? studentData.filter(
         (s) =>
@@ -408,17 +430,17 @@ function LeaderboardContent() {
       )
     : uniStudents;
 
-  // Calculate Next Rank Gap
+  // Calculate Next Rank Gap against the unfiltered national rankings so filters never hide your target.
   const nextTargetRank = useMemo(() => {
     if (!myEntry || myEntry.rank <= 1) return null;
-    const higherIndex = studentData.findIndex((s) => s.rank === myEntry.rank - 1);
+    const higherIndex = rawStudentData.findIndex((s) => s.rank === myEntry.rank - 1);
     if (higherIndex >= 0) {
-      const target = studentData[higherIndex];
+      const target = rawStudentData[higherIndex];
       const gap = Math.max(0, target.xp - myXp);
       return { targetName: target.name, targetRank: target.rank, xpGap: gap };
     }
     return null;
-  }, [myEntry, studentData, myXp]);
+  }, [myEntry, rawStudentData, myXp]);
 
   const handleResetFilters = () => {
     setSearchQuery("");
@@ -464,6 +486,37 @@ function LeaderboardContent() {
     });
   };
 
+  if (!board.loading && !board.failed && (!board.enabled || visibleTabs.length === 0)) {
+    return (
+      <main className="flex-1 px-4 py-20">
+        <div className="mx-auto max-w-lg rounded-3xl border border-amber-400/40 bg-white dark:bg-slate-900/90 p-8 text-center shadow-sm space-y-4">
+          <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400">
+            <PauseCircle className="size-7" />
+          </div>
+          <h1 className="font-serif text-2xl font-bold text-slate-900 dark:text-white">
+            Leaderboard Temporarily Paused
+          </h1>
+          <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+            {cfg.maintenanceMessage}
+          </p>
+          <div className="flex items-center justify-center gap-2 pt-2">
+            <Button variant="outline" size="sm" onClick={() => void board.refetch()}>
+              <RefreshCw className="size-3.5 mr-1.5" />
+              Check again
+            </Button>
+            <Link to="/dashboard">
+              <Button size="sm">Back to Dashboard</Button>
+            </Link>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
+  const titleWords = cfg.seasonTitle.trim().split(/\s+/);
+  const titleLead = titleWords.length > 2 ? titleWords.slice(0, -2).join(" ") : "";
+  const titleAccent = titleWords.length > 2 ? titleWords.slice(-2).join(" ") : cfg.seasonTitle;
+
   return (
     <main className="flex-1 pb-16">
       {/* ── Luminous White-Blue Hero Banner ── */}
@@ -498,16 +551,26 @@ function LeaderboardContent() {
 
           {/* Hero Headline */}
           <h1 className="font-serif text-3xl sm:text-5xl lg:text-6xl font-black tracking-tight text-slate-900 dark:text-white leading-[1.1] max-w-4xl mx-auto">
-            <span className="text-slate-900 dark:text-slate-100">Ethiopian National</span>{" "}
+            {titleLead && (
+              <>
+                <span className="text-slate-900 dark:text-slate-100">{titleLead}</span>{" "}
+              </>
+            )}
             <span className="bg-gradient-to-r from-amber-600 via-brand-gold to-amber-700 dark:from-amber-200 dark:via-yellow-300 dark:to-amber-500 bg-clip-text text-transparent">
-              Scholar Leaderboard
+              {titleAccent}
             </span>
           </h1>
 
           <p className="mt-3.5 text-sm sm:text-base text-slate-600 dark:text-slate-300/90 max-w-2xl mx-auto leading-relaxed font-normal">
-            See how exam practice, reading hours and earned XP add up, and where you stand as you
-            study.
+            {cfg.seasonSubtitle}
           </p>
+
+          {!board.enabled && (
+            <div className="mt-4 inline-flex items-center gap-2 rounded-full border border-rose-400/50 bg-rose-500/10 px-4 py-1.5 text-xs font-semibold text-rose-700 dark:text-rose-300">
+              <PauseCircle className="size-3.5" />
+              <span>Admin preview: leaderboard is currently paused for students.</span>
+            </div>
+          )}
 
           {/* Tournament Live Countdown HUD */}
           {activeTab !== "university" && (
@@ -558,17 +621,42 @@ function LeaderboardContent() {
             </div>
           )}
 
-          <p className="mt-4 text-xs font-semibold text-slate-500 dark:text-slate-400">
-            {board.loading
-              ? "Loading the rankings…"
-              : board.failed
-                ? "Couldn't load the rankings. Please try again."
-                : "Ranked by XP earned in this period. Spending XP never lowers your rank."}
-          </p>
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
+            {board.loading ? (
+              <span>Loading the rankings…</span>
+            ) : board.failed ? (
+              <div className="inline-flex items-center gap-2 rounded-full border border-rose-300 dark:border-rose-500/40 bg-rose-50 dark:bg-rose-950/50 px-3.5 py-1.5 text-rose-700 dark:text-rose-300">
+                <AlertCircle className="size-3.5" />
+                <span>Couldn&apos;t load the rankings.</span>
+                <button
+                  type="button"
+                  onClick={() => void board.refetch()}
+                  className="inline-flex items-center gap-1 rounded-full bg-rose-600 text-white px-2.5 py-0.5 text-[11px] font-bold hover:bg-rose-700 transition cursor-pointer"
+                >
+                  <RefreshCw className="size-3" />
+                  Retry
+                </button>
+              </div>
+            ) : (
+              <>
+                <span>Ranked by XP earned in this period. Spending XP never lowers your rank.</span>
+                <button
+                  type="button"
+                  onClick={() => void board.refetch()}
+                  disabled={board.fetching}
+                  className="inline-flex items-center gap-1 rounded-full border border-slate-200 dark:border-white/15 bg-white/80 dark:bg-white/5 px-2.5 py-0.5 text-[11px] text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer disabled:opacity-60"
+                  title="Refresh live rankings"
+                >
+                  <RefreshCw className={cn("size-3", board.fetching && "animate-spin")} />
+                  Refresh
+                </button>
+              </>
+            )}
+          </div>
 
           {/* ── Modern Segmented Tab Switcher ── */}
           <div className="mt-8 flex overflow-x-auto scrollbar-none touch-scroll gap-1.5 sm:gap-2 p-1.5 rounded-2xl bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-white/15 backdrop-blur-2xl max-w-full sm:max-w-fit mx-auto shadow-sm dark:shadow-2xl">
-            {TABS.map((tab) => {
+            {visibleTabs.map((tab) => {
               const Icon = tab.icon;
               const active = activeTab === tab.id;
               return (
@@ -600,7 +688,7 @@ function LeaderboardContent() {
           </div>
 
           {/* ── 3D Hall of Champions Podium (Center Stage Spotlight) ── */}
-          {!isUniversity && first && second && third && (
+          {showStudentPodium && (
             <div className="mt-8 pt-4 pb-2 relative">
               <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-amber-500/10 via-brand-navy/5 to-transparent blur-2xl pointer-events-none" />
 
@@ -629,11 +717,13 @@ function LeaderboardContent() {
                     {second.name}
                   </p>
                   <p className="text-[10px] text-slate-500 dark:text-slate-400 text-center truncate w-full">
-                    {second.uni.replace(" University", "")}
+                    {uniShort(second.uni)}
                   </p>
                   <div className="flex items-center gap-1 font-mono text-[10px] sm:text-xs font-bold text-slate-700 dark:text-slate-300">
                     <span>{second.xp.toLocaleString()} XP</span>
-                    <span className="text-slate-400 font-normal">· {second.hours}</span>
+                    {cfg.showReadingTime && (
+                      <span className="text-slate-400 font-normal">· {second.hours}</span>
+                    )}
                   </div>
 
                   {/* 2nd Pedestal */}
@@ -674,13 +764,15 @@ function LeaderboardContent() {
                     {first.name}
                   </p>
                   <p className="text-[10px] sm:text-xs font-semibold text-amber-800 dark:text-amber-200/90 text-center truncate w-full">
-                    🇪🇹 {first.uni.replace(" University", "")}
+                    {first.uni ? `🇪🇹 ${uniShort(first.uni)}` : "University not set"}
                   </p>
                   <div className="flex items-center gap-1 font-mono text-xs font-black text-amber-600 dark:text-amber-400">
                     <span>{first.xp.toLocaleString()} XP</span>
-                    <span className="text-slate-500 dark:text-slate-300 font-normal">
-                      · {first.hours}
-                    </span>
+                    {cfg.showReadingTime && (
+                      <span className="text-slate-500 dark:text-slate-300 font-normal">
+                        · {first.hours}
+                      </span>
+                    )}
                   </div>
 
                   {/* 1st Pedestal */}
@@ -719,11 +811,13 @@ function LeaderboardContent() {
                     {third.name}
                   </p>
                   <p className="text-[10px] text-slate-500 dark:text-slate-400 text-center truncate w-full">
-                    {third.uni.replace(" University", "")}
+                    {uniShort(third.uni)}
                   </p>
                   <div className="flex items-center gap-1 font-mono text-[10px] sm:text-xs font-bold text-amber-700 dark:text-amber-400/90">
                     <span>{third.xp.toLocaleString()} XP</span>
-                    <span className="text-slate-400 font-normal">· {third.hours}</span>
+                    {cfg.showReadingTime && (
+                      <span className="text-slate-400 font-normal">· {third.hours}</span>
+                    )}
                   </div>
 
                   {/* 3rd Pedestal */}
@@ -867,114 +961,124 @@ function LeaderboardContent() {
         key={`${activeTab}-${selectedUniversity || "all"}`}
         className="mx-auto max-w-5xl px-4 sm:px-6 py-8 space-y-8 animate-in fade-in-0 duration-300"
       >
-        {/* ── Luxury Grand Prizes Showcase (Yearly & All Seasons) ── */}
-        <div className="relative overflow-hidden rounded-3xl border border-amber-500/30 bg-gradient-to-br from-amber-50/50 via-white to-amber-50/30 dark:from-slate-900 dark:via-indigo-950 dark:to-slate-900 p-6 sm:p-8 text-slate-900 dark:text-white shadow-sm dark:shadow-xl">
-          <div className="absolute top-0 right-0 -mr-12 -mt-12 size-56 rounded-full bg-amber-400/10 blur-3xl pointer-events-none" />
-
-          <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
-            <div>
-              <div className="flex items-center gap-2 mb-1">
-                <Trophy className="size-4 text-amber-500 dark:text-amber-400" />
-                <span className="text-[11px] font-bold uppercase tracking-widest text-amber-600 dark:text-amber-400">
-                  Annual Scholarship Awards
-                </span>
-              </div>
-              <h2 className="font-serif text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
-                {isExamplePrizes(prizesConfig) ? "Season prizes" : prizesConfig.tagline}
-              </h2>
-              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 max-w-lg mt-0.5">
-                {isExamplePrizes(prizesConfig)
-                  ? "Examples only: this season's prizes haven't been announced yet."
-                  : prizesConfig.description}
-              </p>
-            </div>
-
-            <div className="flex items-center gap-2.5">
-              {isExamplePrizes(prizesConfig) && (
-                <Badge
-                  variant="outline"
-                  className="bg-amber-500/10 border-amber-400/30 text-amber-800 dark:text-amber-300 text-xs px-3 py-1 font-mono"
-                >
-                  Example prizes
-                </Badge>
-              )}
-              <button
-                type="button"
-                onClick={() => setShowPrizes((prev) => !prev)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-white/5 hover:bg-slate-50 dark:hover:bg-white/10 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-all cursor-pointer active:scale-95 shadow-xs"
-              >
-                <span>{showPrizes ? "Collapse" : "Show All Prizes"}</span>
-                {showPrizes ? (
-                  <ChevronUp className="size-3.5" />
-                ) : (
-                  <ChevronDown className="size-3.5" />
-                )}
-              </button>
-            </div>
+        {/* ── Admin Announcement Banner ── */}
+        {cfg.announcementBanner && (
+          <div className="flex items-start gap-3 rounded-2xl border border-sky-300/60 dark:border-sky-500/30 bg-sky-50/90 dark:bg-sky-950/40 px-4 py-3 text-sm text-sky-900 dark:text-sky-100 shadow-xs">
+            <Megaphone className="size-4.5 mt-0.5 shrink-0 text-sky-600 dark:text-sky-400" />
+            <p className="leading-snug">{cfg.announcementBanner}</p>
           </div>
+        )}
 
-          {showPrizes && (
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 pt-2 animate-in fade-in-0 duration-200">
-              {prizesConfig.prizes.map((p) => {
-                const Icon = PRIZE_ICON_MAP[p.icon] || Trophy;
-                const isRankOne = p.rankLabel.includes("1st") || p.rankLabel === "#1";
-                return (
-                  <div
-                    key={p.id}
-                    className={cn(
-                      "rounded-2xl border p-3.5 sm:p-4 text-center transition-all duration-300 ease-out hover:-translate-y-1.5 relative group overflow-hidden flex flex-col justify-between",
-                      isRankOne
-                        ? "bg-gradient-to-b from-amber-500/15 via-white to-white dark:from-amber-500/20 dark:via-white/5 dark:to-white/5 border-amber-400/60 shadow-sm dark:shadow-[0_0_25px_rgba(245,158,11,0.2)] hover:shadow-md dark:hover:shadow-[0_0_35px_rgba(245,158,11,0.35)]"
-                        : "bg-white dark:bg-white/5 border-slate-200 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/25 hover:bg-slate-50 dark:hover:bg-white/8 hover:shadow-md",
-                    )}
+        {/* ── Luxury Grand Prizes Showcase (Yearly & All Seasons) ── */}
+        {cfg.showPrizes && (
+          <div className="relative overflow-hidden rounded-3xl border border-amber-500/30 bg-gradient-to-br from-amber-50/50 via-white to-amber-50/30 dark:from-slate-900 dark:via-indigo-950 dark:to-slate-900 p-6 sm:p-8 text-slate-900 dark:text-white shadow-sm dark:shadow-xl">
+            <div className="absolute top-0 right-0 -mr-12 -mt-12 size-56 rounded-full bg-amber-400/10 blur-3xl pointer-events-none" />
+
+            <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
+              <div>
+                <div className="flex items-center gap-2 mb-1">
+                  <Trophy className="size-4 text-amber-500 dark:text-amber-400" />
+                  <span className="text-[11px] font-bold uppercase tracking-widest text-amber-600 dark:text-amber-400">
+                    Annual Scholarship Awards
+                  </span>
+                </div>
+                <h2 className="font-serif text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
+                  {isExamplePrizes(prizesConfig) ? "Season prizes" : prizesConfig.tagline}
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 max-w-lg mt-0.5">
+                  {isExamplePrizes(prizesConfig)
+                    ? "Examples only: this season's prizes haven't been announced yet."
+                    : prizesConfig.description}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2.5">
+                {isExamplePrizes(prizesConfig) && (
+                  <Badge
+                    variant="outline"
+                    className="bg-amber-500/10 border-amber-400/30 text-amber-800 dark:text-amber-300 text-xs px-3 py-1 font-mono"
                   >
-                    {isRankOne && (
-                      <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500" />
-                    )}
+                    Example prizes
+                  </Badge>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowPrizes((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-white/5 hover:bg-slate-50 dark:hover:bg-white/10 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-all cursor-pointer active:scale-95 shadow-xs"
+                >
+                  <span>{showPrizes ? "Collapse" : "Show All Prizes"}</span>
+                  {showPrizes ? (
+                    <ChevronUp className="size-3.5" />
+                  ) : (
+                    <ChevronDown className="size-3.5" />
+                  )}
+                </button>
+              </div>
+            </div>
 
-                    {/* High-Resolution Product Showcase Stage */}
-                    <div className="relative mx-auto mb-3 h-28 sm:h-32 w-full flex items-center justify-center rounded-2xl bg-slate-50 dark:bg-slate-950/40 border border-slate-200 dark:border-white/10 group-hover:border-amber-400/40 p-2 overflow-hidden transition-all duration-300">
-                      {/* Ambient product glow aura */}
-                      <div
-                        className={cn(
-                          "absolute inset-0 opacity-25 blur-xl group-hover:opacity-45 transition-opacity duration-300 bg-gradient-to-br",
-                          PRIZE_TINT_MAP[p.tint] || "from-amber-400 to-amber-600",
-                        )}
-                      />
+            {showPrizes && (
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 pt-2 animate-in fade-in-0 duration-200">
+                {prizesConfig.prizes.map((p) => {
+                  const Icon = PRIZE_ICON_MAP[p.icon] || Trophy;
+                  const isRankOne = p.rankLabel.includes("1st") || p.rankLabel === "#1";
+                  return (
+                    <div
+                      key={p.id}
+                      className={cn(
+                        "rounded-2xl border p-3.5 sm:p-4 text-center transition-all duration-300 ease-out hover:-translate-y-1.5 relative group overflow-hidden flex flex-col justify-between",
+                        isRankOne
+                          ? "bg-gradient-to-b from-amber-500/15 via-white to-white dark:from-amber-500/20 dark:via-white/5 dark:to-white/5 border-amber-400/60 shadow-sm dark:shadow-[0_0_25px_rgba(245,158,11,0.2)] hover:shadow-md dark:hover:shadow-[0_0_35px_rgba(245,158,11,0.35)]"
+                          : "bg-white dark:bg-white/5 border-slate-200 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/25 hover:bg-slate-50 dark:hover:bg-white/8 hover:shadow-md",
+                      )}
+                    >
+                      {isRankOne && (
+                        <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500" />
+                      )}
 
-                      {p.image ? (
-                        <img
-                          src={p.image}
-                          alt={p.title}
-                          className="relative z-10 max-h-full max-w-full object-contain filter drop-shadow-[0_8px_16px_rgba(0,0,0,0.15)] dark:drop-shadow-[0_8px_16px_rgba(0,0,0,0.6)] group-hover:scale-110 transition-transform duration-300 ease-out rounded-lg"
-                          loading="eager"
-                        />
-                      ) : (
+                      {/* High-Resolution Product Showcase Stage */}
+                      <div className="relative mx-auto mb-3 h-28 sm:h-32 w-full flex items-center justify-center rounded-2xl bg-slate-50 dark:bg-slate-950/40 border border-slate-200 dark:border-white/10 group-hover:border-amber-400/40 p-2 overflow-hidden transition-all duration-300">
+                        {/* Ambient product glow aura */}
                         <div
                           className={cn(
-                            "size-12 rounded-2xl bg-gradient-to-br grid place-items-center shadow-lg transition-transform group-hover:scale-105",
+                            "absolute inset-0 opacity-25 blur-xl group-hover:opacity-45 transition-opacity duration-300 bg-gradient-to-br",
                             PRIZE_TINT_MAP[p.tint] || "from-amber-400 to-amber-600",
                           )}
-                        >
-                          <Icon className="size-6 text-white" />
-                        </div>
-                      )}
-                    </div>
+                        />
 
-                    <div>
-                      <span className="text-[10px] font-black uppercase tracking-widest text-amber-600 dark:text-amber-400 font-mono">
-                        {p.rankLabel}
-                      </span>
-                      <p className="font-bold text-sm text-slate-900 dark:text-white mt-0.5 leading-tight">
-                        {p.title}
-                      </p>
+                        {p.image ? (
+                          <img
+                            src={p.image}
+                            alt={p.title}
+                            className="relative z-10 max-h-full max-w-full object-contain filter drop-shadow-[0_8px_16px_rgba(0,0,0,0.15)] dark:drop-shadow-[0_8px_16px_rgba(0,0,0,0.6)] group-hover:scale-110 transition-transform duration-300 ease-out rounded-lg"
+                            loading="eager"
+                          />
+                        ) : (
+                          <div
+                            className={cn(
+                              "size-12 rounded-2xl bg-gradient-to-br grid place-items-center shadow-lg transition-transform group-hover:scale-105",
+                              PRIZE_TINT_MAP[p.tint] || "from-amber-400 to-amber-600",
+                            )}
+                          >
+                            <Icon className="size-6 text-white" />
+                          </div>
+                        )}
+                      </div>
+
+                      <div>
+                        <span className="text-[10px] font-black uppercase tracking-widest text-amber-600 dark:text-amber-400 font-mono">
+                          {p.rankLabel}
+                        </span>
+                        <p className="font-bold text-sm text-slate-900 dark:text-white mt-0.5 leading-tight">
+                          {p.title}
+                        </p>
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* ── Active Student Standing & Rank Overtake Target ── */}
         {!isUniversity && user && (
@@ -1015,10 +1119,12 @@ function LeaderboardContent() {
                   <p className="text-xs font-semibold text-amber-600 dark:text-amber-400">
                     {myXp.toLocaleString()}{" "}
                     <span className="text-[10px] uppercase font-bold">XP</span>
-                    <span className="text-slate-500 dark:text-slate-400 font-normal">
-                      {" "}
-                      (≈ {rates.toEtb(myXp)} ETB)
-                    </span>
+                    {cfg.showEtbEstimate && (
+                      <span className="text-slate-500 dark:text-slate-400 font-normal">
+                        {" "}
+                        (≈ {rates.toEtb(myXp)} ETB)
+                      </span>
+                    )}
                   </p>
                 </div>
 
@@ -1079,7 +1185,13 @@ function LeaderboardContent() {
                 </div>
                 <div className="flex items-center gap-2">
                   <Progress
-                    value={Math.max(15, 100 - (nextTargetRank.xpGap / (myXp + 1)) * 100)}
+                    value={Math.max(
+                      5,
+                      Math.min(
+                        100,
+                        100 - (nextTargetRank.xpGap / (myXp + nextTargetRank.xpGap || 1)) * 100,
+                      ),
+                    )}
                     className="w-32 h-2 bg-slate-100 dark:bg-slate-800"
                   />
                   <span className="text-[10px] font-mono text-amber-600 dark:text-amber-400 font-bold">
@@ -1106,60 +1218,64 @@ function LeaderboardContent() {
           <div className="flex flex-wrap items-center gap-2">
             {!isUniversity && (
               <>
-                <Select value={filterUniversity} onValueChange={setFilterUniversity}>
-                  <SelectTrigger className="h-9 w-44 text-xs bg-white dark:bg-slate-900/90 border-slate-200 dark:border-white/15 text-slate-900 dark:text-white shadow-xs">
-                    <SelectValue placeholder="University" />
-                  </SelectTrigger>
-                  <SelectContent className="bg-white dark:bg-slate-900 border-slate-200 dark:border-white/15 text-slate-900 dark:text-white shadow-lg">
-                    {ETHIOPIAN_UNIVERSITIES.map((u) => (
+                {cfg.showUniversityFilter && (
+                  <Select value={filterUniversity} onValueChange={setFilterUniversity}>
+                    <SelectTrigger className="h-9 w-48 text-xs bg-white dark:bg-slate-900/90 border-slate-200 dark:border-white/15 text-slate-900 dark:text-white shadow-xs">
+                      <SelectValue placeholder="University" />
+                    </SelectTrigger>
+                    <SelectContent className="bg-white dark:bg-slate-900 border-slate-200 dark:border-white/15 text-slate-900 dark:text-white shadow-lg max-h-72">
+                      {universityOptions.map((u) => (
+                        <SelectItem
+                          key={u}
+                          value={u}
+                          className="text-xs focus:bg-slate-100 dark:focus:bg-white/10 focus:text-slate-900 dark:focus:text-white"
+                        >
+                          {u}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+
+                {cfg.showTrackFilter && (
+                  <Select value={filterTrack} onValueChange={setFilterTrack}>
+                    <SelectTrigger className="h-9 w-36 text-xs bg-white dark:bg-slate-900/90 border-slate-200 dark:border-white/15 text-slate-900 dark:text-white shadow-xs">
+                      <SelectValue placeholder="Field of Study" />
+                    </SelectTrigger>
+                    <SelectContent className="bg-white dark:bg-slate-900 border-slate-200 dark:border-white/15 text-slate-900 dark:text-white shadow-lg">
                       <SelectItem
-                        key={u}
-                        value={u}
+                        value="all"
                         className="text-xs focus:bg-slate-100 dark:focus:bg-white/10 focus:text-slate-900 dark:focus:text-white"
                       >
-                        {u}
+                        All Academic Tracks
                       </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-
-                <Select value={filterTrack} onValueChange={setFilterTrack}>
-                  <SelectTrigger className="h-9 w-36 text-xs bg-white dark:bg-slate-900/90 border-slate-200 dark:border-white/15 text-slate-900 dark:text-white shadow-xs">
-                    <SelectValue placeholder="Field of Study" />
-                  </SelectTrigger>
-                  <SelectContent className="bg-white dark:bg-slate-900 border-slate-200 dark:border-white/15 text-slate-900 dark:text-white shadow-lg">
-                    <SelectItem
-                      value="all"
-                      className="text-xs focus:bg-slate-100 dark:focus:bg-white/10 focus:text-slate-900 dark:focus:text-white"
-                    >
-                      All Academic Tracks
-                    </SelectItem>
-                    <SelectItem
-                      value="tech"
-                      className="text-xs focus:bg-slate-100 dark:focus:bg-white/10 focus:text-slate-900 dark:focus:text-white"
-                    >
-                      Engineering & CS
-                    </SelectItem>
-                    <SelectItem
-                      value="med"
-                      className="text-xs focus:bg-slate-100 dark:focus:bg-white/10 focus:text-slate-900 dark:focus:text-white"
-                    >
-                      Health & Medicine
-                    </SelectItem>
-                    <SelectItem
-                      value="natural"
-                      className="text-xs focus:bg-slate-100 dark:focus:bg-white/10 focus:text-slate-900 dark:focus:text-white"
-                    >
-                      Natural Science
-                    </SelectItem>
-                    <SelectItem
-                      value="business"
-                      className="text-xs focus:bg-slate-100 dark:focus:bg-white/10 focus:text-slate-900 dark:focus:text-white"
-                    >
-                      Business & Econ
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
+                      <SelectItem
+                        value="tech"
+                        className="text-xs focus:bg-slate-100 dark:focus:bg-white/10 focus:text-slate-900 dark:focus:text-white"
+                      >
+                        Engineering & CS
+                      </SelectItem>
+                      <SelectItem
+                        value="med"
+                        className="text-xs focus:bg-slate-100 dark:focus:bg-white/10 focus:text-slate-900 dark:focus:text-white"
+                      >
+                        Health & Medicine
+                      </SelectItem>
+                      <SelectItem
+                        value="natural"
+                        className="text-xs focus:bg-slate-100 dark:focus:bg-white/10 focus:text-slate-900 dark:focus:text-white"
+                      >
+                        Natural Science
+                      </SelectItem>
+                      <SelectItem
+                        value="business"
+                        className="text-xs focus:bg-slate-100 dark:focus:bg-white/10 focus:text-slate-900 dark:focus:text-white"
+                      >
+                        Business & Econ
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                )}
               </>
             )}
 
@@ -1277,22 +1393,47 @@ function LeaderboardContent() {
                 </div>
                 <span className="text-xs font-mono text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-white/5 px-3 py-1 rounded-full border border-slate-200 dark:border-white/10">
                   {query
-                    ? `${filteredRest.length} Scholars Found`
-                    : `${studentData.length} Scholars Ranked`}
+                    ? `${plural(filteredRest.length, "Scholar")} Found`
+                    : `${plural(studentData.length, "Scholar")} Ranked`}
                 </span>
               </div>
 
               {/* Desktop Roster Column Headers */}
               <div className="hidden sm:grid grid-cols-12 px-6 py-3 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-950/60 border-b border-slate-200 dark:border-white/10">
                 <span className="col-span-1"># Rank</span>
-                <span className="col-span-5">Scholar & Campus</span>
-                <span className="col-span-2 text-center">Reading time</span>
+                <span className={cfg.showReadingTime ? "col-span-5" : "col-span-7"}>
+                  Scholar & Campus
+                </span>
+                {cfg.showReadingTime && (
+                  <span className="col-span-2 text-center">Reading time</span>
+                )}
                 <span className="col-span-3 text-center">XP</span>
                 <span className="col-span-1 text-right">Details</span>
               </div>
 
               <div className="divide-y divide-slate-100 dark:divide-white/5">
-                {filteredRest.length === 0 ? (
+                {board.loading ? (
+                  <div className="px-6 py-14 text-center text-sm text-slate-500 dark:text-slate-400">
+                    Loading live rankings…
+                  </div>
+                ) : board.failed ? (
+                  <div className="px-6 py-14 text-center space-y-3">
+                    <AlertCircle className="mx-auto size-7 text-rose-500" />
+                    <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                      Couldn&apos;t load the rankings right now
+                    </p>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void board.refetch()}
+                      className="gap-1.5"
+                    >
+                      <RefreshCw className="size-3.5" />
+                      Try again
+                    </Button>
+                  </div>
+                ) : filteredRest.length === 0 ? (
                   <div className="px-6 py-14 text-center space-y-3">
                     <div className="mx-auto size-12 rounded-2xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 flex items-center justify-center text-slate-400">
                       <Search className="size-6 text-amber-500 dark:text-amber-400" />
@@ -1334,7 +1475,12 @@ function LeaderboardContent() {
                             <RankBadge rank={s.rank} />
                           </div>
 
-                          <div className="col-span-5 flex items-center gap-3 min-w-0 pr-2">
+                          <div
+                            className={cn(
+                              "flex items-center gap-3 min-w-0 pr-2",
+                              cfg.showReadingTime ? "col-span-5" : "col-span-7",
+                            )}
+                          >
                             <ProfileFrameAvatar
                               initials={initials(s.name)}
                               avatarUrl={resolveMediaUrl(s.avatarUrl)}
@@ -1355,19 +1501,21 @@ function LeaderboardContent() {
                               </div>
                               <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
                                 <span className="font-medium text-slate-700 dark:text-slate-300">
-                                  {s.uni}
+                                  {s.uni || "University not set"}
                                 </span>
                                 {s.department && <span> · {s.department}</span>}
                               </p>
                             </div>
                           </div>
 
-                          <div className="col-span-2 text-center">
-                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 dark:text-slate-300 font-mono">
-                              <BookOpen className="size-3 text-slate-400" />
-                              {s.hours}
-                            </span>
-                          </div>
+                          {cfg.showReadingTime && (
+                            <div className="col-span-2 text-center">
+                              <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 dark:text-slate-300 font-mono">
+                                <BookOpen className="size-3 text-slate-400" />
+                                {s.hours}
+                              </span>
+                            </div>
+                          )}
 
                           <div className="col-span-3 text-center">
                             <p className="font-bold text-xs sm:text-sm text-slate-900 dark:text-white font-mono">
@@ -1376,9 +1524,11 @@ function LeaderboardContent() {
                                 XP
                               </span>
                             </p>
-                            <p className="text-[10px] text-slate-400 font-mono">
-                              ≈ {rates.toEtb(s.xp)} ETB
-                            </p>
+                            {cfg.showEtbEstimate && (
+                              <p className="text-[10px] text-slate-400 font-mono">
+                                ≈ {rates.toEtb(s.xp)} ETB
+                              </p>
+                            )}
                           </div>
 
                           <div className="col-span-1 flex items-center justify-end text-slate-400 group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors">
@@ -1408,7 +1558,8 @@ function LeaderboardContent() {
                               )}
                             </div>
                             <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                              {s.uni} · {s.hours}
+                              {s.uni || "University not set"}
+                              {cfg.showReadingTime ? ` · ${s.hours}` : ""}
                             </p>
                           </div>
                           <div className="text-right shrink-0">
@@ -1500,7 +1651,7 @@ function LeaderboardContent() {
                               )}
                             </div>
                             <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                              {u.city} · Top Scholar:{" "}
+                              {u.city ? `${u.city} · ` : ""}Top Scholar:{" "}
                               <strong className="text-slate-700 dark:text-slate-300">
                                 {u.topStudent}
                               </strong>
@@ -1512,7 +1663,9 @@ function LeaderboardContent() {
                           <span className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200">
                             {u.students.toLocaleString()}
                           </span>
-                          <p className="text-[10px] text-slate-400">students</p>
+                          <p className="text-[10px] text-slate-400">
+                            {u.students === 1 ? "student" : "students"}
+                          </p>
                         </div>
 
                         <div className="col-span-2 text-center">
@@ -1571,7 +1724,7 @@ function LeaderboardContent() {
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                     {uniInfo?.city ? `${uniInfo.city} · ` : ""}
-                    {uniInfo?.students.toLocaleString() ?? 0} students ranked
+                    {plural(uniInfo?.students ?? 0, "student")} ranked
                   </p>
                 </div>
               </div>
@@ -1604,12 +1757,33 @@ function LeaderboardContent() {
                   Top Scholars at {selectedUniversity}
                 </h3>
                 <span className="text-xs text-slate-500 dark:text-slate-400 font-mono">
-                  {filteredUniStudents.length} Campus Scholars
+                  {plural(filteredUniStudents.length, "Campus Scholar")}
                 </span>
               </div>
 
               <div className="divide-y divide-slate-100 dark:divide-white/5">
-                {filteredUniStudents.length === 0 ? (
+                {uniBoard.loading ? (
+                  <div className="px-6 py-12 text-center text-slate-500 dark:text-slate-400 text-sm">
+                    Loading campus scholars…
+                  </div>
+                ) : uniBoard.failed ? (
+                  <div className="px-6 py-12 text-center space-y-3">
+                    <AlertCircle className="mx-auto size-6 text-rose-500" />
+                    <p className="text-sm text-slate-700 dark:text-slate-200">
+                      Couldn&apos;t load scholars for {selectedUniversity}.
+                    </p>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void uniBoard.refetch()}
+                      className="gap-1.5"
+                    >
+                      <RefreshCw className="size-3.5" />
+                      Retry
+                    </Button>
+                  </div>
+                ) : filteredUniStudents.length === 0 ? (
                   <div className="px-6 py-12 text-center text-slate-500 dark:text-slate-400 text-sm">
                     No scholars found matching query.
                   </div>
@@ -1646,7 +1820,8 @@ function LeaderboardContent() {
                             )}
                           </p>
                           <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                            {s.department} · {s.hours} verified
+                            {s.department || "Department not set"}
+                            {cfg.showReadingTime ? ` · ${s.hours} verified` : ""}
                           </p>
                         </div>
 
@@ -1713,15 +1888,17 @@ function LeaderboardContent() {
                     </span>
                   </div>
 
-                  <div className="rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 p-3">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                      Reading time
-                    </p>
-                    <p className="font-serif text-xl font-bold text-indigo-600 dark:text-indigo-400 mt-0.5">
-                      {inspectedStudent.hours}
-                    </p>
-                    <span className="text-[10px] text-slate-400">Counted by the server</span>
-                  </div>
+                  {cfg.showReadingTime && (
+                    <div className="rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 p-3">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        Reading time
+                      </p>
+                      <p className="font-serif text-xl font-bold text-indigo-600 dark:text-indigo-400 mt-0.5">
+                        {inspectedStudent.hours}
+                      </p>
+                      <span className="text-[10px] text-slate-400">Counted by the server</span>
+                    </div>
+                  )}
 
                   <div className="rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 p-3">
                     <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
@@ -1730,9 +1907,11 @@ function LeaderboardContent() {
                     <p className="font-mono text-base font-bold text-slate-900 dark:text-white mt-0.5">
                       {inspectedStudent.xp.toLocaleString()} XP
                     </p>
-                    <span className="text-[10px] text-amber-600 font-semibold">
-                      ≈ {rates.toEtb(inspectedStudent.xp)} ETB valuation
-                    </span>
+                    {cfg.showEtbEstimate && (
+                      <span className="text-[10px] text-amber-600 font-semibold">
+                        ≈ {rates.toEtb(inspectedStudent.xp)} ETB valuation
+                      </span>
+                    )}
                   </div>
 
                   <div className="rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 p-3">

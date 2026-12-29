@@ -5,7 +5,7 @@ export type LeaderboardStudent = {
   rank: number;
   name: string;
   uni: string;
-  /** Reading time the server counted, e.g. "3h 20m". */
+  /** Reading time the server counted, e.g. "3h 20m" or "<1m". */
   hours: string;
   xp: number;
   avatarUrl?: string;
@@ -27,7 +27,9 @@ export type UniversityRanking = {
 };
 
 export function formatStudyTime(seconds: number): string {
-  const minutes = Math.floor(Math.max(0, seconds) / 60);
+  const safe = Math.max(0, Math.floor(seconds));
+  if (safe > 0 && safe < 60) return "<1m";
+  const minutes = Math.floor(safe / 60);
   return minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes}m`;
 }
 

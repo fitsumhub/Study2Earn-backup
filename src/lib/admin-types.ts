@@ -10,6 +10,7 @@ export type AdminSection =
   | "exitExams"
   | "aiStudy"
   | "rewards"
+  | "leaderboard"
   | "frames"
   | "certificates"
   | "ads"
@@ -198,6 +199,11 @@ export const sectionMeta: Record<AdminSection, { title: string; description: str
     title: "Rewards Hub & Economy Control",
     description:
       "Full control over /rewards visibility, XP conversion rates, catalog items, badges, student claims, payouts, and grand prizes",
+  },
+  leaderboard: {
+    title: "Leaderboard Management",
+    description:
+      "Control rankings, visibility, XP scoring rules, excluded accounts, grand prizes, and real-time analytics & trends",
   },
   frames: {
     title: "3D Profile Frames & Price Controller",

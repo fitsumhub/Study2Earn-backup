@@ -1414,8 +1414,27 @@ export function RewardsSection({ admin }: { admin: AdminDashboardState }) {
 }
 
 function LeaderboardPrizesCard() {
-  const { config, updateMeta, addPrize, updatePrize, removePrize, movePrize, resetToDefaults } =
-    useLeaderboardPrizes();
+  const {
+    config,
+    dirty,
+    saving,
+    updateMeta,
+    addPrize,
+    updatePrize,
+    removePrize,
+    movePrize,
+    resetToDefaults,
+    save,
+  } = useLeaderboardPrizes();
+
+  const handleSave = async () => {
+    try {
+      await save();
+      toast.success("Grand prizes saved to database.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save grand prizes.");
+    }
+  };
 
   return (
     <Card className="admin-3d-card bg-card rounded-2xl">
@@ -1427,14 +1446,19 @@ function LeaderboardPrizesCard() {
               Leaderboard grand prizes
             </CardTitle>
             <CardDescription>
-              What Yearly leaderboard winners actually receive — shown on the public Leaderboard
-              page's Yearly tab
+              Stored in Supabase Postgres — updates the public Leaderboard page immediately after
+              saving
             </CardDescription>
           </div>
-          <Button variant="outline" size="sm" className="gap-1.5" onClick={resetToDefaults}>
-            <RotateCcw className="size-3.5" />
-            Reset to defaults
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" className="gap-1.5" onClick={resetToDefaults}>
+              <RotateCcw className="size-3.5" />
+              Reset to defaults
+            </Button>
+            <Button size="sm" className="gap-1.5" disabled={!dirty || saving} onClick={handleSave}>
+              {saving ? "Saving…" : dirty ? "Save prizes" : "Saved"}
+            </Button>
+          </div>
         </div>
       </CardHeader>
       <CardContent className="space-y-5">
@@ -1561,10 +1585,17 @@ function LeaderboardPrizesCard() {
           })}
         </div>
 
-        <Button variant="outline" className="gap-2" onClick={addPrize}>
-          <Plus className="size-4" />
-          Add prize tier
-        </Button>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Button variant="outline" className="gap-2" onClick={addPrize}>
+            <Plus className="size-4" />
+            Add prize tier
+          </Button>
+          {dirty && (
+            <span className="text-xs text-amber-600 dark:text-amber-400 font-medium">
+              Unsaved changes — click &ldquo;Save prizes&rdquo; to publish.
+            </span>
+          )}
+        </div>
       </CardContent>
     </Card>
   );

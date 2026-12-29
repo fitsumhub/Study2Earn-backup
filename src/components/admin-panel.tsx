@@ -150,6 +150,11 @@ const RewardsSection = lazy(() =>
     default: m.RewardsSection,
   })),
 );
+const LeaderboardSection = lazy(() =>
+  import("@/components/admin/sections/leaderboard-section").then((m) => ({
+    default: m.LeaderboardSection,
+  })),
+);
 const FramesSection = lazy(() =>
   import("@/components/admin/sections/frames-section").then((m) => ({ default: m.FramesSection })),
 );
@@ -241,6 +246,8 @@ export function AdminPanel({ admin }: { admin: AdminDashboardState }) {
         return <AiStudySection admin={admin} />;
       case "rewards":
         return <RewardsSection admin={admin} />;
+      case "leaderboard":
+        return <LeaderboardSection />;
       case "frames":
         return <FramesSection />;
       case "pastExams":

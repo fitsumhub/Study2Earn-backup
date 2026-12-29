@@ -1,16 +1,25 @@
-/** The leaderboard as the server ranks it. Only signed-in students can see it. */
+/** The leaderboard as the server ranks it. Only signed-in users can view rankings. */
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 
 import { useServerUser } from "@/hooks/use-server-account";
 import { unwrap } from "@/lib/api/client";
 import { leaderboardFn, universityBoardFn } from "@/lib/api/leaderboard.functions";
+import {
+  DEFAULT_LEADERBOARD_CONFIG,
+  toPublicLeaderboardConfig,
+  type PublicLeaderboardConfig,
+} from "@/lib/leaderboard-config";
 import type { LeaderboardCadence } from "@/lib/leaderboard-period";
 import {
   toLeaderboardRow,
   type LeaderboardStudent,
   type UniversityRanking,
 } from "@/lib/leaderboard-store";
+
+const FALLBACK_PUBLIC_CONFIG: PublicLeaderboardConfig = toPublicLeaderboardConfig(
+  DEFAULT_LEADERBOARD_CONFIG,
+);
 
 export function useLeaderboard(period: LeaderboardCadence) {
   const { user, loading } = useServerUser();
@@ -26,12 +35,25 @@ export function useLeaderboard(period: LeaderboardCadence) {
     [data],
   );
   const universities: UniversityRanking[] = data?.universities ?? [];
+  const allUniversities: string[] = useMemo(() => {
+    const names = new Set<string>(data?.allUniversities ?? []);
+    for (const s of data?.students ?? []) {
+      if (s.university) names.add(s.university);
+    }
+    return [...names].sort((a, b) => a.localeCompare(b));
+  }, [data]);
   return {
+    enabled: data?.enabled ?? true,
+    config: data?.config ?? FALLBACK_PUBLIC_CONFIG,
     students,
     me: data?.me ? toLeaderboardRow(data.me) : null,
     universities,
+    allUniversities,
+    updatedAt: data?.updatedAt ?? null,
     loading: loading || (!!user && query.isPending),
+    fetching: !!user && query.isFetching,
     failed: !!user && query.isError,
+    refetch: query.refetch,
   };
 }
 
@@ -46,5 +68,7 @@ export function useUniversityBoard(period: LeaderboardCadence, university: strin
   return {
     students: (user && university ? (query.data ?? []) : []).map(toLeaderboardRow),
     loading: !!university && query.isPending,
+    failed: !!university && query.isError,
+    refetch: query.refetch,
   };
 }

@@ -141,4 +141,95 @@ await check("a signed-out visitor is refused", async () => {
   await rejects(() => board.leaderboard(ctx(null), { period: "weekly" }), "unauthenticated");
 });
 
+const { formatStudyTime } = await import("@/lib/leaderboard-store");
+
+await check("formatStudyTime rounds sub-minute non-zero times to <1m", () => {
+  eq(formatStudyTime(0), "0m");
+  eq(formatStudyTime(30), "<1m");
+  eq(formatStudyTime(59), "<1m");
+  eq(formatStudyTime(60), "1m");
+  eq(formatStudyTime(3660), "1h 1m");
+});
+
+await check("students cannot call admin leaderboard controls or analytics", async () => {
+  await rejects(() => board.adminLeaderboardOverview(ctx(abebe), { period: "weekly" }), "forbidden");
+  await rejects(() => board.adminSaveLeaderboardConfig(ctx(abebe), { enabled: false }), "forbidden");
+  await rejects(
+    () => board.adminToggleLeaderboardUser(ctx(abebe), { userId: hana.user.id, action: "exclude" }),
+    "forbidden",
+  );
+  await rejects(() => board.adminLeaderboardOverview(ctx(null), { period: "weekly" }), "unauthenticated");
+});
+
+await check("admin overview computes KPIs, zero-filled trends, reason breakdown, movers, and standings", async () => {
+  // Reload staff row as admin session
+  const adminCtx = ctx({ user: { ...staff.user, role: "admin" }, token: staff.token });
+  const ov = await board.adminLeaderboardOverview(adminCtx, { period: "weekly", rangeDays: 7 });
+  eq(ov.dailyTrends.length, 7);
+  eq(ov.kpis.activeRanked, 3);
+  eq(ov.kpis.universitiesCount, 2);
+  eq(ov.kpis.avgXp, 300);
+  eq(ov.kpis.medianXp, 300);
+  assert(ov.reasonBreakdown.some((r) => r.reason === "exam_pass" && r.counted));
+  assert(ov.reasonBreakdown.some((r) => r.reason === "withdrawal" && !r.counted));
+  assert(ov.topMovers.length >= 2 && ov.topMovers[0].name === "Hana");
+  assert(ov.standings.some((s) => s.email === abebe.user.email && s.eligible));
+});
+
+await check("admin controls persist in Postgres: exclude/restore user, mark test, min XP, counted reasons, prizes, and pause", async () => {
+  const adminCtx = ctx({ user: { ...staff.user, role: "admin" }, token: staff.token });
+
+  // Hide Hana from rankings
+  await board.adminToggleLeaderboardUser(adminCtx, { userId: hana.user.id, action: "exclude" });
+  const afterHide = await board.leaderboard(ctx(abebe), { period: "weekly" });
+  same(afterHide.students.map((s) => s.name), ["Abebe", "Dawit"]);
+  assert(afterHide.allUniversities.includes("Jimma University"));
+  // Public config never exposes excludedUserIds
+  eq("excludedUserIds" in afterHide.config, false);
+
+  // Restore Hana, mark Dawit as test account
+  await board.adminToggleLeaderboardUser(adminCtx, { userId: hana.user.id, action: "include" });
+  await board.adminToggleLeaderboardUser(adminCtx, { userId: dawit.user.id, action: "mark_test" });
+  const afterTest = await board.leaderboard(ctx(abebe), { period: "weekly" });
+  same(afterTest.students.map((s) => s.name), ["Hana", "Abebe"]);
+
+  // Unmark Dawit and apply minXpToRank + countedReasons + custom prizes
+  await board.adminToggleLeaderboardUser(adminCtx, { userId: dawit.user.id, action: "unmark_test" });
+  const saved = await board.adminSaveLeaderboardConfig(adminCtx, {
+    minXpToRank: 200,
+    countedReasons: ["exam_pass"],
+    announcementBanner: "Finals sprint live!",
+    prizes: {
+      tagline: "Top Scholars Win",
+      description: "Postgres-backed season rewards.",
+      prizes: [
+        { id: "p1", rankLabel: "#1", title: "MacBook Air", icon: "laptop", tint: "blue" },
+      ],
+    },
+  });
+  eq(saved.minXpToRank, 200);
+  const filtered = await board.leaderboard(ctx(abebe), { period: "weekly" });
+  same(filtered.students.map((s) => [s.name, s.xp]), [["Hana", 500], ["Abebe", 300]]);
+  eq(filtered.config.announcementBanner, "Finals sprint live!");
+  eq(filtered.config.prizes.prizes[0].title, "MacBook Air");
+
+  // Public config read works signed out
+  const pubCfg = await board.getPublicLeaderboardConfig();
+  eq(pubCfg.prizes.tagline, "Top Scholars Win");
+
+  // Pause leaderboard for students while admins still see preview
+  await board.adminSaveLeaderboardConfig(adminCtx, {
+    enabled: false,
+    maintenanceMessage: "Recalculating scores.",
+  });
+  const pausedForStudent = await board.leaderboard(ctx(abebe), { period: "weekly" });
+  eq(pausedForStudent.enabled, false);
+  eq(pausedForStudent.students.length, 0);
+  eq(pausedForStudent.config.maintenanceMessage, "Recalculating scores.");
+
+  const previewForAdmin = await board.leaderboard(adminCtx, { period: "weekly" });
+  eq(previewForAdmin.enabled, false);
+  assert(previewForAdmin.students.length > 0, "admin preview still sees standings");
+});
+
 finish(t0);

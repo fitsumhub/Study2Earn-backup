@@ -355,8 +355,12 @@ const EXPECT = {
     getSearchHistoryFn: "user",
   },
   leaderboard: {
+    getLeaderboardConfigFn: "public",
     leaderboardFn: ["user", { period: "weekly" }],
     universityBoardFn: ["user", { period: "weekly", university: "Addis Ababa University" }],
+    adminLeaderboardOverviewFn: ["staff", { period: "weekly", rangeDays: 30 }],
+    adminSaveLeaderboardConfigFn: ["staff", { maxRows: 50 }],
+    adminToggleLeaderboardUserFn: ["staff", { userId: uuid, action: "exclude" }],
   },
   money: {
     getWalletFn: "user",

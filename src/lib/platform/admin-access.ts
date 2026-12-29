@@ -56,6 +56,7 @@ export const SECTION_PERMISSIONS: Record<AdminSection, readonly Permission[]> = 
   blog: ["article.manage", "article.write"],
   pastExams: ["exam.manage", "submissions.review"],
   rewards: ["settings.manage"],
+  leaderboard: ["settings.manage"],
   withdrawals: ["payments.manage"],
   referrals: ["settings.manage"],
   certificates: ["settings.manage"],

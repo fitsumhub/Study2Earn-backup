@@ -438,3 +438,83 @@ export const leaderboardSchema = z.object({ period: z.enum(["weekly", "monthly",
 export const universityBoardSchema = leaderboardSchema.extend({
   university: z.string().trim().min(1).max(200),
 });
+export const leaderboardPrizeSchema = z.object({
+  id: z.string().trim().min(1).max(80),
+  rankLabel: z.string().trim().min(1).max(40),
+  title: z.string().trim().min(1).max(120),
+  icon: z.enum([
+    "smartphone",
+    "tablet",
+    "headphones",
+    "laptop",
+    "watch",
+    "banknote",
+    "coins",
+    "backpack",
+    "gift",
+    "trophy",
+    "award",
+    "star",
+    "graduationCap",
+  ]),
+  tint: z.enum(["blue", "slate", "amber", "emerald", "violet", "rose", "gold"]),
+  image: z
+    .string()
+    .trim()
+    .max(500)
+    .optional()
+    .refine(
+      (v) =>
+        !v ||
+        v.startsWith("/") ||
+        v.startsWith("https://") ||
+        v.startsWith("http://") ||
+        v.startsWith("data:image/"),
+      "Image URL must be relative (/prizes/...) or http(s).",
+    ),
+});
+export const leaderboardConfigPatchSchema = z.object({
+  enabled: z.boolean().optional(),
+  maintenanceMessage: z.string().trim().min(1).max(400).optional(),
+  seasonTitle: z.string().trim().min(1).max(120).optional(),
+  seasonSubtitle: z.string().trim().min(1).max(260).optional(),
+  announcementBanner: z.string().trim().max(280).optional(),
+  visiblePeriods: z
+    .object({
+      weekly: z.boolean(),
+      monthly: z.boolean(),
+      yearly: z.boolean(),
+      university: z.boolean(),
+    })
+    .optional(),
+  showPrizes: z.boolean().optional(),
+  showReadingTime: z.boolean().optional(),
+  showEtbEstimate: z.boolean().optional(),
+  showUniversityFilter: z.boolean().optional(),
+  showTrackFilter: z.boolean().optional(),
+  maxRows: z.number().int().min(10).max(500).optional(),
+  minXpToRank: z.number().int().min(0).max(1_000_000).optional(),
+  minReadingSecondsToRank: z.number().int().min(0).max(3_600_000).optional(),
+  excludeStaff: z.boolean().optional(),
+  excludeTestAccounts: z.boolean().optional(),
+  countedReasons: z
+    .array(z.string().trim().min(1).max(60).regex(/^[a-z0-9_]+$/))
+    .max(50)
+    .optional(),
+  excludedUserIds: z.array(z.string().trim().min(1).max(120)).max(1000).optional(),
+  prizes: z
+    .object({
+      tagline: z.string().trim().min(1).max(140),
+      description: z.string().trim().min(1).max(320),
+      prizes: z.array(leaderboardPrizeSchema).min(1).max(20),
+    })
+    .optional(),
+});
+export const adminLeaderboardOverviewSchema = z.object({
+  period: z.enum(["weekly", "monthly", "yearly"]).optional(),
+  rangeDays: z.union([z.literal(7), z.literal(30), z.literal(90)]).optional(),
+});
+export const adminToggleLeaderboardUserSchema = z.object({
+  userId: z.string().trim().min(1).max(120),
+  action: z.enum(["exclude", "include", "mark_test", "unmark_test"]),
+});

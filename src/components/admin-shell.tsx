@@ -38,6 +38,7 @@ import {
   Sun,
   TestTube2,
   TrendingUp,
+  Trophy,
   UserPlus,
   Users,
   Wallet,
@@ -154,6 +155,7 @@ const navGroups: {
     collapsible: true,
     items: [
       { label: "Rewards", section: "rewards", icon: Gift, badgeKey: "rewards" },
+      { label: "Leaderboard", section: "leaderboard", icon: Trophy },
       { label: "Withdrawals", section: "withdrawals", icon: Banknote, badgeKey: "withdrawals" },
       { label: "Referrals", section: "referrals", icon: Share2, badgeKey: "referrals" },
       { label: "Certificates", section: "certificates", icon: GraduationCap },
