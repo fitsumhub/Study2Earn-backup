@@ -12,6 +12,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
+  ArrowRight,
   Ban,
   BarChart3,
   Building2,
@@ -34,6 +35,7 @@ import {
   Save,
   Search,
   ShieldAlert,
+  ShieldCheck,
   UserCheck,
   UserX,
   VolumeX,
@@ -159,6 +161,7 @@ const REASON_TEMPLATES: Partial<Record<ModerationActionKind, string[]>> = {
     "Competition prize",
     "Bug compensation",
     "Support credit",
+    "Frame testing",
   ],
   deduct_xp: [
     "Integrity penalty",
@@ -344,10 +347,17 @@ export function ModerationActionDialog({
 
   const headerAccentClass =
     action?.kind === "grant_xp"
-      ? "bg-emerald-500/20 text-emerald-300 border-emerald-400/30"
+      ? "bg-emerald-500/20 text-emerald-300 border-emerald-400/35"
       : destructive
-        ? "bg-rose-500/20 text-rose-300 border-rose-400/30"
-        : "bg-orange-500/20 text-orange-300 border-orange-400/30";
+        ? "bg-rose-500/20 text-rose-300 border-rose-400/35"
+        : "bg-orange-500/20 text-orange-300 border-orange-400/35";
+  const topStripClass =
+    action?.kind === "grant_xp"
+      ? "from-emerald-400 via-[#ea580c] to-amber-400"
+      : destructive
+        ? "from-rose-500 via-rose-400 to-[#ea580c]"
+        : "from-[#ea580c] via-amber-400 to-[#ea580c]";
+  const formattedXpDisplay = xpText.length > 0 ? rawParsedXp.toLocaleString("en-US") : "";
   const reasonValid = reason.trim().length >= 3;
   const saveDisabled =
     submitting ||
@@ -355,63 +365,92 @@ export function ModerationActionDialog({
     exceedsBonusCap ||
     exceedsWithdrawableCap ||
     (isXpAction && rawParsedXp <= 0);
+  const templateGridClass =
+    templates.length === 6
+      ? "grid grid-cols-2 sm:grid-cols-3 gap-1.5"
+      : templates.length === 4
+        ? "grid grid-cols-2 gap-1.5"
+        : "flex flex-wrap gap-1.5";
 
   return (
     <Dialog open={!!action} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="w-[calc(100vw-1rem)] sm:w-full max-w-lg max-h-[88dvh] flex flex-col gap-0 overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 p-0 shadow-[0_32px_90px_-18px_rgba(2,6,23,0.65)] [&>button:last-child]:top-3.5 [&>button:last-child]:right-3.5 [&>button:last-child]:size-8 [&>button:last-child]:rounded-full [&>button:last-child]:text-white/80 [&>button:last-child]:hover:bg-white/15 [&>button:last-child]:hover:text-white">
+      <DialogContent
+        onKeyDown={(e) => {
+          if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !saveDisabled) {
+            e.preventDefault();
+            void handleSubmit();
+          }
+        }}
+        className="w-[calc(100vw-1rem)] sm:w-full max-w-[520px] max-h-[calc(100dvh-1.5rem)] sm:max-h-[88dvh] flex flex-col gap-0 overflow-hidden rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-card p-0 shadow-[0_32px_90px_-18px_rgba(2,6,23,0.68)] [&>button:last-child]:top-3.5 [&>button:last-child]:right-3.5 [&>button:last-child]:size-8 [&>button:last-child]:rounded-full [&>button:last-child]:text-white/80 [&>button:last-child]:hover:bg-white/15 [&>button:last-child]:hover:text-white [&>button:last-child]:focus:ring-white/40"
+      >
         {action && (
           <>
             {/* ── Pinned Executive Navy Header ── */}
-            <DialogHeader className="shrink-0 bg-gradient-to-r from-[#0b1f3f] via-[#132b54] to-[#0b1f3f] px-4 py-3.5 sm:px-5 sm:py-4 pr-12 text-left text-white border-b border-white/10 space-y-1">
-              <div className="flex items-center gap-2.5">
+            <DialogHeader className="relative shrink-0 bg-gradient-to-br from-[#0b1f3f] via-[#132b54] to-[#081730] px-4 py-3.5 sm:px-5 sm:py-4 pr-12 text-left text-white space-y-0">
+              <div className="flex items-center gap-3">
                 <span
                   className={cn(
-                    "grid size-8 shrink-0 place-items-center rounded-xl border",
+                    "grid size-9 shrink-0 place-items-center rounded-xl border shadow-inner",
                     headerAccentClass,
                   )}
                 >
                   {action.kind === "grant_xp" ? (
-                    <Plus className="size-4" />
+                    <Plus className="size-4.5 stroke-[2.5]" />
                   ) : action.kind === "deduct_xp" ? (
-                    <Minus className="size-4" />
+                    <Minus className="size-4.5 stroke-[2.5]" />
                   ) : (
-                    <ShieldAlert className="size-4" />
+                    <ShieldAlert className="size-4.5" />
                   )}
                 </span>
-                <div className="min-w-0">
-                  <DialogTitle className="font-serif text-base sm:text-lg leading-tight text-white truncate">
+                <div className="min-w-0 flex-1">
+                  <DialogTitle className="font-serif text-[17px] sm:text-lg font-semibold leading-tight text-white truncate">
                     {isBulk ? "Bulk · " : ""}
                     {titleMap[action.kind]}
                   </DialogTitle>
-                  <DialogDescription className="text-[11px] text-slate-300 truncate mt-0.5">
-                    Target:{" "}
-                    <strong className="text-white">
-                      {isBulk
-                        ? `${action.userIds?.length ?? 0} selected student(s)`
-                        : action.userName}
-                    </strong>{" "}
-                    · Audited in PostgreSQL
-                  </DialogDescription>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-300">
+                    <DialogDescription className="text-[11px] text-slate-200 truncate">
+                      Target:{" "}
+                      <strong className="font-semibold text-white">
+                        {isBulk
+                          ? `${action.userIds?.length ?? 0} selected student(s)`
+                          : action.userName}
+                      </strong>
+                    </DialogDescription>
+                    <span className="hidden sm:inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/10 px-2 py-0.5 text-[10px] font-medium text-slate-100">
+                      <ShieldCheck className="size-3 text-emerald-300" />
+                      Audited
+                    </span>
+                  </div>
                 </div>
               </div>
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-gradient-to-r opacity-90",
+                  topStripClass,
+                )}
+              />
             </DialogHeader>
 
             {/* ── Scrollable Responsive Body ── */}
-            <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 sm:px-5 space-y-3.5">
+            <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 sm:px-5 space-y-4">
               {(isXpAction || isStrike) && (
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <Label htmlFor="mod-action-xp" className="text-xs font-bold text-foreground">
+                    <Label
+                      htmlFor="mod-action-xp"
+                      className="text-xs font-bold tracking-tight text-foreground"
+                    >
                       {action.kind === "deduct_xp"
                         ? "Amount to deduct"
                         : action.kind === "grant_xp"
                           ? "Amount to grant"
                           : "Optional XP clawback"}
                     </Label>
-                    <span className="text-[10px] font-semibold text-muted-foreground">
+                    <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
                       {action.kind === "grant_xp"
                         ? "Max 5M bonus · 50k cash-out"
-                        : "0 = no penalty"}
+                        : "0 = no XP penalty"}
                     </span>
                   </div>
 
@@ -428,12 +467,12 @@ export function ModerationActionDialog({
                             if (preset.value > MAX_WITHDRAWABLE_GRANT_XP) setWithdrawable(false);
                           }}
                           className={cn(
-                            "h-8 rounded-lg border font-mono text-[11px] font-bold transition cursor-pointer",
+                            "h-8 rounded-lg border font-mono text-[11px] font-bold transition-all cursor-pointer active:scale-[0.97]",
                             active
                               ? action.kind === "grant_xp"
-                                ? "border-[#0b1f3f] bg-[#0b1f3f] text-white shadow-xs dark:border-[#ea580c] dark:bg-[#ea580c]"
-                                : "border-rose-600 bg-rose-600 text-white shadow-xs"
-                              : "border-border bg-card text-foreground/80 hover:border-[#ea580c]/50 hover:bg-muted/50",
+                                ? "border-[#0b1f3f] bg-[#0b1f3f] text-white shadow-sm ring-2 ring-[#0b1f3f]/15 dark:border-[#ea580c] dark:bg-[#ea580c] dark:ring-[#ea580c]/25"
+                                : "border-rose-600 bg-rose-600 text-white shadow-sm ring-2 ring-rose-500/20"
+                              : "border-border bg-background text-foreground/85 hover:border-[#ea580c]/55 hover:bg-orange-500/[0.04]",
                           )}
                         >
                           {preset.label}
@@ -442,65 +481,83 @@ export function ModerationActionDialog({
                     })}
                   </div>
 
-                  {/* Clean XP Amount Input with Inline Unit & ETB Pill */}
+                  {/* Formatted XP Amount Input with Inline ETB Pill */}
                   <div className="relative">
                     <Input
                       id="mod-action-xp"
                       inputMode="numeric"
-                      value={xpText}
+                      value={formattedXpDisplay}
                       onChange={(e) => {
                         const next = e.target.value.replace(/[^0-9]/g, "");
                         setXpText(next);
                         if (Number(next) > MAX_WITHDRAWABLE_GRANT_XP) setWithdrawable(false);
                       }}
-                      placeholder="e.g. 500000"
-                      className="h-11 pr-28 font-mono text-base font-bold tabular-nums bg-card border-border focus-visible:ring-[#ea580c]/40"
+                      placeholder="e.g. 500,000"
+                      className="h-11 rounded-xl border-slate-200 dark:border-slate-700 bg-background pr-32 font-mono text-base font-bold tracking-tight tabular-nums shadow-xs focus-visible:border-[#ea580c] focus-visible:ring-2 focus-visible:ring-[#ea580c]/20"
                     />
                     <div className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
                       {previewAmount > 0 && (
-                        <span className="rounded-md bg-orange-500/12 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#c2410c] dark:text-orange-300 tabular-nums">
+                        <span className="rounded-md border border-orange-500/20 bg-orange-500/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#c2410c] dark:text-orange-300 tabular-nums">
                           ≈ {etbEquivalent.toLocaleString()} ETB
                         </span>
                       )}
-                      <span className="text-[11px] font-bold text-muted-foreground">XP</span>
+                      <span className="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-bold text-muted-foreground">
+                        XP
+                      </span>
                     </div>
                   </div>
 
                   {exceedsBonusCap && (
-                    <p className="text-[11px] font-semibold text-rose-600">
+                    <p className="flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300">
+                      <AlertTriangle className="size-3.5 shrink-0" />
                       Maximum single adjustment is {MAX_BONUS_XP.toLocaleString()} XP.
                     </p>
                   )}
 
-                  {/* Crisp 3-Column Live Balance Projection */}
+                  {/* Fintech Ledger Live Balance Projection */}
                   {hasCurrentXp && (isXpAction || (isStrike && previewAmount > 0)) && (
-                    <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2.5">
+                    <div
+                      className={cn(
+                        "grid grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-xl border px-3.5 py-2.5",
+                        action!.kind === "grant_xp"
+                          ? "border-emerald-500/20 bg-emerald-500/[0.04]"
+                          : "border-rose-500/20 bg-rose-500/[0.04]",
+                      )}
+                    >
                       <div className="min-w-0">
                         <p className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground">
                           Current
                         </p>
-                        <p className="font-mono text-sm font-bold tabular-nums text-foreground truncate">
+                        <p className="mt-0.5 font-mono text-sm font-bold tabular-nums text-foreground truncate">
                           {action!.currentXp!.toLocaleString()} XP
                         </p>
                       </div>
-                      <span
-                        className={cn(
-                          "rounded-full px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums shrink-0",
-                          action!.kind === "grant_xp"
-                            ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                            : "bg-rose-500/15 text-rose-700 dark:text-rose-300",
+                      <div className="flex flex-col items-center gap-0.5 shrink-0">
+                        <span
+                          className={cn(
+                            "inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums",
+                            action!.kind === "grant_xp"
+                              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                              : "bg-rose-500/15 text-rose-700 dark:text-rose-300",
+                          )}
+                        >
+                          {action!.kind === "grant_xp" ? "+" : "-"}
+                          {previewAmount.toLocaleString()}
+                          <ArrowRight className="size-2.5" />
+                        </span>
+                        {action!.kind === "grant_xp" && !isBulk && (
+                          <span className="text-[9px] font-medium text-muted-foreground">
+                            {withdrawable ? "cash-out" : "bonus only"}
+                          </span>
                         )}
-                      >
-                        {action!.kind === "grant_xp" ? "+" : "-"}
-                        {previewAmount.toLocaleString()}
-                      </span>
+                      </div>
                       <div className="min-w-0 text-right">
                         <p className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground">
                           New Balance
                         </p>
                         <p
                           className={cn(
-                            "font-mono text-sm font-bold tabular-nums truncate",
+                            "mt-0.5 font-mono text-sm font-extrabold tabular-nums truncate",
                             action!.kind === "grant_xp"
                               ? "text-emerald-600 dark:text-emerald-400"
                               : "text-rose-600 dark:text-rose-400",
@@ -514,17 +571,22 @@ export function ModerationActionDialog({
 
                   {/* Tactile Option Card: Clamp to 0 */}
                   {(action.kind === "deduct_xp" || isStrike) && (
-                    <label className="flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/25 px-3 py-2.5 text-xs cursor-pointer hover:bg-muted/40 transition-colors">
-                      <div className="flex items-center gap-2.5 min-w-0">
+                    <label className="flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/25 px-3.5 py-2.5 text-xs cursor-pointer transition-colors hover:bg-muted/45">
+                      <div className="flex items-center gap-3 min-w-0">
                         <Checkbox
                           checked={clampToZero}
                           onCheckedChange={(v) => setClampToZero(Boolean(v))}
                         />
-                        <span className="font-medium text-foreground truncate">
-                          Floor balance at 0 XP
-                        </span>
+                        <div className="min-w-0">
+                          <p className="font-semibold text-foreground leading-tight">
+                            Floor balance at 0 XP
+                          </p>
+                          <p className="text-[10px] text-muted-foreground leading-tight mt-0.5">
+                            Prevents the student wallet from going negative
+                          </p>
+                        </div>
                       </div>
-                      <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                      <span className="shrink-0 rounded-md border border-border bg-background px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
                         Safe
                       </span>
                     </label>
@@ -535,15 +597,15 @@ export function ModerationActionDialog({
                     <div className="space-y-1.5">
                       <label
                         className={cn(
-                          "flex items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-xs transition-colors",
+                          "flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-xs transition-all",
                           rawParsedXp > MAX_WITHDRAWABLE_GRANT_XP
-                            ? "border-border bg-muted/30 opacity-75 cursor-not-allowed"
+                            ? "border-border bg-muted/35 opacity-80 cursor-not-allowed"
                             : withdrawable
-                              ? "border-amber-500/50 bg-amber-500/[0.06] cursor-pointer"
-                              : "border-border bg-muted/25 hover:bg-muted/40 cursor-pointer",
+                              ? "border-amber-500/60 bg-amber-500/[0.07] shadow-xs cursor-pointer"
+                              : "border-border bg-muted/20 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-muted/40 cursor-pointer",
                         )}
                       >
-                        <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="flex items-center gap-3 min-w-0">
                           <Checkbox
                             checked={withdrawable}
                             disabled={rawParsedXp > MAX_WITHDRAWABLE_GRANT_XP}
@@ -562,24 +624,25 @@ export function ModerationActionDialog({
                         </div>
                         <span
                           className={cn(
-                            "shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-bold",
+                            "shrink-0 rounded-md border px-2 py-0.5 text-[10px] font-bold",
                             withdrawable
-                              ? "bg-amber-500/20 text-amber-800 dark:text-amber-200"
-                              : "bg-[#0b1f3f]/10 text-[#0b1f3f] dark:bg-slate-800 dark:text-slate-200",
+                              ? "border-amber-500/35 bg-amber-500/15 text-amber-800 dark:text-amber-200"
+                              : "border-[#0b1f3f]/15 bg-[#0b1f3f]/[0.07] text-[#0b1f3f] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200",
                           )}
                         >
                           {withdrawable ? "Cash-Out" : "Bonus"}
                         </span>
                       </label>
                       {rawParsedXp > MAX_WITHDRAWABLE_GRANT_XP && (
-                        <p className="rounded-lg border border-orange-500/30 bg-orange-500/10 px-2.5 py-1.5 text-[11px] font-medium text-[#c2410c] dark:text-orange-300">
-                          Bonus-only guardrail: grants above{" "}
-                          {MAX_WITHDRAWABLE_GRANT_XP.toLocaleString()} XP cannot be cash-out
-                          withdrawable.
+                        <p className="flex items-center gap-1.5 rounded-lg border border-orange-500/25 bg-orange-500/[0.08] px-2.5 py-1.5 text-[11px] font-medium text-[#c2410c] dark:text-orange-300">
+                          <Lock className="size-3.5 shrink-0" />
+                          Auto-locked to Bonus XP above {MAX_WITHDRAWABLE_GRANT_XP.toLocaleString()}{" "}
+                          XP.
                         </p>
                       )}
                       {withdrawable && rawParsedXp > 5_000 && (
-                        <p className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-[11px] font-medium text-amber-800 dark:text-amber-200">
+                        <p className="flex items-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-[11px] font-medium text-amber-800 dark:text-amber-200">
+                          <AlertTriangle className="size-3.5 shrink-0" />
                           Treasury alert: ≈ {etbEquivalent.toLocaleString()} ETB payout liability.
                         </p>
                       )}
@@ -592,7 +655,7 @@ export function ModerationActionDialog({
                 <div className="grid gap-1.5">
                   <Label className="text-xs font-bold">Duration</Label>
                   <Select value={duration} onValueChange={setDuration}>
-                    <SelectTrigger className="h-9 text-xs">
+                    <SelectTrigger className="h-9 rounded-xl text-xs">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -608,26 +671,34 @@ export function ModerationActionDialog({
 
               {/* Reason Selector & Input */}
               <div className="space-y-2 pt-0.5">
-                <Label htmlFor="mod-action-reason" className="text-xs font-bold text-foreground">
-                  Reason <span className="text-muted-foreground font-normal">(audit log)</span>
-                </Label>
+                <div className="flex items-center justify-between gap-2">
+                  <Label htmlFor="mod-action-reason" className="text-xs font-bold text-foreground">
+                    Reason <span className="text-muted-foreground font-normal">(audit log)</span>
+                  </Label>
+                  <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
+                    {reason.length}/300
+                  </span>
+                </div>
                 {templates.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {templates.map((tpl) => (
-                      <button
-                        key={tpl}
-                        type="button"
-                        onClick={() => setReason(tpl)}
-                        className={cn(
-                          "rounded-full border px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer",
-                          reason === tpl
-                            ? "border-[#0b1f3f] bg-[#0b1f3f] text-white dark:border-[#ea580c] dark:bg-[#ea580c]"
-                            : "border-border bg-card text-muted-foreground hover:border-[#ea580c]/50 hover:text-foreground",
-                        )}
-                      >
-                        {tpl}
-                      </button>
-                    ))}
+                  <div className={templateGridClass}>
+                    {templates.map((tpl) => {
+                      const selected = reason === tpl;
+                      return (
+                        <button
+                          key={tpl}
+                          type="button"
+                          onClick={() => setReason(tpl)}
+                          className={cn(
+                            "h-8 truncate rounded-lg border px-2.5 text-[11px] font-semibold transition-all cursor-pointer active:scale-[0.98]",
+                            selected
+                              ? "border-[#0b1f3f] bg-[#0b1f3f] text-white shadow-xs dark:border-[#ea580c] dark:bg-[#ea580c]"
+                              : "border-border bg-background text-muted-foreground hover:border-[#ea580c]/50 hover:text-foreground hover:bg-orange-500/[0.03]",
+                          )}
+                        >
+                          {tpl}
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
                 <Textarea
@@ -637,57 +708,68 @@ export function ModerationActionDialog({
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
                   placeholder="Describe the adjustment, reward, or reason…"
-                  className="resize-none text-xs bg-card focus-visible:ring-[#ea580c]/40"
+                  className="resize-none rounded-xl border-slate-200 dark:border-slate-700 bg-background text-xs shadow-xs focus-visible:border-[#ea580c] focus-visible:ring-2 focus-visible:ring-[#ea580c]/20"
                 />
                 <div className="flex items-center justify-between gap-2 text-[11px]">
                   <span
                     className={cn(
+                      "inline-flex items-center gap-1",
                       reason.trim().length > 0 && !reasonValid
                         ? "font-medium text-rose-600"
                         : reasonValid
-                          ? "font-medium text-emerald-600 dark:text-emerald-400"
+                          ? "font-semibold text-emerald-600 dark:text-emerald-400"
                           : "text-muted-foreground",
                     )}
                   >
+                    {reasonValid && <CheckCircle2 className="size-3.5 shrink-0" />}
                     {reasonValid
                       ? "Ready to apply"
                       : reason.trim().length > 0
                         ? "Enter at least 3 characters"
-                        : "Select a quick reason or type 3+ chars"}
-                  </span>
-                  <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
-                    {reason.length}/300
+                        : "Pick a quick reason or type 3+ characters"}
                   </span>
                 </div>
               </div>
             </div>
 
             {/* ── Pinned Responsive Footer ── */}
-            <DialogFooter className="shrink-0 grid grid-cols-2 sm:flex sm:flex-row sm:items-center sm:justify-between gap-2 border-t border-border bg-muted/40 px-4 py-3 sm:px-5">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={onClose}
-                className="h-9 sm:px-5 font-semibold cursor-pointer"
-              >
-                Cancel
-              </Button>
-              <Button
-                type="button"
-                variant={destructive && !saveDisabled ? "destructive" : "default"}
-                disabled={saveDisabled}
-                onClick={() => void handleSubmit()}
-                className={cn(
-                  "h-9 sm:px-6 gap-1.5 font-bold cursor-pointer transition-all",
-                  "disabled:bg-slate-200 disabled:text-slate-500 disabled:opacity-100 dark:disabled:bg-slate-800 dark:disabled:text-slate-400",
-                  !saveDisabled &&
-                    !destructive &&
-                    "bg-[#ea580c] hover:bg-[#c2410c] text-white shadow-sm",
-                )}
-              >
-                <Save className="size-3.5" />
-                {submitting ? "Saving…" : "Save & Apply"}
-              </Button>
+            <DialogFooter className="shrink-0 grid grid-cols-2 sm:flex sm:flex-row sm:items-center sm:justify-between sm:space-x-0 gap-2 border-t border-border bg-muted/40 px-4 py-3 sm:px-5">
+              <div className="hidden sm:flex items-center gap-1.5 text-[10px] font-medium text-muted-foreground">
+                <kbd className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[9px] font-semibold text-foreground/80 shadow-2xs">
+                  Ctrl
+                </kbd>
+                <span>+</span>
+                <kbd className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[9px] font-semibold text-foreground/80 shadow-2xs">
+                  Enter
+                </kbd>
+                <span>to apply</span>
+              </div>
+              <div className="col-span-2 grid grid-cols-2 sm:flex sm:items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={onClose}
+                  className="h-9 sm:px-5 rounded-xl font-semibold cursor-pointer bg-background"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  variant={destructive && !saveDisabled ? "destructive" : "default"}
+                  disabled={saveDisabled}
+                  onClick={() => void handleSubmit()}
+                  className={cn(
+                    "h-9 sm:px-5 rounded-xl gap-1.5 font-bold cursor-pointer transition-all",
+                    "disabled:border disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400 disabled:opacity-100 dark:disabled:border-slate-700 dark:disabled:bg-slate-800/80 dark:disabled:text-slate-500",
+                    !saveDisabled &&
+                      !destructive &&
+                      "bg-[#ea580c] hover:bg-[#c2410c] text-white shadow-[0_6px_18px_-6px_rgba(234,88,12,0.55)]",
+                  )}
+                >
+                  <Save className="size-3.5" />
+                  {submitting ? "Saving…" : "Save & Apply"}
+                </Button>
+              </div>
             </DialogFooter>
           </>
         )}
