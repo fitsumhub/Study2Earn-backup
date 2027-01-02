@@ -55,7 +55,8 @@
     "test:themes": "node --experimental-strip-types --import ./scripts/register-loader.mjs scripts/test-themes.mjs",
     "test:google-login": "node --experimental-strip-types --import ./scripts/register-loader.mjs scripts/test-google-login.mjs",
     "test:sign-in-hero": "node scripts/test-sign-in-hero.mjs",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "test:custom-courses": "node --experimental-strip-types --import ./scripts/register-loader.mjs scripts/test-custom-courses.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.114.0",

@@ -1,10 +1,11 @@
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Loader2 } from "lucide-react";
 
 import { MockExamTaker } from "@/components/mock-exam-taker";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { SiteHeader, SiteFooter } from "@/components/site-chrome";
 import { Button } from "@/components/ui/button";
+import { useExamsCatalog } from "@/hooks/use-exams-catalog";
 import { getChapter, getCourseById } from "@/lib/exam-data";
 
 export const Route = createFileRoute("/exams/$courseId/$chapterId")({
@@ -35,10 +36,37 @@ export const Route = createFileRoute("/exams/$courseId/$chapterId")({
 
 function ChapterExamPage() {
   const { courseId, chapterId } = Route.useParams();
-  const course = getCourseById(courseId);
-  const chapter = getChapter(courseId, chapterId);
+  const catalog = useExamsCatalog();
+  const staticCourse = getCourseById(courseId);
+  const staticChapter = getChapter(courseId, chapterId);
+  const dynamicCourse = catalog.courses.find((c) => c.id === courseId);
+  const dynamicChapter = dynamicCourse?.shownChapters.find((ch) => ch.id === chapterId);
 
-  if (!course || !chapter) throw notFound();
+  const course = dynamicCourse ?? staticCourse;
+  const chapter = dynamicChapter ?? staticChapter;
+
+  if (!course || !chapter) {
+    if (catalog.catalogState === "loading") {
+      return (
+        <div className="flex min-h-screen flex-col bg-slate-50 dark:bg-[color:var(--s2e-night-1,#090e1a)] text-slate-900 dark:text-slate-100">
+          <SiteHeader />
+          <main className="flex flex-1 items-center justify-center p-12">
+            <Loader2 className="size-6 animate-spin text-muted-foreground" />
+          </main>
+          <SiteFooter />
+        </div>
+      );
+    }
+    throw notFound();
+  }
+
+  const courseForTaker = {
+    ...course,
+    chapters:
+      dynamicCourse && dynamicCourse.shownChapters.length > 0
+        ? dynamicCourse.shownChapters
+        : (staticCourse?.chapters ?? [chapter]),
+  };
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-50 dark:bg-[color:var(--s2e-night-1,#090e1a)] text-slate-900 dark:text-slate-100 transition-colors">
@@ -67,7 +95,11 @@ function ChapterExamPage() {
           </div>
 
           {/* Keyed so the next chapter starts clean instead of showing this one's result. */}
-          <MockExamTaker key={`${course.id}:${chapter.id}`} course={course} chapter={chapter} />
+          <MockExamTaker
+            key={`${course.id}:${chapter.id}`}
+            course={courseForTaker}
+            chapter={chapter}
+          />
         </div>
       </main>
       <SiteFooter />

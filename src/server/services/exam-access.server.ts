@@ -17,7 +17,8 @@ import {
   type ExamAccessPayload,
   type PublishState,
 } from "../../lib/exam-access";
-import type { MCQuestion } from "../../lib/exam-data";
+import { buildCustomCourses, registerCustomCourses } from "../../lib/custom-courses";
+import type { ExamCourse, MCQuestion } from "../../lib/exam-data";
 import {
   getQuestionQualityIssues,
   isTemplateQuestion,
@@ -113,25 +114,43 @@ function editedQuestions(bank: unknown): MCQuestion[] | undefined {
   return out.length > 0 ? out : undefined;
 }
 
-let liveEdits: { version: string; byKey: Map<string, LiveExamEdit> } | null = null;
+let liveEdits: {
+  version: string;
+  byKey: Map<string, LiveExamEdit>;
+  customAll: ExamCourse[];
+  customPublished: ExamCourse[];
+} | null = null;
 
-/**
- * What the admin published for a live chapter, or null when it has no live entry. The publish row is
- * parsed once per revision; a cheap version check on every call means a new save applies at once.
- */
-export async function liveExamEdit(
-  courseId: string,
-  chapterId: string,
-): Promise<LiveExamEdit | null> {
-  const head = await q1<{ version: string }>(
-    `select revision::text || ':' || updated_at::text as version
-       from published_state where key = 'admin.exams'`,
-  );
-  if (!head) return null;
-  if (liveEdits?.version !== head.version) {
-    const row = await q1<{ value: { json?: unknown } | null }>(
-      `select value from published_state where key = 'admin.exams'`,
+async function ensureExamStateCache() {
+  let head: { version: string } | null;
+  try {
+    head = await q1<{ version: string }>(
+      `select revision::text || ':' || updated_at::text as version
+         from published_state where key = 'admin.exams'`,
     );
+  } catch (err) {
+    console.error("[exams] failed to read published_state revision:", err);
+    liveEdits = null;
+    registerCustomCourses([]);
+    return null;
+  }
+  if (!head) {
+    liveEdits = null;
+    registerCustomCourses([]);
+    return null;
+  }
+  if (liveEdits?.version !== head.version) {
+    let row: { value: { json?: unknown } | null } | null;
+    try {
+      row = await q1<{ value: { json?: unknown } | null }>(
+        `select value from published_state where key = 'admin.exams'`,
+      );
+    } catch (err) {
+      console.error("[exams] failed to read published_state payload:", err);
+      liveEdits = null;
+      registerCustomCourses([]);
+      return null;
+    }
     const byKey = new Map<string, LiveExamEdit>();
     let list: unknown = null;
     try {
@@ -139,7 +158,8 @@ export async function liveExamEdit(
     } catch {
       list = null; // An unreadable list is reported by examPublishState, which refuses the start.
     }
-    for (const item of Array.isArray(list) ? list : []) {
+    const items = Array.isArray(list) ? list : [];
+    for (const item of items) {
       if (!item || typeof item !== "object") continue;
       const e = item as Record<string, unknown>;
       if (typeof e.courseId !== "string" || typeof e.chapterId !== "string") continue;
@@ -156,9 +176,45 @@ export async function liveExamEdit(
         version: head.version,
       });
     }
-    liveEdits = { version: head.version, byKey };
+    const customAll = buildCustomCourses(items as never[], {
+      publishedOnly: false,
+      includeArchived: true,
+    });
+    const customPublished = buildCustomCourses(items as never[], {
+      publishedOnly: true,
+      includeArchived: false,
+    });
+    liveEdits = { version: head.version, byKey, customAll, customPublished };
+    // Register ONLY published custom courses globally so SSR <head> never leaks draft chapters.
+    registerCustomCourses(customPublished);
   }
-  return liveEdits.byKey.get(examKey(courseId, chapterId)) ?? null;
+  return liveEdits;
+}
+
+/**
+ * Custom courses derived from saved `admin.exams` in Postgres, refreshed automatically on each
+ * revision change. Used by examInfo, startAttempt, adminCuratedChapterQuestions, history, stats,
+ * and certificates.
+ */
+export async function savedCustomCourses(opts?: {
+  publishedOnly?: boolean;
+}): Promise<ExamCourse[]> {
+  const state = await ensureExamStateCache();
+  if (!state) return [];
+  return opts?.publishedOnly ? state.customPublished : state.customAll;
+}
+
+/**
+ * What the admin published for a live chapter, or null when it has no live entry. The publish row is
+ * parsed once per revision; a cheap version check on every call means a new save applies at once.
+ */
+export async function liveExamEdit(
+  courseId: string,
+  chapterId: string,
+): Promise<LiveExamEdit | null> {
+  const state = await ensureExamStateCache();
+  if (!state) return null;
+  return state.byKey.get(examKey(courseId, chapterId)) ?? null;
 }
 
 /** What the browser needs to show each chapter as live, practice or unavailable. No answers. */

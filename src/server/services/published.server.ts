@@ -3,8 +3,9 @@ import { randomUUID } from "node:crypto";
 
 import { ethiopianBanks } from "../../lib/ethiopian-banks";
 import { getCachedChapterQuestions, loadCourseExamBank } from "../../lib/exam-banks/loader";
+import { sanitizeCustomCourseMeta, sanitizeExamListForPublic } from "../../lib/custom-courses";
 import { isDefaultLive } from "../../lib/exam-access";
-import { examCourses } from "../../lib/exam-data";
+import { examCourses, isBuiltInChapter } from "../../lib/exam-data";
 import {
   findNewlyPublishedBlockedExams,
   isTemplateQuestion,
@@ -203,7 +204,13 @@ async function assertNewPublishedExamsValid(db: Db, rawIncoming: string): Promis
     const isNewPublish = raw.published === true && prev?.published !== true;
     const bank = Array.isArray(raw.questionBank) ? raw.questionBank : [];
     const placeholderOnly = bank.length === 0 || bank.every((q) => isTemplateQuestion(q));
-    if (isNewPublish && placeholderOnly && raw.courseId && raw.chapterId) {
+    if (
+      isNewPublish &&
+      placeholderOnly &&
+      raw.courseId &&
+      raw.chapterId &&
+      isBuiltInChapter(raw.courseId, raw.chapterId)
+    ) {
       await loadCourseExamBank(raw.courseId);
       const curated = getCachedChapterQuestions(raw.courseId, raw.chapterId);
       if (curated && curated.length > 0) {
@@ -283,7 +290,7 @@ async function keepUsdtRate(db: Db, value: string): Promise<string> {
   return JSON.stringify(next);
 }
 
-const PUBLIC_EXAM_KEYS = [
+export const PUBLIC_EXAM_KEYS = [
   "id",
   "title",
   "subject",
@@ -299,29 +306,21 @@ const PUBLIC_EXAM_KEYS = [
   "xpReward",
   "etbReward",
   "badge",
+  "customCourse",
 ] as const;
 
 /** Public exam list: published titles/metadata only — never unpublished exams or answer keys. */
 function sanitizePublicExams(rawJson: string): string {
   try {
     const parsed = JSON.parse(rawJson);
-    if (!Array.isArray(parsed)) return "[]";
-    const safe = parsed
-      .filter(
-        (item) =>
-          item &&
-          typeof item === "object" &&
-          (item as { published?: boolean }).published === true &&
-          (item as { archived?: boolean }).archived !== true,
-      )
-      .map((item) => {
-        const src = item as Record<string, unknown>;
-        const out: Record<string, unknown> = {};
-        for (const k of PUBLIC_EXAM_KEYS) {
-          if (k in src && src[k] !== undefined) out[k] = src[k];
-        }
-        return out;
-      });
+    const safe = sanitizeExamListForPublic(parsed, PUBLIC_EXAM_KEYS);
+    for (const item of safe) {
+      if ("customCourse" in item) {
+        const meta = sanitizeCustomCourseMeta((item as Record<string, unknown>).customCourse);
+        if (meta) (item as Record<string, unknown>).customCourse = meta;
+        else delete (item as Record<string, unknown>).customCourse;
+      }
+    }
     return JSON.stringify(safe);
   } catch {
     return "[]";

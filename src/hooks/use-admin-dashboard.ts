@@ -37,6 +37,7 @@ import {
 import { cloneLocalFile, deleteLocalFile, isLocalFileUrl } from "@/lib/media-store";
 import { libraryBooks, type LibraryBook } from "@/lib/mock-data";
 import { getCourseById } from "@/lib/exam-data";
+import { buildCustomCourses, registerCustomCourses } from "@/lib/custom-courses";
 import { isBuiltInExam } from "@/lib/admin-exam-data";
 import { ADMIN_DATA_REPLACED_EVENT, hasUnsavedChanges, saveChanges } from "@/lib/publish-client";
 import {
@@ -770,9 +771,15 @@ export function useAdminDashboard() {
     setExamManagerPreset(null);
   }, []);
 
+  // Keep custom courses derived from `exams` registered so getCourseById/getChapter find them.
+  useEffect(() => {
+    registerCustomCourses(buildCustomCourses(exams, { includeArchived: true }));
+  }, [exams]);
+
   const saveExamManager = useCallback(
     (data: ExamFormData) => {
-      const placementError = getExamPlacementError(data.courseId, data.chapterId);
+      const normalized = formToExam(data);
+      const placementError = getExamPlacementError(normalized.courseId, normalized.chapterId);
       if (placementError) {
         toast.error(placementError);
         return;
@@ -784,7 +791,7 @@ export function useAdminDashboard() {
       ]);
       if (examManagerMode === "create") {
         const exam: AdminExam = {
-          ...(formToExam(data) as AdminExam),
+          ...(normalized as AdminExam),
           id: nextId("EX", exams),
           attempts: 0,
           updatedAt: nowIso,

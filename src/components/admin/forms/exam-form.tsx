@@ -1,5 +1,5 @@
-import { ChevronDown, ChevronRight, Info, Lock, RotateCcw, ShieldCheck } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { ChevronDown, ChevronRight, Info, Lock, Plus, RotateCcw, ShieldCheck } from "lucide-react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
 
 import { FormField } from "@/components/admin/forms/field";
 import { Badge } from "@/components/ui/badge";
@@ -15,15 +15,27 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import type { AdminExam, AdminExamQuestion } from "@/lib/admin-types";
-import {
-  EXAM_DIFFICULTIES,
-  getChapterOptions,
-  getCourseOptions,
-  templateQuestionsForChapter,
-} from "@/lib/admin-exam-data";
+import type { AdminExam, AdminExamQuestion, CustomCourseMeta } from "@/lib/admin-types";
+import { EXAM_DIFFICULTIES, templateQuestionsForChapter } from "@/lib/admin-exam-data";
 import { RULES, examPassXp } from "@/lib/business-rules";
-import { getCourseById, PASSING_SCORE } from "@/lib/exam-data";
+import {
+  CUSTOM_COURSE_CATEGORIES,
+  NEW_CHAPTER_VALUE,
+  NEW_COURSE_VALUE,
+  buildCustomCourses,
+  customChapterId,
+  customCourseId,
+  findExistingCourseByName,
+  isCustomCourseId,
+  type CustomCourseCategory,
+} from "@/lib/custom-courses";
+import {
+  examCourses,
+  getCourseById,
+  isBuiltInChapter,
+  PASSING_SCORE,
+  type ExamCourse,
+} from "@/lib/exam-data";
 import {
   EXAM_MAX_DURATION,
   EXAM_MAX_QUESTIONS,
@@ -49,6 +61,15 @@ export type ExamFormData = {
   etbReward: string;
   badge: string;
   questionBank: AdminExamQuestion[];
+  /** Metadata preserved on every exam belonging to an inline custom course. */
+  customCourse?: CustomCourseMeta;
+  /** Draft-only UI state lifted into ExamFormData so values survive switching sheet tabs. */
+  creatingCourse?: boolean;
+  creatingChapter?: boolean;
+  newCourseName?: string;
+  newCourseCode?: string;
+  newCourseCategory?: CustomCourseCategory;
+  titleEdited?: boolean;
 };
 
 const QUICK_BADGES = ["Featured", "Updated", "New", "Model paper"] as const;
@@ -64,15 +85,46 @@ const emptyExam: ExamFormData = {
   chapterId: "",
   chapterTitle: "",
   description: "",
-  passScore: "60",
+  passScore: String(PASSING_SCORE),
   xpReward: String(examPassXp(100)),
   etbReward: "25",
   badge: "",
   questionBank: [],
+  creatingCourse: false,
+  creatingChapter: false,
+  newCourseName: "",
+  newCourseCode: "",
+  newCourseCategory: "Natural Science",
+  titleEdited: false,
 };
+
+function autoExamTitle(courseLabel: string, chapterLabel: string): string {
+  const c = courseLabel.trim();
+  const ch = chapterLabel.trim();
+  if (c && ch) return `${c} — ${ch}`;
+  return c || ch || "";
+}
+
+/** Resolve course error for "Add new course" mode, checking built-in + custom courses. */
+export function getNewCourseError(
+  name: string,
+  builtInCourses: readonly ExamCourse[],
+  existingCustomCourses: readonly ExamCourse[],
+): string | null {
+  const trimmed = name.trim();
+  if (!trimmed) return "Enter a course name.";
+  if (trimmed.length < 2) return "Course name must be at least 2 characters.";
+  if (trimmed.length > 120) return "Course name must be 120 characters or fewer.";
+  const dup = findExistingCourseByName(trimmed, builtInCourses, existingCustomCourses);
+  if (dup) {
+    return `A course named "${dup.name}" already exists. Choose it from the Course list instead.`;
+  }
+  return null;
+}
 
 export function ExamForm({
   initial,
+  existingExams = [],
   onSubmit,
   onChange,
   onCancel,
@@ -84,6 +136,8 @@ export function ExamForm({
   effectiveBankSize,
 }: {
   initial?: Partial<ExamFormData>;
+  /** All exams in the admin workspace so custom courses & duplicate-name checks stay accurate. */
+  existingExams?: readonly AdminExam[];
   onSubmit: (data: ExamFormData) => void;
   /** Optional live change callback so an enclosing drawer can own the Save footer. */
   onChange?: (data: ExamFormData) => void;
@@ -100,17 +154,49 @@ export function ExamForm({
   const [form, setForm] = useState<ExamFormData>({ ...emptyExam, ...initial });
   const [showAdvancedRewards, setShowAdvancedRewards] = useState(false);
   const [missingPlacementError, setMissingPlacementError] = useState<string | null>(null);
-  const courses = getCourseOptions();
-  const chapters = getChapterOptions(form.courseId);
-  const selectedCourse = form.courseId ? getCourseById(form.courseId) : undefined;
+
+  const customCourses = useMemo(
+    () => buildCustomCourses(existingExams, { includeArchived: true }),
+    [existingExams],
+  );
+  const allCourses = useMemo<ExamCourse[]>(() => {
+    const seen = new Set<string>();
+    const list: ExamCourse[] = [];
+    for (const c of [...examCourses, ...customCourses]) {
+      if (seen.has(c.id)) continue;
+      seen.add(c.id);
+      list.push(c);
+    }
+    return list;
+  }, [customCourses]);
+
+  const courses = useMemo(
+    () =>
+      allCourses.map((c) => ({
+        id: c.id,
+        name: c.name,
+        category: c.category,
+        isCustom: isCustomCourseId(c.id),
+      })),
+    [allCourses],
+  );
+
+  const creatingCourse = Boolean(form.creatingCourse);
+  const selectedCourse =
+    !creatingCourse && form.courseId
+      ? (allCourses.find((c) => c.id === form.courseId) ??
+        getCourseById(form.courseId, customCourses))
+      : undefined;
+  const isCustomSelected = Boolean(
+    !creatingCourse && selectedCourse && (isCustomCourseId(selectedCourse.id) || form.customCourse),
+  );
+  const creatingChapter = creatingCourse || Boolean(isCustomSelected && form.creatingChapter);
+  const chapters = useMemo(
+    () => selectedCourse?.chapters.map((ch) => ({ id: ch.id, title: ch.title })) ?? [],
+    [selectedCourse],
+  );
   const isExit = selectedCourse?.level === "exit";
 
-  useEffect(() => {
-    setForm({ ...emptyExam, ...initial });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initial?.courseId, initial?.chapterId, initial?.title]);
-
-  // The latest form, so two changes in one event both apply and the parent is told outside render.
   const formRef = useRef(form);
   formRef.current = form;
   const apply = (updater: (prev: ExamFormData) => ExamFormData) => {
@@ -123,23 +209,64 @@ export function ExamForm({
   const set = <K extends keyof ExamFormData>(key: K, value: ExamFormData[K]) =>
     apply((prev) => ({ ...prev, [key]: value }));
 
-  const onCourseChange = (courseId: string) => {
-    const course = getCourseById(courseId);
-    const firstChapter = course?.chapters[0];
+  const newCourseError = creatingCourse
+    ? getNewCourseError(form.newCourseName ?? "", examCourses, customCourses)
+    : null;
+
+  const onCourseChange = (rawCourseId: string) => {
+    // Radix fires "" when Select options change — ignore it so the chosen chapter/title never wipe.
+    if (!rawCourseId) return;
     setMissingPlacementError(null);
+
+    if (rawCourseId === NEW_COURSE_VALUE) {
+      apply((prev) => {
+        const category = prev.newCourseCategory ?? "Natural Science";
+        const name = prev.newCourseName ?? "";
+        const chTitle = prev.creatingCourse ? prev.chapterTitle : "";
+        return {
+          ...prev,
+          creatingCourse: true,
+          creatingChapter: true,
+          courseId: name.trim() ? customCourseId(name) : "",
+          chapterId: chTitle.trim() ? customChapterId(chTitle) : "",
+          chapterTitle: chTitle,
+          subject: category,
+          newCourseCategory: category,
+          customCourse: name.trim()
+            ? {
+                name: name.trim(),
+                ...(prev.newCourseCode?.trim() ? { code: prev.newCourseCode.trim() } : {}),
+                category,
+              }
+            : undefined,
+          title: prev.titleEdited ? prev.title : autoExamTitle(name, chTitle),
+        };
+      });
+      return;
+    }
+
+    const course =
+      allCourses.find((c) => c.id === rawCourseId) ?? getCourseById(rawCourseId, customCourses);
+    const customMatch = isCustomCourseId(rawCourseId);
+    const firstChapter = course?.chapters[0];
+    const courseLabel = course ? (customMatch ? course.name : course.short) : "";
     apply((prev) => {
-      const prevCourse = prev.courseId ? getCourseById(prev.courseId) : undefined;
-      const prevChapter = prevCourse?.chapters.find((c) => c.id === prev.chapterId);
-      const isAutoTitle =
-        !prev.title.trim() ||
-        Boolean(
-          prevCourse && prevChapter && prev.title === `${prevCourse.short} — ${prevChapter.title}`,
-        );
+      const nextCustomMeta: CustomCourseMeta | undefined =
+        customMatch && course
+          ? {
+              name: course.name,
+              ...(course.courseCode ? { code: course.courseCode } : {}),
+              category: course.category,
+            }
+          : undefined;
       return {
         ...prev,
-        courseId,
+        creatingCourse: false,
+        creatingChapter: false,
+        courseId: rawCourseId,
         chapterId: firstChapter?.id ?? "",
         chapterTitle: firstChapter?.title ?? "",
+        customCourse: nextCustomMeta,
         subject:
           course?.level === "exit" && course.department
             ? course.department
@@ -147,27 +274,130 @@ export function ExamForm({
         duration: String(course?.durationMinutes ?? prev.duration),
         questions: String(course?.questionsPerExam ?? prev.questions),
         title:
-          isAutoTitle && firstChapter && course
-            ? `${course.short} — ${firstChapter.title}`
+          !prev.titleEdited && firstChapter && course
+            ? autoExamTitle(courseLabel, firstChapter.title)
             : prev.title,
       };
     });
   };
 
-  const onChapterChange = (chapterId: string) => {
-    const chapter = chapters.find((c) => c.id === chapterId);
-    const course = getCourseById(form.courseId);
+  const leaveNewCourseMode = () => {
+    setMissingPlacementError(null);
+    apply((prev) => ({
+      ...prev,
+      creatingCourse: false,
+      creatingChapter: false,
+      courseId: "",
+      chapterId: "",
+      chapterTitle: "",
+      customCourse: undefined,
+      title: prev.titleEdited ? prev.title : "",
+    }));
+  };
+
+  const onNewCourseNameChange = (name: string) => {
     setMissingPlacementError(null);
     apply((prev) => {
-      const prevChapter = course?.chapters.find((c) => c.id === prev.chapterId);
-      const isAutoTitle =
-        !prev.title.trim() ||
-        Boolean(course && prevChapter && prev.title === `${course.short} — ${prevChapter.title}`);
+      const category = prev.newCourseCategory ?? "Natural Science";
+      const trimmed = name.trim();
+      const meta: CustomCourseMeta | undefined = trimmed
+        ? {
+            name: trimmed,
+            ...(prev.newCourseCode?.trim() ? { code: prev.newCourseCode.trim() } : {}),
+            category,
+          }
+        : undefined;
       return {
         ...prev,
-        chapterId,
-        chapterTitle: chapter?.title ?? "",
-        title: isAutoTitle && chapter && course ? `${course.short} — ${chapter.title}` : prev.title,
+        newCourseName: name,
+        courseId: trimmed ? customCourseId(trimmed) : "",
+        customCourse: meta,
+        title: prev.titleEdited ? prev.title : autoExamTitle(name, prev.chapterTitle),
+      };
+    });
+  };
+
+  const onNewCourseCodeChange = (code: string) => {
+    apply((prev) => {
+      const trimmedName = (prev.newCourseName ?? "").trim();
+      const category = prev.newCourseCategory ?? "Natural Science";
+      return {
+        ...prev,
+        newCourseCode: code,
+        customCourse: trimmedName
+          ? {
+              name: trimmedName,
+              ...(code.trim() ? { code: code.trim() } : {}),
+              category,
+            }
+          : prev.customCourse,
+      };
+    });
+  };
+
+  const onNewCourseCategoryChange = (rawCategory: string) => {
+    if (!rawCategory) return;
+    if (!CUSTOM_COURSE_CATEGORIES.includes(rawCategory as CustomCourseCategory)) return;
+    const category = rawCategory as CustomCourseCategory;
+    apply((prev) => {
+      const trimmedName = (prev.newCourseName ?? "").trim();
+      return {
+        ...prev,
+        newCourseCategory: category,
+        subject: category,
+        customCourse: trimmedName
+          ? {
+              name: trimmedName,
+              ...(prev.newCourseCode?.trim() ? { code: prev.newCourseCode.trim() } : {}),
+              category,
+            }
+          : prev.customCourse,
+      };
+    });
+  };
+
+  const onChapterChange = (rawChapterId: string) => {
+    // Radix fires "" when options change — ignore it so the chosen chapter and title stay intact.
+    if (!rawChapterId) return;
+    setMissingPlacementError(null);
+
+    if (rawChapterId === NEW_CHAPTER_VALUE && isCustomSelected) {
+      apply((prev) => ({
+        ...prev,
+        creatingChapter: true,
+        chapterId: "",
+        chapterTitle: "",
+        title: prev.titleEdited ? prev.title : (selectedCourse?.name ?? prev.title),
+      }));
+      return;
+    }
+
+    const chapter = chapters.find((c) => c.id === rawChapterId);
+    const course = selectedCourse ?? getCourseById(form.courseId, customCourses);
+    const courseLabel = course ? (isCustomSelected ? course.name : course.short) : "";
+    apply((prev) => ({
+      ...prev,
+      creatingChapter: false,
+      chapterId: rawChapterId,
+      chapterTitle: chapter?.title ?? "",
+      title:
+        !prev.titleEdited && chapter && course
+          ? autoExamTitle(courseLabel, chapter.title)
+          : prev.title,
+    }));
+  };
+
+  const onChapterTextChange = (chapterTitle: string) => {
+    setMissingPlacementError(null);
+    apply((prev) => {
+      const courseLabel = prev.creatingCourse
+        ? (prev.newCourseName ?? "")
+        : (selectedCourse?.name ?? prev.customCourse?.name ?? "");
+      return {
+        ...prev,
+        chapterTitle,
+        chapterId: chapterTitle.trim() ? customChapterId(chapterTitle) : "",
+        title: prev.titleEdited ? prev.title : autoExamTitle(courseLabel, chapterTitle),
       };
     });
   };
@@ -193,25 +423,38 @@ export function ExamForm({
     bankSize: effectiveBankSize ?? form.questionBank.length,
   });
 
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (creatingCourse) {
+      const err = getNewCourseError(form.newCourseName ?? "", examCourses, customCourses);
+      if (err) {
+        setMissingPlacementError(err);
+        return;
+      }
+    }
+    if (creatingChapter && !form.chapterTitle.trim()) {
+      setMissingPlacementError("Enter a chapter title before saving.");
+      return;
+    }
+    const resolvedCourseId = creatingCourse
+      ? customCourseId(form.newCourseName ?? "")
+      : form.courseId;
+    const resolvedChapterId = creatingChapter ? customChapterId(form.chapterTitle) : form.chapterId;
+    const placementError = getExamPlacementError(resolvedCourseId, resolvedChapterId);
+    if (placementError) {
+      setMissingPlacementError(placementError);
+      return;
+    }
+    if (!settingsValidation.ok) {
+      setMissingPlacementError(settingsValidation.summary[0] ?? "Check exam rules.");
+      return;
+    }
+    setMissingPlacementError(null);
+    onSubmit(formRef.current);
+  };
+
   return (
-    <form
-      id={formId}
-      onSubmit={(e: FormEvent) => {
-        e.preventDefault();
-        const placementError = getExamPlacementError(form.courseId, form.chapterId);
-        if (placementError) {
-          setMissingPlacementError(placementError);
-          return;
-        }
-        if (!settingsValidation.ok) {
-          setMissingPlacementError(settingsValidation.summary[0] ?? "Check exam rules.");
-          return;
-        }
-        setMissingPlacementError(null);
-        onSubmit(form);
-      }}
-      className="space-y-4"
-    >
+    <form id={formId} onSubmit={handleSubmit} className="space-y-4">
       {/* 1. Exam Details */}
       <section className="space-y-4 rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -225,12 +468,16 @@ export function ExamForm({
                 : "Placement, title, and student-facing overview for this mock exam."}
             </p>
           </div>
-          {selectedCourse && (
+          {(selectedCourse || creatingCourse) && (
             <Badge
               variant="secondary"
               className="rounded-md bg-sky-500/10 px-2 py-0.5 text-xs font-medium text-sky-700 dark:text-sky-300"
             >
-              {isExit ? "National Exit Exam" : "Mock Exam"}
+              {creatingCourse || isCustomSelected
+                ? "Custom Course"
+                : isExit
+                  ? "National Exit Exam"
+                  : "Mock Exam"}
             </Badge>
           )}
         </div>
@@ -244,47 +491,187 @@ export function ExamForm({
           </p>
         )}
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <Label htmlFor="exam-course" className="text-xs font-medium leading-tight">
-              {isExit ? "Program" : "Course"}
-            </Label>
-            <Select value={form.courseId || undefined} onValueChange={onCourseChange}>
-              <SelectTrigger id="exam-course" className="h-10 bg-background text-sm">
-                <SelectValue placeholder={isExit ? "Select program" : "Select course"} />
-              </SelectTrigger>
-              <SelectContent>
-                {courses.map((c) => (
-                  <SelectItem key={c.id} value={c.id}>
-                    {c.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+        {creatingCourse ? (
+          <div className="space-y-3 rounded-xl border border-sky-200/80 bg-sky-50/40 p-3.5 dark:border-sky-900/70 dark:bg-sky-950/25">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-foreground">New course</p>
+              <button
+                type="button"
+                onClick={leaveNewCourseMode}
+                className="text-xs font-medium text-sky-700 hover:underline dark:text-sky-300 cursor-pointer"
+              >
+                Choose an existing course
+              </button>
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label htmlFor="new-course-name" className="text-xs font-medium">
+                  Course name *
+                </Label>
+                <Input
+                  id="new-course-name"
+                  name="new-course-name"
+                  value={form.newCourseName ?? ""}
+                  onChange={(e) => onNewCourseNameChange(e.target.value)}
+                  placeholder="e.g. General Chemistry"
+                  required
+                  className="h-10 bg-background text-sm"
+                />
+                {newCourseError && (form.newCourseName ?? "").trim().length > 0 && (
+                  <p role="alert" className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                    {newCourseError}
+                  </p>
+                )}
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="new-course-code" className="text-xs font-medium">
+                  Code (optional)
+                </Label>
+                <Input
+                  id="new-course-code"
+                  name="new-course-code"
+                  value={form.newCourseCode ?? ""}
+                  onChange={(e) => onNewCourseCodeChange(e.target.value)}
+                  placeholder="e.g. CHEM 1012"
+                  maxLength={32}
+                  className="h-10 bg-background font-mono text-sm uppercase"
+                />
+              </div>
+              <div className="space-y-1.5 sm:col-span-1">
+                <Label htmlFor="new-course-stream" className="text-xs font-medium">
+                  Stream
+                </Label>
+                <Select
+                  value={form.newCourseCategory ?? "Natural Science"}
+                  onValueChange={onNewCourseCategoryChange}
+                >
+                  <SelectTrigger id="new-course-stream" className="h-10 bg-background text-sm">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {CUSTOM_COURSE_CATEGORIES.map((cat) => (
+                      <SelectItem key={cat} value={cat}>
+                        {cat}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label htmlFor="new-chapter-title" className="text-xs font-medium">
+                  Chapter *
+                </Label>
+                <Input
+                  id="new-chapter-title"
+                  name="new-chapter-title"
+                  value={form.chapterTitle}
+                  onChange={(e) => onChapterTextChange(e.target.value)}
+                  placeholder="e.g. Atomic Structure"
+                  required
+                  className="h-10 bg-background text-sm"
+                />
+              </div>
+            </div>
           </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <Label htmlFor="exam-course" className="text-xs font-medium leading-tight">
+                {isExit ? "Program" : "Course"}
+              </Label>
+              <Select value={form.courseId} onValueChange={onCourseChange}>
+                <SelectTrigger id="exam-course" className="h-10 bg-background text-sm">
+                  <SelectValue placeholder={isExit ? "Select program" : "Select course"} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem
+                    value={NEW_COURSE_VALUE}
+                    className="font-semibold text-sky-700 dark:text-sky-300"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <Plus className="size-3.5" />
+                      Add new course
+                    </span>
+                  </SelectItem>
+                  {courses.map((c) => (
+                    <SelectItem key={c.id} value={c.id}>
+                      {c.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
 
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <Label htmlFor="exam-chapter" className="text-xs font-medium leading-tight">
-              {isExit ? "Sitting / Year paper" : "Chapter"}
-            </Label>
-            <Select
-              value={form.chapterId || undefined}
-              onValueChange={onChapterChange}
-              disabled={!form.courseId}
-            >
-              <SelectTrigger id="exam-chapter" className="h-10 bg-background text-sm">
-                <SelectValue placeholder={isExit ? "Select sitting" : "Select chapter"} />
-              </SelectTrigger>
-              <SelectContent>
-                {chapters.map((ch) => (
-                  <SelectItem key={ch.id} value={ch.id}>
-                    {ch.title}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <Label
+                  htmlFor={creatingChapter ? "new-chapter-title" : "exam-chapter"}
+                  className="text-xs font-medium leading-tight"
+                >
+                  {isExit ? "Sitting / Year paper" : "Chapter"}
+                </Label>
+                {isCustomSelected && creatingChapter && chapters.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      apply((prev) => ({
+                        ...prev,
+                        creatingChapter: false,
+                        chapterId: chapters[0]?.id ?? "",
+                        chapterTitle: chapters[0]?.title ?? "",
+                        title: prev.titleEdited
+                          ? prev.title
+                          : autoExamTitle(selectedCourse?.name ?? "", chapters[0]?.title ?? ""),
+                      }))
+                    }
+                    className="text-xs font-medium text-sky-600 hover:underline dark:text-sky-400 cursor-pointer"
+                  >
+                    Choose an existing chapter
+                  </button>
+                )}
+              </div>
+              {isCustomSelected && creatingChapter ? (
+                <Input
+                  id="new-chapter-title"
+                  name="new-chapter-title"
+                  value={form.chapterTitle}
+                  onChange={(e) => onChapterTextChange(e.target.value)}
+                  placeholder="e.g. Chemical Bonding"
+                  required
+                  className="h-10 bg-background text-sm"
+                />
+              ) : (
+                <Select
+                  value={form.chapterId}
+                  onValueChange={onChapterChange}
+                  disabled={!form.courseId}
+                >
+                  <SelectTrigger id="exam-chapter" className="h-10 bg-background text-sm">
+                    <SelectValue placeholder={isExit ? "Select sitting" : "Select chapter"} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {isCustomSelected && (
+                      <SelectItem
+                        value={NEW_CHAPTER_VALUE}
+                        className="font-semibold text-sky-700 dark:text-sky-300"
+                      >
+                        <span className="inline-flex items-center gap-1.5">
+                          <Plus className="size-3.5" />
+                          Add new chapter
+                        </span>
+                      </SelectItem>
+                    )}
+                    {chapters.map((ch) => (
+                      <SelectItem key={ch.id} value={ch.id}>
+                        {ch.title}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            </div>
           </div>
-        </div>
+        )}
 
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between gap-2">
@@ -299,8 +686,16 @@ export function ExamForm({
             id="exam-title"
             name="exam-title"
             value={form.title}
-            onChange={(e) => set("title", e.target.value)}
-            placeholder="e.g. CS Exit — 2019 E.C. Model I"
+            onChange={(e) =>
+              apply((prev) => ({
+                ...prev,
+                title: e.target.value,
+                titleEdited: e.target.value.trim().length > 0,
+              }))
+            }
+            placeholder={
+              isExit ? "e.g. CS Exit — 2019 E.C. Model I" : "e.g. Physics — Units & Measurement"
+            }
             required
             className="h-10 bg-background text-sm font-medium"
           />
@@ -333,7 +728,7 @@ export function ExamForm({
         )}
       </section>
 
-      {/* 2. Exam Rules — uniform flex-col + items-start so all 4 controls share one exact baseline */}
+      {/* 2. Exam Rules */}
       <section className="space-y-4 rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -484,7 +879,7 @@ export function ExamForm({
         )}
       </section>
 
-      {/* 3. Server Payout Rules & Optional Metadata (no duplicate toggle when header owns visibility) */}
+      {/* 3. Server Payout Rules & Optional Metadata */}
       {(!hideVisibilityToggle || !compact) && (
         <section className="space-y-3 rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-xs">
           {!hideVisibilityToggle && (
@@ -589,6 +984,10 @@ export function examToForm(exam: AdminExam): ExamFormData {
     isExit && /^Chapter mock exam for /i.test(exam.description)
       ? exam.description.replace(/^Chapter mock exam for /i, "National Exit Exam practice set for ")
       : exam.description;
+  const courseLabel = exam.customCourse?.name ?? course?.short ?? "";
+  const isAuto =
+    Boolean(courseLabel && exam.chapterTitle) &&
+    exam.title === autoExamTitle(courseLabel, exam.chapterTitle);
   return {
     title: exam.title,
     subject: normalizedSubject,
@@ -604,7 +1003,14 @@ export function examToForm(exam: AdminExam): ExamFormData {
     xpReward: String(exam.xpReward),
     etbReward: String(exam.etbReward ?? 25),
     badge: exam.badge ?? "",
+    customCourse: exam.customCourse,
     questionBank: exam.questionBank ?? [],
+    creatingCourse: false,
+    creatingChapter: false,
+    newCourseName: exam.customCourse?.name ?? "",
+    newCourseCode: exam.customCourse?.code ?? "",
+    newCourseCategory: exam.customCourse?.category ?? "Natural Science",
+    titleEdited: exam.title.trim().length > 0 && !isAuto,
   };
 }
 
@@ -618,29 +1024,46 @@ export function formToExam(
   data: ExamFormData,
   id?: string,
 ): Omit<AdminExam, "id"> & { id?: string } {
+  const trimmedNewName = (data.newCourseName ?? "").trim();
+  const creatingCourse = Boolean(data.creatingCourse && trimmedNewName);
+  const category: CustomCourseCategory = data.newCourseCategory ?? "Natural Science";
+  const customCourse: CustomCourseMeta | undefined = creatingCourse
+    ? {
+        name: trimmedNewName,
+        ...(data.newCourseCode?.trim() ? { code: data.newCourseCode.trim() } : {}),
+        category,
+      }
+    : data.customCourse;
+  const courseId = creatingCourse ? customCourseId(trimmedNewName) : data.courseId;
+  const chapterTitle = data.chapterTitle.trim();
+  const chapterId =
+    creatingCourse || (data.creatingChapter && chapterTitle)
+      ? customChapterId(chapterTitle)
+      : data.chapterId;
+
   return {
     id,
     title: data.title,
-    subject: data.subject,
+    subject: creatingCourse ? category : data.subject,
     questions: parseBounded(data.questions, 10, 1, EXAM_MAX_QUESTIONS),
     duration: parseBounded(data.duration, 25, 1, 300),
     difficulty: data.difficulty,
     published: data.published,
-    courseId: data.courseId,
-    chapterId: data.chapterId,
-    chapterTitle: data.chapterTitle,
+    courseId,
+    chapterId,
+    chapterTitle,
     description: data.description,
-    // One pass mark for every exam: the XP rule reads it, and the student pages show it.
     passScore: PASSING_SCORE,
-    // Display only: the rule sets it, and payouts never read it.
     xpReward: examPassXp(100),
     etbReward: parseBounded(data.etbReward, 25, 0, 5000),
     badge: data.badge.trim() || undefined,
+    ...(customCourse ? { customCourse } : null),
     questionBank: data.questionBank,
     attempts: 0,
   };
 }
 
 export function loadTemplateBank(courseId: string, chapterId: string): AdminExamQuestion[] {
+  if (!isBuiltInChapter(courseId, chapterId)) return [];
   return templateQuestionsForChapter(courseId, chapterId);
 }

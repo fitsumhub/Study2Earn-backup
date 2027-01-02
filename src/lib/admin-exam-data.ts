@@ -5,6 +5,7 @@ import {
   examCourses,
   getChapter,
   getCourseById,
+  isBuiltInChapter,
   PASSING_SCORE,
   type ExamCourse,
 } from "@/lib/exam-data";
@@ -113,6 +114,7 @@ export function templateQuestionsForChapter(
   courseId: string,
   chapterId: string,
 ): AdminExamQuestion[] {
+  if (!isBuiltInChapter(courseId, chapterId)) return [];
   const course = getCourseById(courseId);
   const chapter = getChapter(courseId, chapterId);
   if (!course || !chapter) return [];
@@ -205,6 +207,7 @@ export function mergeExamWithCourseDefaults(
     xpReward: exam.xpReward ?? defaults?.xpReward ?? examPassXp(100),
     etbReward: exam.etbReward ?? defaults?.etbReward ?? 25,
     badge: exam.badge ?? defaults?.badge,
+    ...(exam.customCourse ? { customCourse: exam.customCourse } : null),
     questionBank: exam.questionBank ?? defaults?.questionBank ?? [],
     attempts: exam.attempts ?? defaults?.attempts ?? 0,
     // Kept only when set: an exam that was never archived or edited has no such fields.
@@ -221,7 +224,7 @@ export function isBuiltInExam(
   exam: Pick<AdminExam, "id" | "courseId" | "chapterId">,
   all: readonly Pick<AdminExam, "id" | "courseId" | "chapterId">[],
 ): boolean {
-  if (!getChapter(exam.courseId, exam.chapterId)) return false;
+  if (!isBuiltInChapter(exam.courseId, exam.chapterId)) return false;
   return !all.some(
     (e) => e.id !== exam.id && e.courseId === exam.courseId && e.chapterId === exam.chapterId,
   );

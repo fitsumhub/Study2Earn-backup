@@ -22,6 +22,7 @@ import { ExamQuestionEditor } from "@/components/admin/exam-question-editor";
 import {
   ExamForm,
   examToForm,
+  getNewCourseError,
   loadTemplateBank,
   type ExamFormData,
 } from "@/components/admin/forms/exam-form";
@@ -50,7 +51,8 @@ import type { AdminExam, AdminExamQuestion } from "@/lib/admin-types";
 import { errorMessage, unwrap } from "@/lib/api/client";
 import { adminCuratedBankFn } from "@/lib/api/money.functions";
 import { examPassXp } from "@/lib/business-rules";
-import { getChapter, getCourseById, PASSING_SCORE } from "@/lib/exam-data";
+import { buildCustomCourses, customChapterId, customCourseId } from "@/lib/custom-courses";
+import { examCourses, getCourseById, isBuiltInChapter, PASSING_SCORE } from "@/lib/exam-data";
 import {
   evaluateExamQuality,
   getExamPlacementError,
@@ -95,6 +97,7 @@ function shuffleArray<T>(items: readonly T[]): T[] {
 
 export function ExamManagerSheet({
   exam,
+  existingExams = [],
   open,
   onClose,
   onSave,
@@ -103,6 +106,8 @@ export function ExamManagerSheet({
   initialTab = "details",
 }: {
   exam: AdminExam | null;
+  /** All exams in the workspace so inline custom courses & duplicate-name checks stay current. */
+  existingExams?: readonly AdminExam[];
   open: boolean;
   onClose: () => void;
   onSave: (data: ExamFormData) => void;
@@ -191,7 +196,7 @@ export function ExamManagerSheet({
     const placeholderOnly =
       loaded.questionBank.length === 0 || loaded.questionBank.every((q) => isTemplateQuestion(q));
     const hasBuiltInChapter = Boolean(
-      loaded.courseId && loaded.chapterId && getChapter(loaded.courseId, loaded.chapterId),
+      loaded.courseId && loaded.chapterId && isBuiltInChapter(loaded.courseId, loaded.chapterId),
     );
     if (placeholderOnly && hasBuiltInChapter) {
       void fetchServerBank(loaded.courseId, loaded.chapterId, true);
@@ -213,10 +218,21 @@ export function ExamManagerSheet({
     [form],
   );
 
-  const course = form.courseId ? getCourseById(form.courseId) : undefined;
+  const customCourses = useMemo(
+    () => buildCustomCourses(existingExams, { includeArchived: true }),
+    [existingExams],
+  );
+  const course = form.creatingCourse
+    ? undefined
+    : form.courseId
+      ? getCourseById(form.courseId, customCourses)
+      : undefined;
   const isExit = course?.level === "exit";
   const displayTitle =
-    form.chapterTitle || form.title || (mode === "create" ? "New exam" : "Untitled exam");
+    form.chapterTitle ||
+    form.title ||
+    (form.creatingCourse && form.newCourseName?.trim()) ||
+    (mode === "create" ? "New exam" : "Untitled exam");
 
   const bankReport = useMemo(
     () =>
@@ -255,9 +271,37 @@ export function ExamManagerSheet({
     isLocalPlaceholderOnly && serverBankEntry?.report ? serverBankEntry.report : bankReport;
   const effectiveCanPublish =
     !loadingServerBank && !serverBankFailed && settingsValidation.ok && effectiveReport.canPublish;
+  // Fields the exam cannot be saved without. They count as blocking issues with the quality checks.
+  const fieldBlockers = useMemo(
+    () => [
+      ...(form.creatingCourse
+        ? (() => {
+            const err = getNewCourseError(form.newCourseName ?? "", examCourses, customCourses);
+            return err ? [err] : [];
+          })()
+        : form.courseId
+          ? []
+          : [isExit ? "Choose an exit program" : "Choose a course"]),
+      ...(form.chapterId || (form.creatingChapter && form.chapterTitle.trim())
+        ? []
+        : [isExit ? "Choose a sitting" : "Choose a chapter"]),
+      ...(form.title.trim() ? [] : ["Enter an exam title"]),
+    ],
+    [
+      customCourses,
+      form.chapterId,
+      form.chapterTitle,
+      form.courseId,
+      form.creatingChapter,
+      form.creatingCourse,
+      form.newCourseName,
+      form.title,
+      isExit,
+    ],
+  );
   const blockingReasons = useMemo(
-    () => summarizeBlockingReasons(effectiveReport),
-    [effectiveReport],
+    () => [...fieldBlockers, ...summarizeBlockingReasons(effectiveReport)],
+    [fieldBlockers, effectiveReport],
   );
   const publishBlockReason = loadingServerBank
     ? "Loading the real server question bank…"
@@ -324,7 +368,29 @@ export function ExamManagerSheet({
         });
         return;
       }
-      const placementMsg = getExamPlacementError(data.courseId, data.chapterId);
+      if (data.creatingCourse) {
+        const courseErr = getNewCourseError(data.newCourseName ?? "", examCourses, customCourses);
+        if (courseErr) {
+          setPlacementError(courseErr);
+          switchTab("details");
+          toast.error("Course name required", { description: courseErr });
+          return;
+        }
+      }
+      if (data.creatingChapter && !data.chapterTitle.trim()) {
+        setPlacementError("Enter a chapter title before saving.");
+        switchTab("details");
+        toast.error("Chapter required", { description: "Enter a chapter title before saving." });
+        return;
+      }
+      const resolvedCourseId = data.creatingCourse
+        ? customCourseId(data.newCourseName ?? "")
+        : data.courseId;
+      const resolvedChapterId =
+        data.creatingCourse || data.creatingChapter
+          ? customChapterId(data.chapterTitle)
+          : data.chapterId;
+      const placementMsg = getExamPlacementError(resolvedCourseId, resolvedChapterId);
       if (placementMsg) {
         setPlacementError(placementMsg);
         switchTab("details");
@@ -359,9 +425,14 @@ export function ExamManagerSheet({
           : data;
       setPlacementError(null);
       savedSnapshotRef.current = JSON.stringify(data);
-      onSave(safeData);
+      onSave({
+        ...safeData,
+        courseId: resolvedCourseId,
+        chapterId: resolvedChapterId,
+      });
     },
     [
+      customCourses,
       effectiveCanPublish,
       exam?.published,
       loadingServerBank,
@@ -395,7 +466,7 @@ export function ExamManagerSheet({
   };
 
   const loadTemplates =
-    form.courseId && form.chapterId
+    form.courseId && form.chapterId && isBuiltInChapter(form.courseId, form.chapterId)
       ? () => {
           const loaded = loadTemplateBank(form.courseId, form.chapterId);
           setForm((prev) => ({ ...prev, questionBank: loaded }));
@@ -773,9 +844,15 @@ export function ExamManagerSheet({
                 hideActions
                 hideVisibilityToggle
                 initial={form}
+                existingExams={existingExams}
                 effectiveBankSize={effectiveBankSize}
                 onChange={(next) => {
-                  if (next.courseId && next.chapterId) setPlacementError(null);
+                  if (
+                    (next.courseId && next.chapterId) ||
+                    (next.creatingCourse && next.newCourseName?.trim() && next.chapterTitle.trim())
+                  ) {
+                    setPlacementError(null);
+                  }
                   setForm({ ...next, questionBank: form.questionBank });
                 }}
                 onSubmit={(data) => commitSave({ ...data, questionBank: form.questionBank })}

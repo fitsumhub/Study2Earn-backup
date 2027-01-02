@@ -3,8 +3,9 @@ import { useEffect, useMemo, useState } from "react";
 import { subscribeAdminData } from "@/lib/admin-store";
 import type { AdminExam } from "@/lib/admin-types";
 import { MAX_EXAM_XP } from "@/lib/exam-access";
+import { buildCustomCourses, registerCustomCourses } from "@/lib/custom-courses";
 import { examCourses as baseCourses, type ExamChapter, type ExamCourse } from "@/lib/exam-data";
-import { readPublicSlice } from "@/lib/publish-client";
+import { isPublishedLoaded, readPublicSlice } from "@/lib/publish-client";
 import { useExamAccess, useExamPassStats, type ChapterAccess } from "@/hooks/use-exam-access";
 
 /** A chapter as students see it: what the server decided for it right now. */
@@ -42,12 +43,16 @@ export function useExamsCatalog() {
   const { accessOf } = access;
   const { stats } = useExamPassStats();
   // Published exam titles and settings (never the draft content, never answers).
-  const [adminExams, setAdminExams] = useState<AdminExam[]>([]);
+  const [adminExams, setAdminExams] = useState<AdminExam[]>(
+    () => readPublicSlice<AdminExam[]>("admin.exams") ?? [],
+  );
+  const [publishedReady, setPublishedReady] = useState<boolean>(() => isPublishedLoaded());
 
   useEffect(() => {
     const sync = () => {
       try {
         setAdminExams(readPublicSlice<AdminExam[]>("admin.exams") ?? []);
+        setPublishedReady(isPublishedLoaded());
       } catch (err) {
         console.error("Failed to sync published exams", err);
       }
@@ -56,11 +61,8 @@ export function useExamsCatalog() {
     return subscribeAdminData(sync);
   }, []);
 
-  const catalogState: CatalogState = access.loading
-    ? "loading"
-    : access.unavailable
-      ? "unavailable"
-      : "ready";
+  const catalogState: CatalogState =
+    access.loading || !publishedReady ? "loading" : access.unavailable ? "unavailable" : "ready";
   const ready = catalogState === "ready";
 
   const courses = useMemo<EnrichedExamCourse[]>(() => {
@@ -111,37 +113,34 @@ export function useExamsCatalog() {
       });
     }
 
+    // Register published custom courses so getCourseById/getChapter resolve them across student pages.
+    const publishedCustom = ready
+      ? buildCustomCourses(adminExams, { publishedOnly: true, includeArchived: false })
+      : [];
+    registerCustomCourses(publishedCustom);
+
     // Courses the admin created outside the built-in catalog: listed only when published, and only
     // once the server has said what is live (never while loading or unavailable).
     if (ready) {
-      for (const [courseId, exams] of examsByCourse.entries()) {
-        if (processedCourseIds.has(courseId) || exams.length === 0) continue;
-        const visible = exams.filter((e) => e.published && !e.archived);
+      for (const custom of publishedCustom) {
+        if (processedCourseIds.has(custom.id)) continue;
+        const visible = (examsByCourse.get(custom.id) ?? []).filter(
+          (e) => e.published && !e.archived,
+        );
         if (visible.length === 0) continue;
-        const first = visible[0];
-        const chapters: CatalogChapter[] = visible.map((e) => ({
-          id: e.chapterId || e.id,
-          title: e.chapterTitle || e.title,
-          questionCount: e.questions > 0 ? e.questions : undefined,
-          minutes: e.duration > 0 ? e.duration : undefined,
+        const chapters: CatalogChapter[] = custom.chapters.map((ch) => ({
+          ...ch,
           access: "live" as const,
         }));
-
         result.push({
-          id: courseId,
-          name: first.title.split(" — ")[0] || first.title,
-          short: courseId.toUpperCase(),
-          category: (first.subject as "Natural Science" | "Social Science" | "Common") || "Common",
-          level: courseId.startsWith("exit-") ? "exit" : "freshman",
-          durationMinutes: first.duration || 25,
-          questionsPerExam: first.questions || 10,
-          badge: first.badge?.trim() || undefined,
+          ...custom,
+          badge: visible.find((e) => e.badge?.trim())?.badge?.trim() || undefined,
           chapters,
           shownChapters: chapters,
           totalChapters: chapters.length,
           publishedChapters: chapters.length,
           maxXp: chapters.length * MAX_EXAM_XP,
-          passRate: undefined,
+          passRate: stats?.courses[custom.id]?.passRate ?? undefined,
           catalogState,
         });
       }

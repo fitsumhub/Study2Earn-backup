@@ -10,12 +10,16 @@ import { RULES, examPassXp } from "../../lib/business-rules";
 import { examAccess, examKey, publishStateFromRow, xpPromise } from "../../lib/exam-access";
 import {
   examCourses,
-  getChapter,
   getCourseById,
+  isBuiltInChapter,
   type ExamCourse,
   type MCQuestion,
 } from "../../lib/exam-data";
-import { getCachedChapterQuestions, loadCourseExamBank } from "../../lib/exam-banks/loader";
+import {
+  getCachedChapterQuestions,
+  hasCuratedBank,
+  loadCourseExamBank,
+} from "../../lib/exam-banks/loader";
 import {
   drawPaper,
   examMinutesFor,
@@ -59,6 +63,7 @@ import {
   draftsBlocked,
   examPublishState,
   liveExamEdit,
+  savedCustomCourses,
   type LiveExamEdit,
 } from "./exam-access.server";
 
@@ -124,9 +129,10 @@ function canManageExams(ctx: Ctx): boolean {
   return Boolean(ctx.user && roleCan(ctx.user.role, "exam.manage"));
 }
 
-function courseAndChapter(courseId: string, chapterId: string) {
-  const course = getCourseById(String(courseId));
-  const chapter = getChapter(String(courseId), String(chapterId));
+async function resolveCourseAndChapter(courseId: string, chapterId: string) {
+  const customCourses = await savedCustomCourses({ publishedOnly: false });
+  const course = getCourseById(String(courseId), customCourses);
+  const chapter = course?.chapters.find((ch) => ch.id === String(chapterId));
   if (!course || !chapter) throw new ApiError(404, "not_found", "That exam does not exist.");
   return { course: course as ExamCourse, chapter };
 }
@@ -147,8 +153,10 @@ async function poolFor(
   const version = edit?.questions ? edit.version : "built-in";
   const cached = pools.get(key);
   if (cached?.version === version) return cached;
-  await loadCourseExamBank(courseId);
-  const handWritten = edit?.questions ?? getCachedChapterQuestions(courseId, chapterId) ?? [];
+  const builtIn = isBuiltInChapter(courseId, chapterId) && hasCuratedBank(courseId);
+  if (builtIn) await loadCourseExamBank(courseId);
+  const handWritten =
+    edit?.questions ?? (builtIn ? (getCachedChapterQuestions(courseId, chapterId) ?? []) : []);
   const generated = hasGeneratedCourse(courseId)
     ? await loadGeneratedChapter(courseId, chapterId)
     : null;
@@ -279,7 +287,7 @@ export async function examInfo(ctx: Ctx, courseId: string, chapterId: string) {
       xpPaid: 0 as number | null,
     };
   }
-  const { course } = courseAndChapter(courseId, chapterId);
+  const { course } = await resolveCourseAndChapter(courseId, chapterId);
   const access = await chapterAccess(courseId, chapterId); // The intro shows the state; only startAttempt refuses.
   const edit = await liveExamEdit(courseId, chapterId);
   const { questions: pool, handWritten } = await poolFor(courseId, chapterId, edit);
@@ -407,8 +415,6 @@ export async function startAttempt(
   },
 ): Promise<PublicAttempt> {
   const isModel = input.courseId === MODEL_COURSE_ID;
-  const course = isModel ? null : courseAndChapter(input.courseId, input.chapterId).course;
-  const model = isModel ? await modelPaper(input.chapterId) : null;
   // Admin preview is allowed only for signed-in staff with `exam.manage`, never via raw practice flag.
   const isAdminPreview = Boolean(input.practice && canManageExams(ctx));
   let payable = false;
@@ -426,6 +432,10 @@ export async function startAttempt(
     }
     payable = access === "live" && !input.practice;
   }
+  const course = isModel
+    ? null
+    : (await resolveCourseAndChapter(input.courseId, input.chapterId)).course;
+  const model = isModel ? await modelPaper(input.chapterId) : null;
   // Starting an exam needs a valid server session (live preview/practice and admin preview aside).
   const user = input.practice ? (isAdminPreview ? ctx.user : null) : requireUser(ctx);
   enforceRate(`exam-start:${user?.id ?? ctx.ipHash}`, user ? 40 : 20, 600_000, "new exam papers");
@@ -725,7 +735,8 @@ export async function adminExamBankReports(ctx: Ctx): Promise<Record<string, Ser
  */
 export async function adminCuratedChapterQuestions(ctx: Ctx, courseId: string, chapterId: string) {
   requirePerm(ctx, "exam.manage");
-  courseAndChapter(courseId, chapterId);
+  await resolveCourseAndChapter(courseId, chapterId);
+  if (!isBuiltInChapter(courseId, chapterId) || !hasCuratedBank(courseId)) return [];
   await loadCourseExamBank(courseId);
   const qs = getCachedChapterQuestions(courseId, chapterId) ?? [];
   return qs.map((q) => ({
@@ -846,9 +857,10 @@ export async function examHistory(ctx: Ctx) {
     date: string;
   }> = [];
 
+  const customCourses = await savedCustomCourses({ publishedOnly: false });
   for (const r of rows) {
-    const course = getCourseById(r.course_id);
-    const chapter = getChapter(r.course_id, r.chapter_id);
+    const course = getCourseById(r.course_id, customCourses);
+    const chapter = course?.chapters.find((ch) => ch.id === r.chapter_id);
     const courseName = course?.name ?? r.course_id;
     const chapterTitle = chapter?.title ?? r.chapter_id;
     const date = new Date(r.submitted_at).toISOString();

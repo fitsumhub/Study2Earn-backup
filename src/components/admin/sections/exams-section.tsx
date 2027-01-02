@@ -88,6 +88,7 @@ import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import type { AdminExam } from "@/lib/admin-types";
 import { editedAgo } from "@/lib/admin-edited-ago";
 import { ExamRewardsPanel } from "@/components/admin/exams/exam-rewards-panel";
+import { buildCustomCourses, isCustomCourseId, registerCustomCourses } from "@/lib/custom-courses";
 import { examCourses, getCourseById, type ExamCourse } from "@/lib/exam-data";
 import { getMaxChapterXp, summarizeBlockingReasons } from "@/lib/exam-quality";
 import {
@@ -529,6 +530,31 @@ export function ExamsSection({
   const checkingBanks = bankReports.isLoading && !bankReports.data;
   const maxXp = getMaxChapterXp();
 
+  const inlineCustomCourses = useMemo(
+    () => buildCustomCourses(allExams, { includeArchived: true }),
+    [allExams],
+  );
+  const combinedCourses = useMemo<ExamCourse[]>(() => {
+    const seen = new Set<string>();
+    const list: ExamCourse[] = [];
+    for (const c of [...examCourses.filter((x) => x.level !== "exit"), ...inlineCustomCourses]) {
+      if (seen.has(c.id)) continue;
+      seen.add(c.id);
+      list.push(c);
+    }
+    return list;
+  }, [inlineCustomCourses]);
+
+  useEffect(() => {
+    registerCustomCourses(inlineCustomCourses);
+  }, [inlineCustomCourses]);
+
+  const courseMap = useMemo(() => {
+    const m = new Map<string, ExamCourse>();
+    for (const c of combinedCourses) m.set(c.id, c);
+    return m;
+  }, [combinedCourses]);
+
   const [tab, setTab] = useUrlParamState("tab", "exams");
   const [openCourseId, setOpenCourseId] = useUrlParamState("course", "all");
   const [statusRaw, setStatus] = useUrlParamState("status", "all");
@@ -605,8 +631,7 @@ export function ExamsSection({
         fix: active.filter((r) => r.needsFix).length,
       };
     };
-    const list = examCourses
-      .filter((c) => c.level !== "exit")
+    const list = combinedCourses
       .map((c) =>
         build(c.id, c.name, c.courseCode ?? getExamThumbnail(c.id).courseCode, c.category, c),
       )
@@ -615,7 +640,7 @@ export function ExamsSection({
       list.push(build(OTHER_COURSE_ID, "Other exams", "OTHER", "No course"));
     }
     return list;
-  }, [rows]);
+  }, [rows, combinedCourses]);
 
   const stats = useMemo(() => {
     const active = rows.filter((r) => r.state !== "archived");
@@ -698,12 +723,22 @@ export function ExamsSection({
   const newExam = (group?: CourseGroup) => {
     const course = group?.course;
     if (!course) return openExamManager();
+    const isInlineCustom = isCustomCourseId(course.id);
     openExamManager(undefined, {
       courseId: course.id,
       subject: course.category,
       duration: String(course.durationMinutes),
       questions: String(course.questionsPerExam),
       xpReward: String(maxXp),
+      ...(isInlineCustom
+        ? {
+            customCourse: {
+              name: course.name,
+              ...(course.courseCode ? { code: course.courseCode } : {}),
+              category: course.category,
+            },
+          }
+        : {}),
     });
   };
 

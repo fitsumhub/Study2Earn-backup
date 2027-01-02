@@ -1790,7 +1790,7 @@ function CourseCard({
           courseId={course.id}
           name={course.name}
           coverUrl={course.coverUrl}
-          code={course.model?.code}
+          code={course.model?.code ?? course.courseCode}
           className="h-40 sm:h-44"
         >
           {/* Status Accent Bar */}
