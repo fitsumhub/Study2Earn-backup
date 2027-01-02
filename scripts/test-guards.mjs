@@ -206,6 +206,8 @@ const EXPECT = {
   },
   cms: {
     getDashboardFn: "staff",
+    // Every visitor: returns the site access state, using the session only when one exists.
+    getSiteAccessFn: "public",
     // Students get { access: false } and no numbers (checked below).
     getCmsBadgesFn: "user",
     listAuditFn: "staff",
