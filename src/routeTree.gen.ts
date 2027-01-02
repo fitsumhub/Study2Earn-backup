@@ -23,6 +23,7 @@ import { Route as HelpRouteImport } from './routes/help'
 import { Route as LeaderboardRouteImport } from './routes/leaderboard'
 import { Route as LibraryRouteImport } from './routes/library'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as PresentationRouteImport } from './routes/presentation'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as ProfileRouteImport } from './routes/profile'
 import { Route as RegisterRouteImport } from './routes/register'
@@ -140,6 +141,11 @@ const LibraryRoute = LibraryRouteImport.update({
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PresentationRoute = PresentationRouteImport.update({
+  id: '/presentation',
+  path: '/presentation',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PrivacyRoute = PrivacyRouteImport.update({
@@ -400,6 +406,7 @@ export interface FileRoutesByFullPath {
   '/leaderboard': typeof LeaderboardRoute
   '/library': typeof LibraryRouteWithChildren
   '/login': typeof LoginRoute
+  '/presentation': typeof PresentationRoute
   '/privacy': typeof PrivacyRoute
   '/profile': typeof ProfileRoute
   '/register': typeof RegisterRoute
@@ -461,6 +468,7 @@ export interface FileRoutesByTo {
   '/help': typeof HelpRoute
   '/leaderboard': typeof LeaderboardRoute
   '/login': typeof LoginRoute
+  '/presentation': typeof PresentationRoute
   '/privacy': typeof PrivacyRoute
   '/profile': typeof ProfileRoute
   '/register': typeof RegisterRoute
@@ -524,6 +532,7 @@ export interface FileRoutesById {
   '/leaderboard': typeof LeaderboardRoute
   '/library': typeof LibraryRouteWithChildren
   '/login': typeof LoginRoute
+  '/presentation': typeof PresentationRoute
   '/privacy': typeof PrivacyRoute
   '/profile': typeof ProfileRoute
   '/register': typeof RegisterRoute
@@ -590,6 +599,7 @@ export interface FileRouteTypes {
     | '/leaderboard'
     | '/library'
     | '/login'
+    | '/presentation'
     | '/privacy'
     | '/profile'
     | '/register'
@@ -651,6 +661,7 @@ export interface FileRouteTypes {
     | '/help'
     | '/leaderboard'
     | '/login'
+    | '/presentation'
     | '/privacy'
     | '/profile'
     | '/register'
@@ -713,6 +724,7 @@ export interface FileRouteTypes {
     | '/leaderboard'
     | '/library'
     | '/login'
+    | '/presentation'
     | '/privacy'
     | '/profile'
     | '/register'
@@ -778,6 +790,7 @@ export interface RootRouteChildren {
   LeaderboardRoute: typeof LeaderboardRoute
   LibraryRoute: typeof LibraryRouteWithChildren
   LoginRoute: typeof LoginRoute
+  PresentationRoute: typeof PresentationRoute
   PrivacyRoute: typeof PrivacyRoute
   ProfileRoute: typeof ProfileRoute
   RegisterRoute: typeof RegisterRoute
@@ -913,6 +926,13 @@ declare module '@tanstack/react-router' {
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/presentation': {
+      id: '/presentation'
+      path: '/presentation'
+      fullPath: '/presentation'
+      preLoaderRoute: typeof PresentationRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/privacy': {
@@ -1348,6 +1368,7 @@ const rootRouteChildren: RootRouteChildren = {
   LeaderboardRoute: LeaderboardRoute,
   LibraryRoute: LibraryRouteWithChildren,
   LoginRoute: LoginRoute,
+  PresentationRoute: PresentationRoute,
   PrivacyRoute: PrivacyRoute,
   ProfileRoute: ProfileRoute,
   RegisterRoute: RegisterRoute,

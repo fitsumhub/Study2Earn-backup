@@ -6,10 +6,7 @@ import {
 } from "../../lib/leaderboard-config";
 import type { PermissionOverrides } from "../../lib/platform/constants";
 import { DEFAULT_HERO, normalizeHero, type HeroCard } from "../../lib/platform/hero-card";
-import {
-  DEFAULT_RBAC_POLICY,
-  type RbacPolicyDto,
-} from "../../lib/platform/role-requests-schemas";
+import { DEFAULT_RBAC_POLICY, type RbacPolicyDto } from "../../lib/platform/role-requests-schemas";
 import { q, q1, run } from "../db/client.server";
 
 export const SETTING_DEFAULTS = {
@@ -55,6 +52,9 @@ export const SETTING_DEFAULTS = {
   features: {
     premiumEnabled: false,
     registrationOpen: true,
+    /** Maintenance: visitors see the message; staff who can change settings still get in. */
+    maintenanceMode: false as boolean,
+    maintenanceMessage: "We are doing some maintenance. Please check back shortly." as string,
   },
   "rbac.policy": DEFAULT_RBAC_POLICY as RbacPolicyDto,
   "rbac.permissions": { overrides: {} as PermissionOverrides },

@@ -199,4 +199,57 @@ await check(
   },
 );
 
+await check("a stored copy with the same content in another key order is not unsaved", async () => {
+  store.clear();
+  await client.pull(true);
+  const published = await P.getPublished();
+  const original = JSON.parse(published["coming-soon"].value);
+  // Same content, keys reversed, and no sync record for it: what a browser holds after a reload.
+  const reversed = Object.fromEntries(Object.entries(original).reverse());
+  localStorage.setItem("study2earn-coming-soon", JSON.stringify(reversed));
+  const synced = JSON.parse(localStorage.getItem("study2earn-published-sync"));
+  delete synced["coming-soon"];
+  localStorage.setItem("study2earn-published-sync", JSON.stringify(synced));
+  client.refresh();
+  eq(client.hasUnsavedChanges(["coming-soon"]), false);
+  // A real edit to a section this page has taken from the server is still an unsaved change.
+  await client.pull(true);
+  localStorage.setItem(
+    "study2earn-coming-soon",
+    JSON.stringify({ ...original, blog: !original.blog }),
+  );
+  client.refresh();
+  eq(client.hasUnsavedChanges(["coming-soon"]), true);
+  localStorage.setItem("study2earn-coming-soon", JSON.stringify(original));
+  client.refresh();
+});
+
+await check("an older browser copy with no sync record is offered, not listed as an edit", async () => {
+  store.clear();
+  await client.pull(true);
+  const published = JSON.parse((await P.getPublished())["coming-soon"].value);
+  const older = { ...published, blog: !published.blog };
+  localStorage.setItem("study2earn-coming-soon", JSON.stringify(older));
+  const synced = JSON.parse(localStorage.getItem("study2earn-published-sync"));
+  delete synced["coming-soon"];
+  localStorage.setItem("study2earn-published-sync", JSON.stringify(synced));
+  client.refresh();
+  eq(client.hasUnsavedChanges(["coming-soon"]), false, "not an edit");
+  eq(client.staleCopies().includes("coming-soon"), true, "offered for restore or discard");
+  client.discardStale();
+  eq(client.hasUnsavedChanges(["coming-soon"]), false);
+  eq(client.staleCopies().includes("coming-soon"), false);
+  eq(JSON.parse(localStorage.getItem("study2earn-coming-soon")).blog, published.blog);
+  // Restoring keeps the copy and lists it as a change to save.
+  localStorage.setItem("study2earn-coming-soon", JSON.stringify(older));
+  const synced2 = JSON.parse(localStorage.getItem("study2earn-published-sync"));
+  delete synced2["coming-soon"];
+  localStorage.setItem("study2earn-published-sync", JSON.stringify(synced2));
+  client.refresh();
+  client.restoreStale();
+  eq(client.hasUnsavedChanges(["coming-soon"]), true);
+  client.discardStale();
+  client.refresh();
+});
+
 finish(t0);

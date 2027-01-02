@@ -134,7 +134,8 @@ export interface RewardCatalogSectionProps {
   unlockableCount: number;
   xpPerEtb?: number;
   etbPerUsdt?: number;
-  onRedeem: (reward: { title: string; xp: number; tag: string }) => void;
+  payoutTimeLabel?: string;
+  onRedeem: (reward: { id: string; title: string; xp: number; tag: string }) => void;
   onUnequipGlow: () => void;
   onOpenFrames: () => void;
   onOpenWithdraw: () => void;
@@ -158,6 +159,7 @@ export function RewardCatalogSection({
   unlockableCount,
   xpPerEtb = XP_PER_ETB,
   etbPerUsdt = ETB_PER_USDT,
+  payoutTimeLabel = "3–5 business days after approval",
   onRedeem,
   onUnequipGlow,
   onOpenFrames,
@@ -361,7 +363,7 @@ export function RewardCatalogSection({
                     Real Cash &amp; Crypto
                   </p>
                   <p className="text-[11px] leading-snug text-slate-500 dark:text-slate-400">
-                    Pre-fills Withdraw for Telebirr, CBE, or Binance delivery (24–48h review).
+                    Pre-fills Withdraw for Telebirr, CBE, or Binance delivery ({payoutTimeLabel}).
                   </p>
                 </div>
               </div>
@@ -1007,9 +1009,9 @@ export function RewardCatalogSection({
                         </p>
                         <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                           {kind === "etb"
-                            ? "Telebirr / Bank (24–48h)"
+                            ? `Telebirr / Bank · ${payoutTimeLabel}`
                             : kind === "usdt"
-                              ? "Binance UID (24–48h)"
+                              ? `Binance UID · ${payoutTimeLabel}`
                               : "Instant apply"}
                         </p>
                       </div>
@@ -1048,7 +1050,11 @@ export function RewardCatalogSection({
                       </button>
                       {isExpanded && (
                         <div className="mt-2 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-slate-50 dark:bg-slate-800/80 px-3 py-2.5 text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed animate-in fade-in-0 slide-in-from-top-1 duration-150">
-                          {meta.claimNote}
+                          {kind === "etb"
+                            ? `You'll enter your bank or Telebirr details on the Withdraw page. An admin reviews and sends the ETB (${payoutTimeLabel}) — track its status under History.`
+                            : kind === "usdt"
+                              ? `You'll enter your Binance UID on the Withdraw page. An admin reviews and sends the USDT (${payoutTimeLabel}) — track its status under History.`
+                              : meta.claimNote}
                         </div>
                       )}
                     </div>

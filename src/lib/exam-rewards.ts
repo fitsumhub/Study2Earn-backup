@@ -35,8 +35,11 @@ export function summarizeExamXp(exams: AdminExam[], maxXp: number): ExamXpSummar
   };
   for (const exam of exams) {
     if (exam.archived) continue;
-    const xp = exam.xpReward ?? 0;
-    if (xp > maxXp) summary.overIds.push(exam.id);
+    const stored = exam.xpReward ?? 0;
+    // Students never earn more than the cap, so totals count min(stored XP, cap). The stored value is
+    // left as it is; only the sums and the over-limit list use the capped figure.
+    const xp = Math.min(stored, maxXp);
+    if (stored > maxXp) summary.overIds.push(exam.id);
     if (exam.published) {
       summary.liveCount += 1;
       summary.liveXp += xp;
@@ -44,7 +47,7 @@ export function summarizeExamXp(exams: AdminExam[], maxXp: number): ExamXpSummar
       summary.draftCount += 1;
       summary.draftXp += xp;
       summary.draftIds.push(exam.id);
-      if (xp > maxXp) summary.overDraftIds.push(exam.id);
+      if (stored > maxXp) summary.overDraftIds.push(exam.id);
     }
   }
   return summary;

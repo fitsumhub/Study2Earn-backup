@@ -23,7 +23,7 @@ import { Toaster } from "../components/ui/sonner";
 import { THEME_STYLE_ID, ThemeProvider } from "../components/theme/ThemeProvider";
 import { ThemeGlobalDecor } from "../components/theme/ThemeDecorations";
 import { reportLovableError } from "../lib/lovable-error-reporting";
-import { getPublicSiteConfigFn } from "../lib/api/cms.functions";
+import { getPublicSiteConfigFn, getSiteAccessFn } from "../lib/api/cms.functions";
 import { getSiteContentFn } from "../lib/api/content.functions";
 import { getPublicThemeFn } from "../lib/api/theme.functions";
 import { unwrap } from "../lib/api/client";
@@ -197,6 +197,15 @@ async function loadSiteConfig(): Promise<PublicSiteConfig | null> {
   }
 }
 
+/** Maintenance switch. Fails open: a settings hiccup must never take the whole site down. */
+async function loadSiteAccess(): Promise<{ maintenance: boolean; message: string } | null> {
+  try {
+    return await unwrap(getSiteAccessFn());
+  } catch {
+    return null;
+  }
+}
+
 /** Shown when the theme can't be read, so a database hiccup never changes the site's look. */
 const FALLBACK_THEME: PublicTheme = {
   slug: DEFAULT_THEME.slug,
@@ -232,12 +241,13 @@ async function loadContent() {
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   loader: async () => {
-    const [site, theme, content] = await Promise.all([
+    const [site, theme, content, access] = await Promise.all([
       loadSiteConfig(),
       loadTheme(),
       loadContent(),
+      loadSiteAccess(),
     ]);
-    return { site, theme, content };
+    return { site, theme, content, access };
   },
   staleTime: Infinity,
   shouldReload: false,
@@ -393,10 +403,33 @@ function ScrollToTop() {
   return null;
 }
 
+/** Sign-in and the admin console stay reachable during maintenance, so staff can switch it off. */
+function isMaintenanceExempt(pathname: string) {
+  return (
+    pathname === "/login" ||
+    pathname.startsWith("/login/") ||
+    pathname.startsWith("/admin") ||
+    pathname.startsWith("/auth/")
+  );
+}
+
+function MaintenanceScreen({ message }: { message: string }) {
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-background p-6">
+      <div className="max-w-md rounded-2xl border border-border bg-card p-8 text-center shadow-sm">
+        <h1 className="font-serif text-2xl font-semibold text-foreground">Back shortly</h1>
+        <p className="mt-3 text-sm text-muted-foreground">{message}</p>
+      </div>
+    </main>
+  );
+}
+
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const data = Route.useLoaderData();
   const site = data?.site ?? null;
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const inMaintenance = !!data?.access?.maintenance && !isMaintenanceExempt(pathname);
   // Pages shown inside a studio theme preview must not record or prompt anything. (These render
   // nothing, so skipping them in the preview can't upset hydration.)
   const previewing = isThemePreview();
@@ -424,7 +457,7 @@ function RootComponent() {
           </>
         )}
         {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-        <Outlet />
+        {inMaintenance ? <MaintenanceScreen message={data?.access?.message ?? ""} /> : <Outlet />}
         <ThemeGlobalDecor />
         <Toaster richColors position="top-right" />
         <AuthDialogHost />

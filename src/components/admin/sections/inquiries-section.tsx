@@ -15,11 +15,7 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
-import {
-  AdminEmptyState,
-  AdminKpiCard,
-  AdminSectionBanner,
-} from "@/components/admin/admin-ui";
+import { AdminEmptyState, AdminKpiCard, AdminSectionBanner } from "@/components/admin/admin-ui";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -59,11 +55,7 @@ import {
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { unwrap } from "@/lib/api/client";
-import {
-  deleteInquiryFn,
-  listInquiriesFn,
-  updateInquiryFn,
-} from "@/lib/api/contact.functions";
+import { deleteInquiryFn, listInquiriesFn, updateInquiryFn } from "@/lib/api/contact.functions";
 import {
   INQUIRY_PLACEMENT_LABELS,
   INQUIRY_STATUSES,
@@ -77,13 +69,10 @@ import {
 } from "@/lib/platform/contact-schemas";
 import { cn } from "@/lib/utils";
 
-const EMPTY_COUNTS: InquiryCountsDto = {
-  total: 0,
-  newCount: 0,
-  reviewingCount: 0,
-  repliedCount: 0,
-  promotionCount: 0,
-};
+/** A stat card shows this when its number is unknown (not loaded yet, or loading failed). Never 0. */
+const UNKNOWN_COUNT = "—";
+const shownCount = (counts: InquiryCountsDto | null, pick: (c: InquiryCountsDto) => number) =>
+  counts ? pick(counts).toLocaleString() : UNKNOWN_COUNT;
 
 function fmtDate(iso: string) {
   const d = new Date(iso);
@@ -98,7 +87,8 @@ function fmtDate(iso: string) {
 
 export function InquiriesSection() {
   const [items, setItems] = useState<InquiryAdminDto[]>([]);
-  const [counts, setCounts] = useState<InquiryCountsDto>(EMPTY_COUNTS);
+  // null until a load succeeds, so a failed load shows "—" rather than a false zero.
+  const [counts, setCounts] = useState<InquiryCountsDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -137,6 +127,7 @@ export function InquiriesSection() {
       setItems(res.items);
       setCounts(res.counts);
     } catch (e) {
+      setCounts(null);
       setError((e as Error)?.message || "Could not load inquiries.");
     } finally {
       setLoading(false);
@@ -224,25 +215,25 @@ export function InquiriesSection() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <AdminKpiCard
           label="Total Inquiries"
-          value={counts.total.toLocaleString()}
+          value={shownCount(counts, (c) => c.total)}
           icon={Inbox}
           accent="blue"
         />
         <AdminKpiCard
           label="New / Unread"
-          value={counts.newCount.toLocaleString()}
+          value={shownCount(counts, (c) => c.newCount)}
           icon={Mail}
           accent="violet"
         />
         <AdminKpiCard
           label="Promotion Requests"
-          value={counts.promotionCount.toLocaleString()}
+          value={shownCount(counts, (c) => c.promotionCount)}
           icon={Megaphone}
           accent="amber"
         />
         <AdminKpiCard
           label="Replied"
-          value={counts.repliedCount.toLocaleString()}
+          value={shownCount(counts, (c) => c.repliedCount)}
           icon={MessageSquare}
           accent="emerald"
         />
@@ -303,9 +294,7 @@ export function InquiriesSection() {
       <Card>
         <CardContent className="p-0">
           {error ? (
-            <div className="p-8 text-center text-sm text-rose-600 dark:text-rose-400">
-              {error}
-            </div>
+            <div className="p-8 text-center text-sm text-rose-600 dark:text-rose-400">{error}</div>
           ) : loading && items.length === 0 ? (
             <div className="flex items-center justify-center gap-2 p-12 text-sm text-muted-foreground">
               <Loader2 className="size-4 animate-spin" /> Loading inquiries…
@@ -474,9 +463,7 @@ export function InquiriesSection() {
                     {selected.budgetEtb != null && (
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-muted-foreground">Est. Budget</span>
-                        <span className="font-bold">
-                          {selected.budgetEtb.toLocaleString()} ETB
-                        </span>
+                        <span className="font-bold">{selected.budgetEtb.toLocaleString()} ETB</span>
                       </div>
                     )}
                     {selected.durationDays != null && (

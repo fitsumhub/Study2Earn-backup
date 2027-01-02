@@ -35,12 +35,15 @@ const EVENTS = [
   "referral-change",
   "storage",
   "model-exams-change",
+  "mock-courses-change",
 ];
 /** Ad view and click counts move on their own; they are not edits. */
 const COUNTERS = ["impressions", "clicks", "daily"] as const;
 
 const ADMIN_DATA_STORAGE_KEY = "study2earn-admin-data";
 let remote: Record<string, { value: string; revision: number }> = {};
+/** True once the published copy has loaded in this page. Until then nothing counts as unsaved. */
+let loaded = false;
 const publicSlices = new Map<SliceId, unknown>();
 
 /** Read an in-memory published slice (populated on public pull without touching localStorage). */
@@ -99,6 +102,29 @@ function write(slice: Slice, value: string) {
   localStorage.setItem(slice.key, value);
 }
 
+function sortKeys(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(sortKeys);
+  if (v && typeof v === "object") {
+    const rec = v as Record<string, unknown>;
+    return Object.fromEntries(
+      Object.keys(rec)
+        .sort()
+        .map((k) => [k, sortKeys(rec[k])]),
+    );
+  }
+  return v;
+}
+
+/** The content of a stored section, normalised: key order and exam attempt counts do not count. */
+function canonical(raw: string): string {
+  const stripped = raw.replace(/"attempts":\d+/g, "");
+  try {
+    return JSON.stringify(sortKeys(JSON.parse(stripped)));
+  } catch {
+    return stripped;
+  }
+}
+
 function hash(raw: string) {
   // Exam attempt counts move on their own; they are not edits.
   const value = raw.replace(/"attempts":\d+/g, "");
@@ -130,6 +156,7 @@ function announce(adminDataReplaced = false) {
 export async function pull(admin: boolean) {
   const keepDrafts = admin || localStorage.getItem(EDITOR_KEY) === "1";
   remote = await unwrap(admin ? getAdminPublishedFn() : getPublishedFn());
+  loaded = true;
   const synced = readJson<Synced>(SYNC_KEY, {});
   let touched = false;
   let adminDataReplaced = false;
@@ -169,7 +196,9 @@ export async function pull(admin: boolean) {
     if (known?.revision === server.revision) continue;
     const local = read(slice);
     // Differs from what this browser last took or saved, or was never published from here.
-    const edited = local !== null && (known ? hash(local) !== known.hash : local !== server.value);
+    const edited =
+      local !== null &&
+      (known ? hash(local) !== known.hash : canonical(local) !== canonical(server.value));
     if (keepDrafts && edited) continue;
     write(slice, server.value);
     synced[slice.id] = { hash: hash(read(slice) ?? server.value), revision: server.revision };
@@ -184,12 +213,14 @@ export async function pull(admin: boolean) {
 // ── Unsaved state ───────────────────────────────────────────────────────────
 
 let changed: SliceId[] = [];
+/** Browser copies that differ from the published ones but were never edited here: Restore or Discard. */
+let stale: SliceId[] = [];
 let saving = false;
-let snapshot = { changed, saving };
+let snapshot = { changed, saving, stale };
 const listeners = new Set<() => void>();
 
 const emit = () => {
-  snapshot = { changed, saving };
+  snapshot = { changed, saving, stale };
   listeners.forEach((l) => l());
 };
 
@@ -215,16 +246,63 @@ function isBuiltIn(slice: Slice, value: string) {
 }
 
 export function refresh() {
+  // Nothing is unsaved until the published copy has loaded: comparing before that flags every section.
   const synced = readJson<Synced>(SYNC_KEY, {});
-  const next = PUBLISH_SLICES.filter((slice) => {
-    const local = read(slice);
-    if (local === null) return false;
-    const known = synced[slice.id];
-    return known ? hash(local) !== known.hash : !isBuiltIn(slice, local);
-  }).map((s) => s.id);
-  if (next.join() === changed.join()) return;
+  const next: SliceId[] = [];
+  const older: SliceId[] = [];
+  if (loaded) {
+    for (const slice of PUBLISH_SLICES) {
+      const local = read(slice);
+      if (local === null) continue;
+      const known = synced[slice.id];
+      if (known) {
+        if (hash(local) !== known.hash) next.push(slice.id);
+        continue;
+      }
+      const server = remote[slice.id];
+      if (server) {
+        // A browser copy this page never took from the server, and that differs from what is
+        // published. It may be an old copy or an unsaved draft, so it is offered for Restore or
+        // Discard rather than listed as an edit.
+        if (canonical(local) !== canonical(server.value)) older.push(slice.id);
+        continue;
+      }
+      if (!isBuiltIn(slice, local)) next.push(slice.id);
+    }
+  }
+  const sameAs = (a: SliceId[], b: SliceId[]) => a.join() === b.join();
+  if (sameAs(next, changed) && sameAs(older, stale)) return;
   changed = next;
+  stale = older;
   emit();
+}
+
+/** Sections whose older browser copy differs from the published one (offered for Restore or Discard). */
+export const staleCopies = (): SliceId[] => [...stale];
+
+/** Keep the browser copies that differ from the published ones as unsaved changes. */
+export function restoreStale() {
+  const synced = readJson<Synced>(SYNC_KEY, {});
+  for (const id of stale) {
+    const server = remote[id];
+    if (server) synced[id] = { hash: hash(server.value), revision: server.revision };
+  }
+  localStorage.setItem(SYNC_KEY, JSON.stringify(synced));
+  refresh();
+}
+
+/** Throw away the browser copies that differ, and use what is published. */
+export function discardStale() {
+  const synced = readJson<Synced>(SYNC_KEY, {});
+  for (const slice of PUBLISH_SLICES) {
+    const server = remote[slice.id];
+    if (!server || !stale.includes(slice.id)) continue;
+    write(slice, server.value);
+    synced[slice.id] = { hash: hash(read(slice) ?? server.value), revision: server.revision };
+  }
+  localStorage.setItem(SYNC_KEY, JSON.stringify(synced));
+  announce(true);
+  refresh();
 }
 
 export const usePublishState = () =>

@@ -6,6 +6,12 @@ import { getCachedChapterQuestions, loadCourseExamBank } from "../../lib/exam-ba
 import { isDefaultLive } from "../../lib/exam-access";
 import { examCourses } from "../../lib/exam-data";
 import {
+  isSafeCourseCoverUrl,
+  sanitizeMockCourseConfig,
+  validateMockCourseInput,
+  type MockCourseConfig,
+} from "../../lib/mock-courses";
+import {
   findNewlyPublishedBlockedExams,
   isTemplateQuestion,
   validateExamSettings,
@@ -38,6 +44,7 @@ const ACADEMIC_SLICE_IDS = new Set([
   "admin.content",
   "admin.exams",
   "model-exams",
+  "mock-courses",
 ]);
 const PAYMENT_SETTINGS_KEYS = new Set([
   "withdrawalsEnabled",
@@ -51,6 +58,7 @@ const PAYMENT_RATE_KEYS = new Set([
   "maxWithdrawalEtb",
   "minWithdrawalUsdt",
   "maxWithdrawalUsdt",
+  "monthlyBudgetEtb",
 ]);
 
 function parsePlainObj(raw: string, label: string): Record<string, unknown> {
@@ -268,6 +276,57 @@ async function assertNewPublishedExamsValid(db: Db, rawIncoming: string): Promis
 }
 
 /**
+ * Validate admin-authored mock course overrides and custom courses before publishing.
+ * Rejects invalid IDs, exit-program collisions, unsafe cover URLs, and duplicate course/chapter IDs.
+ */
+function assertValidMockCourses(rawIncoming: string): string {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawIncoming);
+  } catch {
+    throw new ApiError(400, "bad_section", "Invalid JSON for mock-courses.");
+  }
+  if (!Array.isArray(parsed)) {
+    throw new ApiError(400, "bad_section", "Expected an array for mock-courses.");
+  }
+  const seen = new Set<string>();
+  const clean: MockCourseConfig[] = [];
+  for (const item of parsed) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      throw new ApiError(400, "bad_course", "Each mock course entry must be an object.");
+    }
+    const rec = item as Record<string, unknown>;
+    if (
+      typeof rec.coverUrl === "string" &&
+      rec.coverUrl.trim() &&
+      !isSafeCourseCoverUrl(rec.coverUrl, { allowDataUrl: false })
+    ) {
+      throw new ApiError(
+        400,
+        "bad_course_cover",
+        "Course cover image must be an uploaded shared path (/) or https:// URL.",
+      );
+    }
+    const normalized = sanitizeMockCourseConfig(rec, { allowDataUrl: false });
+    if (!normalized) {
+      throw new ApiError(
+        400,
+        "bad_course",
+        `Invalid mock course definition "${String(rec.name ?? rec.id ?? "unknown")}".`,
+      );
+    }
+    const err = validateMockCourseInput(normalized, seen, normalized.id);
+    if (err) throw new ApiError(400, "bad_course", err);
+    if (seen.has(normalized.id)) {
+      throw new ApiError(400, "duplicate_course", `Duplicate mock course ID "${normalized.id}".`);
+    }
+    seen.add(normalized.id);
+    clean.push(normalized);
+  }
+  return JSON.stringify(clean);
+}
+
+/**
  * The USDT rate is changed only by its own service (usdt-rate.server.ts), so "Save changes" from
  * a browser holding an older copy cannot put an old rate back.
  */
@@ -406,6 +465,7 @@ export async function publish(ctx: Ctx, changes: Change[]): Promise<Record<strin
         valueToSave = JSON.stringify(scopePaymentSlice(c.id, prev, incoming));
       }
       if (c.id === "rewards-control") valueToSave = await keepUsdtRate(db, valueToSave);
+      if (c.id === "mock-courses") valueToSave = assertValidMockCourses(valueToSave);
       if (c.id === "admin.exams") await assertNewPublishedExamsValid(db, valueToSave);
       // Refused when someone else published since this editor last loaded it.
       const saved = await db.query<{ revision: number }>(

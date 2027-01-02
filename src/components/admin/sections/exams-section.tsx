@@ -7,13 +7,13 @@
  */
 import { isBuiltInExam } from "@/lib/admin-exam-data";
 import { csvCell } from "@/lib/csv";
-import { examPassXp } from "@/lib/business-rules";
 import {
   AlertTriangle,
   Archive,
   ArchiveRestore,
   ArrowLeft,
   ArrowRight,
+  BarChart3,
   CircleHelp,
   ClipboardList,
   Clock,
@@ -22,6 +22,8 @@ import {
   Eye,
   FileJson,
   FileSpreadsheet,
+  FolderInput,
+  FolderPlus,
   GraduationCap,
   Layers,
   LayoutGrid,
@@ -30,14 +32,19 @@ import {
   MoreHorizontal,
   Pencil,
   Plus,
+  RotateCcw,
+  Save,
   Search,
   Send,
+  ShieldCheck,
+  Shuffle,
+  SlidersHorizontal,
   Trash2,
   Undo2,
   X,
-  Zap,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { toast } from "sonner";
 
 import { AdminEmptyState } from "@/components/admin/admin-ui";
 import {
@@ -45,6 +52,16 @@ import {
   CmsTableSkeleton,
   useUrlParamState,
 } from "@/components/admin/exams/cms-shell";
+import {
+  SafeShuffleDialog,
+  SittingQualityDialog,
+  type ExitSittingExportRow,
+} from "@/components/admin/exams/exit-quality-dialogs";
+import {
+  MockCourseDialog,
+  type MockCourseDialogMode,
+  type MockCourseSubmitPayload,
+} from "@/components/admin/exams/mock-course-dialog";
 import { ModelExamsTab } from "@/components/admin/exams/model-exams-tab";
 import { CourseCover } from "@/components/course-cover";
 import {
@@ -60,6 +77,14 @@ import {
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -67,6 +92,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -81,12 +107,28 @@ import {
   type EffectiveExamQuality,
 } from "@/hooks/use-admin-exam-banks";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
-import type { AdminExam } from "@/lib/admin-types";
+import { useExamPassStats } from "@/hooks/use-exam-access";
+import { usePlatformSession } from "@/hooks/use-platform-session";
+import { useRewardsControl } from "@/hooks/use-rewards-control";
+import type { AdminExam, AdminExamQuestion } from "@/lib/admin-types";
 import { editedAgo } from "@/lib/admin-edited-ago";
+import { errorMessage } from "@/lib/api/client";
 import { ExamRewardsPanel } from "@/components/admin/exams/exam-rewards-panel";
-import { examCourses, getCourseById, type ExamCourse } from "@/lib/exam-data";
-import { getMaxChapterXp, summarizeBlockingReasons } from "@/lib/exam-quality";
+import { examToForm } from "@/components/admin/forms/exam-form";
+import { getCourseById, type ExamCourse } from "@/lib/exam-data";
+import { parseBlockedExams, summarizeBlockingReasons } from "@/lib/exam-quality";
 import { getExamThumbnail } from "@/lib/exam-thumbnails";
+import { type MergedMockCourse } from "@/lib/mock-courses";
+import { useMockCoursesAdmin } from "@/lib/mock-courses-store";
+import {
+  canDiscard,
+  discard,
+  isExamPublishBlock,
+  saveChanges,
+  usePublishState,
+} from "@/lib/publish-client";
+import { type SliceId } from "@/lib/publish-keys";
+import { calcExamPassXp } from "@/lib/rewards-control-store";
 import { cn } from "@/lib/utils";
 
 // ── Types & helpers ───────────────────────────────────────────────────────────
@@ -111,15 +153,22 @@ type CourseGroup = {
   name: string;
   code: string;
   track: string;
-  course?: ExamCourse;
+  course?: MergedMockCourse;
   rows: ExamRow[];
   active: number;
   live: number;
   ready: number;
   fix: number;
+  archivedCourse: boolean;
   /** Newest `updatedAt` (ms) of any chapter exam in the course; 0 when none has one. */
   lastEdited: number;
 };
+
+const MOCK_EXAM_SLICES: readonly SliceId[] = [
+  "admin.exams",
+  "mock-courses",
+  "model-exams",
+] as const;
 
 type Confirm = {
   title: string;
@@ -167,12 +216,16 @@ function matchesStatus(row: ExamRow, filter: StatusFilter) {
   return row.state === filter;
 }
 
-function toRow(exam: AdminExam, quality: EffectiveExamQuality): ExamRow {
+function toRow(
+  exam: AdminExam,
+  quality: EffectiveExamQuality,
+  courseMap: ReadonlyMap<string, ExamCourse>,
+): ExamRow {
   const { report } = quality;
   const contentWarnings = report.warnings.filter((w) => w.code !== "xp_above_server_max");
   const needsFix = !report.canPublish || contentWarnings.length > 0;
   const chapterIndex =
-    getCourseById(exam.courseId)?.chapters.findIndex((c) => c.id === exam.chapterId) ?? -1;
+    courseMap.get(exam.courseId)?.chapters.findIndex((c) => c.id === exam.chapterId) ?? -1;
   return {
     exam,
     title: exam.chapterTitle || exam.title,
@@ -186,11 +239,51 @@ function toRow(exam: AdminExam, quality: EffectiveExamQuality): ExamRow {
   };
 }
 
+function toQualityExportRow(
+  row: ExamRow,
+  courseMap: ReadonlyMap<string, ExamCourse>,
+): ExitSittingExportRow {
+  const course =
+    courseMap.get(row.exam.courseId) ??
+    ({
+      id: row.exam.courseId || OTHER_COURSE_ID,
+      name: "Other exams",
+      short: "OTHER",
+      category: "Common",
+      durationMinutes: row.exam.duration,
+      questionsPerExam: row.exam.questions,
+      chapters: [],
+    } satisfies ExamCourse);
+  const dist = row.quality.report.distribution;
+  const hasAnswerSkew =
+    Boolean(row.quality.report.cycle) ||
+    row.quality.report.blocking.some(
+      (i) => i.code === "answer_skew_block" || i.code === "answer_cycle_block",
+    ) ||
+    row.quality.report.warnings.some((w) => w.code === "answer_skew_warn") ||
+    dist.topRatio >= 0.4;
+  return {
+    exam: row.exam,
+    course,
+    title: row.title,
+    yearEc: null,
+    report: row.quality.report,
+    bankCount: row.quality.bankCount,
+    bankSource: row.quality.source === "server" ? "server" : "custom",
+    hasAnswerSkew,
+  };
+}
+
 /** Exam settings only: questions and answer keys are never exported. */
-function exportExams(rows: ExamRow[], format: "csv" | "json") {
+function exportExams(
+  rows: ExamRow[],
+  format: "csv" | "json",
+  courseMap: ReadonlyMap<string, ExamCourse>,
+  filename = "mock-exams",
+) {
   const records = rows.map(({ exam, title, state, quality }) => ({
     id: exam.id,
-    course: getCourseById(exam.courseId)?.name ?? exam.courseId,
+    course: courseMap.get(exam.courseId)?.name ?? exam.courseId,
     chapter: title,
     status: state,
     questionsDrawn: exam.questions,
@@ -214,7 +307,7 @@ function exportExams(rows: ExamRow[], format: "csv" | "json") {
   );
   const link = document.createElement("a");
   link.href = url;
-  link.download = `mock-exams.${format}`;
+  link.download = `${filename}.${format}`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
@@ -480,6 +573,9 @@ export function ExamsSection({
     restoreExam,
     normalizeExamsXp,
     setExamsXp,
+    updateExam,
+    addExamsBatch,
+    bulkPatchExams,
     deleteExam,
     bulkPublishExams,
     bulkUnpublishExams,
@@ -490,7 +586,34 @@ export function ExamsSection({
 
   const bankReports = useAdminExamBankReports();
   const checkingBanks = bankReports.isLoading && !bankReports.data;
-  const maxXp = getMaxChapterXp();
+  const { config: rewardsControl } = useRewardsControl();
+  const { stats: passStats } = useExamPassStats();
+  const { can } = usePlatformSession();
+  const publishState = usePublishState();
+  const { courses: mockCourses, upsertCourse, removeCourseConfig } = useMockCoursesAdmin();
+  const maxXp = calcExamPassXp(100, rewardsControl);
+  const livePassPercent = rewardsControl.examPassPercent;
+
+  const dirtyMockSlices = useMemo(
+    () => publishState.changed.filter((id) => MOCK_EXAM_SLICES.includes(id)),
+    [publishState.changed],
+  );
+  const canPublishMock = can("settings.manage") || can("academics.manage");
+  const [publishingInline, setPublishingInline] = useState(false);
+
+  const courseMap = useMemo(() => {
+    const m = new Map<string, MergedMockCourse>();
+    for (const c of mockCourses) m.set(c.id, c);
+    return m;
+  }, [mockCourses]);
+
+  const [courseDialogOpen, setCourseDialogOpen] = useState(false);
+  const [courseDialogMode, setCourseDialogMode] = useState<MockCourseDialogMode>("create");
+  const [courseDialogTarget, setCourseDialogTarget] = useState<MergedMockCourse | null>(null);
+  const [inspectRow, setInspectRow] = useState<ExitSittingExportRow | null>(null);
+  const [shuffleTargets, setShuffleTargets] = useState<ExitSittingExportRow[] | null>(null);
+  const [moveTargets, setMoveTargets] = useState<ExamRow[] | null>(null);
+  const [moveCourseId, setMoveCourseId] = useState("");
 
   const [tab, setTab] = useUrlParamState("tab", "exams");
   const [openCourseId, setOpenCourseId] = useUrlParamState("course", "all");
@@ -526,14 +649,14 @@ export function ExamsSection({
     () =>
       allExams
         .filter((e) => getCourseById(e.courseId)?.level !== "exit")
-        .map((e) => toRow(e, resolveEffectiveExamQuality(e, bankReports.data))),
-    [allExams, bankReports.data],
+        .map((e) => toRow(e, resolveEffectiveExamQuality(e, bankReports.data), courseMap)),
+    [allExams, bankReports.data, courseMap],
   );
 
   const groups = useMemo<CourseGroup[]>(() => {
     const byCourse = new Map<string, ExamRow[]>();
     for (const row of rows) {
-      const id = getCourseById(row.exam.courseId) ? row.exam.courseId : OTHER_COURSE_ID;
+      const id = courseMap.has(row.exam.courseId) ? row.exam.courseId : OTHER_COURSE_ID;
       byCourse.set(id, [...(byCourse.get(id) ?? []), row]);
     }
     const build = (
@@ -541,7 +664,7 @@ export function ExamsSection({
       name: string,
       code: string,
       track: string,
-      course?: ExamCourse,
+      course?: MergedMockCourse,
     ): CourseGroup => {
       const list = [...(byCourse.get(id) ?? [])].sort(
         (a, b) => (a.chapterNo ?? 999) - (b.chapterNo ?? 999) || a.title.localeCompare(b.title),
@@ -554,6 +677,7 @@ export function ExamsSection({
         track,
         course,
         rows: list,
+        archivedCourse: course?.archived === true,
         lastEdited: list.reduce(
           (max, r) => Math.max(max, Date.parse(r.exam.updatedAt ?? "") || 0),
           0,
@@ -564,8 +688,7 @@ export function ExamsSection({
         fix: active.filter((r) => r.needsFix).length,
       };
     };
-    const list = examCourses
-      .filter((c) => c.level !== "exit")
+    const list = mockCourses
       .map((c) =>
         build(c.id, c.name, c.courseCode ?? getExamThumbnail(c.id).courseCode, c.category, c),
       )
@@ -574,7 +697,7 @@ export function ExamsSection({
       list.push(build(OTHER_COURSE_ID, "Other exams", "OTHER", "No course"));
     }
     return list;
-  }, [rows]);
+  }, [rows, mockCourses, courseMap]);
 
   const stats = useMemo(() => {
     const active = rows.filter((r) => r.state !== "archived");
@@ -602,8 +725,19 @@ export function ExamsSection({
 
   const visibleGroups = useMemo(() => {
     const list = groups.filter((g) => {
+      if (status === "archived") {
+        if (!g.archivedCourse && g.rows.length === g.active) return false;
+      } else if (g.archivedCourse) {
+        return false;
+      }
       if (trackFilter !== "all" && g.track !== trackFilter) return false;
-      if (status !== "all" && !g.rows.some((r) => matchesStatus(r, status))) return false;
+      if (
+        status !== "all" &&
+        status !== "archived" &&
+        !g.rows.some((r) => matchesStatus(r, status))
+      ) {
+        return false;
+      }
       // Chapter titles and exam IDs count too, so a search finds the course that holds them.
       const text = [g.name, g.code, g.track, ...g.rows.flatMap((r) => [r.title, r.exam.id])]
         .join(" ")
@@ -645,6 +779,209 @@ export function ExamsSection({
     setStatus(nextStatus);
     setOpenCourseId(id);
     requestAnimationFrame(() => topRef.current?.scrollIntoView({ block: "start" }));
+  };
+
+  const openCourseDialog = (mode: MockCourseDialogMode, course?: MergedMockCourse) => {
+    setCourseDialogMode(mode);
+    setCourseDialogTarget(course ?? null);
+    setCourseDialogOpen(true);
+  };
+
+  const handleSaveCourse = ({
+    config,
+    createStubExams,
+    resetOverride,
+  }: MockCourseSubmitPayload) => {
+    if (resetOverride) {
+      removeCourseConfig(config.id);
+      toast.success(`Restored built-in defaults for ${config.name}`);
+      return;
+    }
+    const isEditing = courseDialogMode === "edit";
+    upsertCourse(config);
+    if (createStubExams && config.chapters.length > 0) {
+      const drafts = config.chapters
+        .filter((ch) => !ch.removed)
+        .map((ch) => ({
+          title: `${config.short} — ${ch.title}`,
+          subject: config.category,
+          difficulty:
+            config.durationMinutes >= 30
+              ? "Advanced"
+              : config.durationMinutes >= 20
+                ? "Intermediate"
+                : "Easy",
+          duration: config.durationMinutes,
+          questions: config.questionsPerExam,
+          published: false,
+          courseId: config.id,
+          chapterId: ch.id,
+          chapterTitle: ch.title,
+          description: config.description || `Chapter mock exam for ${ch.title} (${config.name}).`,
+          passScore: livePassPercent,
+          xpReward: maxXp,
+          etbReward: config.durationMinutes >= 30 ? 50 : 25,
+          questionBank: [],
+          attempts: 0,
+        }));
+      addExamsBatch(drafts, `Course created: ${config.name}`);
+      toast.success(`Created "${config.name}" with ${plural(drafts.length, "draft exam")}`, {
+        description: "Add questions, then press Save & Publish.",
+      });
+    } else {
+      toast.success(
+        isEditing ? `Updated course "${config.name}"` : `Created course "${config.name}"`,
+        { description: "Press Save & Publish to make it live for students." },
+      );
+    }
+  };
+
+  const toggleCourseArchived = (group: CourseGroup) => {
+    const course = group.course;
+    if (!course) return;
+    const archiving = !group.archivedCourse;
+    setConfirm({
+      title: archiving ? `Archive "${course.name}"?` : `Restore "${course.name}"?`,
+      description: archiving
+        ? "This hides the course from students on /exams and blocks new attempts after publishing. Existing exam records are preserved."
+        : "This restores the course to active status. Publish to show it to students again.",
+      action: archiving ? "Archive course" : "Restore course",
+      run: () => {
+        upsertCourse({
+          id: course.id,
+          name: course.name,
+          short: course.short,
+          ...(course.courseCode ? { courseCode: course.courseCode } : {}),
+          category: course.category,
+          durationMinutes: course.durationMinutes,
+          questionsPerExam: course.questionsPerExam,
+          ...(course.description ? { description: course.description } : {}),
+          ...(course.coverUrl ? { coverUrl: course.coverUrl } : {}),
+          chapters: [
+            ...course.chapters.map((ch) => ({ id: ch.id, title: ch.title })),
+            ...course.removedChapters.map((ch) => ({
+              id: ch.id,
+              title: ch.title,
+              removed: true,
+            })),
+          ],
+          ...(archiving ? { archived: true } : {}),
+          ...(!course.isCustom ? { isBuiltInOverride: true } : {}),
+        });
+        toast.success(archiving ? `Archived "${course.name}"` : `Restored "${course.name}"`);
+      },
+    });
+  };
+
+  const askDeleteCourse = (group: CourseGroup) => {
+    const course = group.course;
+    if (!course || !course.isCustom) return;
+    setConfirm({
+      title: `Delete custom course "${course.name}"?`,
+      description:
+        group.rows.length > 0
+          ? `Removes this course and its ${plural(group.rows.length, "exam")}. Use Archive instead to hide it safely.`
+          : "Removes this custom course from your draft catalog.",
+      action: "Delete course",
+      destructive: true,
+      run: () => {
+        if (group.rows.length > 0) bulkDeleteExams(group.rows.map((r) => r.exam.id));
+        removeCourseConfig(course.id);
+        if (openCourseId === course.id) openCourse("all");
+        toast.success(`Deleted course "${course.name}"`);
+      },
+    });
+  };
+
+  const askApplyDefaults = (group: CourseGroup) => {
+    const course = group.course;
+    if (!course) return;
+    const draftIds = group.rows
+      .filter((r) => r.state !== "live" && r.state !== "archived")
+      .map((r) => r.exam.id);
+    if (draftIds.length === 0) {
+      toast.info("No draft exams in this course to update.");
+      return;
+    }
+    setConfirm({
+      title: `Apply ${course.name} defaults to ${plural(draftIds.length, "draft")}?`,
+      description: `Sets duration to ${course.durationMinutes} min and draw size to ${course.questionsPerExam} Qs on all draft exams in this course. Live exams are not changed.`,
+      action: "Apply defaults",
+      run: () => {
+        const updated = bulkPatchExams(
+          draftIds,
+          {
+            duration: course.durationMinutes,
+            questions: course.questionsPerExam,
+            subject: course.category,
+          },
+          "Applied course defaults",
+        );
+        toast.success(`Updated ${plural(updated, "draft exam")}`);
+      },
+    });
+  };
+
+  const handlePublishInline = async () => {
+    if (dirtyMockSlices.length === 0 || publishingInline) return;
+    setPublishingInline(true);
+    try {
+      await saveChanges(dirtyMockSlices);
+      toast.success("Mock Exams & Courses published live.");
+    } catch (e) {
+      if (isExamPublishBlock(e)) {
+        const list = parseBlockedExams(e);
+        toast.error("Some exams could not be published", {
+          description:
+            list.length > 0
+              ? `${list.length} exam${list.length !== 1 ? "s" : ""} need fixes before publishing.`
+              : errorMessage(e),
+        });
+      } else {
+        toast.error("Could not publish changes", { description: errorMessage(e) });
+      }
+    } finally {
+      setPublishingInline(false);
+    }
+  };
+
+  const askDiscardInline = () => {
+    if (!canDiscard()) {
+      toast.info("Nothing synced to discard yet.");
+      return;
+    }
+    setConfirm({
+      title: "Discard unsaved Mock Exams changes?",
+      description: "Reverts local browser drafts back to the last published version on the server.",
+      action: "Discard drafts",
+      destructive: true,
+      run: () => {
+        discard();
+        toast.info("Discarded unsaved changes.");
+      },
+    });
+  };
+
+  const openMoveDialog = (targets: ExamRow[]) => {
+    if (targets.length === 0) return;
+    const candidate = mockCourses.find((c) => !c.archived && c.id !== targets[0].exam.courseId);
+    setMoveCourseId(candidate?.id ?? mockCourses.find((c) => !c.archived)?.id ?? "");
+    setMoveTargets(targets);
+  };
+
+  const confirmMoveExams = () => {
+    if (!moveTargets || !moveCourseId) return;
+    const dest = courseMap.get(moveCourseId);
+    if (!dest) return;
+    const ids = moveTargets.map((r) => r.exam.id);
+    bulkPatchExams(
+      ids,
+      { courseId: dest.id, subject: dest.category },
+      `Moved exams to ${dest.name}`,
+    );
+    toast.success(`Moved ${plural(ids.length, "exam")} to ${dest.name}`);
+    setMoveTargets(null);
+    setSelected(new Set());
   };
 
   const newExam = (group?: CourseGroup) => {
@@ -707,14 +1044,6 @@ export function ExamsSection({
           : bulkDeleteExams(targets.map((r) => r.exam.id)),
     });
   };
-  const askCapXp = () =>
-    setConfirm({
-      title: `Set ${plural(stats.overXpIds.length, "exam")} to ${maxXp} XP?`,
-      description: `Students already earn at most ${maxXp} XP per chapter, so payouts do not change. This only corrects the number shown.`,
-      action: `Set to ${maxXp} XP`,
-      run: () => void normalizeExamsXp(stats.overXpIds),
-    });
-
   const loading = !storeReady || checkingBanks;
 
   // ── Course menu, shared by the cards, the list and the course page ──
@@ -730,12 +1059,24 @@ export function ExamsSection({
           <MoreHorizontal className="size-4" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-56">
+      <DropdownMenuContent align="end" className="w-60">
+        {group.course && (
+          <DropdownMenuItem onClick={() => openCourseDialog("edit", group.course)}>
+            <SlidersHorizontal className="mr-2 size-3.5" />
+            Edit course &amp; chapters
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem onClick={() => newExam(group)}>
           <Plus className="mr-2 size-3.5" />
           Add exam
         </DropdownMenuItem>
         {group.course && (
+          <DropdownMenuItem onClick={() => openCourseDialog("duplicate", group.course)}>
+            <Copy className="mr-2 size-3.5" />
+            Duplicate course
+          </DropdownMenuItem>
+        )}
+        {group.course && !group.archivedCourse && (
           <DropdownMenuItem asChild>
             <a href={`/exams/${group.id}`} target="_blank" rel="noreferrer">
               <ExternalLink className="mr-2 size-3.5" />
@@ -743,6 +1084,38 @@ export function ExamsSection({
             </a>
           </DropdownMenuItem>
         )}
+        <DropdownMenuSeparator />
+        {group.course && (
+          <DropdownMenuItem
+            disabled={
+              group.rows.filter((r) => r.state !== "live" && r.state !== "archived").length === 0
+            }
+            onClick={() => askApplyDefaults(group)}
+          >
+            <SlidersHorizontal className="mr-2 size-3.5" />
+            Apply defaults to drafts
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuItem
+          disabled={group.active === 0}
+          onClick={() =>
+            setShuffleTargets(
+              group.rows
+                .filter((r) => r.state !== "archived")
+                .map((r) => toQualityExportRow(r, courseMap)),
+            )
+          }
+        >
+          <Shuffle className="mr-2 size-3.5" />
+          Safe shuffle answers
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          disabled={group.rows.length === 0}
+          onClick={() => exportExams(group.rows, "csv", courseMap, `mock-exams-${group.id}`)}
+        >
+          <FileSpreadsheet className="mr-2 size-3.5 text-emerald-600" />
+          Export course CSV
+        </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem disabled={group.ready === 0} onClick={() => askPublish(group)}>
           <Send className="mr-2 size-3.5 text-emerald-600" />
@@ -754,8 +1127,41 @@ export function ExamsSection({
         </DropdownMenuItem>
         <DropdownMenuItem disabled={group.active === 0} onClick={() => askArchive(group)}>
           <Archive className="mr-2 size-3.5" />
-          Archive all ({group.active})
+          Archive all exams ({group.active})
         </DropdownMenuItem>
+        {group.course && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={() => toggleCourseArchived(group)}>
+              {group.archivedCourse ? (
+                <>
+                  <ArchiveRestore className="mr-2 size-3.5" />
+                  Restore course
+                </>
+              ) : (
+                <>
+                  <Archive className="mr-2 size-3.5" />
+                  Archive course
+                </>
+              )}
+            </DropdownMenuItem>
+            {!group.course.isCustom && group.course.isOverridden && (
+              <DropdownMenuItem onClick={() => removeCourseConfig(group.course!.id)}>
+                <RotateCcw className="mr-2 size-3.5" />
+                Reset course defaults
+              </DropdownMenuItem>
+            )}
+            {group.course.isCustom && (
+              <DropdownMenuItem
+                onClick={() => askDeleteCourse(group)}
+                className="text-rose-600 focus:text-rose-600 dark:text-rose-400"
+              >
+                <Trash2 className="mr-2 size-3.5" />
+                Delete course
+              </DropdownMenuItem>
+            )}
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -797,6 +1203,42 @@ export function ExamsSection({
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {dirtyMockSlices.length > 0 && canPublishMock && (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={publishingInline}
+                onClick={askDiscardInline}
+                className={cn(NEUTRAL, "h-9 gap-1.5 px-3 text-xs")}
+              >
+                <Undo2 className="size-3.5" />
+                Discard
+              </Button>
+              <Button
+                size="sm"
+                disabled={publishingInline}
+                onClick={() => void handlePublishInline()}
+                className="h-9 gap-1.5 rounded-xl bg-emerald-600 px-3.5 text-xs font-semibold text-white hover:bg-emerald-700 cursor-pointer"
+              >
+                {publishingInline ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  <Save className="size-3.5" />
+                )}
+                Save &amp; Publish ({dirtyMockSlices.length})
+              </Button>
+            </>
+          )}
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => openCourseDialog("create")}
+            className={cn(NEUTRAL, "h-9 gap-1.5 px-3.5 text-xs shadow-2xs")}
+          >
+            <FolderPlus className="size-3.5 text-sky-600 dark:text-sky-400" />
+            Add course
+          </Button>
           <Button
             size="sm"
             onClick={() => newExam(openGroup)}
@@ -836,14 +1278,14 @@ export function ExamsSection({
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 disabled={loading || rows.length === 0}
-                onClick={() => exportExams(rows, "csv")}
+                onClick={() => exportExams(rows, "csv", courseMap)}
               >
                 <FileSpreadsheet className="mr-2 size-3.5 text-emerald-600" />
                 Export CSV ({rows.length})
               </DropdownMenuItem>
               <DropdownMenuItem
                 disabled={loading || rows.length === 0}
-                onClick={() => exportExams(rows, "json")}
+                onClick={() => exportExams(rows, "json", courseMap)}
               >
                 <FileJson className="mr-2 size-3.5 text-sky-600" />
                 Export JSON ({rows.length})
@@ -925,7 +1367,7 @@ export function ExamsSection({
                   {row.title}
                 </p>
                 <p className="truncate text-xs text-muted-foreground">
-                  {getCourseById(row.exam.courseId)?.name ?? "Other exams"}
+                  {courseMap.get(row.exam.courseId)?.name ?? "Other exams"}
                   {" · "}
                   {row.fixReason.split("\n")[0] || "Needs a check"}
                   {edited ? ` · ${edited}` : ""}
@@ -979,22 +1421,6 @@ export function ExamsSection({
           </Button>
         </NoticeBanner>
       )}
-      {!openGroup && stats.overXpIds.length > 0 && (
-        <NoticeBanner
-          icon={<Zap className="size-4" />}
-          title={`${plural(stats.overXpIds.length, "exam")} show${stats.overXpIds.length === 1 ? "s" : ""} more XP than students can earn`}
-          description={`The limit is ${maxXp} XP per chapter. Payouts already use the limit, so only the number shown is wrong.`}
-        >
-          <Button
-            size="sm"
-            onClick={askCapXp}
-            className="h-9 gap-1.5 rounded-full bg-amber-600 px-4 text-xs font-semibold text-white shadow-2xs hover:bg-amber-700 cursor-pointer"
-          >
-            <Zap className="size-3.5" />
-            Set all to {maxXp} XP
-          </Button>
-        </NoticeBanner>
-      )}
     </>
   );
 
@@ -1017,11 +1443,11 @@ export function ExamsSection({
       <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
         {statusPills(
           {
-            all: groups.length,
-            ready: groups.filter((g) => g.ready > 0).length,
-            fix: groups.filter((g) => g.fix > 0).length,
-            live: groups.filter((g) => g.live > 0).length,
-            archived: groups.filter((g) => g.rows.length > g.active).length,
+            all: groups.filter((g) => !g.archivedCourse).length,
+            ready: groups.filter((g) => !g.archivedCourse && g.ready > 0).length,
+            fix: groups.filter((g) => !g.archivedCourse && g.fix > 0).length,
+            live: groups.filter((g) => !g.archivedCourse && g.live > 0).length,
+            archived: groups.filter((g) => g.archivedCourse || g.rows.length > g.active).length,
           },
           "All courses",
           "Filter courses by exam status",
@@ -1119,7 +1545,35 @@ export function ExamsSection({
                   </button>
                 </h3>
                 <div className="mt-2.5 flex min-h-[1.5rem] flex-wrap items-center gap-1.5">
+                  {group.course?.isCustom && (
+                    <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300">
+                      Custom
+                    </span>
+                  )}
+                  {group.course?.isOverridden && !group.archivedCourse && (
+                    <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                      Edited
+                    </span>
+                  )}
+                  {group.archivedCourse && (
+                    <span
+                      className={cn(
+                        "rounded-full border px-2.5 py-0.5 text-xs font-semibold",
+                        MUTED_CHIP,
+                      )}
+                    >
+                      Archived
+                    </span>
+                  )}
                   <CountChips group={group} />
+                  {passStats?.courses[group.id]?.passRate !== null &&
+                    passStats?.courses[group.id]?.passRate !== undefined && (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-xs font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                        <BarChart3 className="size-3" />
+                        {passStats.courses[group.id].passRate}% pass (
+                        {passStats.courses[group.id].students})
+                      </span>
+                    )}
                 </div>
                 <div className="mt-auto pt-4">
                   <div className="border-t border-slate-100 pt-3 dark:border-slate-800">
@@ -1289,8 +1743,17 @@ export function ExamsSection({
               <span className="font-semibold text-sky-700 dark:text-sky-300">
                 {quality.bankCount} in bank
               </span>
-              <span>Pass {exam.passScore}%</span>
-              <span>up to {examPassXp(100)} XP</span>
+              <span>Pass {livePassPercent}%</span>
+              <span>up to {maxXp} XP</span>
+              {passStats?.chapters[`${exam.courseId}:${exam.chapterId}`]?.passRate !== null &&
+                passStats?.chapters[`${exam.courseId}:${exam.chapterId}`]?.passRate !==
+                  undefined && (
+                  <span className="inline-flex items-center gap-1 font-medium text-slate-600 dark:text-slate-300">
+                    <BarChart3 className="size-3" />
+                    {passStats.chapters[`${exam.courseId}:${exam.chapterId}`].passRate}% pass (
+                    {passStats.chapters[`${exam.courseId}:${exam.chapterId}`].students})
+                  </span>
+                )}
             </div>
           </div>
         </div>
@@ -1327,7 +1790,21 @@ export function ExamsSection({
                   <MoreHorizontal className="size-3.5" />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="w-44">
+              <DropdownMenuContent align="start" className="w-48">
+                <DropdownMenuItem onClick={() => setInspectRow(toQualityExportRow(row, courseMap))}>
+                  <ShieldCheck className="mr-2 size-3.5" />
+                  Quality check
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() => setShuffleTargets([toQualityExportRow(row, courseMap)])}
+                >
+                  <Shuffle className="mr-2 size-3.5" />
+                  Safe shuffle answers
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => openMoveDialog([row])}>
+                  <FolderInput className="mr-2 size-3.5" />
+                  Move to course…
+                </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => duplicateExam(exam.id)}>
                   <Copy className="mr-2 size-3.5" />
                   Duplicate
@@ -1444,6 +1921,17 @@ export function ExamsSection({
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           {group.course && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => openCourseDialog("edit", group.course)}
+              className={cn(NEUTRAL, "h-9 gap-1.5 px-3 text-xs")}
+            >
+              <SlidersHorizontal className="size-3.5 opacity-70" />
+              Edit course
+            </Button>
+          )}
+          {group.course && !group.archivedCourse && (
             <Button
               asChild
               size="sm"
@@ -1625,6 +2113,35 @@ export function ExamsSection({
               )}
               <Button
                 size="sm"
+                variant="outline"
+                onClick={() =>
+                  setShuffleTargets(selectedRows.map((r) => toQualityExportRow(r, courseMap)))
+                }
+                className={cn(NEUTRAL, "h-8 gap-1.5 px-3 text-xs")}
+              >
+                <Shuffle className="size-3" />
+                Shuffle
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => openMoveDialog(selectedRows)}
+                className={cn(NEUTRAL, "h-8 gap-1.5 px-3 text-xs")}
+              >
+                <FolderInput className="size-3" />
+                Move
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => exportExams(selectedRows, "csv", courseMap, `mock-exams-selected`)}
+                className={cn(NEUTRAL, "h-8 gap-1.5 px-3 text-xs")}
+              >
+                <FileSpreadsheet className="size-3" />
+                Export
+              </Button>
+              <Button
+                size="sm"
                 variant="ghost"
                 onClick={() => askDelete(selectedRows)}
                 className="h-8 rounded-xl px-3 text-xs font-semibold text-rose-600 hover:text-rose-700 dark:text-rose-400 cursor-pointer"
@@ -1697,6 +2214,89 @@ export function ExamsSection({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <MockCourseDialog
+        open={courseDialogOpen}
+        mode={courseDialogMode}
+        course={courseDialogTarget}
+        existingCourses={mockCourses}
+        onClose={() => setCourseDialogOpen(false)}
+        onSave={handleSaveCourse}
+      />
+
+      <SittingQualityDialog
+        row={inspectRow}
+        serverMaxXp={maxXp}
+        onClose={() => setInspectRow(null)}
+        onOpenQuestions={(exam) => {
+          setInspectRow(null);
+          openExamManager(exam, undefined, "questions");
+        }}
+        onPreview={(exam) => {
+          setInspectRow(null);
+          openExamManager(exam, undefined, "preview");
+        }}
+        onRequestPublish={(exam) => {
+          setInspectRow(null);
+          toggleExamPublished(exam.id);
+        }}
+        onOpenShuffle={(targets) => {
+          setInspectRow(null);
+          setShuffleTargets(targets);
+        }}
+      />
+
+      <SafeShuffleDialog
+        targets={shuffleTargets}
+        onClose={() => setShuffleTargets(null)}
+        onApplyBank={(exam: AdminExam, shuffledBank: AdminExamQuestion[]) => {
+          updateExam(exam.id, {
+            ...examToForm(exam),
+            questionBank: shuffledBank,
+          });
+        }}
+      />
+
+      <Dialog open={!!moveTargets} onOpenChange={(open) => !open && setMoveTargets(null)}>
+        <DialogContent className="max-w-md rounded-2xl">
+          <DialogHeader>
+            <DialogTitle>
+              Move {moveTargets ? plural(moveTargets.length, "exam") : "exams"}
+            </DialogTitle>
+            <DialogDescription>
+              Choose the destination mock exam course. Draft/live status stays unchanged until you
+              publish.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2 py-2">
+            <Label htmlFor="move-dest-course" className="text-xs font-semibold">
+              Destination course
+            </Label>
+            <Select value={moveCourseId} onValueChange={setMoveCourseId}>
+              <SelectTrigger id="move-dest-course" className="h-10">
+                <SelectValue placeholder="Select course" />
+              </SelectTrigger>
+              <SelectContent>
+                {mockCourses
+                  .filter((c) => !c.archived)
+                  .map((c) => (
+                    <SelectItem key={c.id} value={c.id}>
+                      {c.name} ({c.category})
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setMoveTargets(null)}>
+              Cancel
+            </Button>
+            <Button type="button" disabled={!moveCourseId} onClick={confirmMoveExams}>
+              Move exams
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

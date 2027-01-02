@@ -142,6 +142,8 @@ export type ModelCatalogCategory = {
   name: string;
   level: ModelLevel;
   code: string;
+  /** Sittings of this category that are published. Zero means no paper can be offered. */
+  publishedSittings: number;
   open: boolean;
   questions: number;
   minutes: number;

@@ -128,7 +128,7 @@ await check("rejects browser-local and javascript cover URLs", async () => {
   );
 });
 
-await check("update edits metadata while preserving draft status", async () => {
+await check("update edits metadata while preserving omitted fields and draft status", async () => {
   const updated = await exitPrograms.updateExitProgram(ctx(admin), {
     id: createdId,
     name: "Information Technology (Updated)",
@@ -137,6 +137,53 @@ await check("update edits metadata while preserving draft status", async () => {
   eq(updated.name, "Information Technology (Updated)");
   eq(updated.coverUrl, "/covers/exams/exit-cs.webp");
   eq(updated.status, "draft");
+  eq(updated.coreAreas.length, 2, "partial update must preserve coreAreas");
+  eq(updated.degree, "BSc", "partial update must preserve degree");
+  eq(updated.track, "Natural Science", "partial update must preserve track");
+});
+
+await check("partial update preserves non-default degree and track", async () => {
+  const custom = await exitPrograms.createExitProgram(ctx(admin), {
+    code: "SW-EXIT",
+    degree: "BSW",
+    name: "Social Work",
+    category: "Social Sciences",
+    track: "Social Science",
+    durationMinutes: 60,
+    questionsPerExam: 30,
+    coreAreas: ["Community Practice", "Case Work"],
+    coverUrl: "/covers/exams/exit-law.webp",
+  });
+  const renamed = await exitPrograms.updateExitProgram(ctx(admin), {
+    id: custom.id,
+    name: "Social Work & Welfare",
+  });
+  eq(renamed.degree, "BSW", "non-default degree must not reset to BSc");
+  eq(renamed.track, "Social Science", "non-default track must not reset to Natural Science");
+  eq(renamed.durationMinutes, 60, "durationMinutes must be preserved");
+  eq(renamed.questionsPerExam, 30, "questionsPerExam must be preserved");
+  eq(renamed.coreAreas.length, 2, "coreAreas must not reset to empty");
+  eq(renamed.coverUrl, "/covers/exams/exit-law.webp", "undefined coverUrl must preserve cover");
+
+  const clearedEmpty = await exitPrograms.updateExitProgram(ctx(admin), {
+    id: custom.id,
+    coverUrl: "",
+  });
+  eq(clearedEmpty.coverUrl, undefined, "empty string coverUrl must clear cover_url");
+
+  const restoredCover = await exitPrograms.updateExitProgram(ctx(admin), {
+    id: custom.id,
+    coverUrl: "/covers/exams/exit-law.webp",
+  });
+  eq(restoredCover.coverUrl, "/covers/exams/exit-law.webp");
+
+  const clearedNull = await exitPrograms.updateExitProgram(ctx(admin), {
+    id: custom.id,
+    coverUrl: null,
+  });
+  eq(clearedNull.coverUrl, undefined, "null coverUrl must clear cover_url");
+
+  await exitPrograms.deleteDraftExitProgram(ctx(admin), custom.id);
 });
 
 await check("archive blocks hard delete; restore allows delete", async () => {
@@ -173,6 +220,29 @@ await check("bulk import creates drafts, drops local covers, and skips duplicate
   eq(res.imported[0].coverUrl, undefined);
   eq(res.skipped.length, 1);
   eq(res.skipped[0].code, "CS-EXIT");
+});
+
+await check("editor role (exam.manage + media.manage) can edit exit programs", async () => {
+  const editor = await account("editor");
+  const ddm = await exitPrograms.createExitProgram(ctx(editor), {
+    code: "DDM-EXIT",
+    degree: "DDM",
+    name: "Dental Medicine",
+    category: "Health",
+    track: "Natural Science",
+    durationMinutes: 45,
+    questionsPerExam: 20,
+    coreAreas: ["Oral Surgery"],
+  });
+  eq(ddm.degree, "DDM");
+  const updated = await exitPrograms.updateExitProgram(ctx(editor), {
+    id: ddm.id,
+    code: "DENT-EXIT",
+    name: "Dentistry & Oral Health",
+    coreAreas: ["Oral Surgery", "Orthodontics"],
+  });
+  eq(updated.code, "DENT-EXIT");
+  eq(updated.coreAreas.length, 2);
 });
 
 await finish();

@@ -1,5 +1,4 @@
 /** Which account a person who proved a Google identity signs into. */
-import { RULES } from "../../lib/business-rules";
 import { ApiError, type SessionUser } from "../../lib/platform/constants";
 import type { Ctx } from "../auth/ctx.server";
 import { createSession, destroyUserSessions } from "../auth/session.server";
@@ -7,6 +6,7 @@ import { getDb, q1, run } from "../db/client.server";
 import { plainText } from "../html/sanitize.server";
 import { audit } from "./audit.server";
 import { credit } from "./ledger.server";
+import { earningRules } from "./money-settings.server";
 import { creditSignup } from "./referrals.server";
 import { getSetting } from "./settings.server";
 
@@ -66,7 +66,10 @@ export async function signInWithGoogle(ctx: Ctx, profile: GoogleProfile, referra
       [email, name, profile.sub, avatar],
     ))!;
     created = true;
-    await credit(await getDb(), account.id, RULES.welcomeXp, "welcome", "signup", "Welcome bonus");
+    const { welcomeXp } = await earningRules();
+    if (welcomeXp > 0) {
+      await credit(await getDb(), account.id, welcomeXp, "welcome", "signup", "Welcome bonus");
+    }
     if (referralCode) await creditSignup({ id: account.id, email }, referralCode);
   }
 

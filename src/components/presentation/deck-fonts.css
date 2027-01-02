@@ -1,0 +1,15 @@
+/* The deck's own copies of its two fonts, so it looks the same without an internet connection. The
+   rest of the website loads them from Google (routes/__root.tsx). These are the same Latin files
+   and weights. Characters they lack come from the system's fonts, here as there. */
+@font-face {
+  font-family: "Deck Serif";
+  font-weight: 600 700;
+  font-display: swap;
+  src: url("@fontsource-variable/fraunces/files/fraunces-latin-opsz-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Deck Sans";
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2");
+}

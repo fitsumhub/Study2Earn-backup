@@ -7,7 +7,6 @@ import { READING_KEY } from "@/hooks/use-reading-time";
 import { useRefreshWallet, useServerUser } from "@/hooks/use-server-account";
 import { errorMessage, unwrap } from "@/lib/api/client";
 import { readingBeatFn, readingSummaryFn } from "@/lib/api/money.functions";
-import { RULES } from "@/lib/business-rules";
 import { addReadingSeconds, penalizeReadingSeconds, readingDayKey } from "@/lib/reading-time-store";
 import { addBookReadingSeconds } from "@/lib/library-store";
 import { readIntegrityRules, recordIntegrityEvent } from "@/lib/integrity-store";
@@ -51,8 +50,11 @@ export function useReadingTimer(active: boolean, bookId?: string, bookName?: str
         qc.setQueryData<Summary>([...READING_KEY, serverId], (old) =>
           old
             ? {
+                ...old,
                 totalSeconds: state.totalSeconds,
                 secondsToNextXp: state.secondsToNextXp,
+                xpPerBlock: state.xpPerBlock,
+                blockMinutes: state.blockMinutes,
                 days: [
                   { day: readingDayKey(), seconds: state.todaySeconds },
                   ...old.days.filter((d) => d.day !== readingDayKey()),
@@ -61,9 +63,7 @@ export function useReadingTimer(active: boolean, bookId?: string, bookName?: str
             : old,
         );
         if (state.xpEarned > 0) {
-          toast.success(
-            `+${state.xpEarned} XP for ${RULES.readingBlockMinutes} minutes of reading`,
-          );
+          toast.success(`+${state.xpEarned} XP for ${state.blockMinutes} minutes of reading`);
           void refreshWallet();
         }
       } catch (e) {

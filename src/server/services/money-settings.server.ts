@@ -30,6 +30,12 @@ const positive = (value: unknown, fallback: number) => {
   return Number.isFinite(n) && n > 0 ? n : fallback;
 };
 
+const boundedInt = (value: unknown, fallback: number, min: number, max: number) => {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(n)));
+};
+
 export async function payoutRules() {
   const saved = await publishedJson<Record<string, unknown>>("rewards-control", {});
   const settings = await publishedJson<{
@@ -37,6 +43,12 @@ export async function payoutRules() {
     usdtWithdrawalsEnabled?: boolean;
     enabledBanks?: string[];
   }>("admin.settings", {});
+  const sections =
+    saved.sections && typeof saved.sections === "object"
+      ? (saved.sections as Record<string, unknown>)
+      : {};
+  const hubEnabled = saved.hubEnabled !== false;
+  const withdrawSectionEnabled = sections.withdraw !== false;
   return {
     xpPerEtb: positive(saved.xpPerEtb, RULES.xpPerEtb),
     etbPerUsdt: positive(saved.etbPerUsdt, RULES.etbPerUsdt),
@@ -45,10 +57,41 @@ export async function payoutRules() {
     minUsdt: positive(saved.minWithdrawalUsdt, RULES.minWithdrawalUsdt),
     maxUsdt: positive(saved.maxWithdrawalUsdt, RULES.maxWithdrawalUsdt),
     monthlyBudgetEtb: positive(saved.monthlyBudgetEtb, RULES.monthlyPayoutBudgetEtb),
-    bankEnabled: settings.withdrawalsEnabled !== false,
-    usdtEnabled: settings.usdtWithdrawalsEnabled !== false,
+    hubEnabled,
+    withdrawSectionEnabled,
+    bankEnabled: hubEnabled && withdrawSectionEnabled && settings.withdrawalsEnabled !== false,
+    usdtEnabled: hubEnabled && withdrawSectionEnabled && settings.usdtWithdrawalsEnabled !== false,
     /** null = every bank. */
     enabledBanks: Array.isArray(settings.enabledBanks) ? settings.enabledBanks : null,
+  };
+}
+
+/** Server-enforced earning rules managed in Admin -> Rewards -> Hub & Economy. */
+export async function earningRules() {
+  const saved = await publishedJson<Record<string, unknown>>("rewards-control", {});
+  return {
+    welcomeXp: boundedInt(saved.welcomeXp, RULES.welcomeXp, 0, 10_000),
+    readingXpPerBlock: boundedInt(saved.readingXpPerBlock, RULES.readingXpPerBlock, 0, 5_000),
+    readingBlockMinutes: boundedInt(saved.readingBlockMinutes, RULES.readingBlockMinutes, 1, 240),
+    examPassPercent: boundedInt(saved.examPassPercent, RULES.examPassPercent, 1, 100),
+    examXpPerTenPercent: boundedInt(saved.examXpPerTenPercent, RULES.examXpPerTenPercent, 0, 100),
+    firstPassBonusXp: boundedInt(saved.firstPassBonusXp, RULES.firstPassBonusXp, 0, 5_000),
+  };
+}
+
+/** Server-enforced availability toggles for /rewards hub and its sub-sections. */
+export async function rewardsHubRules() {
+  const saved = await publishedJson<Record<string, unknown>>("rewards-control", {});
+  const sections =
+    saved.sections && typeof saved.sections === "object"
+      ? (saved.sections as Record<string, unknown>)
+      : {};
+  return {
+    hubEnabled: saved.hubEnabled !== false,
+    catalogEnabled: sections.catalog !== false,
+    framesEnabled: sections.frames !== false,
+    withdrawEnabled: sections.withdraw !== false,
+    badgesEnabled: sections.badges !== false,
   };
 }
 
@@ -80,9 +123,12 @@ export async function rewardCatalog(): Promise<AdminReward[]> {
     id: `RW-${100 + i}`,
     active: true,
   }));
-  const saved = await publishedJson<AdminReward[]>("admin.rewards", builtIn);
-  const active = Array.isArray(saved) ? saved.filter((r) => r && r.active !== false) : [];
-  return active.length ? active : builtIn;
+  // Use `null` sentinel so an intentionally published empty / all-paused catalog stays empty
+  // instead of silently resurrecting hardcoded mock rewards.
+  const saved = await publishedJson<AdminReward[] | null>("admin.rewards", null);
+  if (saved === null) return builtIn;
+  if (!Array.isArray(saved)) return [];
+  return saved.filter((r) => r && r.active !== false);
 }
 
 export async function frameCatalog(): Promise<ProfileFrame[]> {

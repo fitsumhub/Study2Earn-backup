@@ -77,7 +77,7 @@ const safeCoverSchema = z
   );
 
 const baseFields = {
-  degree: z.string().trim().min(1, "Degree is required.").max(20).default("BSc"),
+  degree: z.string().trim().min(1, "Degree is required.").max(20),
   name: z.string().trim().min(2, "Program name is required.").max(120),
   code: z
     .string()
@@ -89,13 +89,12 @@ const baseFields = {
       message: "Code may contain only letters, numbers, and hyphens.",
     }),
   category: z.enum(EXIT_EXAM_CATEGORIES),
-  track: z.enum(["Natural Science", "Social Science", "Common"]).default("Natural Science"),
-  durationMinutes: z.coerce.number().int().min(5).max(300).default(45),
-  questionsPerExam: z.coerce.number().int().min(1).max(200).default(20),
+  track: z.enum(["Natural Science", "Social Science", "Common"]),
+  durationMinutes: z.coerce.number().int().min(5).max(300),
+  questionsPerExam: z.coerce.number().int().min(1).max(200),
   coreAreas: z
     .array(z.string().trim().min(1).max(80))
     .max(20)
-    .default([])
     .transform((list) => {
       const seen = new Set<string>();
       const out: string[] = [];
@@ -122,6 +121,11 @@ export const createExitProgramSchema = z.object({
       message: "Program ID may contain only lowercase letters, numbers, and hyphens.",
     }),
   ...baseFields,
+  degree: baseFields.degree.default("BSc"),
+  track: baseFields.track.default("Natural Science"),
+  durationMinutes: baseFields.durationMinutes.default(45),
+  questionsPerExam: baseFields.questionsPerExam.default(20),
+  coreAreas: baseFields.coreAreas.default([]),
 });
 
 export const updateExitProgramSchema = z.object({
@@ -131,8 +135,8 @@ export const updateExitProgramSchema = z.object({
   code: baseFields.code.optional(),
   category: baseFields.category.optional(),
   track: baseFields.track.optional(),
-  durationMinutes: z.coerce.number().int().min(5).max(300).optional(),
-  questionsPerExam: z.coerce.number().int().min(1).max(200).optional(),
+  durationMinutes: baseFields.durationMinutes.optional(),
+  questionsPerExam: baseFields.questionsPerExam.optional(),
   coreAreas: baseFields.coreAreas.optional(),
   coverUrl: safeCoverSchema,
   catalogCode: baseFields.catalogCode,

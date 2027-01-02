@@ -4,17 +4,15 @@
  *
  * Honest limit: the server cannot see whether a person is really looking at the page.
  */
-import { RULES } from "../../lib/business-rules";
 import { requireUser, type Ctx } from "../auth/ctx.server";
 import { q, q1, tx } from "../db/client.server";
 import { enforceRate } from "../security/ratelimit.server";
 import { credit, lockUser } from "./ledger.server";
-import { integrityRules } from "./money-settings.server";
+import { earningRules, integrityRules } from "./money-settings.server";
 
 /** Browsers beat every 30 seconds. A longer silence means the student stopped. */
 const MAX_GAP_SECONDS = 90;
 const MAX_PER_BEAT = 45;
-const BLOCK = RULES.readingBlockMinutes * 60;
 const TODAY = `(now() at time zone 'utc')::date`;
 
 export type ReadingState = {
@@ -23,15 +21,21 @@ export type ReadingState = {
   secondsToNextXp: number;
   /** XP this very message earned. */
   xpEarned: number;
+  /** Live reading reward rules enforced by the server for this heartbeat. */
+  xpPerBlock: number;
+  blockMinutes: number;
 };
 
 export async function heartbeat(ctx: Ctx, input: { start?: boolean }): Promise<ReadingState> {
   const user = requireUser(ctx);
   enforceRate(`reading:${user.id}`, 12, 60_000, "reading updates");
-  const rules = await integrityRules();
-  const dayCap = Number.isFinite(rules.dailyReadingXpCap)
-    ? Math.floor(rules.dailyReadingXpCap / RULES.readingXpPerBlock) * BLOCK
-    : Number.MAX_SAFE_INTEGER;
+  const [rules, earning] = await Promise.all([integrityRules(), earningRules()]);
+  const blockSeconds = Math.max(60, earning.readingBlockMinutes * 60);
+  const xpPerBlock = earning.readingXpPerBlock;
+  const dayCap =
+    Number.isFinite(rules.dailyReadingXpCap) && xpPerBlock > 0
+      ? Math.floor(rules.dailyReadingXpCap / xpPerBlock) * blockSeconds
+      : Number.MAX_SAFE_INTEGER;
 
   return tx(async (db) => {
     await lockUser(db, user.id);
@@ -71,22 +75,30 @@ export async function heartbeat(ctx: Ctx, input: { start?: boolean }): Promise<R
     );
     const total = sum.rows[0].n;
     let xpEarned = 0;
-    for (let block = Math.floor((total - add) / BLOCK) + 1; block * BLOCK <= total; block++) {
-      const paid = await credit(
-        db,
-        user.id,
-        RULES.readingXpPerBlock,
-        "reading",
-        `block:${block}`,
-        `${RULES.readingBlockMinutes} minutes of reading`,
-      );
-      if (paid) xpEarned += RULES.readingXpPerBlock;
+    if (xpPerBlock > 0) {
+      for (
+        let block = Math.floor((total - add) / blockSeconds) + 1;
+        block * blockSeconds <= total;
+        block++
+      ) {
+        const paid = await credit(
+          db,
+          user.id,
+          xpPerBlock,
+          "reading",
+          `block:${block}`,
+          `${earning.readingBlockMinutes} minutes of reading`,
+        );
+        if (paid) xpEarned += xpPerBlock;
+      }
     }
     return {
       totalSeconds: total,
       todaySeconds: todayBefore + add,
-      secondsToNextXp: BLOCK - (total % BLOCK),
+      secondsToNextXp: blockSeconds - (total % blockSeconds),
       xpEarned,
+      xpPerBlock,
+      blockMinutes: earning.readingBlockMinutes,
     };
   });
 }
@@ -102,11 +114,21 @@ export async function readingDays(userId: string) {
 
 export async function readingSummary(ctx: Ctx) {
   const user = requireUser(ctx);
-  const days = await readingDays(user.id);
-  const total = await q1<{ n: number }>(
-    `select coalesce(sum(seconds), 0)::int as n from reading_days where user_id = $1`,
-    [user.id],
-  );
+  const [days, total, earning] = await Promise.all([
+    readingDays(user.id),
+    q1<{ n: number }>(
+      `select coalesce(sum(seconds), 0)::int as n from reading_days where user_id = $1`,
+      [user.id],
+    ),
+    earningRules(),
+  ]);
+  const blockSeconds = Math.max(60, earning.readingBlockMinutes * 60);
   const totalSeconds = total?.n ?? 0;
-  return { totalSeconds, secondsToNextXp: BLOCK - (totalSeconds % BLOCK), days };
+  return {
+    totalSeconds,
+    secondsToNextXp: blockSeconds - (totalSeconds % blockSeconds),
+    xpPerBlock: earning.readingXpPerBlock,
+    blockMinutes: earning.readingBlockMinutes,
+    days,
+  };
 }

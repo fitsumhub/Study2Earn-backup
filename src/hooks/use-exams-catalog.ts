@@ -4,6 +4,8 @@ import { subscribeAdminData } from "@/lib/admin-store";
 import type { AdminExam } from "@/lib/admin-types";
 import { MAX_EXAM_XP } from "@/lib/exam-access";
 import { examCourses as baseCourses, type ExamChapter, type ExamCourse } from "@/lib/exam-data";
+import { mergeMockCourses } from "@/lib/mock-courses";
+import { readPublicMockCourseConfigs, subscribeMockCourses } from "@/lib/mock-courses-store";
 import { readPublicSlice } from "@/lib/publish-client";
 import { useExamAccess, useExamPassStats, type ChapterAccess } from "@/hooks/use-exam-access";
 
@@ -22,6 +24,7 @@ export interface EnrichedExamCourse extends Omit<ExamCourse, "chapters"> {
    */
   shownChapters: CatalogChapter[];
   badge?: string;
+  description?: string;
   /** Real pass rate. Undefined (hidden) until enough different students have graded it. */
   passRate?: number;
   /** Live chapters. */
@@ -41,19 +44,28 @@ export function useExamsCatalog() {
   const access = useExamAccess();
   const { accessOf } = access;
   const { stats } = useExamPassStats();
-  // Published exam titles and settings (never the draft content, never answers).
+  // Published exam titles/settings and mock course definitions (never drafts or answers).
   const [adminExams, setAdminExams] = useState<AdminExam[]>([]);
+  const [publicCourseConfigs, setPublicCourseConfigs] = useState(() =>
+    readPublicMockCourseConfigs(),
+  );
 
   useEffect(() => {
     const sync = () => {
       try {
         setAdminExams(readPublicSlice<AdminExam[]>("admin.exams") ?? []);
+        setPublicCourseConfigs(readPublicMockCourseConfigs());
       } catch (err) {
         console.error("Failed to sync published exams", err);
       }
     };
     sync();
-    return subscribeAdminData(sync);
+    const unsubAdmin = subscribeAdminData(sync);
+    const unsubCourses = subscribeMockCourses(sync);
+    return () => {
+      unsubAdmin();
+      unsubCourses();
+    };
   }, []);
 
   const catalogState: CatalogState = access.loading
@@ -75,7 +87,19 @@ export function useExamsCatalog() {
     const result: EnrichedExamCourse[] = [];
     const processedCourseIds = new Set<string>();
 
-    for (const base of baseCourses) {
+    // Merge built-in freshman courses + admin overrides + custom courses (excluding archived).
+    const mergedFreshman = mergeMockCourses(baseCourses, publicCourseConfigs, {
+      includeArchived: false,
+    });
+    const archivedFreshmanIds = new Set(
+      publicCourseConfigs.filter((c) => c.archived).map((c) => c.id),
+    );
+    const activeBases: (ExamCourse & { description?: string })[] = [
+      ...mergedFreshman,
+      ...baseCourses.filter((c) => c.level === "exit"),
+    ];
+
+    for (const base of activeBases) {
       processedCourseIds.add(base.id);
       const published = (examsByCourse.get(base.id) ?? []).filter(
         (e) => e.published && !e.archived,
@@ -102,6 +126,7 @@ export function useExamsCatalog() {
         chapters: ready ? live : [],
         shownChapters: ready ? shown : [],
         badge: published.find((e) => e.badge?.trim())?.badge?.trim(),
+        description: base.description,
         level: base.level ?? "freshman",
         totalChapters: ready ? live.length : 0,
         publishedChapters: ready ? live.length : 0,
@@ -111,11 +136,16 @@ export function useExamsCatalog() {
       });
     }
 
-    // Courses the admin created outside the built-in catalog: listed only when published, and only
-    // once the server has said what is live (never while loading or unavailable).
+    // Fallback: published exams whose courseId isn't in built-in or mock-courses (skip archived).
     if (ready) {
       for (const [courseId, exams] of examsByCourse.entries()) {
-        if (processedCourseIds.has(courseId) || exams.length === 0) continue;
+        if (
+          processedCourseIds.has(courseId) ||
+          archivedFreshmanIds.has(courseId) ||
+          exams.length === 0
+        ) {
+          continue;
+        }
         const visible = exams.filter((e) => e.published && !e.archived);
         if (visible.length === 0) continue;
         const first = visible[0];
@@ -141,14 +171,14 @@ export function useExamsCatalog() {
           totalChapters: chapters.length,
           publishedChapters: chapters.length,
           maxXp: chapters.length * MAX_EXAM_XP,
-          passRate: undefined,
+          passRate: stats?.courses[courseId]?.passRate ?? undefined,
           catalogState,
         });
       }
     }
 
     return result;
-  }, [adminExams, accessOf, catalogState, ready, stats]);
+  }, [adminExams, accessOf, catalogState, publicCourseConfigs, ready, stats]);
 
   const totalAvailableXp = useMemo(() => courses.reduce((sum, c) => sum + c.maxXp, 0), [courses]);
 

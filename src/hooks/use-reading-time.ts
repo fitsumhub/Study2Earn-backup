@@ -4,19 +4,18 @@
  */
 import { useQuery } from "@tanstack/react-query";
 
+import { useRewardsControl } from "@/hooks/use-rewards-control";
 import { useServerUser } from "@/hooks/use-server-account";
 import { unwrap } from "@/lib/api/client";
 import { readingSummaryFn } from "@/lib/api/money.functions";
-import { RULES } from "@/lib/business-rules";
 import { formatReadingDuration } from "@/lib/reading-time-data";
 import { readingDayKey } from "@/lib/reading-time-store";
 
 export const READING_KEY = ["platform", "reading"] as const;
 
-const BLOCK_SECONDS = RULES.readingBlockMinutes * 60;
-
 export function useReadingTime() {
   const { user } = useServerUser();
+  const { config: rewardsControl } = useRewardsControl();
   const userId = user?.id;
   const query = useQuery({
     queryKey: [...READING_KEY, userId ?? "nobody"],
@@ -27,7 +26,14 @@ export function useReadingTime() {
   });
   const data = userId ? query.data : undefined;
   const totalSeconds = data?.totalSeconds ?? 0;
-  const intoBlock = totalSeconds % BLOCK_SECONDS;
+  const xpPerBlock =
+    typeof data?.xpPerBlock === "number" ? data.xpPerBlock : rewardsControl.readingXpPerBlock;
+  const blockMinutes = Math.max(
+    1,
+    typeof data?.blockMinutes === "number" ? data.blockMinutes : rewardsControl.readingBlockMinutes,
+  );
+  const blockSeconds = blockMinutes * 60;
+  const intoBlock = totalSeconds % blockSeconds;
 
   return {
     totalSeconds,
@@ -35,11 +41,11 @@ export function useReadingTime() {
     todaySeconds: data?.days.find((d) => d.day === readingDayKey())?.seconds ?? 0,
     streakDays: data?.days.length ?? 0,
     /** 0–100 toward the next XP award. */
-    progressPercent: Math.round((intoBlock / BLOCK_SECONDS) * 100),
-    minutesToNextXp: Math.ceil((BLOCK_SECONDS - intoBlock) / 60),
-    xpEarned: Math.floor(totalSeconds / BLOCK_SECONDS) * RULES.readingXpPerBlock,
-    xpPerBlock: RULES.readingXpPerBlock,
-    blockMinutes: RULES.readingBlockMinutes,
+    progressPercent: Math.round((intoBlock / blockSeconds) * 100),
+    minutesToNextXp: Math.ceil((blockSeconds - intoBlock) / 60),
+    xpEarned: Math.floor(totalSeconds / blockSeconds) * xpPerBlock,
+    xpPerBlock,
+    blockMinutes,
     formatted: formatReadingDuration(totalSeconds),
     loggedIn: !!userId,
   };

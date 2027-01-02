@@ -253,7 +253,12 @@ export const SETTINGS_PATCH_SCHEMAS = {
     })
     .strict(),
   features: z
-    .object({ premiumEnabled: z.boolean().optional(), registrationOpen: z.boolean().optional() })
+    .object({
+      premiumEnabled: z.boolean().optional(),
+      registrationOpen: z.boolean().optional(),
+      maintenanceMode: z.boolean().optional(),
+      maintenanceMessage: z.string().trim().min(1).max(280).optional(),
+    })
     .strict(),
 } as const;
 

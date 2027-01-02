@@ -22,6 +22,8 @@ import {
   Receipt as ReceiptIcon,
   ShieldCheck,
   Sparkles,
+  Star,
+  Target,
   TrendingUp,
   Trophy,
   Users2,
@@ -75,28 +77,53 @@ import { ProfileFrameAvatar } from "@/components/frames/ProfileFrameAvatar";
 import { resolveMediaUrl } from "@/lib/media-store";
 import { adFreeDaysFromTitle, kindMeta, kindOf, type Kind } from "@/lib/reward-kind";
 import {
+  calcExamPassXp,
   calcXpToEtb,
   calcXpToUsdt,
+  DEFAULT_XP_TIERS,
+  RANK_TINT_STYLES,
+  type BadgeIconKey,
   type ManagedBadgeConfig,
+  type RewardRankTier,
   type RewardSectionKey,
 } from "@/lib/rewards-control-store";
 import { cn } from "@/lib/utils";
 
-// ─── Rank / level system ───────────────────────────────────────────────────────
-const XP_TIERS = [
-  { name: "Beginner", min: 0, color: "text-slate-500", bg: "bg-slate-100" },
-  { name: "Bronze", min: 500, color: "text-amber-700", bg: "bg-amber-100" },
-  { name: "Silver", min: 1500, color: "text-slate-600", bg: "bg-slate-200" },
-  { name: "Gold", min: 4000, color: "text-brand-gold", bg: "bg-brand-gold/15" },
-  { name: "Platinum", min: 10000, color: "text-violet-600", bg: "bg-violet-100" },
-] as const;
-
-function getRank(xp: number) {
-  for (let i = XP_TIERS.length - 1; i >= 0; i--) {
-    if (xp >= XP_TIERS[i].min) return { tier: XP_TIERS[i], next: XP_TIERS[i + 1] ?? null };
+// ─── Rank / level system (driven dynamically by Admin → Rewards) ─────────────
+function getRank(xp: number, tiers: RewardRankTier[] = DEFAULT_XP_TIERS) {
+  const sorted = [...(tiers.length > 0 ? tiers : DEFAULT_XP_TIERS)].sort(
+    (a, b) => a.minXp - b.minXp,
+  );
+  for (let i = sorted.length - 1; i >= 0; i--) {
+    if (xp >= sorted[i].minXp) {
+      const style = RANK_TINT_STYLES[sorted[i].tint] ?? RANK_TINT_STYLES.slate;
+      return {
+        tier: { ...sorted[i], min: sorted[i].minXp, color: style.color, bg: style.bg },
+        next: sorted[i + 1] ? { ...sorted[i + 1], min: sorted[i + 1].minXp } : null,
+      };
+    }
   }
-  return { tier: XP_TIERS[0], next: XP_TIERS[1] };
+  const firstStyle = RANK_TINT_STYLES[sorted[0].tint] ?? RANK_TINT_STYLES.slate;
+  return {
+    tier: { ...sorted[0], min: sorted[0].minXp, color: firstStyle.color, bg: firstStyle.bg },
+    next: sorted[1] ? { ...sorted[1], min: sorted[1].minXp } : null,
+  };
 }
+
+const BADGE_ICON_MAP: Record<BadgeIconKey, { icon: LucideIcon; chip: string }> = {
+  footprints: { icon: Footprints, chip: "bg-blue-50 text-blue-600" },
+  flame: { icon: Flame, chip: "bg-orange-50 text-orange-500" },
+  moon: { icon: Moon, chip: "bg-violet-50 text-violet-600" },
+  award: { icon: Award, chip: "bg-amber-50 text-brand-gold" },
+  eye: { icon: Eye, chip: "bg-teal-50 text-teal-600" },
+  book: { icon: BookOpen, chip: "bg-emerald-50 text-emerald-600" },
+  trophy: { icon: Trophy, chip: "bg-amber-50 text-amber-600" },
+  sparkles: { icon: Sparkles, chip: "bg-sky-50 text-sky-600" },
+  zap: { icon: Zap, chip: "bg-yellow-50 text-amber-600" },
+  shield: { icon: ShieldCheck, chip: "bg-emerald-50 text-emerald-700" },
+  star: { icon: Star, chip: "bg-amber-50 text-amber-500" },
+  target: { icon: Target, chip: "bg-rose-50 text-rose-600" },
+};
 
 // XP source categories — a validated 4-color categorical set (dataviz skill:
 // scripts/validate_palette.js, light mode, all checks pass; contrast WARN on
@@ -251,6 +278,7 @@ function RewardsContent() {
     tag: string;
   } | null>(null);
   const [confirmReward, setConfirmReward] = useState<{
+    id: string;
     title: string;
     xp: number;
     tag: string;
@@ -407,9 +435,12 @@ function RewardsContent() {
   const nextBadge = dynamicBadges.find((b) => !b.earned);
 
   // Derived rank & balance
-  const { tier, next } = getRank(wallet.lifetimeEarned);
+  const { tier, next } = getRank(wallet.lifetimeEarned, rewardsControl.xpTiers);
   const rankPct = next
-    ? Math.min(100, Math.round(((wallet.lifetimeEarned - tier.min) / (next.min - tier.min)) * 100))
+    ? Math.min(
+        100,
+        Math.round(((wallet.lifetimeEarned - tier.min) / Math.max(1, next.min - tier.min)) * 100),
+      )
     : 100;
   const xpToNext = next ? next.min - wallet.lifetimeEarned : 0;
 
@@ -471,7 +502,12 @@ function RewardsContent() {
     onClick: () => navigate({ to: "/rewards/claim/$redemptionId", params: { redemptionId } }),
   });
 
-  const handleRedeemTheme = async (reward: { title: string; xp: number; tag: string }) => {
+  const handleRedeemTheme = async (reward: {
+    id?: string;
+    title: string;
+    xp: number;
+    tag: string;
+  }) => {
     const theme = glowFromRewardTitle(reward.title);
     if (isThemeOwned(reward.title)) {
       unlockGlow(theme);
@@ -479,7 +515,7 @@ function RewardsContent() {
       toast.success(`${reward.title} equipped`);
       return;
     }
-    const result = await redeem({ itemId: reward.title });
+    const result = await redeem({ itemId: reward.id || reward.title });
     if (!result.ok && result.code !== "already_redeemed") {
       toast.error(result.error);
       return;
@@ -492,7 +528,12 @@ function RewardsContent() {
     });
   };
 
-  const handleRedeemFrame = async (reward: { title: string; xp: number; tag: string }) => {
+  const handleRedeemFrame = async (reward: {
+    id?: string;
+    title: string;
+    xp: number;
+    tag: string;
+  }) => {
     const matchedFrame = activeFrames.find(
       (f) =>
         reward.title.toLowerCase().includes(f.name.toLowerCase()) ||
@@ -510,7 +551,7 @@ function RewardsContent() {
       return;
     }
 
-    const result = await redeem({ itemId: reward.title });
+    const result = await redeem({ itemId: reward.id || reward.title });
     if (!result.ok && result.code !== "already_redeemed") {
       toast.error(result.error);
       return;
@@ -527,7 +568,7 @@ function RewardsContent() {
     });
   };
 
-  const handleRedeemPayout = (reward: { title: string; xp: number; tag: string }) => {
+  const handleRedeemPayout = (reward: { id?: string; title: string; xp: number; tag: string }) => {
     if (wallet.balance < reward.xp) {
       toast.error("Not enough XP");
       return;
@@ -544,9 +585,14 @@ function RewardsContent() {
     setSection("withdraw");
   };
 
-  const handleRedeemPerk = async (reward: { title: string; xp: number; tag: string }) => {
+  const handleRedeemPerk = async (reward: {
+    id?: string;
+    title: string;
+    xp: number;
+    tag: string;
+  }) => {
     const wasActive = adFreeActive;
-    const result = await redeem({ itemId: reward.title });
+    const result = await redeem({ itemId: reward.id || reward.title });
     if (!result.ok) {
       toast.error(result.error);
       return;
@@ -561,13 +607,13 @@ function RewardsContent() {
     });
   };
 
-  const handleRedeem = (reward: { title: string; xp: number; tag: string }) => {
+  const handleRedeem = (reward: { id: string; title: string; xp: number; tag: string }) => {
     const kind = kindOf(reward.tag, reward.title);
     if (kind === "theme") {
       const isCustomTheme =
         reward.title.toLowerCase().includes("custom") || reward.title.toLowerCase().includes("vip");
       if (isCustomTheme) {
-        setVipDialogReward({ id: "", ...reward });
+        setVipDialogReward(reward);
         return;
       }
 
@@ -1175,7 +1221,7 @@ function RewardsContent() {
                       {[
                         {
                           label: "Curriculum Reading",
-                          reward: "+50 XP / 30m",
+                          reward: `+${rewardsControl.readingXpPerBlock} XP / ${rewardsControl.readingBlockMinutes}m`,
                           badgeColor: "bg-blue-50 text-blue-700 border-blue-200",
                           icon: BookOpen,
                           desc: "Academic notes, university exit syllabus & guides",
@@ -1183,7 +1229,7 @@ function RewardsContent() {
                         },
                         {
                           label: "Exit Mock Exams",
-                          reward: "Up to +75 XP",
+                          reward: `Up to +${calcExamPassXp(100, rewardsControl)} XP`,
                           badgeColor: "bg-amber-50 text-amber-700 border-amber-200",
                           icon: ClipboardList,
                           desc: "Simulate exit exams under real timed pressure",
@@ -1487,6 +1533,7 @@ function RewardsContent() {
                 unlockableCount={unlockableCount}
                 xpPerEtb={rewardsControl.xpPerEtb}
                 etbPerUsdt={rewardsControl.etbPerUsdt}
+                payoutTimeLabel={rewardsControl.payoutTimeLabel}
                 onRedeem={handleRedeem}
                 onUnequipGlow={() => {
                   setActiveGlow(null);
@@ -1557,7 +1604,10 @@ function RewardsContent() {
                 {/* "Next to earn" spotlight */}
                 {nextBadge &&
                   (() => {
-                    const meta = badgeMeta[nextBadge.name] ?? badgeMeta["First Steps"];
+                    const meta =
+                      (nextBadge.icon && BADGE_ICON_MAP[nextBadge.icon]) ||
+                      badgeMeta[nextBadge.name] ||
+                      BADGE_ICON_MAP.award;
                     const Icon = meta.icon;
                     return (
                       <div className="rounded-xl border border-brand-gold/30 bg-brand-gold/5 p-5">
@@ -1602,7 +1652,10 @@ function RewardsContent() {
                 {/* Badge grid */}
                 <div className="grid sm:grid-cols-2 md:grid-cols-3 gap-4">
                   {dynamicBadges.map((b) => {
-                    const meta = badgeMeta[b.name] ?? badgeMeta["First Steps"];
+                    const meta =
+                      (b.icon && BADGE_ICON_MAP[b.icon]) ||
+                      badgeMeta[b.name] ||
+                      BADGE_ICON_MAP.award;
                     const Icon = meta.icon;
                     const isNext = b.name === nextBadge?.name;
 

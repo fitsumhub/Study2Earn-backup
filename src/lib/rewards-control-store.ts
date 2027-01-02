@@ -1,4 +1,5 @@
 import { READING_REWARD_ETB, READING_REWARD_HOURS } from "@/lib/reading-time-data";
+import { RULES } from "@/lib/business-rules";
 import {
   ETB_PER_USDT,
   MAX_WITHDRAWAL_ETB,
@@ -26,6 +27,29 @@ export type BadgeMetricKey =
   | "reading-hours"
   | "lifetime-xp";
 
+export type BadgeIconKey =
+  | "footprints"
+  | "flame"
+  | "moon"
+  | "award"
+  | "eye"
+  | "book"
+  | "trophy"
+  | "sparkles"
+  | "zap"
+  | "shield"
+  | "star"
+  | "target";
+
+export type RankTintKey = "slate" | "amber" | "sky" | "gold" | "violet" | "emerald" | "rose";
+
+export type RewardRankTier = {
+  id: string;
+  name: string;
+  minXp: number;
+  tint: RankTintKey;
+};
+
 export type ManagedBadgeConfig = {
   id: string;
   name: string;
@@ -35,17 +59,18 @@ export type ManagedBadgeConfig = {
   metric: BadgeMetricKey;
   xpAward: number;
   enabled: boolean;
+  icon?: BadgeIconKey;
 };
 
 export type RewardsControlConfig = {
-  /** Master switch for /rewards. When false, shows pausedMessage. */
+  /** Master switch for /rewards. When false, shows pausedMessage (and blocks redemptions/withdrawals on server). */
   hubEnabled: boolean;
   pausedMessage: string;
   eyebrowLabel: string;
   heroTitle: string;
   heroDescription: string;
   payoutNotice: string;
-  /** Per-tab visibility toggles for /rewards. */
+  /** Per-tab visibility toggles for /rewards (also enforced on server for catalog/frames/withdraw). */
   sections: Record<RewardSectionKey, boolean>;
   /** Overview widget visibility toggles. */
   showAccelerateCards: boolean;
@@ -58,11 +83,76 @@ export type RewardsControlConfig = {
   maxWithdrawalEtb: number;
   minWithdrawalUsdt: number;
   maxWithdrawalUsdt: number;
+  /** Monthly payout cap across all approved/paid/pending withdrawals (ETB). */
+  monthlyBudgetEtb: number;
+  /** Human-readable payout turnaround text shown on Withdraw & Catalog cards. */
+  payoutTimeLabel: string;
+  /** Quick preset amounts displayed on the Withdraw panel. */
+  etbPresets: number[];
+  usdtPresets: number[];
+  /** Dynamic server-enforced earning rules. */
+  welcomeXp: number;
+  readingXpPerBlock: number;
+  readingBlockMinutes: number;
+  examPassPercent: number;
+  examXpPerTenPercent: number;
+  firstPassBonusXp: number;
+  /** Configurable rank tiers displayed on /rewards. */
+  xpTiers: RewardRankTier[];
   /** Reading milestone target & ETB reward. */
   readingRewardHours: number;
   readingRewardEtb: number;
   /** Configurable achievement badges displayed on /rewards?tab=badges. */
   badges: ManagedBadgeConfig[];
+};
+
+export const DEFAULT_ETB_PRESETS = [50, 100, 250, 500, 1000];
+export const DEFAULT_USDT_PRESETS = [3, 5, 10, 25];
+
+export const DEFAULT_XP_TIERS: RewardRankTier[] = [
+  { id: "tier-beginner", name: "Beginner", minXp: 0, tint: "slate" },
+  { id: "tier-bronze", name: "Bronze", minXp: 500, tint: "amber" },
+  { id: "tier-silver", name: "Silver", minXp: 1500, tint: "sky" },
+  { id: "tier-gold", name: "Gold", minXp: 4000, tint: "gold" },
+  { id: "tier-platinum", name: "Platinum", minXp: 10000, tint: "violet" },
+];
+
+export const RANK_TINT_STYLES: Record<RankTintKey, { label: string; color: string; bg: string }> = {
+  slate: {
+    label: "Slate",
+    color: "text-slate-600 dark:text-slate-300",
+    bg: "bg-slate-100 dark:bg-slate-800",
+  },
+  amber: {
+    label: "Bronze",
+    color: "text-amber-700 dark:text-amber-300",
+    bg: "bg-amber-100 dark:bg-amber-950/60",
+  },
+  sky: {
+    label: "Sky",
+    color: "text-sky-700 dark:text-sky-300",
+    bg: "bg-sky-100 dark:bg-sky-950/60",
+  },
+  gold: {
+    label: "Gold",
+    color: "text-brand-gold",
+    bg: "bg-brand-gold/15",
+  },
+  violet: {
+    label: "Violet",
+    color: "text-violet-700 dark:text-violet-300",
+    bg: "bg-violet-100 dark:bg-violet-950/60",
+  },
+  emerald: {
+    label: "Emerald",
+    color: "text-emerald-700 dark:text-emerald-300",
+    bg: "bg-emerald-100 dark:bg-emerald-950/60",
+  },
+  rose: {
+    label: "Rose",
+    color: "text-rose-700 dark:text-rose-300",
+    bg: "bg-rose-100 dark:bg-rose-950/60",
+  },
 };
 
 export const DEFAULT_REWARDS_BADGES: ManagedBadgeConfig[] = [
@@ -75,6 +165,7 @@ export const DEFAULT_REWARDS_BADGES: ManagedBadgeConfig[] = [
     metric: "attempts",
     xpAward: 50,
     enabled: true,
+    icon: "footprints",
   },
   {
     id: "7-day-streak",
@@ -85,6 +176,7 @@ export const DEFAULT_REWARDS_BADGES: ManagedBadgeConfig[] = [
     metric: "streak",
     xpAward: 200,
     enabled: true,
+    icon: "flame",
   },
   {
     id: "night-owl",
@@ -95,6 +187,7 @@ export const DEFAULT_REWARDS_BADGES: ManagedBadgeConfig[] = [
     metric: "late-night",
     xpAward: 100,
     enabled: true,
+    icon: "moon",
   },
   {
     id: "exam-ace",
@@ -105,6 +198,7 @@ export const DEFAULT_REWARDS_BADGES: ManagedBadgeConfig[] = [
     metric: "best-score",
     xpAward: 300,
     enabled: true,
+    icon: "award",
   },
   {
     id: "eagle-eye",
@@ -115,6 +209,7 @@ export const DEFAULT_REWARDS_BADGES: ManagedBadgeConfig[] = [
     metric: "exams-passed",
     xpAward: 150,
     enabled: true,
+    icon: "eye",
   },
   {
     id: "marathon-reader",
@@ -125,6 +220,7 @@ export const DEFAULT_REWARDS_BADGES: ManagedBadgeConfig[] = [
     metric: "reading-hours",
     xpAward: 500,
     enabled: true,
+    icon: "book",
   },
 ];
 
@@ -155,6 +251,17 @@ export const DEFAULT_REWARDS_CONTROL: RewardsControlConfig = {
   maxWithdrawalEtb: MAX_WITHDRAWAL_ETB,
   minWithdrawalUsdt: MIN_WITHDRAWAL_USDT,
   maxWithdrawalUsdt: MAX_WITHDRAWAL_USDT,
+  monthlyBudgetEtb: RULES.monthlyPayoutBudgetEtb,
+  payoutTimeLabel: RULES.payoutTime,
+  etbPresets: DEFAULT_ETB_PRESETS,
+  usdtPresets: DEFAULT_USDT_PRESETS,
+  welcomeXp: RULES.welcomeXp,
+  readingXpPerBlock: RULES.readingXpPerBlock,
+  readingBlockMinutes: RULES.readingBlockMinutes,
+  examPassPercent: RULES.examPassPercent,
+  examXpPerTenPercent: RULES.examXpPerTenPercent,
+  firstPassBonusXp: RULES.firstPassBonusXp,
+  xpTiers: DEFAULT_XP_TIERS,
   readingRewardHours: READING_REWARD_HOURS,
   readingRewardEtb: READING_REWARD_ETB,
   badges: DEFAULT_REWARDS_BADGES,
@@ -163,9 +270,63 @@ export const DEFAULT_REWARDS_CONTROL: RewardsControlConfig = {
 const STORAGE_KEY = "study2earn-rewards-control";
 export const REWARDS_CONTROL_EVENT = "rewards-control-change";
 
+const VALID_TINTS = new Set<RankTintKey>([
+  "slate",
+  "amber",
+  "sky",
+  "gold",
+  "violet",
+  "emerald",
+  "rose",
+]);
+
+function boundedNumber(val: unknown, fallback: number, min: number, max: number): number {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
 function positiveNumber(val: unknown, fallback: number, min = 1): number {
   const n = Number(val);
   return Number.isFinite(n) && n >= min ? n : fallback;
+}
+
+function sanitizePresets(raw: unknown, fallback: number[], min = 1): number[] {
+  if (!Array.isArray(raw)) return fallback;
+  const nums = Array.from(
+    new Set(
+      raw
+        .map((x) => Number(x))
+        .filter((n) => Number.isFinite(n) && n >= min)
+        .map((n) => Math.round(n * 100) / 100),
+    ),
+  )
+    .sort((a, b) => a - b)
+    .slice(0, 10);
+  return nums.length > 0 ? nums : fallback;
+}
+
+function sanitizeTiers(raw: unknown): RewardRankTier[] {
+  if (!Array.isArray(raw) || raw.length === 0) return DEFAULT_XP_TIERS;
+  const out: RewardRankTier[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const t = item as Partial<RewardRankTier>;
+    const name = typeof t.name === "string" ? t.name.trim() : "";
+    if (!name) continue;
+    const id = typeof t.id === "string" && t.id.trim() ? t.id.trim() : `tier-${out.length + 1}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push({
+      id,
+      name,
+      minXp: Math.max(0, Math.round(Number(t.minXp) || 0)),
+      tint: t.tint && VALID_TINTS.has(t.tint) ? t.tint : "sky",
+    });
+  }
+  if (out.length === 0) return DEFAULT_XP_TIERS;
+  return out.sort((a, b) => a.minXp - b.minXp);
 }
 
 function sanitizeConfig(
@@ -219,6 +380,35 @@ function sanitizeConfig(
     maxWithdrawalEtb: maxEtb,
     minWithdrawalUsdt: minUsdt,
     maxWithdrawalUsdt: maxUsdt,
+    monthlyBudgetEtb: positiveNumber(
+      raw.monthlyBudgetEtb,
+      DEFAULT_REWARDS_CONTROL.monthlyBudgetEtb,
+    ),
+    payoutTimeLabel:
+      typeof raw.payoutTimeLabel === "string" && raw.payoutTimeLabel.trim()
+        ? raw.payoutTimeLabel.trim()
+        : DEFAULT_REWARDS_CONTROL.payoutTimeLabel,
+    etbPresets: sanitizePresets(raw.etbPresets, DEFAULT_ETB_PRESETS, 1),
+    usdtPresets: sanitizePresets(raw.usdtPresets, DEFAULT_USDT_PRESETS, 1),
+    welcomeXp: Math.round(
+      boundedNumber(raw.welcomeXp, DEFAULT_REWARDS_CONTROL.welcomeXp, 0, 10_000),
+    ),
+    readingXpPerBlock: Math.round(
+      boundedNumber(raw.readingXpPerBlock, DEFAULT_REWARDS_CONTROL.readingXpPerBlock, 0, 5_000),
+    ),
+    readingBlockMinutes: Math.round(
+      boundedNumber(raw.readingBlockMinutes, DEFAULT_REWARDS_CONTROL.readingBlockMinutes, 1, 240),
+    ),
+    examPassPercent: Math.round(
+      boundedNumber(raw.examPassPercent, DEFAULT_REWARDS_CONTROL.examPassPercent, 1, 100),
+    ),
+    examXpPerTenPercent: Math.round(
+      boundedNumber(raw.examXpPerTenPercent, DEFAULT_REWARDS_CONTROL.examXpPerTenPercent, 0, 100),
+    ),
+    firstPassBonusXp: Math.round(
+      boundedNumber(raw.firstPassBonusXp, DEFAULT_REWARDS_CONTROL.firstPassBonusXp, 0, 5_000),
+    ),
+    xpTiers: sanitizeTiers(raw.xpTiers),
     readingRewardHours: positiveNumber(
       raw.readingRewardHours,
       DEFAULT_REWARDS_CONTROL.readingRewardHours,
@@ -227,10 +417,9 @@ function sanitizeConfig(
       raw.readingRewardEtb,
       DEFAULT_REWARDS_CONTROL.readingRewardEtb,
     ),
-    badges:
-      Array.isArray(raw.badges) && raw.badges.length > 0
-        ? raw.badges.filter((b) => b?.id && b?.name)
-        : DEFAULT_REWARDS_BADGES,
+    badges: Array.isArray(raw.badges)
+      ? raw.badges.filter((b) => b?.id && typeof b.name === "string" && b.name.trim())
+      : DEFAULT_REWARDS_BADGES,
   };
 }
 
@@ -259,6 +448,9 @@ export function patchRewardsControl(partial: Partial<RewardsControlConfig>) {
     ...partial,
     sections: partial.sections ? { ...current.sections, ...partial.sections } : current.sections,
     badges: partial.badges ?? current.badges,
+    xpTiers: partial.xpTiers ?? current.xpTiers,
+    etbPresets: partial.etbPresets ?? current.etbPresets,
+    usdtPresets: partial.usdtPresets ?? current.usdtPresets,
   });
 }
 
@@ -310,6 +502,16 @@ export function calcUsdtToXp(
   cfg: Pick<RewardsControlConfig, "xpPerEtb" | "etbPerUsdt"> = DEFAULT_REWARDS_CONTROL,
 ) {
   return Math.round(usdt * calcXpPerUsdt(cfg));
+}
+
+export function calcExamPassXp(
+  scorePercent: number,
+  cfg: Pick<
+    RewardsControlConfig,
+    "examXpPerTenPercent" | "firstPassBonusXp"
+  > = DEFAULT_REWARDS_CONTROL,
+) {
+  return Math.round(scorePercent / 10) * cfg.examXpPerTenPercent + cfg.firstPassBonusXp;
 }
 
 export function calcReadingTargetSeconds(

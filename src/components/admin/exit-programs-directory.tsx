@@ -30,6 +30,7 @@ import {
   type ExitProgramCatalogEntry,
 } from "@/lib/exit-exam-blueprints";
 import { customProgramToCatalogEntry, type CustomExitProgram } from "@/lib/exit-programs-store";
+import { resolveMediaUrl } from "@/lib/media-store";
 import { cn } from "@/lib/utils";
 
 /**
@@ -99,31 +100,33 @@ export function ExitProgramsDirectory({
     [archivedCustomPrograms],
   );
 
-  const customByCode = useMemo(() => {
-    const map = new Map<string, CustomExitProgram>();
-    for (const p of allDbPrograms) {
-      map.set(p.code.toUpperCase(), p);
-      if (p.catalogCode) map.set(p.catalogCode.toUpperCase(), p);
-    }
-    return map;
-  }, [allDbPrograms]);
-
   const customById = useMemo(() => new Map(allDbPrograms.map((p) => [p.id, p])), [allDbPrograms]);
 
   const combinedCatalog = useMemo<ExitProgramCatalogEntry[]>(() => {
-    const builtInCodes = new Set(ETHIOPIA_EXIT_EXAM_CATALOG.map((p) => p.code.toUpperCase()));
+    const usedDbIds = new Set<string>();
+    const byCatalogCode = new Map<string, CustomExitProgram>();
+    const byCode = new Map<string, CustomExitProgram>();
+    for (const p of allDbPrograms) {
+      byCode.set(p.code.toUpperCase(), p);
+      if (p.catalogCode) byCatalogCode.set(p.catalogCode.toUpperCase(), p);
+    }
+
     const mergedBase = ETHIOPIA_EXIT_EXAM_CATALOG.map((entry) => {
-      const promoted = customByCode.get(entry.code.toUpperCase());
-      if (promoted && !entry.liveCourseId) {
-        return { ...entry, liveCourseId: promoted.id };
+      if (entry.liveCourseId) return entry;
+      const entryCode = entry.code.toUpperCase();
+      const promoted = byCatalogCode.get(entryCode) ?? byCode.get(entryCode);
+      if (promoted && !usedDbIds.has(promoted.id)) {
+        usedDbIds.add(promoted.id);
+        return customProgramToCatalogEntry(promoted);
       }
       return entry;
     });
+
     const extras = allDbPrograms
-      .filter((p) => !builtInCodes.has(p.code.toUpperCase()) && !p.catalogCode)
+      .filter((p) => !usedDbIds.has(p.id))
       .map(customProgramToCatalogEntry);
     return [...extras, ...mergedBase];
-  }, [allDbPrograms, customByCode]);
+  }, [allDbPrograms]);
 
   const totalCatalog = combinedCatalog.length;
 
@@ -533,18 +536,23 @@ export function ExitProgramsDirectory({
                           <div className="space-y-2">
                             <div className="flex items-start justify-between gap-2.5">
                               <div className="flex min-w-0 items-start gap-2.5">
-                                {course?.coverUrl || customObj?.coverUrl ? (
-                                  <img
-                                    src={course?.coverUrl || customObj?.coverUrl}
-                                    alt=""
-                                    loading="lazy"
-                                    className="size-10 shrink-0 rounded-lg border border-border object-cover shadow-2xs"
-                                  />
-                                ) : (
-                                  <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-border bg-muted/60 font-mono text-xs font-bold text-muted-foreground">
-                                    {prog.code.replace(/-EXIT$/i, "").slice(0, 4)}
-                                  </span>
-                                )}
+                                {(() => {
+                                  const thumbSrc = resolveMediaUrl(
+                                    customObj?.coverUrl || course?.coverUrl,
+                                  );
+                                  return thumbSrc ? (
+                                    <img
+                                      src={thumbSrc}
+                                      alt=""
+                                      loading="lazy"
+                                      className="size-10 shrink-0 rounded-lg border border-border object-cover shadow-2xs"
+                                    />
+                                  ) : (
+                                    <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-border bg-muted/60 font-mono text-xs font-bold text-muted-foreground">
+                                      {prog.code.replace(/-EXIT$/i, "").slice(0, 4)}
+                                    </span>
+                                  );
+                                })()}
                                 <div className="min-w-0">
                                   <p className="text-xs font-semibold leading-snug text-foreground">
                                     {prog.degree} {prog.name}

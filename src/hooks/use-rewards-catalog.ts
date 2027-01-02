@@ -45,7 +45,27 @@ export function useRewardsCatalog() {
   useEffect(() => {
     const sync = () => {
       const pub = readPublicSlice<AdminReward[]>("admin.rewards");
-      const active = toCatalog(pub ?? readAdminData().rewards);
+      if (pub !== null) {
+        setCatalog(toCatalog(Array.isArray(pub) ? pub : []));
+        return;
+      }
+      // Check whether admin.rewards has ever been stored in localStorage/editor state;
+      // if so, honor an intentionally empty/all-paused catalog instead of resurrecting mocks.
+      let hasStored = false;
+      try {
+        const raw = localStorage.getItem("study2earn-admin-data");
+        if (raw) {
+          const parsed = JSON.parse(raw) as { rewards?: unknown };
+          hasStored = Array.isArray(parsed?.rewards);
+        }
+      } catch {
+        hasStored = false;
+      }
+      if (hasStored) {
+        setCatalog(toCatalog(readAdminData().rewards));
+        return;
+      }
+      const active = toCatalog(readAdminData().rewards);
       setCatalog(active.length > 0 ? active : getFallbackCatalog());
     };
     sync();

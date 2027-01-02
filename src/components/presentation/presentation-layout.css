@@ -1,0 +1,2366 @@
+/* Layout, motion and print for /presentation. Colours and themes are in presentation.css.
+
+   The deck has two layouts:
+   - stage: a 1280×720 canvas, scaled to the largest size that fits (desktop, projector, landscape).
+   - flow: portrait phones and tablets, where the slide is a page at real size that scrolls.
+   Slides are written once. The container queries below rearrange them from the width of the canvas
+   itself, so the 1280-wide stage is never affected. */
+
+@supports (height: 100dvh) {
+  .s2e-deck {
+    bottom: auto;
+    height: 100dvh;
+  }
+}
+
+/* ── Frame and canvas ─────────────────────────────────────────────────────── */
+.s2e-canvas {
+  container: deck-slide / inline-size;
+}
+
+.s2e-frame-stage {
+  overflow: hidden;
+  border-radius: 16px;
+  box-shadow:
+    0 0 0 1px var(--deck-frame-border),
+    var(--deck-frame-shadow);
+}
+.s2e-frame-stage > .s2e-frame-content {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+.s2e-frame-stage .s2e-canvas {
+  position: relative;
+  overflow: hidden;
+  transform-origin: top left;
+}
+.s2e-frame-stage .s2e-slide-layer {
+  position: absolute;
+  inset: 0;
+}
+
+.s2e-frame-flow {
+  width: 100%;
+  height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.s2e-frame-flow > .s2e-frame-content {
+  position: relative;
+  display: flex;
+  min-height: 100%;
+  flex-direction: column;
+}
+.s2e-frame-flow .s2e-canvas,
+.s2e-frame-flow .s2e-slide-layer {
+  display: flex;
+  width: 100%;
+  flex: 1 0 auto;
+  flex-direction: column;
+}
+
+/* Icons keep their size when the text beside them wraps. */
+.s2e-slide-shell svg.lucide {
+  flex-shrink: 0;
+}
+
+/* The browser keeps pinch zoom and, in flow mode, vertical scrolling. Sideways moves are ours. */
+.s2e-stage,
+.s2e-frame-content {
+  touch-action: pinch-zoom;
+}
+.s2e-deck[data-layout="flow"] :is(.s2e-stage, .s2e-frame-flow, .s2e-frame-content) {
+  touch-action: pan-y pinch-zoom;
+}
+.s2e-stage[data-laser="on"] :is(.s2e-frame-flow, .s2e-frame-stage, .s2e-frame-content) {
+  touch-action: none;
+}
+
+/* ── Small-screen toolbar, sheet and panels ───────────────────────────────── */
+.s2e-deck-toolbar-bar {
+  min-height: 60px;
+  padding: 7px max(10px, env(safe-area-inset-right)) calc(7px + env(safe-area-inset-bottom))
+    max(10px, env(safe-area-inset-left));
+}
+/* Phone landscape: height is scarce and width is spare, so the slim toolbar stands at the side. */
+.s2e-deck-toolbar-rail {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: calc(56px + env(safe-area-inset-right));
+  padding: 8px env(safe-area-inset-right) max(8px, env(safe-area-inset-bottom)) 0;
+}
+.s2e-deck[data-toolbar="rail"] {
+  padding-right: calc(56px + env(safe-area-inset-right));
+  padding-left: env(safe-area-inset-left);
+}
+.s2e-deck[data-toolbar="rail"] .s2e-frame-stage {
+  border-radius: 8px;
+}
+.s2e-deck:not([data-toolbar="full"]) [role="progressbar"] {
+  height: 4px;
+  pointer-events: none;
+}
+
+.s2e-deck-sheet {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.s2e-deck-themes {
+  max-height: calc(100dvh - 88px);
+}
+.s2e-deck[data-toolbar="compact"] .s2e-deck-themes {
+  bottom: calc(72px + env(safe-area-inset-bottom));
+  max-height: calc(100dvh - 92px - env(safe-area-inset-bottom));
+}
+.s2e-deck[data-toolbar="rail"] .s2e-deck-themes {
+  right: calc(64px + env(safe-area-inset-right));
+  bottom: 8px;
+  max-height: calc(100dvh - 24px);
+}
+.s2e-deck[data-toolbar="rail"] .s2e-deck-pen-toolbar {
+  right: calc(66px + env(safe-area-inset-right));
+}
+.s2e-deck[data-toolbar="compact"] .s2e-deck-pen-toolbar {
+  top: calc(14px + env(safe-area-inset-top));
+  right: 50%;
+  translate: 50% 0;
+}
+
+/* Touch targets of at least 44px wherever the small toolbar is in use. */
+.s2e-deck:not([data-toolbar="full"])
+  :is(.s2e-deck-themes, .s2e-deck-notes, .s2e-deck-pen-toolbar, [role="dialog"])
+  button,
+.s2e-deck:not([data-toolbar="full"]) [role="dialog"] input {
+  min-height: 44px;
+}
+.s2e-deck:not([data-toolbar="full"])
+  :is(.s2e-deck-notes, .s2e-deck-pen-toolbar, [role="dialog"])
+  button[aria-label] {
+  min-width: 44px;
+  justify-content: center;
+}
+.s2e-deck:not([data-toolbar="full"])
+  :is(.s2e-deck-notes, .s2e-deck-pen-toolbar, [role="dialog"])
+  button[aria-label]
+  > svg:only-child {
+  margin-inline: auto;
+}
+/* Below 16px, phones zoom the page in when a field is focused. */
+.s2e-deck:not([data-toolbar="full"]) [role="dialog"] input {
+  font-size: 16px;
+}
+.s2e-deck[data-layout="flow"] .s2e-deck-notes p {
+  font-size: 16px;
+}
+
+/* ── Flow mode: shared by phones and portrait tablets ─────────────────────── */
+@container deck-slide (width < 1100px) {
+  .s2e-slide-shell {
+    flex: 1 0 auto;
+    height: auto;
+  }
+  .s2e-slide-canvas .min-h-0 {
+    min-height: auto;
+  }
+  .s2e-slide-canvas .truncate {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+  }
+  .s2e-slide-canvas .whitespace-nowrap {
+    white-space: normal;
+  }
+  .s2e-slide-canvas .line-clamp-2 {
+    display: block;
+    overflow: visible;
+  }
+  .s2e-slide-canvas .justify-between:not(.flex-col, .flex-nowrap, .s2e-slide-footer) {
+    flex-wrap: wrap;
+  }
+  /* A chart fills its parent, which has no height of its own here. */
+  .s2e-slide-canvas :has(> .s2e-chart) {
+    flex: none;
+    height: clamp(240px, 60cqi, 340px);
+  }
+  .s2e-slide-footer {
+    height: auto;
+    min-height: 44px;
+    padding-block: 8px;
+  }
+  .s2e-slide-footer > :last-child {
+    flex: none;
+    white-space: nowrap;
+  }
+  /* Panels whose blocks are spread over the full height on the stage. */
+  .s2e-slide-canvas .s2e-flow-gap {
+    row-gap: 14px;
+  }
+  .s2e-slide-canvas :is(button, a.inline-flex, [role="tab"], input[type="range"]) {
+    min-height: 44px;
+  }
+  /* A tall touch area around a thin track. */
+  .s2e-slide-canvas input[type="range"] {
+    background: none;
+  }
+  .s2e-slide-canvas input[type="range"]::-webkit-slider-runnable-track {
+    height: 8px;
+    border-radius: 999px;
+    background: color-mix(in srgb, currentColor 22%, transparent);
+  }
+  .s2e-slide-canvas input[type="range"]::-moz-range-track {
+    height: 8px;
+    border-radius: 999px;
+    background: color-mix(in srgb, currentColor 22%, transparent);
+  }
+  .s2e-slide-canvas input[type="range"]::-webkit-slider-thumb {
+    width: 26px;
+    height: 26px;
+    margin-top: -9px;
+    appearance: none;
+    border-radius: 999px;
+    background: var(--deck-gold-bright);
+  }
+  .s2e-slide-canvas input[type="range"]::-moz-range-thumb {
+    width: 26px;
+    height: 26px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--deck-gold-bright);
+  }
+  .s2e-closing {
+    height: auto;
+    flex: 1 0 auto;
+    justify-content: space-evenly;
+    gap: 28px;
+  }
+  /* On the stage only, for example lines that join columns. */
+  .s2e-stage-only {
+    display: none;
+  }
+}
+
+@container deck-slide (width >= 1100px) {
+  /* In flow mode only, for example a list that stands in for a wide diagram. */
+  .s2e-flow-only {
+    display: none;
+  }
+}
+
+/* Slide 18: one row per course, in place of the column chart. */
+.s2e-course-rows {
+  display: grid;
+  gap: 7px;
+}
+
+/* ── Phones: one column, body text at 16px or more ────────────────────────── */
+@container deck-slide (width < 640px) {
+  .s2e-slide-body {
+    padding: 20px 18px 22px;
+  }
+  /* The footer stays on one line: no divider, a tighter chip, and the pin as an icon. */
+  .s2e-slide-footer {
+    gap: 8px;
+    padding-inline: 18px;
+  }
+  .s2e-slide-footer > div {
+    gap: 8px;
+  }
+  .s2e-slide-footer > :first-child > span:nth-child(2) {
+    display: none;
+  }
+  .s2e-slide-canvas .s2e-slide-footer {
+    font-size: 14px;
+  }
+  .s2e-slide-canvas .s2e-slide-footer .rounded-full {
+    font-size: 12px;
+    letter-spacing: 0.05em;
+  }
+
+  .s2e-slide-canvas [class*="grid-cols-"]:not(.s2e-keep-cols) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .s2e-slide-canvas [class*="grid-rows-"] {
+    grid-template-rows: none;
+  }
+  .s2e-slide-canvas [class*="col-span-"] {
+    grid-column: 1 / -1;
+  }
+  .s2e-slide-canvas [class*="row-span-"] {
+    grid-row: auto;
+  }
+  .s2e-slide-canvas .grid-cols-12.flex-1 {
+    gap: 16px;
+  }
+  /* A table row reads as one block. */
+  .s2e-slide-canvas .grid-cols-12:not(.flex-1) {
+    gap: 6px;
+  }
+  /* Cells that stood side by side get a line between them instead. */
+  .s2e-slide-canvas .divide-x > * {
+    border-inline-width: 0;
+  }
+  .s2e-slide-canvas .divide-x > :not(:last-child) {
+    border-bottom-width: 1px;
+    border-bottom-style: solid;
+  }
+  .s2e-slide-canvas .s2e-stack > * {
+    padding-block: 10px;
+  }
+  /* Figures: the number on the left, what it counts on the right. */
+  .s2e-slide-canvas .s2e-stats.grid {
+    grid-template-columns: max-content minmax(0, 1fr);
+    column-gap: 18px;
+    padding-block: 2px;
+    text-align: left;
+  }
+  .s2e-stats > * {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: center;
+    padding: 11px 16px;
+  }
+  .s2e-stats > * > * {
+    grid-column: 2;
+    margin-top: 0;
+  }
+  .s2e-stats > * > :first-child {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+  }
+  .s2e-stats > * > :nth-child(2):last-child {
+    grid-row: 1 / span 2;
+  }
+  .s2e-slide-canvas .s2e-flush > * {
+    padding-inline: 0;
+  }
+  /* A row of numbered steps becomes a list with the line down its side. */
+  .s2e-slide-canvas .s2e-timeline.grid {
+    gap: 0;
+  }
+  .s2e-timeline > :not(.s2e-phone-hidden) {
+    position: relative;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 14px;
+    align-items: start;
+    padding-bottom: 18px;
+    text-align: left;
+  }
+  .s2e-timeline > :last-child {
+    padding-bottom: 0;
+  }
+  .s2e-timeline > * > * {
+    grid-column: 2;
+    margin-top: 0;
+  }
+  .s2e-timeline > * > :first-child {
+    grid-column: 1;
+    grid-row: 1 / span 3;
+  }
+  .s2e-timeline > :not(:last-child, .s2e-phone-hidden)::before {
+    content: "";
+    position: absolute;
+    top: var(--dot);
+    bottom: 0;
+    left: calc(var(--dot) / 2 - 1px);
+    width: 2px;
+    background: currentColor;
+    opacity: 0.2;
+  }
+  .s2e-flow-steps {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .s2e-flow-steps > svg {
+    margin-inline: auto;
+    rotate: 90deg;
+  }
+  .s2e-slide-canvas .s2e-phone-2.grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  /* Browser frames: the address goes under the dots and the badge, and the picture sets the height. */
+  .s2e-slide-canvas :has(> .s2e-browser-bar) {
+    height: auto;
+    max-height: none;
+    aspect-ratio: auto;
+  }
+  .s2e-browser-bar {
+    height: auto;
+    row-gap: 6px;
+    padding-block: 8px;
+  }
+  .s2e-browser-bar > :nth-child(2) {
+    width: 100%;
+    max-width: none;
+    order: 3;
+    justify-content: center;
+    margin: 0;
+  }
+  .s2e-phone-hidden,
+  .s2e-diagram-lines {
+    display: none;
+  }
+  .s2e-phone-first {
+    order: -1;
+  }
+  /* Slide 23: the small 3D stack stands in the middle, under the title. */
+  .s2e-header-scene {
+    margin-inline: auto;
+  }
+  :has(> .s2e-header-scene) {
+    width: 100%;
+  }
+  /* Slide 13: the core grows with its larger text. */
+  .s2e-slide-canvas .s2e-core {
+    width: 232px;
+    height: 232px;
+  }
+  .s2e-slide-canvas .s2e-core-ring {
+    width: 322px;
+    height: 322px;
+  }
+
+  .s2e-slide-canvas
+    :is(
+      .text-\[8\.5px\],
+      .text-\[9px\],
+      .text-\[9\.5px\],
+      .text-\[10px\],
+      .text-\[10\.5px\],
+      .text-\[11px\],
+      .text-\[11\.5px\],
+      .text-\[12px\],
+      .text-\[12\.5px\],
+      .text-\[13px\],
+      .text-\[13\.5px\],
+      .text-\[14px\],
+      .text-\[14\.5px\],
+      .text-\[15px\],
+      .text-\[15\.5px\],
+      .text-xs,
+      .text-sm
+    ) {
+    font-size: 16px;
+  }
+  /* Labels, badges and chips. */
+  .s2e-slide-canvas
+    :is(.uppercase, .rounded, .rounded-full, .rounded-md):is(
+      .text-\[8\.5px\],
+      .text-\[9px\],
+      .text-\[9\.5px\],
+      .text-\[10px\],
+      .text-\[10\.5px\],
+      .text-\[11px\],
+      .text-\[11\.5px\],
+      .text-\[12px\],
+      .text-xs
+    ) {
+    font-size: 13px;
+  }
+  .s2e-slide-canvas :is(h3, h4):is([class*="text-["]),
+  .s2e-slide-canvas :is(.text-base, .text-\[16px\], .text-\[16\.5px\], .text-\[17\.5px\]) {
+    font-size: 18px;
+  }
+  .s2e-slide-canvas h2 {
+    font-size: clamp(25px, 7.4cqi, 34px);
+    line-height: 1.14;
+  }
+  .s2e-slide-canvas :is(.text-\[50px\], .text-\[56px\], .text-\[64px\]) {
+    font-size: clamp(42px, 13.5cqi, 64px);
+  }
+}
+
+/* ── Portrait tablets: rebalanced columns, tighter spacing ────────────────── */
+@container deck-slide (640px <= width < 1100px) {
+  .s2e-slide-body {
+    padding: 26px clamp(24px, 4cqi, 40px) 22px;
+  }
+  .s2e-slide-footer {
+    padding-inline: clamp(24px, 4cqi, 40px);
+  }
+
+  /* In the main area wide blocks take a full row and narrow ones pair up. Table rows, which are
+     also 12-column grids, keep their columns. */
+  .s2e-slide-canvas .grid-cols-12.flex-1:not(.s2e-diagram) {
+    gap: 16px;
+  }
+  .s2e-slide-canvas
+    .grid-cols-12.flex-1:not(.s2e-diagram)
+    > :is(
+      .col-span-3,
+      .col-span-4,
+      .col-span-5,
+      .col-span-6,
+      .col-span-7,
+      .col-span-8,
+      .col-span-9
+    ) {
+    grid-column: span 12;
+  }
+  .s2e-slide-canvas
+    .grid-cols-12.flex-1:not(.s2e-diagram)
+    > :is(.col-span-3, .col-span-4):is(
+      :has(+ :is(.col-span-3, .col-span-4)),
+      :is(.col-span-3, .col-span-4) + *
+    ) {
+    grid-column: span 6;
+  }
+  .s2e-slide-canvas
+    .grid-cols-12.flex-1:not(.s2e-diagram)
+    > :is(.col-span-3, .col-span-4):last-child:nth-child(odd) {
+    grid-column: span 12;
+  }
+  .s2e-slide-canvas .s2e-tablet-2.grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .s2e-slide-canvas .s2e-tablet-3.grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .s2e-tablet-3 > :nth-child(n + 4) {
+    border-top: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+  }
+  .s2e-course-rows {
+    flex: 1;
+    align-content: space-between;
+    grid-auto-flow: column;
+    grid-template-rows: repeat(11, auto);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 11px 36px;
+  }
+  .s2e-slide-canvas
+    :is(
+      .text-\[8\.5px\],
+      .text-\[9px\],
+      .text-\[9\.5px\],
+      .text-\[10px\],
+      .text-\[10\.5px\],
+      .text-\[11px\],
+      .text-\[11\.5px\],
+      .text-\[12px\],
+      .text-xs
+    ) {
+    font-size: 14px;
+  }
+  .s2e-slide-canvas
+    :is(.uppercase, .rounded, .rounded-full, .rounded-md):is(
+      .text-\[8\.5px\],
+      .text-\[9px\],
+      .text-\[9\.5px\],
+      .text-\[10px\],
+      .text-\[10\.5px\],
+      .text-\[11px\],
+      .text-\[11\.5px\],
+      .text-xs
+    ) {
+    font-size: 12.5px;
+  }
+  .s2e-slide-canvas
+    :is(
+      .text-\[12\.5px\],
+      .text-\[13px\],
+      .text-\[13\.5px\],
+      .text-\[14px\],
+      .text-\[14\.5px\],
+      .text-sm
+    ) {
+    font-size: 15.5px;
+  }
+}
+
+/* ── Landscape tablets: the canvas takes the screen's own shape ───────────── */
+@container deck-slide (1100px <= width < 1279px) {
+  .s2e-slide-body {
+    padding: 22px 34px 16px;
+  }
+  .s2e-slide-footer {
+    padding-inline: 34px;
+  }
+  .s2e-slide-canvas .gap-8 {
+    gap: 22px;
+  }
+  .s2e-slide-canvas .gap-6 {
+    gap: 18px;
+  }
+}
+
+/* ── Motion ───────────────────────────────────────────────────────────────── */
+/* The deck finds running entrances by the "s2e" at the start of these names (deck-motion.tsx). */
+@keyframes s2ePushInNext {
+  from {
+    opacity: 0;
+    transform: perspective(1600px) translate3d(13%, 0, -170px) rotateY(-8deg);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes s2ePushInPrev {
+  from {
+    opacity: 0;
+    transform: perspective(1600px) translate3d(-13%, 0, -170px) rotateY(8deg);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes s2ePushOutNext {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: perspective(1600px) translate3d(-13%, 0, -170px) rotateY(8deg);
+  }
+}
+@keyframes s2ePushOutPrev {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: perspective(1600px) translate3d(13%, 0, -170px) rotateY(-8deg);
+  }
+}
+@keyframes s2eFlowInNext {
+  from {
+    opacity: 0;
+    transform: translate3d(32px, 0, 0);
+  }
+}
+@keyframes s2eFlowInPrev {
+  from {
+    opacity: 0;
+    transform: translate3d(-32px, 0, 0);
+  }
+}
+
+.s2e-slide-layer {
+  backface-visibility: hidden;
+}
+.s2e-slide-enter-next {
+  animation: s2ePushInNext 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.s2e-slide-enter-prev {
+  animation: s2ePushInPrev 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.s2e-slide-exit-next {
+  animation: s2ePushOutNext 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.s2e-slide-exit-prev {
+  animation: s2ePushOutPrev 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.s2e-deck[data-layout="flow"] .s2e-slide-enter-next {
+  animation-name: s2eFlowInNext;
+  animation-duration: 340ms;
+}
+.s2e-deck[data-layout="flow"] .s2e-slide-enter-prev {
+  animation-name: s2eFlowInPrev;
+  animation-duration: 340ms;
+}
+
+/* Small answers to hover and press, for cards and buttons on slides. They use `translate` and
+   `scale`, so they never fight with the reveal animations, which use `transform`. Panels that hold
+   other cards stay still. */
+.s2e-slide-canvas
+  :is(.s2e-lift, button, .rounded-xl.border, .rounded-2xl.border, .rounded-full.border) {
+  transition-property:
+    translate, scale, opacity, transform, background-color, border-color, color, box-shadow, filter;
+  transition-duration: 180ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media (hover: hover) {
+  .s2e-slide-canvas .s2e-lift:hover,
+  .s2e-slide-canvas
+    :is(.rounded-xl.border, .rounded-2xl.border):not(
+      .absolute,
+      [data-enter],
+      :has(.border, button, input)
+    ):hover {
+    translate: 0 -3px;
+  }
+}
+.s2e-slide-canvas :is(.s2e-lift, button):active {
+  scale: 0.97;
+}
+
+/* ── 3D scenes: the still picture, and the live canvas that fades in over it ─ */
+.s2e-scene-still,
+.s2e-scene-slot {
+  position: absolute;
+  inset: 0;
+  transition: opacity 420ms ease;
+}
+.s2e-scene-slot,
+.s2e-scene-still-off {
+  opacity: 0;
+}
+.s2e-scene-slot-on {
+  opacity: 1;
+}
+.s2e-scene-host {
+  position: absolute;
+  inset: 0;
+}
+
+/* ── Slide 1: the floating laptop (see HeroDevice.tsx and hero-geometry.ts) ── */
+.s2e-deck {
+  --hero-glow: rgba(222, 122, 106, 0.34);
+  --hero-pool: rgba(219, 160, 30, 0.2);
+}
+.s2e-deck[data-deck-theme="white"] {
+  --hero-glow: rgba(37, 99, 235, 0.15);
+  --hero-pool: rgba(14, 165, 233, 0.12);
+}
+.s2e-deck[data-deck-theme="classic"] {
+  --hero-glow: rgba(122, 32, 33, 0.13);
+  --hero-pool: rgba(166, 124, 46, 0.2);
+}
+.s2e-deck[data-deck-theme="royal"] {
+  --hero-glow: rgba(29, 78, 216, 0.15);
+  --hero-pool: rgba(245, 179, 1, 0.17);
+}
+.s2e-hero {
+  container-type: inline-size;
+  position: relative;
+  width: 100%;
+}
+.s2e-hero-space {
+  position: absolute;
+  inset: 0;
+}
+/* A pool of light under the laptop, so its shadow reads on dark slides too. */
+.s2e-hero-glow {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 46% 15% at 50% 88%, var(--hero-pool) 0%, transparent 72%),
+    radial-gradient(ellipse 50% 48% at 50% 44%, var(--hero-glow) 0%, transparent 72%);
+}
+.s2e-hero-pivot {
+  position: absolute;
+  left: 50%;
+  width: 0;
+  height: 0;
+  transform-style: preserve-3d;
+}
+.s2e-hero-lid {
+  position: absolute;
+  bottom: 0;
+  transform-origin: 50% 100%;
+}
+.s2e-hero-screen {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: calc(0.05 * var(--u));
+  background: #130b0a;
+}
+.s2e-hero-bar {
+  display: flex;
+  height: max(18px, calc(0.27 * var(--u)));
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 max(7px, calc(0.12 * var(--u)));
+  background: #271917;
+  font-size: max(8.5px, calc(0.105 * var(--u)));
+  line-height: 1;
+}
+.s2e-hero-dots {
+  display: flex;
+  gap: max(3px, calc(0.05 * var(--u)));
+}
+.s2e-hero-dots > i {
+  width: max(5px, calc(0.09 * var(--u)));
+  height: max(5px, calc(0.09 * var(--u)));
+  border-radius: 999px;
+}
+.s2e-hero-url {
+  border: 1px solid rgba(250, 240, 238, 0.12);
+  border-radius: max(3px, calc(0.05 * var(--u)));
+  padding: max(2px, calc(0.035 * var(--u))) max(8px, calc(0.16 * var(--u)));
+  background: rgba(19, 11, 10, 0.85);
+  color: #e4d9d7;
+  font-family: ui-monospace, Consolas, monospace;
+}
+.s2e-hero-badge {
+  color: #eea599;
+  font-weight: 700;
+}
+.s2e-hero-view {
+  position: relative;
+  flex: 1;
+}
+.s2e-hero-view > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+  transition: opacity 320ms ease;
+}
+/* Light on the glass. Only its position changes, with the tilt. */
+.s2e-hero-sheen {
+  position: absolute;
+  inset: 0 -30%;
+  background: linear-gradient(
+    112deg,
+    transparent 30%,
+    rgba(255, 255, 255, 0.15) 41%,
+    rgba(255, 255, 255, 0.05) 47%,
+    transparent 53%,
+    transparent 60%,
+    rgba(255, 255, 255, 0.07) 64%,
+    transparent 69%
+  );
+}
+
+/* On a phone or portrait tablet the laptop comes right after the introduction. */
+@container deck-slide (width < 1100px) {
+  .s2e-cover-bar {
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+  .s2e-slide-canvas .s2e-cover-uni {
+    order: 3;
+    width: 100%;
+    margin: 0;
+    border: 0;
+    padding: 0;
+    background: none;
+    font-size: 15px;
+    line-height: 1.45;
+  }
+  .s2e-slide-canvas .s2e-cover-eyebrow {
+    border-radius: 14px;
+  }
+  .s2e-slide-canvas .s2e-cover-name {
+    font-size: clamp(46px, 16.6cqi, 76px);
+  }
+  .s2e-cover-grid {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 20px;
+  }
+  .s2e-cover-text {
+    display: contents;
+  }
+  .s2e-cover-intro {
+    order: 1;
+  }
+  .s2e-cover-visual {
+    order: 2;
+    margin-right: 0;
+  }
+  .s2e-cover-stats {
+    order: 3;
+  }
+  .s2e-cover-credits {
+    order: 4;
+    flex-wrap: wrap;
+  }
+  .s2e-cover-stats > * {
+    flex-direction: column;
+    gap: 6px;
+  }
+}
+@container deck-slide (width < 640px) {
+  .s2e-slide-canvas .s2e-cover-eyebrow {
+    font-size: 12.5px;
+    letter-spacing: 0.08em;
+  }
+  /* The laptop uses the full width of the phone. */
+  .s2e-cover-visual .s2e-hero {
+    width: calc(100% + 28px);
+    margin-inline: -14px;
+  }
+}
+@container deck-slide (640px <= width < 1100px) {
+  .s2e-slide-canvas .s2e-cover-stats {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .s2e-cover-visual .s2e-hero {
+    width: min(100%, 62cqi, 470px);
+    margin-inline: auto;
+  }
+}
+
+/* ── Slide 11: use case diagram (UseCaseSlide) ────────────────────────────── */
+.s2e-deck .s2e-deck-grid-dark {
+  --uc-ink: #faf0ee;
+  --uc-muted: #c9bcb9;
+  --uc-panel: #1b100e;
+  --uc-rule: rgba(250, 240, 238, 0.16);
+  --uc-frame: rgba(219, 160, 30, 0.5);
+  --uc-student: #93c3ca;
+  --uc-include: #6ee7b7;
+  --uc-extend: #e5b548;
+  --uc-staff: #eea599;
+}
+.s2e-deck .s2e-slide-shell:not(.s2e-deck-grid-dark) {
+  --uc-ink: #261715;
+  --uc-muted: #695b58;
+  --uc-panel: #ffffff;
+  --uc-rule: #ecdcd8;
+  --uc-frame: #c99a3a;
+  --uc-student: #0f6973;
+  --uc-include: #15703a;
+  --uc-extend: #8f5314;
+  --uc-staff: #9e3b2e;
+}
+.s2e-deck[data-deck-theme="white"] .s2e-slide-shell {
+  --uc-ink: #0f172a;
+  --uc-muted: #566378;
+  --uc-rule: #dbe2ea;
+  --uc-frame: #64748b;
+  --uc-student: #1d4ed8;
+  --uc-include: #0f766e;
+  --uc-extend: #9a5b00;
+  --uc-staff: #b4233c;
+}
+.s2e-deck[data-deck-theme="classic"] .s2e-slide-shell {
+  --uc-ink: #221b15;
+  --uc-muted: #6e5f50;
+  --uc-panel: #fffdf8;
+  --uc-rule: #d5c8b0;
+  --uc-frame: #a67c2e;
+  --uc-student: #2c4a43;
+  --uc-include: #47602c;
+  --uc-extend: #83601f;
+  --uc-staff: #7a2021;
+}
+.s2e-deck[data-deck-theme="royal"] .s2e-slide-shell {
+  --uc-ink: #14213d;
+  --uc-muted: #52617f;
+  --uc-rule: #d6deec;
+  --uc-frame: #1d4ed8;
+  --uc-student: #1d4ed8;
+  --uc-include: #0e6a80;
+  --uc-extend: #8a6100;
+  --uc-staff: #a3263a;
+}
+:is(.s2e-uc, .s2e-uc-footer) [data-tone="student"] {
+  --tone: var(--uc-student);
+}
+:is(.s2e-uc, .s2e-uc-footer) [data-tone="include"] {
+  --tone: var(--uc-include);
+}
+:is(.s2e-uc, .s2e-uc-footer) [data-tone="extend"] {
+  --tone: var(--uc-extend);
+}
+:is(.s2e-uc, .s2e-uc-footer) [data-tone="staff"] {
+  --tone: var(--uc-staff);
+}
+
+/* Three columns share two rows. The side panels and the boundary take both rows, so their cores
+   line up and the administration strips sit on one line. */
+.s2e-uc {
+  position: relative;
+  display: grid;
+  min-height: 0;
+  flex: 1;
+  grid-template: minmax(0, 1fr) auto / 148px minmax(0, 1fr) 196px;
+  column-gap: 36px;
+  color: var(--uc-ink);
+}
+.s2e-uc-side,
+.s2e-uc-boundary {
+  display: grid;
+  grid-row: 1 / -1;
+  grid-template-rows: subgrid;
+  padding: 10px 14px;
+  border: 1px solid var(--uc-rule);
+  border-radius: 16px;
+  background: var(--uc-panel);
+}
+.s2e-uc-boundary {
+  padding-inline: 20px;
+  border: 2px solid var(--uc-frame);
+}
+.s2e-uc-primary {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-evenly;
+  padding: 18px 8px;
+}
+.s2e-uc-core {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+}
+.s2e-uc-heading {
+  height: 24px;
+  color: var(--tone, var(--uc-ink));
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 20px;
+  text-transform: uppercase;
+}
+.s2e-uc-cases {
+  display: grid;
+  min-height: 0;
+  flex: 1;
+  grid-template-rows: repeat(16, minmax(0, 1fr));
+  grid-auto-columns: minmax(0, 1fr);
+  column-gap: 84px;
+  align-items: center;
+}
+.s2e-uc-case,
+.s2e-uc-service {
+  display: flex;
+  min-height: 31px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 3px 12px;
+  border: 1.5px solid color-mix(in srgb, var(--tone) 62%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tone) 11%, var(--uc-panel));
+  color: var(--uc-ink);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+}
+.s2e-uc-case em {
+  color: var(--tone);
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.s2e-uc-case > span {
+  min-width: 0;
+}
+/* The base of a linked case. Hidden on the stage by .s2e-flow-only (its own rule beats this one). */
+.s2e-uc-case > span > small {
+  display: block;
+  color: var(--uc-muted);
+  font-size: 14px;
+  font-weight: 500;
+}
+/* Each card fills its two-row slot with a small gap, so stacked cards never touch. */
+.s2e-uc-cases > .s2e-uc-case,
+.s2e-uc-cases > .s2e-uc-service {
+  align-self: stretch;
+  min-height: 0;
+  margin-block: 2px;
+  padding-block: 1px;
+}
+/* An outside system is a box in UML; a use case is an oval. */
+.s2e-uc-service {
+  border-radius: 8px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.s2e-uc-admin {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--uc-rule);
+}
+.s2e-uc-group {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid color-mix(in srgb, var(--uc-staff) 38%, transparent);
+  border-radius: 14px;
+}
+/* Inside the boundary the heading and the staff frame stay at the top; Superadmin sits at the foot. */
+.s2e-uc-boundary .s2e-uc-admin {
+  justify-content: flex-start;
+  gap: 10px;
+}
+.s2e-uc-boundary .s2e-uc-strong {
+  margin-top: auto;
+}
+.s2e-uc-admin .s2e-uc-case {
+  min-height: 27px;
+  font-size: 14px;
+}
+.s2e-uc-strong {
+  background: color-mix(in srgb, var(--tone) 24%, var(--uc-panel));
+  font-weight: 700;
+}
+
+.s2e-uc-actor {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 6px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--uc-ink);
+  font: inherit;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.s2e-uc-figure {
+  display: block;
+  width: 40px;
+  height: 54px;
+}
+.s2e-uc-figure svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: var(--tone);
+  stroke-linecap: round;
+  stroke-width: 2.6;
+}
+.s2e-uc-name {
+  display: block;
+  text-align: center;
+}
+.s2e-uc-name strong {
+  display: block;
+  font-size: 16px;
+}
+.s2e-uc-name small {
+  display: block;
+  color: var(--uc-muted);
+  font-size: 13px;
+}
+.s2e-uc-external .s2e-uc-actor {
+  flex-direction: row;
+  gap: 10px;
+  padding-block: 2px;
+  text-align: left;
+}
+.s2e-uc-external .s2e-uc-figure {
+  width: 36px;
+  height: 49px;
+}
+.s2e-uc-external .s2e-uc-name {
+  text-align: left;
+}
+.s2e-uc-external .s2e-uc-admin {
+  gap: 22px;
+}
+.s2e-uc-inherits {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  color: var(--tone);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.s2e-uc-inherits span {
+  font-size: 12px;
+}
+
+/* Picking an actor keeps its own paths lit and fades the rest. */
+.s2e-uc [data-state] {
+  transition: opacity 200ms ease-out;
+}
+.s2e-uc [data-state="dim"] {
+  opacity: 0.2;
+}
+.s2e-uc :is(.s2e-uc-actor, .s2e-uc-service):hover {
+  background: color-mix(in srgb, var(--tone) 18%, var(--uc-panel));
+}
+.s2e-uc :is(.s2e-uc-actor, .s2e-uc-service)[data-state="selected"] {
+  background: color-mix(in srgb, var(--tone) 20%, var(--uc-panel));
+  border-color: var(--tone);
+}
+
+.s2e-uc-lines {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.s2e-uc-lines g {
+  fill: none;
+  stroke: var(--tone);
+  stroke-width: 1.75;
+}
+.s2e-uc-lines marker path {
+  fill: none;
+  stroke: var(--tone);
+  stroke-width: 1.75;
+}
+.s2e-uc-lines [data-state="lit"] {
+  stroke-width: 2.5;
+}
+
+.s2e-uc-footer {
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding-top: 8px;
+  color: var(--uc-muted);
+  font-size: 14px;
+}
+.s2e-uc-footer > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 20px;
+  color: var(--uc-ink);
+}
+.s2e-uc-footer [data-tone]::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: var(--tone);
+}
+.s2e-uc-footer button {
+  flex: none;
+  padding: 3px 12px;
+  border: 1px solid var(--uc-muted);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--uc-ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+@container deck-slide (width >= 1100px) {
+  .s2e-uc .s2e-flow-only {
+    display: none;
+  }
+}
+@container deck-slide (width < 1279px) {
+  .s2e-uc {
+    grid-template-columns: 136px minmax(0, 1fr) 176px;
+    column-gap: 26px;
+  }
+  .s2e-uc-cases {
+    column-gap: 56px;
+  }
+}
+/* Tablets and phones: no lines. Actors and outside systems sit side by side, then the boundary. */
+@container deck-slide (width < 1100px) {
+  .s2e-uc {
+    flex: none;
+    grid-template: auto / repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+  .s2e-uc-side,
+  .s2e-uc-boundary {
+    grid-row: auto;
+    grid-template-rows: none;
+    padding: 14px;
+  }
+  .s2e-uc-boundary {
+    grid-column: 1 / -1;
+    order: 1;
+  }
+  .s2e-uc-primary {
+    justify-content: space-evenly;
+  }
+  .s2e-uc-heading {
+    height: auto;
+    margin-bottom: 8px;
+    font-size: 14px;
+  }
+  .s2e-uc-cases {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .s2e-uc .s2e-uc-cases > .s2e-uc-case,
+  .s2e-uc .s2e-uc-cases > .s2e-uc-service {
+    min-height: 44px;
+    margin-block: 0;
+    padding-block: 3px;
+    font-size: 16px;
+  }
+  .s2e-uc-case em,
+  .s2e-uc-name small {
+    font-size: 14px;
+  }
+  .s2e-uc-footer {
+    flex-wrap: wrap;
+  }
+}
+@container deck-slide (width < 640px) {
+  .s2e-uc {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .s2e-uc-boundary {
+    order: 0;
+  }
+  .s2e-uc-external {
+    order: 1;
+  }
+  .s2e-uc-group {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ── Slide 12: before/after table (SolutionSlide) ─────────────────────────── */
+/* Colours are tokens, so the table follows every deck theme without the Tailwind overrides. */
+.s2e-deck .s2e-deck-grid-dark {
+  --tx-ink: #faf0ee;
+  --tx-muted: #c9bcb9;
+  --tx-panel: #1b100e;
+  --tx-alt: rgba(250, 240, 238, 0.035);
+  --tx-rule: rgba(250, 240, 238, 0.16);
+  --tx-divider: rgba(250, 240, 238, 0.09);
+  --tx-head-bg: #2a1a17;
+  --tx-head-before: #eea599;
+  --tx-head-after: #ecd96e;
+  --tx-cross: #eea599;
+  --tx-check: #6ee7b7;
+  --tx-icon-bg: rgba(238, 165, 153, 0.12);
+  --tx-icon: #eea599;
+  --tx-arrow-bg: rgba(238, 165, 153, 0.14);
+  --tx-arrow-ink: #eea599;
+  --tx-hover: rgba(250, 240, 238, 0.06);
+  --tx-focus-bg: rgba(238, 165, 153, 0.13);
+  --tx-accent: #eea599;
+  --tx-shadow: none;
+}
+.s2e-deck .s2e-slide-shell:not(.s2e-deck-grid-dark) {
+  --tx-ink: #261715;
+  --tx-muted: #695b58;
+  --tx-panel: #ffffff;
+  --tx-alt: #fcf7f5;
+  --tx-rule: #ecdcd8;
+  --tx-divider: #f2e7e3;
+  --tx-head-bg: #261715;
+  --tx-head-before: #eea599;
+  --tx-head-after: #ecd96e;
+  --tx-cross: #873226;
+  --tx-check: #047857;
+  --tx-icon-bg: #fef5f3;
+  --tx-icon: #9e3b2e;
+  --tx-arrow-bg: #fef5f3;
+  --tx-arrow-ink: #9e3b2e;
+  --tx-hover: #fdf3f0;
+  --tx-focus-bg: #fff4f1;
+  --tx-accent: #9e3b2e;
+  --tx-shadow: 0 1px 2px rgba(38, 23, 21, 0.06);
+}
+.s2e-deck[data-deck-theme="white"] .s2e-slide-shell {
+  --tx-ink: #0f172a;
+  --tx-muted: #566378;
+  --tx-alt: #f8fafc;
+  --tx-rule: #dbe2ea;
+  --tx-divider: #e7edf4;
+  --tx-head-bg: #0f172a;
+  --tx-head-before: #fda4af;
+  --tx-head-after: #fde68a;
+  --tx-cross: #b4233c;
+  --tx-check: #0f766e;
+  --tx-icon-bg: #eff6ff;
+  --tx-icon: #1d4ed8;
+  --tx-arrow-bg: #eff6ff;
+  --tx-arrow-ink: #1d4ed8;
+  --tx-hover: #f1f5f9;
+  --tx-focus-bg: #eff6ff;
+  --tx-accent: #1d4ed8;
+}
+.s2e-deck[data-deck-theme="classic"] .s2e-slide-shell {
+  --tx-ink: #221b15;
+  --tx-muted: #6e5f50;
+  --tx-panel: #fffdf8;
+  --tx-alt: #f6f0e2;
+  --tx-rule: #d5c8b0;
+  --tx-divider: #e4dac5;
+  --tx-head-bg: #221b15;
+  --tx-head-before: #e8a9a0;
+  --tx-head-after: #e9cf7a;
+  --tx-cross: #7a2021;
+  --tx-check: #2c4a43;
+  --tx-icon-bg: #f7ece8;
+  --tx-icon: #7a2021;
+  --tx-arrow-bg: #f7ece8;
+  --tx-arrow-ink: #7a2021;
+  --tx-hover: #efe6d2;
+  --tx-focus-bg: #f4ead2;
+  --tx-accent: #7a2021;
+  --tx-shadow: 0 1px 2px rgba(34, 27, 21, 0.08);
+}
+.s2e-deck[data-deck-theme="royal"] .s2e-slide-shell {
+  --tx-ink: #14213d;
+  --tx-muted: #52617f;
+  --tx-alt: #f5f8fd;
+  --tx-rule: #d6deec;
+  --tx-divider: #e6ecf6;
+  --tx-head-bg: #14213d;
+  --tx-head-before: #f9a8b4;
+  --tx-head-after: #f5b301;
+  --tx-cross: #a3263a;
+  --tx-check: #0e6a80;
+  --tx-icon-bg: #eaf0fc;
+  --tx-icon: #1d4ed8;
+  --tx-arrow-bg: #eaf0fc;
+  --tx-arrow-ink: #1d4ed8;
+  --tx-hover: #f1f5fb;
+  --tx-focus-bg: #eaf0fc;
+  --tx-accent: #1d4ed8;
+}
+
+.s2e-tx {
+  --tx-cols: minmax(0, 0.9fr) minmax(0, 1fr) 52px minmax(0, 1.2fr);
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--tx-rule);
+  border-radius: 16px;
+  background: var(--tx-panel);
+  color: var(--tx-ink);
+  box-shadow: var(--tx-shadow);
+}
+.s2e-tx-head {
+  display: grid;
+  grid-template-columns: var(--tx-cols);
+  column-gap: 16px;
+  align-items: center;
+  padding: 14px 28px;
+  background: var(--tx-head-bg);
+  color: #faf0ee;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.s2e-tx-head .s2e-tx-h-before {
+  color: var(--tx-head-before);
+}
+.s2e-tx-head .s2e-tx-h-after {
+  color: var(--tx-head-after);
+}
+.s2e-tx-body {
+  display: grid;
+  flex: 1;
+  grid-template-rows: repeat(6, minmax(0, 1fr));
+  min-height: 0;
+}
+.s2e-tx-row {
+  display: grid;
+  grid-template-columns: var(--tx-cols);
+  column-gap: 16px;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0 28px;
+  border: 0;
+  border-top: 1px solid var(--tx-divider);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.s2e-tx-row:nth-child(even) {
+  background: var(--tx-alt);
+}
+.s2e-tx-row:not([inert]):hover {
+  background: var(--tx-hover);
+}
+.s2e-tx-row[aria-pressed="true"] {
+  background: var(--tx-focus-bg);
+  box-shadow: inset 4px 0 0 var(--tx-accent);
+}
+.s2e-tx-row:focus-visible {
+  outline: 2px solid var(--tx-accent);
+  outline-offset: -2px;
+}
+.s2e-tx[data-focus] .s2e-tx-row:not([aria-pressed="true"]) > * {
+  opacity: 0.38;
+}
+
+.s2e-tx-dim {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+.s2e-tx-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--tx-icon-bg);
+  color: var(--tx-icon);
+}
+.s2e-tx-icon svg,
+.s2e-tx-cell .s2e-tx-mark {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+.s2e-tx-name {
+  color: var(--tx-ink);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.s2e-tx-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  font-size: 16px;
+  line-height: 1.35;
+}
+.s2e-tx-text {
+  min-width: 0;
+}
+.s2e-tx-before {
+  color: var(--tx-muted);
+}
+.s2e-tx-before .s2e-tx-mark {
+  color: var(--tx-cross);
+}
+.s2e-tx-after {
+  color: var(--tx-ink);
+  font-weight: 600;
+}
+.s2e-tx-after .s2e-tx-mark {
+  color: var(--tx-check);
+}
+.s2e-tx .s2e-tx-tag {
+  display: none;
+}
+.s2e-tx-arrow {
+  display: grid;
+  justify-self: center;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--tx-muted);
+  box-shadow: inset 0 0 0 1.5px var(--tx-rule);
+  transition:
+    background-color 0.45s ease 0.3s,
+    color 0.45s ease 0.3s,
+    box-shadow 0.45s ease 0.3s,
+    transform 0.45s ease 0.3s;
+}
+.s2e-tx-arrow svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+/* The arrow lights once its row has been revealed: `inert` is removed at that step. */
+.s2e-tx-row:not([inert]) .s2e-tx-arrow {
+  background: var(--tx-arrow-bg);
+  color: var(--tx-arrow-ink);
+  box-shadow: inset 0 0 0 1.5px var(--tx-arrow-ink);
+  transform: scale(1.08);
+}
+
+/* Narrow slides (portrait, phones): each row stacks as a card and the column labels move inline. */
+@container deck-slide (width < 860px) {
+  .s2e-tx .s2e-tx-head {
+    display: none;
+  }
+  .s2e-tx .s2e-tx-body {
+    grid-template-rows: none;
+    grid-auto-rows: auto;
+  }
+  .s2e-tx .s2e-tx-row {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "dim"
+      "before"
+      "arrow"
+      "after";
+    row-gap: 6px;
+    padding: 14px 20px;
+  }
+  .s2e-tx .s2e-tx-dim {
+    grid-area: dim;
+  }
+  .s2e-tx .s2e-tx-before {
+    grid-area: before;
+  }
+  .s2e-tx .s2e-tx-after {
+    grid-area: after;
+  }
+  .s2e-tx .s2e-tx-arrow {
+    grid-area: arrow;
+    justify-self: start;
+    width: 26px;
+    height: 26px;
+    transform: rotate(90deg);
+  }
+  .s2e-tx .s2e-tx-arrow svg {
+    width: 15px;
+    height: 15px;
+  }
+  .s2e-tx .s2e-tx-row:not([inert]) .s2e-tx-arrow {
+    transform: rotate(90deg) scale(1.08);
+  }
+  .s2e-tx .s2e-tx-tag {
+    display: inline-flex;
+    flex: none;
+    min-width: 54px;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+  .s2e-tx .s2e-tx-before .s2e-tx-tag {
+    color: var(--tx-cross);
+  }
+  .s2e-tx .s2e-tx-after .s2e-tx-tag {
+    color: var(--tx-check);
+  }
+  .s2e-tx .s2e-tx-name {
+    font-size: 17px;
+  }
+  .s2e-tx .s2e-tx-icon {
+    width: 36px;
+    height: 36px;
+  }
+}
+
+/* ── Slide 26: schema diagrams (SchemaDiagram.tsx, which shares these sizes) ── */
+.s2e-deck {
+  --schema-accounts: #9e3b2e;
+  --schema-academics: #0f6973;
+  --schema-ai: #15703a;
+  --schema-economy: #8f5314;
+  --schema-line: #8a7a76;
+  --schema-line-on: #9e3b2e;
+  --schema-paper: #fcf7f5;
+}
+.s2e-deck[data-deck-theme="dark"] {
+  --schema-line: #a79995;
+  --schema-line-on: #dba01e;
+  --schema-paper: #1c1210;
+}
+.s2e-deck[data-deck-theme="white"] {
+  --schema-accounts: #1e293b;
+  --schema-academics: #1d4ed8;
+  --schema-ai: #0f766e;
+  --schema-economy: #9a5b00;
+  --schema-line: #64748b;
+  --schema-line-on: #2563eb;
+  --schema-paper: #f8fafc;
+}
+.s2e-deck[data-deck-theme="classic"] {
+  --schema-accounts: #7a2021;
+  --schema-academics: #2c4a43;
+  --schema-ai: #47602c;
+  --schema-economy: #83601f;
+  --schema-line: #8b7b62;
+  --schema-line-on: #7a2021;
+  --schema-paper: #f2eadb;
+}
+.s2e-deck[data-deck-theme="royal"] {
+  --schema-accounts: #14213d;
+  --schema-academics: #1d4ed8;
+  --schema-ai: #0e6a80;
+  --schema-economy: #8a6100;
+  --schema-line: #5f6f92;
+  --schema-line-on: #1d4ed8;
+  --schema-paper: #f1f5fd;
+}
+
+.s2e-schema-tabs {
+  position: absolute;
+  top: 17px;
+  right: 48px;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+}
+.s2e-schema {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+}
+.s2e-schema-plan {
+  position: relative;
+  width: 1184px;
+  height: var(--schema-h);
+  flex: none;
+  margin-bottom: calc(var(--schema-h) * (var(--schema-scale) - 1));
+  transform: scale(var(--schema-scale));
+  transform-origin: top left;
+}
+.s2e-schema-lines {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+.s2e-schema-lines,
+.s2e-schema-symbols svg {
+  fill: none;
+  stroke: var(--schema-line);
+  stroke-width: 1.7;
+  stroke-linecap: round;
+}
+.s2e-schema-circle {
+  fill: var(--schema-paper);
+}
+.s2e-schema-lines g,
+.s2e-schema-card {
+  transition:
+    opacity 180ms ease,
+    stroke 180ms ease,
+    box-shadow 180ms ease;
+}
+.s2e-schema-lines .s2e-schema-on {
+  stroke: var(--schema-line-on);
+  stroke-width: 2.6;
+}
+.s2e-schema-dim {
+  opacity: 0.25;
+}
+
+.s2e-schema-card {
+  position: absolute;
+  top: var(--y);
+  left: var(--x);
+  width: var(--w);
+  height: var(--h);
+  overflow: hidden;
+  border-radius: 10px;
+  box-shadow: 0 8px 18px -12px rgba(0, 0, 0, 0.45);
+  font-family: ui-monospace, Consolas, Menlo, monospace;
+}
+.s2e-schema-card.s2e-schema-on {
+  box-shadow: 0 14px 26px -12px rgba(0, 0, 0, 0.55);
+}
+.s2e-schema-card[data-domain="accounts"] {
+  --domain: var(--schema-accounts);
+}
+.s2e-schema-card[data-domain="academics"] {
+  --domain: var(--schema-academics);
+}
+.s2e-schema-card[data-domain="ai"] {
+  --domain: var(--schema-ai);
+}
+.s2e-schema-card[data-domain="economy"] {
+  --domain: var(--schema-economy);
+}
+.s2e-schema-head {
+  display: flex;
+  height: 29px;
+  align-items: center;
+  padding-inline: 9px;
+  background: var(--domain);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+.s2e-schema-body {
+  padding-block: 6px;
+}
+.s2e-schema-row {
+  display: flex;
+  min-height: 22px;
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px 0 6px;
+  font-size: 12.5px;
+  line-height: 22px;
+}
+.s2e-schema-keys {
+  display: inline-flex;
+  min-width: 22px;
+  flex: none;
+  gap: 2px;
+}
+.s2e-schema-keys b {
+  border-radius: 4px;
+  padding: 0 3.5px;
+  background: color-mix(in srgb, var(--domain) 11%, transparent);
+  color: var(--domain);
+  font-size: 10px;
+  line-height: 15px;
+}
+.s2e-schema-keys b[data-key="pk"] {
+  background: var(--domain);
+  color: #fff;
+}
+.s2e-deck[data-deck-theme="dark"] .s2e-schema-keys b:not([data-key="pk"]) {
+  background: rgba(250, 240, 238, 0.16);
+  color: #faf0ee;
+}
+.s2e-schema-name {
+  font-weight: 600;
+}
+.s2e-schema-type {
+  margin-left: auto;
+  font-size: 11.5px;
+}
+.s2e-schema-ref {
+  display: none;
+}
+.s2e-schema-more {
+  height: 18px;
+  margin-top: -4px;
+  padding-left: 33px;
+  font-size: 11px;
+  line-height: 15px;
+}
+.s2e-schema-note {
+  position: absolute;
+  top: var(--y);
+  left: var(--x);
+  width: var(--w);
+  border-left: 3px solid var(--schema-line-on);
+  padding: 2px 0 4px 14px;
+  text-wrap: pretty;
+}
+.s2e-schema-legend {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  font-size: 13.5px;
+}
+.s2e-schema-symbols,
+.s2e-schema-symbols > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.s2e-schema-symbols {
+  gap: 20px;
+}
+
+@container deck-slide (width < 1279px) {
+  .s2e-schema-tabs {
+    right: 34px;
+  }
+}
+/* Phones and portrait tablets: a list of tables. Each foreign key names its table instead. */
+@container deck-slide (width < 1100px) {
+  .s2e-schema-tabs {
+    position: static;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    margin-bottom: 16px;
+  }
+  .s2e-schema {
+    gap: 16px;
+  }
+  .s2e-schema-plan {
+    display: grid;
+    width: 100%;
+    height: auto;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+    align-items: start;
+    gap: 14px;
+    margin: 0;
+    transform: none;
+  }
+  .s2e-schema-lines {
+    display: none;
+  }
+  .s2e-schema-card {
+    position: static;
+    width: auto;
+    height: auto;
+  }
+  .s2e-schema-head {
+    height: 38px;
+    font-size: 16px;
+  }
+  .s2e-schema-row {
+    min-height: 28px;
+    font-size: 16px;
+  }
+  .s2e-schema-keys b {
+    font-size: 13px;
+    line-height: 18px;
+  }
+  .s2e-schema-type {
+    font-size: 14px;
+  }
+  .s2e-schema-type-fk {
+    display: none;
+  }
+  .s2e-schema-ref {
+    display: inline;
+    margin-left: auto;
+    font-size: 14px;
+    text-align: right;
+  }
+  .s2e-schema-more {
+    height: auto;
+    margin: 0;
+    padding: 0 8px 10px 36px;
+    font-size: 14px;
+  }
+  .s2e-schema-note {
+    position: static;
+    order: -1;
+    width: auto;
+    grid-column: 1 / -1;
+  }
+  .s2e-schema-legend {
+    font-size: 16px;
+  }
+  /* The list has no lines, so it needs no key to their ends. */
+  .s2e-schema-symbols {
+    display: none;
+  }
+}
+
+/* ── 3D stage: the CSS 3D backdrop behind every slide (DeckStage3D.tsx) ───── */
+/* Colours are tokens, so the stage follows every deck theme. The stage sits under the slide body
+   (z-10) and takes no pointer input. Its loops are named dk-*: the motion helpers look for the
+   s2e prefix when they finish entrances, and these loops must not be mistaken for entrances. */
+.s2e-deck .s2e-deck-grid-dark {
+  --dk-line: rgba(250, 240, 238, 0.2);
+  --dk-face: rgba(250, 240, 238, 0.035);
+  --dk-face-2: rgba(222, 122, 106, 0.12);
+  --dk-accent: #de7a6a;
+  --dk-accent-2: #dba01e;
+  --dk-grid: rgba(250, 240, 238, 0.07);
+  --dk-sheen: rgba(250, 240, 238, 0.05);
+  --dk-glow: rgba(222, 122, 106, 0.34);
+}
+.s2e-deck .s2e-slide-shell:not(.s2e-deck-grid-dark) {
+  --dk-line: rgba(38, 23, 21, 0.17);
+  --dk-face: rgba(255, 255, 255, 0.6);
+  --dk-face-2: rgba(158, 59, 46, 0.08);
+  --dk-accent: #9e3b2e;
+  --dk-accent-2: #b7791f;
+  --dk-grid: rgba(38, 23, 21, 0.07);
+  --dk-sheen: rgba(255, 255, 255, 0.5);
+  --dk-glow: rgba(158, 59, 46, 0.22);
+}
+.s2e-deck[data-deck-theme="white"] .s2e-slide-shell {
+  --dk-line: rgba(15, 23, 42, 0.16);
+  --dk-face: rgba(255, 255, 255, 0.62);
+  --dk-face-2: rgba(29, 78, 216, 0.08);
+  --dk-accent: #1d4ed8;
+  --dk-accent-2: #0ea5e9;
+  --dk-grid: rgba(15, 23, 42, 0.07);
+  --dk-sheen: rgba(255, 255, 255, 0.5);
+  --dk-glow: rgba(37, 99, 235, 0.2);
+}
+.s2e-deck[data-deck-theme="classic"] .s2e-slide-shell {
+  --dk-line: rgba(34, 27, 21, 0.17);
+  --dk-face: rgba(255, 252, 247, 0.62);
+  --dk-face-2: rgba(122, 32, 33, 0.08);
+  --dk-accent: #7a2021;
+  --dk-accent-2: #a67c2e;
+  --dk-grid: rgba(34, 27, 21, 0.07);
+  --dk-sheen: rgba(255, 255, 255, 0.45);
+  --dk-glow: rgba(122, 32, 33, 0.18);
+}
+.s2e-deck[data-deck-theme="royal"] .s2e-slide-shell {
+  --dk-line: rgba(20, 33, 61, 0.18);
+  --dk-face: rgba(255, 255, 255, 0.6);
+  --dk-face-2: rgba(29, 78, 216, 0.08);
+  --dk-accent: #1d4ed8;
+  --dk-accent-2: #f5b301;
+  --dk-grid: rgba(20, 33, 61, 0.07);
+  --dk-sheen: rgba(255, 255, 255, 0.5);
+  --dk-glow: rgba(29, 78, 216, 0.2);
+}
+
+.s2e-dk-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  container-type: inline-size;
+}
+.s2e-dk-sheen {
+  position: absolute;
+  inset: -20% -10%;
+  background: linear-gradient(105deg, transparent 40%, var(--dk-sheen) 50%, transparent 60%);
+  animation: dk-sheen 13s ease-in-out infinite alternate;
+}
+@keyframes dk-sheen {
+  from {
+    transform: translate3d(-45%, 0, 0);
+  }
+  to {
+    transform: translate3d(45%, 0, 0);
+  }
+}
+.s2e-dk-floor {
+  position: absolute;
+  left: -30%;
+  right: -30%;
+  bottom: -4%;
+  height: 62%;
+  overflow: hidden;
+  transform: perspective(760px) rotateX(64deg);
+  transform-origin: 50% 100%;
+  -webkit-mask-image: linear-gradient(to top, #000 12%, transparent 80%);
+  mask-image: linear-gradient(to top, #000 12%, transparent 80%);
+}
+/* The grid is one tile taller than the floor and slides down by exactly one tile, so the loop is
+   seamless. Only transform changes, so the browser can move it without repainting the grid. */
+.s2e-dk-floor::before {
+  content: "";
+  position: absolute;
+  inset: -4.2cqw 0 0 0;
+  background-image:
+    linear-gradient(to right, var(--dk-grid) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--dk-grid) 1px, transparent 1px);
+  background-size: 4.2cqw 4.2cqw;
+  animation: dk-floor 9s linear infinite;
+}
+@keyframes dk-floor {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 4.2cqw, 0);
+  }
+}
+.s2e-dk-world {
+  position: absolute;
+  inset: 0;
+  perspective: 1100px;
+  perspective-origin: 50% 40%;
+}
+/* Narrow slides (phones, portrait tablets), where the content fills the width: the shapes would sit
+   behind the cards, so only the floor and the sheen stay. */
+@container (max-width: 859px) {
+  .s2e-dk-world {
+    display: none;
+  }
+}
+.s2e-dk-anchor {
+  position: absolute;
+  left: var(--dk-x);
+  top: var(--dk-y);
+  width: 0;
+  height: 0;
+  transform-style: preserve-3d;
+  transform: translate3d(0, 0, var(--dk-z));
+  animation: dk-rise var(--dk-float) ease-in-out var(--dk-delay) infinite alternate;
+}
+@keyframes dk-rise {
+  from {
+    transform: translate3d(0, 0, var(--dk-z));
+  }
+  to {
+    transform: translate3d(0, -2.6cqw, var(--dk-z));
+  }
+}
+
+/* Boxes: six faces around a point, sized by --dk-w (across), --dk-h (up) and --dk-dp (deep). */
+.s2e-dk-box {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  transform-style: preserve-3d;
+  transform: rotateX(var(--dk-tilt)) rotateY(var(--dk-turn));
+}
+.s2e-dk-box > i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  display: block;
+  box-sizing: border-box;
+  width: var(--dk-w);
+  height: var(--dk-h);
+  margin: calc(var(--dk-h) / -2) 0 0 calc(var(--dk-w) / -2);
+  border: 1.25px solid var(--dk-line);
+  background: var(--dk-face);
+}
+.s2e-dk-box > i:nth-child(1) {
+  transform: translateZ(calc(var(--dk-dp) / 2));
+}
+.s2e-dk-box > i:nth-child(2) {
+  transform: rotateY(180deg) translateZ(calc(var(--dk-dp) / 2));
+}
+.s2e-dk-box > i:nth-child(3) {
+  width: var(--dk-dp);
+  margin-left: calc(var(--dk-dp) / -2);
+  transform: rotateY(90deg) translateZ(calc(var(--dk-w) / 2));
+}
+.s2e-dk-box > i:nth-child(4) {
+  width: var(--dk-dp);
+  margin-left: calc(var(--dk-dp) / -2);
+  transform: rotateY(-90deg) translateZ(calc(var(--dk-w) / 2));
+}
+.s2e-dk-box > i:nth-child(5) {
+  height: var(--dk-dp);
+  margin-top: calc(var(--dk-dp) / -2);
+  transform: rotateX(90deg) translateZ(calc(var(--dk-h) / 2));
+}
+.s2e-dk-box > i:nth-child(6) {
+  height: var(--dk-dp);
+  margin-top: calc(var(--dk-dp) / -2);
+  transform: rotateX(-90deg) translateZ(calc(var(--dk-h) / 2));
+}
+.s2e-dk-box[data-pose="spin"] {
+  animation: dk-spin var(--dk-cycle) linear infinite;
+}
+.s2e-dk-box[data-pose="sway"] {
+  animation: dk-sway var(--dk-cycle) ease-in-out infinite alternate;
+}
+.s2e-dk-box[data-pose="grow"] {
+  transform-origin: 0 calc(var(--dk-h) / 2);
+  animation: dk-grow var(--dk-cycle) ease-in-out infinite alternate;
+}
+@keyframes dk-spin {
+  from {
+    transform: rotateX(var(--dk-tilt)) rotateY(var(--dk-turn));
+  }
+  to {
+    transform: rotateX(var(--dk-tilt)) rotateY(calc(var(--dk-turn) + 360deg));
+  }
+}
+@keyframes dk-sway {
+  from {
+    transform: rotateX(var(--dk-tilt)) rotateY(var(--dk-turn));
+  }
+  to {
+    transform: rotateX(var(--dk-tilt)) rotateY(calc(var(--dk-turn) + 26deg));
+  }
+}
+@keyframes dk-grow {
+  from {
+    transform: rotateX(var(--dk-tilt)) rotateY(var(--dk-turn)) scaleY(0.45);
+  }
+  to {
+    transform: rotateX(var(--dk-tilt)) rotateY(var(--dk-turn)) scaleY(1);
+  }
+}
+
+/* Round shapes: a ring (an orbit with a moving dot), a coin (a disc with a stacked edge) and a
+   node (a glowing sphere inside an orbit line). */
+.s2e-dk-ring,
+.s2e-dk-coin,
+.s2e-dk-node {
+  position: absolute;
+  left: calc(var(--dk-w) / -2);
+  top: calc(var(--dk-w) / -2);
+  width: var(--dk-w);
+  height: var(--dk-w);
+  box-sizing: border-box;
+  border-radius: 50%;
+  transform-style: preserve-3d;
+}
+.s2e-dk-ring {
+  border: 1.25px solid var(--dk-line);
+  transform: rotateX(var(--dk-tilt));
+  animation: dk-orbit var(--dk-cycle) linear infinite;
+}
+.s2e-dk-ring::before {
+  content: "";
+  position: absolute;
+  inset: 18%;
+  border: 1px dashed var(--dk-line);
+  border-radius: 50%;
+}
+.s2e-dk-ring::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -4px;
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  border-radius: 50%;
+  background: var(--dk-accent);
+  box-shadow: 0 0 12px var(--dk-glow);
+}
+@keyframes dk-orbit {
+  from {
+    transform: rotateX(var(--dk-tilt)) rotate(0deg);
+  }
+  to {
+    transform: rotateX(var(--dk-tilt)) rotate(360deg);
+  }
+}
+.s2e-dk-coin {
+  border: 1.5px solid var(--dk-accent-2);
+  background: radial-gradient(circle at 34% 30%, var(--dk-face-2), transparent 64%), var(--dk-face);
+  transform: rotateX(var(--dk-tilt));
+  animation: dk-flip var(--dk-cycle) linear infinite;
+}
+.s2e-dk-coin::before,
+.s2e-dk-coin::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1.5px solid var(--dk-accent-2);
+  border-radius: 50%;
+  background: var(--dk-face);
+}
+.s2e-dk-coin::before {
+  transform: translateZ(-4px);
+}
+.s2e-dk-coin::after {
+  transform: translateZ(-8px);
+}
+@keyframes dk-flip {
+  from {
+    transform: rotateX(var(--dk-tilt)) rotateY(0deg);
+  }
+  to {
+    transform: rotateX(var(--dk-tilt)) rotateY(360deg);
+  }
+}
+.s2e-dk-node {
+  border: 1px solid transparent;
+  background: radial-gradient(
+    circle at 34% 30%,
+    rgba(255, 255, 255, 0.7),
+    var(--dk-accent) 38%,
+    transparent 72%
+  );
+  box-shadow: 0 0 calc(var(--dk-w) * 0.9) var(--dk-glow);
+  opacity: 0.8;
+  animation: dk-breathe var(--dk-cycle) ease-in-out infinite alternate;
+}
+.s2e-dk-node::after {
+  content: "";
+  position: absolute;
+  inset: -55%;
+  border: 1px solid var(--dk-line);
+  border-radius: 50%;
+  transform: rotateX(72deg);
+}
+@keyframes dk-breathe {
+  from {
+    transform: scale(0.82);
+  }
+  to {
+    transform: scale(1.08);
+  }
+}
+
+/* Animations off (the toolbar, or the system's reduced-motion setting), or a thumbnail in the
+   overview: the stage stays as it was drawn. */
+.s2e-dk-stage[data-live="off"] *,
+.s2e-dk-stage[data-live="off"] *::before,
+.s2e-dk-stage[data-live="off"] *::after {
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .s2e-dk-stage *,
+  .s2e-dk-stage *::before,
+  .s2e-dk-stage *::after {
+    animation: none !important;
+  }
+}
+
+/* ── Slide 13 extras: pointer tilt, signal dots on the connectors, the core's halo ── */
+.s2e-dk-tilt {
+  transform: perspective(900px) rotateX(var(--dk-rx, 0deg)) rotateY(var(--dk-ry, 0deg));
+  transition: transform 460ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.s2e-dk-flow {
+  transition: opacity 300ms ease;
+  animation: dk-signal 1.4s linear infinite;
+}
+@keyframes dk-signal {
+  to {
+    stroke-dashoffset: -14;
+  }
+}
+.s2e-dk-halo {
+  width: 340px;
+  height: 340px;
+  margin: -170px 0 0 -170px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--dk-glow), transparent);
+  animation: dk-halo 3.8s ease-in-out infinite alternate;
+}
+@keyframes dk-halo {
+  from {
+    transform: scale(0.9);
+    opacity: 0.55;
+  }
+  to {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+}
+
+/* ── Print: the slide alone, at its design size, with its colours ─────────── */
+@media print {
+  @page {
+    size: 1280px 720px;
+    margin: 0;
+  }
+  html:has(.s2e-deck),
+  body:has(.s2e-deck) {
+    width: 1280px;
+    height: 720px;
+    margin: 0;
+  }
+  .s2e-deck {
+    display: block;
+    width: 1280px;
+    height: 720px;
+    padding: 0 !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  .s2e-stage {
+    display: block;
+    width: 1280px;
+    height: 720px;
+    background: none !important;
+  }
+  .s2e-frame-stage {
+    border-radius: 0 !important;
+    box-shadow: none;
+  }
+  /* Soft light makes the PDF slow to open and adds nothing on paper. */
+  .s2e-hero-sheen,
+  .s2e-hero-glow {
+    display: none;
+  }
+  /* Gradient lettering prints with a hairline at its edge, so it prints in one colour. */
+  .s2e-slide-canvas .bg-clip-text {
+    background: none !important;
+    color: var(--deck-lettering-print) !important;
+  }
+  /* A WebGL canvas can print empty, so print always uses the picture. */
+  .s2e-scene-still {
+    opacity: 1 !important;
+  }
+  .s2e-scene-slot {
+    display: none;
+  }
+}

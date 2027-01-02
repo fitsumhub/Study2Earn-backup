@@ -318,3 +318,16 @@ export async function getPublicSiteConfig() {
     twitterHandle: site.twitterHandle || null,
   };
 }
+
+/**
+ * Public: whether the site is in maintenance for this visitor. Anyone who may change site settings
+ * is let through, so an admin can always switch maintenance off again.
+ */
+export async function getSiteAccess(user: SessionUser | null) {
+  const features = await getSetting("features");
+  const bypass = !!user && roleCan(user.role, "settings.manage");
+  return {
+    maintenance: features.maintenanceMode === true && !bypass,
+    message: features.maintenanceMessage,
+  };
+}

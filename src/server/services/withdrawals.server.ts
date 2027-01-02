@@ -100,6 +100,10 @@ const bad = (code: string, message: string) => new ApiError(400, code, message);
 /** Check the request and price it with the server's rate. Nothing the browser computed is used. */
 async function priced(input: WithdrawalInput) {
   const rules = await payoutRules();
+  if (!rules.hubEnabled)
+    throw new ApiError(409, "paused", "The Rewards Hub is paused for maintenance right now.");
+  if (!rules.withdrawSectionEnabled)
+    throw new ApiError(409, "paused", "Withdrawals are temporarily paused right now.");
   if (input.method === "bank") {
     if (!rules.bankEnabled)
       throw new ApiError(409, "paused", "Bank and Telebirr withdrawals are paused right now.");

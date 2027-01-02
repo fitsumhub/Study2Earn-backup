@@ -9,7 +9,7 @@ export const Route = createFileRoute("/presentation")({
       {
         name: "description",
         content:
-          "Interactive 25-slide presentation deck showcasing Study2Earn: AI-powered learning, gamified university exit-exam preparation, architecture, and roadmap.",
+          "Interactive 30-slide presentation deck showcasing Study2Earn: AI-powered learning, gamified university exit-exam preparation, architecture, and roadmap.",
       },
       { name: "robots", content: "noindex, nofollow" },
     ],

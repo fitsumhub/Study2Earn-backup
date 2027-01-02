@@ -1024,6 +1024,74 @@ export function useAdminDashboard() {
   );
 
   /** Sets the XP reward on the given exams, clamped to the per-chapter maximum. */
+  const addExamsBatch = useCallback(
+    (items: Omit<AdminExam, "id">[], label?: string) => {
+      if (items.length === 0) return [];
+      const nowIso = new Date().toISOString();
+      const created: AdminExam[] = [];
+      let cursor = [
+        ...exams
+          .map((e) => parseInt(String(e.id).replace(/\D/g, ""), 10))
+          .filter((n) => !Number.isNaN(n)),
+      ].reduce((m, n) => Math.max(m, n), 8800);
+      for (const item of items) {
+        cursor += 1;
+        created.push({
+          ...item,
+          id: `EX-${cursor}`,
+          attempts: 0,
+          updatedAt: nowIso,
+        });
+      }
+      setExams((prev) => [...created, ...prev]);
+      pushActivity({
+        time: "Just now",
+        action: label ?? "Exams created",
+        detail: `${created.length} draft exam(s) added`,
+        type: "exam",
+      });
+      return created;
+    },
+    [exams, pushActivity],
+  );
+
+  const bulkPatchExams = useCallback(
+    (
+      ids: string[],
+      patch: Partial<
+        Pick<
+          AdminExam,
+          | "courseId"
+          | "subject"
+          | "duration"
+          | "questions"
+          | "difficulty"
+          | "badge"
+          | "published"
+          | "archived"
+          | "archivedAt"
+        >
+      >,
+      label?: string,
+    ) => {
+      const idSet = new Set(ids);
+      const count = exams.filter((e) => idSet.has(e.id)).length;
+      if (count === 0) return 0;
+      const nowIso = new Date().toISOString();
+      setExams((prev) =>
+        prev.map((e) => (idSet.has(e.id) ? { ...e, ...patch, updatedAt: nowIso } : e)),
+      );
+      pushActivity({
+        time: "Just now",
+        action: label ?? "Bulk exam update",
+        detail: `${count} exam(s) updated`,
+        type: "exam",
+      });
+      return count;
+    },
+    [exams, pushActivity],
+  );
+
   const setExamsXp = useCallback(
     (ids: string[], xp: number) => {
       const maxXp = getMaxChapterXp();
@@ -2006,6 +2074,8 @@ export function useAdminDashboard() {
     restoreExam,
     normalizeExamsXp,
     setExamsXp,
+    addExamsBatch,
+    bulkPatchExams,
     bulkDeleteExams,
     approveReferral,
     markReferralSignedUp,

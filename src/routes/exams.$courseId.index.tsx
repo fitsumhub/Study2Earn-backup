@@ -7,6 +7,7 @@ import {
   Clock,
   Coins,
   HelpCircle,
+  Loader2,
   Play,
   RotateCcw,
   Target,
@@ -53,22 +54,20 @@ const NO_CHAPTERS: never[] = [];
 
 function CourseChaptersPage() {
   const { courseId } = Route.useParams();
-  const course = getCourseById(courseId);
+  const staticCourse = getCourseById(courseId);
   const catalog = useExamsCatalog();
   const { getChapterProgress, isChapterCompleted } = useExamProgress();
   const rates = useLiveRates();
   const [filter, setFilter] = useState<ChapterFilter>("all");
   const [selectedYear, setSelectedYear] = useState<number | "all">("all");
 
-  if (!course) throw notFound();
-
-  const catalogCourse = catalog.courses.find((c) => c.id === course.id);
+  const catalogCourse = catalog.courses.find((c) => c.id === courseId);
+  const course = catalogCourse ?? staticCourse;
   // Live chapters are the only ones counted, paid and given a Take Exam button. Drafts are listed
   // only as practice (or as not open yet), and never with XP.
-  const liveChapters = catalogCourse?.chapters ?? [];
+  const liveChapters = catalogCourse?.chapters ?? NO_CHAPTERS;
   const shownChapters = catalogCourse?.shownChapters ?? NO_CHAPTERS;
-  const { catalogState, draftPractice } = catalog;
-  const isExit = course.level === "exit";
+  const resolvedCourseId = course?.id ?? courseId;
 
   const availableYears = useMemo(() => {
     const yrs = new Set<number>();
@@ -77,6 +76,41 @@ function CourseChaptersPage() {
     }
     return [...yrs].sort((a, b) => b - a);
   }, [shownChapters]);
+
+  const filteredChapters = useMemo(() => {
+    return shownChapters
+      .map((chapter, index) => ({
+        chapter,
+        index,
+        progress: getChapterProgress(resolvedCourseId, chapter.id),
+      }))
+      .filter(({ chapter, progress }) => {
+        if (selectedYear !== "all" && chapter.yearEc !== selectedYear) return false;
+        // Only a live chapter can be completed: a practice draft never counts as done.
+        const done = chapter.access === "live" && (progress?.completed ?? false);
+        if (filter === "remaining") return !done;
+        if (filter === "completed") return done;
+        return true;
+      });
+  }, [shownChapters, resolvedCourseId, filter, selectedYear, getChapterProgress]);
+
+  if (!course) {
+    if (catalog.catalogState === "loading") {
+      return (
+        <div className="flex min-h-screen flex-col bg-slate-50 dark:bg-[color:var(--s2e-night-1,#090e1a)] text-slate-900 dark:text-slate-100">
+          <SiteHeader />
+          <main className="flex flex-1 items-center justify-center p-12">
+            <Loader2 className="size-6 animate-spin text-muted-foreground" />
+          </main>
+          <SiteFooter />
+        </div>
+      );
+    }
+    throw notFound();
+  }
+
+  const { catalogState, draftPractice } = catalog;
+  const isExit = course.level === "exit";
 
   const totalLive = liveChapters.length;
   const completedLive = liveChapters.filter((ch) => isChapterCompleted(course.id, ch.id)).length;
@@ -97,23 +131,6 @@ function CourseChaptersPage() {
   const earnedCourseXp = completedLive * MAX_EXAM_XP;
   const maxEtb = rates.toEtb(totalCourseXp);
   const remainingCount = stats.total - stats.completed;
-
-  const filteredChapters = useMemo(() => {
-    return shownChapters
-      .map((chapter, index) => ({
-        chapter,
-        index,
-        progress: getChapterProgress(course.id, chapter.id),
-      }))
-      .filter(({ chapter, progress }) => {
-        if (selectedYear !== "all" && chapter.yearEc !== selectedYear) return false;
-        // Only a live chapter can be completed: a practice draft never counts as done.
-        const done = chapter.access === "live" && (progress?.completed ?? false);
-        if (filter === "remaining") return !done;
-        if (filter === "completed") return done;
-        return true;
-      });
-  }, [shownChapters, course.id, filter, selectedYear, getChapterProgress]);
 
   const isLoading = catalogState === "loading";
   const isUnavailable = catalogState === "unavailable";

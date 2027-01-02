@@ -17,6 +17,33 @@ const { q1, run } = await import("@/server/db/client.server");
 const { resetRateLimits } = await import("@/server/security/ratelimit.server");
 const published = await import("@/server/services/published.server");
 const exams = await import("@/server/services/mock-exams.server");
+const { examCourses } = await import("@/lib/exam-data");
+const { examKey } = await import("@/lib/exam-access");
+const { coursesInModelCategory, getModelCategory } = await import("@/lib/model-exams");
+
+/** Every chapter of every course, as a live key. */
+const allSittingKeys = () =>
+  new Set(examCourses.flatMap((c) => c.chapters.map((ch) => examKey(c.id, ch.id))));
+/** Publish exactly these sittings. Every other sitting is a draft, as the admin list says. */
+async function setLiveSittings(keys) {
+  const list = examCourses.flatMap((c) =>
+    c.chapters.map((ch) => ({
+      courseId: c.id,
+      chapterId: ch.id,
+      published: keys.has(examKey(c.id, ch.id)),
+    })),
+  );
+  await run(
+    `insert into published_state (key, value) values ('admin.exams', $1::jsonb)
+     on conflict (key) do update
+       set value = excluded.value, revision = published_state.revision + 1, updated_at = now()`,
+    [JSON.stringify({ json: JSON.stringify(list) })],
+  );
+}
+const sittingKeysOf = (categoryId) =>
+  coursesInModelCategory(getModelCategory(categoryId)).flatMap((c) =>
+    c.chapters.map((ch) => examKey(c.id, ch.id)),
+  );
 
 const ctx = (user = null) => {
   resetRateLimits();
@@ -58,6 +85,9 @@ const catalog = async (user = null) => exams.modelCatalog(ctx(user));
 const papersOf = (cat, categoryId) => cat.categories.find((c) => c.id === categoryId).papers;
 const paperAt = async (categoryId, index = 0, user = student) =>
   papersOf(await catalog(user), categoryId)[index];
+
+// Every sitting published, as a live school would have. The checks at the end draft some of them.
+await setLiveSittings(allSittingKeys());
 
 await check("the catalog lists every category with its papers, and no answers", async () => {
   const cat = await catalog(student);
@@ -190,6 +220,52 @@ await check("signing in is required to start a paper", async () => {
   await publish({});
   const paper = await paperAt("law", 0);
   await rejects(() => exams.startAttempt(ctx(), model(paper.id)));
+});
+
+await check("a paper is built only from published sittings: drafts never reach a student", async () => {
+  const computingBefore = papersOf(await catalog(student), "computing")[0];
+  assert.ok(computingBefore, "with every sitting live, computing has papers");
+  // Draft every computing sitting, leaving the rest live.
+  const drafts = new Set(sittingKeysOf("computing"));
+  await setLiveSittings(new Set([...allSittingKeys()].filter((k) => !drafts.has(k))));
+  const cat = await catalog(student);
+  const computing = cat.categories.find((c) => c.id === "computing");
+  assert.deepEqual(computing.papers, [], "no paper is built from draft sittings");
+  assert.equal(computing.open, false);
+  assert.equal(computing.publishedSittings, 0, "the admin sees that nothing is published");
+  // A paper id that existed before must not start now, even though the student knows it.
+  await rejects(() => exams.startAttempt(ctx(student), model(computingBefore.id)));
+  await rejects(() => exams.examInfo(ctx(student), "model", computingBefore.id));
+  await setLiveSittings(allSittingKeys());
+});
+
+await check("a category with only some sittings published builds papers from those only", async () => {
+  const keys = sittingKeysOf("computing");
+  const keep = keys[0];
+  const [courseId, chapterId] = [keep.split(":")[0], keep.split(":").slice(1).join(":")];
+  const chapterYear = examCourses
+    .find((c) => c.id === courseId)
+    .chapters.find((ch) => ch.id === chapterId).yearEc;
+  const live = new Set([...allSittingKeys()].filter((k) => !keys.includes(k)));
+  live.add(keep);
+  await setLiveSittings(live);
+  const computing = (await catalog(student)).categories.find((c) => c.id === "computing");
+  assert.ok(computing.papers.length >= 1, "one published sitting still makes papers");
+  assert.equal(computing.publishedSittings, 1);
+  assert.ok(
+    computing.papers.every((p) => p.year === chapterYear),
+    "every paper comes from the one published year",
+  );
+  await setLiveSittings(allSittingKeys());
+});
+
+await check("a freshman category with no published sittings shows no paper", async () => {
+  const live = new Set([...allSittingKeys()].filter((k) => !sittingKeysOf("natural-science").includes(k)));
+  await setLiveSittings(live);
+  const natural = (await catalog(student)).categories.find((c) => c.id === "natural-science");
+  assert.deepEqual(natural.papers, []);
+  assert.equal(natural.open, false);
+  await setLiveSittings(allSittingKeys());
 });
 
 await check("an unknown paper, or an old category link, is refused", async () => {

@@ -6,16 +6,22 @@
  */
 import { randomInt } from "node:crypto";
 
-import { RULES, examPassXp } from "../../lib/business-rules";
+import { RULES } from "../../lib/business-rules";
+import { calcExamPassXp } from "../../lib/rewards-control-store";
 import { examAccess, examKey, publishStateFromRow, xpPromise } from "../../lib/exam-access";
+import { examCourses, getCourseById, type ExamCourse, type MCQuestion } from "../../lib/exam-data";
 import {
-  examCourses,
-  getChapter,
-  getCourseById,
-  type ExamCourse,
-  type MCQuestion,
-} from "../../lib/exam-data";
-import { getCachedChapterQuestions, loadCourseExamBank } from "../../lib/exam-banks/loader";
+  mergeMockCourses,
+  resolveMockChapter,
+  resolveMockCourse,
+  sanitizeMockCourseConfigs,
+  type MockCourseConfig,
+} from "../../lib/mock-courses";
+import {
+  getCachedChapterQuestions,
+  hasCuratedBank,
+  loadCourseExamBank,
+} from "../../lib/exam-banks/loader";
 import {
   drawPaper,
   examMinutesFor,
@@ -53,7 +59,7 @@ import { requirePerm, requireUser, type Ctx } from "../auth/ctx.server";
 import { q, q1, run, tx } from "../db/client.server";
 import { enforceRate } from "../security/ratelimit.server";
 import { credit } from "./ledger.server";
-import { integrityRules, publishedJson } from "./money-settings.server";
+import { earningRules, integrityRules, publishedJson } from "./money-settings.server";
 import {
   chapterAccess,
   draftsBlocked,
@@ -124,11 +130,26 @@ function canManageExams(ctx: Ctx): boolean {
   return Boolean(ctx.user && roleCan(ctx.user.role, "exam.manage"));
 }
 
-function courseAndChapter(courseId: string, chapterId: string) {
-  const course = getCourseById(String(courseId));
-  const chapter = getChapter(String(courseId), String(chapterId));
-  if (!course || !chapter) throw new ApiError(404, "not_found", "That exam does not exist.");
-  return { course: course as ExamCourse, chapter };
+async function publishedMockCourses(): Promise<MockCourseConfig[]> {
+  return sanitizeMockCourseConfigs(await publishedJson<unknown>("mock-courses", []), {
+    allowDataUrl: false,
+  });
+}
+
+async function resolveCourseAndChapter(
+  courseId: string,
+  chapterId: string,
+  opts?: { includeArchived?: boolean },
+) {
+  const configs = await publishedMockCourses();
+  const found = resolveMockChapter(examCourses, configs, String(courseId), String(chapterId), {
+    includeArchived: true,
+  });
+  if (!found) throw new ApiError(404, "not_found", "That exam does not exist.");
+  if (found.course.archived && !opts?.includeArchived) {
+    throw new ApiError(404, "archived_course", "This course is currently archived.");
+  }
+  return found;
 }
 
 type Pool = { version: string; questions: MCQuestion[]; handWritten: number };
@@ -147,8 +168,10 @@ async function poolFor(
   const version = edit?.questions ? edit.version : "built-in";
   const cached = pools.get(key);
   if (cached?.version === version) return cached;
-  await loadCourseExamBank(courseId);
-  const handWritten = edit?.questions ?? getCachedChapterQuestions(courseId, chapterId) ?? [];
+  if (hasCuratedBank(courseId)) await loadCourseExamBank(courseId);
+  const handWritten =
+    edit?.questions ??
+    (hasCuratedBank(courseId) ? (getCachedChapterQuestions(courseId, chapterId) ?? []) : []);
   const generated = hasGeneratedCourse(courseId)
     ? await loadGeneratedChapter(courseId, chapterId)
     : null;
@@ -193,7 +216,12 @@ export async function listServerExamCatalog() {
     poolSize: number;
     published: boolean;
   }[] = [];
-  for (const course of examCourses) {
+  const configs = await publishedMockCourses();
+  const allCourses = [
+    ...mergeMockCourses(examCourses, configs, { includeArchived: false }),
+    ...examCourses.filter((c) => c.level === "exit"),
+  ];
+  for (const course of allCourses) {
     for (const ch of course.chapters) {
       const pool = await poolFor(course.id, ch.id, await liveExamEdit(course.id, ch.id));
       const key = `${course.id}:${ch.id}`;
@@ -220,21 +248,31 @@ async function modelBuild(categoryId: string, config?: ModelExamsConfig) {
   if (!category) throw new ApiError(404, "not_found", "That exam does not exist.");
   const saved = config ?? modelExamsConfig(await publishedJson<unknown>("model-exams", {}));
   const settings = saved.categories[category.id];
+  // Only published sittings feed a paper. A draft sitting's questions never reach a student, and an
+  // unreadable publish list (state "unavailable") builds nothing.
+  const publish = await examPublishState();
   const sources: ModelSource[] = [];
+  let publishedSittings = 0;
   // Hand-written banks only: they are the reviewed questions.
   for (const course of coursesInModelCategory(category)) {
     await loadCourseExamBank(course.id);
     for (const ch of course.chapters) {
+      if (examAccess(publish, examKey(course.id, ch.id)) !== "live") continue;
+      publishedSittings += 1;
       const questions = getCachedChapterQuestions(course.id, ch.id) ?? [];
       if (questions.length)
         sources.push({ courseId: course.id, chapterId: ch.id, yearEc: ch.yearEc, questions });
     }
   }
+  const papers = buildModelPapers(category, sources, settings);
   return {
     category,
     settings,
-    open: saved.enabled && settings.enabled,
-    papers: buildModelPapers(category, sources, settings),
+    publishedSittings,
+    // Open only when the admin has it on AND it has papers to give: a category with no published
+    // sitting says so instead of offering an empty paper list.
+    open: saved.enabled && settings.enabled && papers.length > 0,
+    papers,
     sources,
   };
 }
@@ -279,7 +317,9 @@ export async function examInfo(ctx: Ctx, courseId: string, chapterId: string) {
       xpPaid: 0 as number | null,
     };
   }
-  const { course } = courseAndChapter(courseId, chapterId);
+  const { course } = await resolveCourseAndChapter(courseId, chapterId, {
+    includeArchived: canManageExams(ctx),
+  });
   const access = await chapterAccess(courseId, chapterId); // The intro shows the state; only startAttempt refuses.
   const edit = await liveExamEdit(courseId, chapterId);
   const { questions: pool, handWritten } = await poolFor(courseId, chapterId, edit);
@@ -399,10 +439,16 @@ export async function startAttempt(
   },
 ): Promise<PublicAttempt> {
   const isModel = input.courseId === MODEL_COURSE_ID;
-  const course = isModel ? null : courseAndChapter(input.courseId, input.chapterId).course;
-  const model = isModel ? await modelPaper(input.chapterId) : null;
   // Admin preview is allowed only for signed-in staff with `exam.manage`, never via raw practice flag.
   const isAdminPreview = Boolean(input.practice && canManageExams(ctx));
+  const course = isModel
+    ? null
+    : (
+        await resolveCourseAndChapter(input.courseId, input.chapterId, {
+          includeArchived: isAdminPreview,
+        })
+      ).course;
+  const model = isModel ? await modelPaper(input.chapterId) : null;
   let payable = false;
   if (!isModel) {
     const access = await chapterAccess(input.courseId, input.chapterId);
@@ -565,7 +611,7 @@ export async function submitAttempt(
   ctx: Ctx,
   input: { attemptId: string; answers?: Record<string, number>; tabSwitches?: number },
 ): Promise<GradedAttempt> {
-  const rules = await integrityRules();
+  const [rules, earning] = await Promise.all([integrityRules(), earningRules()]);
   await findAttempt(ctx, input.attemptId);
 
   return tx(async (db) => {
@@ -602,7 +648,7 @@ export async function submitAttempt(
     const answers =
       late || !input.answers ? (row.answers ?? {}) : cleanAnswers(row.paper, input.answers);
     const { percent } = scorePaper(row.paper, answers);
-    const passed = percent >= RULES.examPassPercent;
+    const passed = percent >= earning.examPassPercent;
     const rushed = secondsBetween(row.started_at, rows[0].now) < rules.minExamSeconds;
     // Reported by the browser, so it can only ever take XP away.
     const tooManyTabs = Number(input.tabSwitches) >= rules.maxTabSwitches;
@@ -618,17 +664,20 @@ export async function submitAttempt(
     else if (rushed) reason = "too_fast";
     else if (tooManyTabs) reason = "tab_switches";
     else {
-      const amount = examPassXp(percent);
-      const paid = await credit(
-        db,
-        row.user_id,
-        amount,
-        "exam_pass",
-        `${row.course_id}:${row.chapter_id}`,
-        `${percent}% in ${row.course_id} ${row.chapter_id}`,
-      );
+      const amount = calcExamPassXp(percent, earning);
+      const paid =
+        amount > 0
+          ? await credit(
+              db,
+              row.user_id,
+              amount,
+              "exam_pass",
+              `${row.course_id}:${row.chapter_id}`,
+              `${percent}% in ${row.course_id} ${row.chapter_id}`,
+            )
+          : null;
       if (paid) xp = amount;
-      else reason = "already_paid";
+      else if (amount > 0) reason = "already_paid";
     }
     const updated = await db.query<AttemptRow>(
       `update mock_exam_attempts
@@ -655,7 +704,12 @@ const bankReportCache = new Map<string, ServerBankReport>();
 export async function adminExamBankReports(ctx: Ctx): Promise<Record<string, ServerBankReport>> {
   requirePerm(ctx, "exam.manage");
   const out: Record<string, ServerBankReport> = {};
-  for (const course of examCourses) {
+  const configs = await publishedMockCourses();
+  const allCourses = [
+    ...mergeMockCourses(examCourses, configs, { includeArchived: false }),
+    ...examCourses.filter((c) => c.level === "exit"),
+  ];
+  for (const course of allCourses) {
     await loadCourseExamBank(course.id);
     for (const ch of course.chapters) {
       const key = `${course.id}:${ch.id}`;
@@ -685,7 +739,8 @@ export async function adminExamBankReports(ctx: Ctx): Promise<Record<string, Ser
  */
 export async function adminCuratedChapterQuestions(ctx: Ctx, courseId: string, chapterId: string) {
   requirePerm(ctx, "exam.manage");
-  courseAndChapter(courseId, chapterId);
+  await resolveCourseAndChapter(courseId, chapterId, { includeArchived: true });
+  if (!hasCuratedBank(courseId)) return [];
   await loadCourseExamBank(courseId);
   const qs = getCachedChapterQuestions(courseId, chapterId) ?? [];
   return qs.map((q) => ({
@@ -806,9 +861,16 @@ export async function examHistory(ctx: Ctx) {
     date: string;
   }> = [];
 
+  const mockCourseConfigs = await publishedMockCourses();
   for (const r of rows) {
-    const course = getCourseById(r.course_id);
-    const chapter = getChapter(r.course_id, r.chapter_id);
+    const resolved = resolveMockChapter(examCourses, mockCourseConfigs, r.course_id, r.chapter_id, {
+      includeArchived: true,
+    });
+    const course =
+      resolved?.course ??
+      resolveMockCourse(examCourses, mockCourseConfigs, r.course_id, { includeArchived: true }) ??
+      getCourseById(r.course_id);
+    const chapter = resolved?.chapter;
     const courseName = course?.name ?? r.course_id;
     const chapterTitle = chapter?.title ?? r.chapter_id;
     const date = new Date(r.submitted_at).toISOString();
@@ -923,6 +985,7 @@ export async function modelCatalog(ctx: Ctx): Promise<ModelCatalog> {
       name: category.name,
       level: category.level,
       code: category.code,
+      publishedSittings: build.publishedSittings,
       open: build.open,
       questions: build.settings.questions,
       minutes: build.settings.minutes,

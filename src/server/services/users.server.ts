@@ -33,6 +33,7 @@ import { plainText } from "../html/sanitize.server";
 import { enforceRate, enforceSharedRate } from "../security/ratelimit.server";
 import { audit } from "./audit.server";
 import { credit } from "./ledger.server";
+import { earningRules } from "./money-settings.server";
 import { buildResetPasswordEmail, mailConfigured, sendMail } from "./mail.server";
 import { creditSignup } from "./referrals.server";
 import { getSetting } from "./settings.server";
@@ -149,7 +150,10 @@ export async function register(
        returning ${USER_COLS}`,
       [legacyId, email, name, uni, dept, locale, data.user.id, emailVerified],
     );
-    await credit(await getDb(), row!.id, RULES.welcomeXp, "welcome", "signup", "Welcome bonus");
+    const { welcomeXp } = await earningRules();
+    if (welcomeXp > 0) {
+      await credit(await getDb(), row!.id, welcomeXp, "welcome", "signup", "Welcome bonus");
+    }
     if (input.referralCode) await creditSignup({ id: row!.id, email }, input.referralCode);
     const sessionUser = toSessionUser(row!);
     await ctxAudit(
@@ -173,7 +177,10 @@ export async function register(
      values ($1, $2, $3, $4, 'student', $5, $6, $7) returning id`,
     [legacyId, email, name, await hashPassword(input.password), uni, dept, locale],
   );
-  await credit(await getDb(), row!.id, RULES.welcomeXp, "welcome", "signup", "Welcome bonus");
+  const { welcomeXp } = await earningRules();
+  if (welcomeXp > 0) {
+    await credit(await getDb(), row!.id, welcomeXp, "welcome", "signup", "Welcome bonus");
+  }
   if (input.referralCode) await creditSignup({ id: row!.id, email }, input.referralCode);
   const res = await startSession(ctx, row!.id);
   await ctxAudit(
@@ -311,7 +318,10 @@ export async function login(
          returning ${USER_COLS}, supabase_uid`,
         [email, name, data.user.id, Boolean(data.user.email_confirmed_at)],
       );
-      await credit(await getDb(), user!.id, RULES.welcomeXp, "welcome", "signup", "Welcome bonus");
+      const { welcomeXp } = await earningRules();
+      if (welcomeXp > 0) {
+        await credit(await getDb(), user!.id, welcomeXp, "welcome", "signup", "Welcome bonus");
+      }
     } else if (!user.supabase_uid) {
       await run(
         `update users set supabase_uid = $2, email_verified = true, updated_at = now() where id = $1`,

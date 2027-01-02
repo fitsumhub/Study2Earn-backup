@@ -1,5 +1,5 @@
-import { ChevronDown, ChevronRight, Info, Lock, RotateCcw, ShieldCheck } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Plus, ChevronDown, ChevronRight, Info, Lock, RotateCcw, ShieldCheck } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
 import { FormField } from "@/components/admin/forms/field";
 import { Badge } from "@/components/ui/badge";
@@ -16,14 +16,13 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import type { AdminExam, AdminExamQuestion } from "@/lib/admin-types";
-import {
-  EXAM_DIFFICULTIES,
-  getChapterOptions,
-  getCourseOptions,
-  templateQuestionsForChapter,
-} from "@/lib/admin-exam-data";
+import { EXAM_DIFFICULTIES, templateQuestionsForChapter } from "@/lib/admin-exam-data";
+import { useRewardsControl } from "@/hooks/use-rewards-control";
 import { RULES, examPassXp } from "@/lib/business-rules";
-import { getCourseById, PASSING_SCORE } from "@/lib/exam-data";
+import { examCourses, getCourseById, PASSING_SCORE, type ExamCourse } from "@/lib/exam-data";
+import { buildChapterId } from "@/lib/mock-courses";
+import { useMockCoursesAdmin } from "@/lib/mock-courses-store";
+import { calcExamPassXp } from "@/lib/rewards-control-store";
 import {
   EXAM_MAX_DURATION,
   EXAM_MAX_QUESTIONS,
@@ -65,7 +64,7 @@ const emptyExam: ExamFormData = {
   chapterTitle: "",
   description: "",
   passScore: "60",
-  xpReward: String(examPassXp(100)),
+  xpReward: "75",
   etbReward: "25",
   badge: "",
   questionBank: [],
@@ -99,10 +98,33 @@ export function ExamForm({
 }) {
   const [form, setForm] = useState<ExamFormData>({ ...emptyExam, ...initial });
   const [showAdvancedRewards, setShowAdvancedRewards] = useState(false);
+  const [addingChapter, setAddingChapter] = useState(false);
+  const [newChapterTitle, setNewChapterTitle] = useState("");
   const [missingPlacementError, setMissingPlacementError] = useState<string | null>(null);
-  const courses = getCourseOptions();
-  const chapters = getChapterOptions(form.courseId);
-  const selectedCourse = form.courseId ? getCourseById(form.courseId) : undefined;
+  const { config: rewardsControl } = useRewardsControl();
+  const { courses: mockCourses } = useMockCoursesAdmin();
+  const livePassPercent = rewardsControl.examPassPercent;
+  const liveMaxXp = calcExamPassXp(100, rewardsControl);
+  const allCourses = useMemo<ExamCourse[]>(
+    () => [...mockCourses, ...examCourses.filter((c) => c.level === "exit")],
+    [mockCourses],
+  );
+  const courses = useMemo(
+    () =>
+      allCourses.map((c) => ({
+        id: c.id,
+        name: c.name,
+        category: c.category,
+      })),
+    [allCourses],
+  );
+  const selectedCourse = form.courseId
+    ? (allCourses.find((c) => c.id === form.courseId) ?? getCourseById(form.courseId))
+    : undefined;
+  const chapters = useMemo(
+    () => selectedCourse?.chapters.map((ch) => ({ id: ch.id, title: ch.title })) ?? [],
+    [selectedCourse],
+  );
   const isExit = selectedCourse?.level === "exit";
 
   useEffect(() => {
@@ -124,11 +146,15 @@ export function ExamForm({
     apply((prev) => ({ ...prev, [key]: value }));
 
   const onCourseChange = (courseId: string) => {
-    const course = getCourseById(courseId);
+    const course = allCourses.find((c) => c.id === courseId) ?? getCourseById(courseId);
     const firstChapter = course?.chapters[0];
     setMissingPlacementError(null);
+    setAddingChapter(false);
+    setNewChapterTitle("");
     apply((prev) => {
-      const prevCourse = prev.courseId ? getCourseById(prev.courseId) : undefined;
+      const prevCourse = prev.courseId
+        ? (allCourses.find((c) => c.id === prev.courseId) ?? getCourseById(prev.courseId))
+        : undefined;
       const prevChapter = prevCourse?.chapters.find((c) => c.id === prev.chapterId);
       const isAutoTitle =
         !prev.title.trim() ||
@@ -156,7 +182,7 @@ export function ExamForm({
 
   const onChapterChange = (chapterId: string) => {
     const chapter = chapters.find((c) => c.id === chapterId);
-    const course = getCourseById(form.courseId);
+    const course = selectedCourse ?? getCourseById(form.courseId);
     setMissingPlacementError(null);
     apply((prev) => {
       const prevChapter = course?.chapters.find((c) => c.id === prev.chapterId);
@@ -186,10 +212,31 @@ export function ExamForm({
     }));
   };
 
+  const createInlineChapter = () => {
+    const title = newChapterTitle.trim();
+    if (!title || !selectedCourse || isExit) return;
+    const chId = buildChapterId(
+      title,
+      chapters.map((c) => c.id),
+    );
+    setMissingPlacementError(null);
+    setAddingChapter(false);
+    setNewChapterTitle("");
+    apply((prev) => ({
+      ...prev,
+      chapterId: chId,
+      chapterTitle: title,
+      title:
+        !prev.title.trim() || prev.chapterId === ""
+          ? `${selectedCourse.short} — ${title}`
+          : prev.title,
+    }));
+  };
+
   const settingsValidation = validateExamSettings({
     questions: form.questions,
     duration: form.duration,
-    passScore: PASSING_SCORE,
+    passScore: livePassPercent,
     bankSize: effectiveBankSize ?? form.questionBank.length,
   });
 
@@ -264,25 +311,69 @@ export function ExamForm({
           </div>
 
           <div className="flex min-w-0 flex-col gap-1.5">
-            <Label htmlFor="exam-chapter" className="text-xs font-medium leading-tight">
-              {isExit ? "Sitting / Year paper" : "Chapter"}
-            </Label>
-            <Select
-              value={form.chapterId || undefined}
-              onValueChange={onChapterChange}
-              disabled={!form.courseId}
-            >
-              <SelectTrigger id="exam-chapter" className="h-10 bg-background text-sm">
-                <SelectValue placeholder={isExit ? "Select sitting" : "Select chapter"} />
-              </SelectTrigger>
-              <SelectContent>
-                {chapters.map((ch) => (
-                  <SelectItem key={ch.id} value={ch.id}>
-                    {ch.title}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor="exam-chapter" className="text-xs font-medium leading-tight">
+                {isExit ? "Sitting / Year paper" : "Chapter"}
+              </Label>
+              {!isExit && form.courseId && (
+                <button
+                  type="button"
+                  onClick={() => setAddingChapter((v) => !v)}
+                  className="inline-flex items-center gap-0.5 text-xs font-medium text-sky-600 hover:underline dark:text-sky-400 cursor-pointer"
+                >
+                  <Plus className="size-3" />
+                  {addingChapter ? "Cancel" : "New chapter"}
+                </button>
+              )}
+            </div>
+            {addingChapter && !isExit ? (
+              <div className="flex gap-1.5">
+                <Input
+                  id="exam-new-chapter"
+                  value={newChapterTitle}
+                  onChange={(e) => setNewChapterTitle(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      createInlineChapter();
+                    }
+                  }}
+                  placeholder="Chapter title…"
+                  className="h-10 bg-background text-sm"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={createInlineChapter}
+                  disabled={!newChapterTitle.trim()}
+                  className="h-10 px-3 text-xs cursor-pointer"
+                >
+                  Add
+                </Button>
+              </div>
+            ) : (
+              <Select
+                value={form.chapterId || undefined}
+                onValueChange={onChapterChange}
+                disabled={!form.courseId}
+              >
+                <SelectTrigger id="exam-chapter" className="h-10 bg-background text-sm">
+                  <SelectValue placeholder={isExit ? "Select sitting" : "Select chapter"} />
+                </SelectTrigger>
+                <SelectContent>
+                  {form.chapterId && !chapters.some((ch) => ch.id === form.chapterId) && (
+                    <SelectItem value={form.chapterId}>
+                      {form.chapterTitle || form.chapterId} (new)
+                    </SelectItem>
+                  )}
+                  {chapters.map((ch) => (
+                    <SelectItem key={ch.id} value={ch.id}>
+                      {ch.title}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
           </div>
         </div>
 
@@ -300,7 +391,9 @@ export function ExamForm({
             name="exam-title"
             value={form.title}
             onChange={(e) => set("title", e.target.value)}
-            placeholder="e.g. CS Exit — 2019 E.C. Model I"
+            placeholder={
+              isExit ? "e.g. CS Exit — 2019 E.C. Model I" : "e.g. Physics — Units & Measurement"
+            }
             required
             className="h-10 bg-background text-sm font-medium"
           />
@@ -413,7 +506,7 @@ export function ExamForm({
               </Label>
               <Input
                 id="exam-pass"
-                value={PASSING_SCORE}
+                value={livePassPercent}
                 readOnly
                 disabled
                 className="h-10 bg-muted/50 text-sm tabular-nums"
@@ -434,8 +527,8 @@ export function ExamForm({
           <p className="flex items-center gap-1.5 rounded-lg bg-muted/45 px-3 py-2 text-xs text-muted-foreground">
             <ShieldCheck className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
             <span>
-              Pass score is fixed at <strong className="text-foreground">{PASSING_SCORE}%</strong>{" "}
-              across all exams because the server XP rule enforces it.
+              Pass score is fixed at <strong className="text-foreground">{livePassPercent}%</strong>{" "}
+              across all exams (editable in Reward Management).
             </span>
           </p>
         )}
@@ -513,9 +606,9 @@ export function ExamForm({
                 <Info className="mt-0.5 size-4 shrink-0 text-sky-600 dark:text-sky-400" />
                 <span>
                   Student payouts are enforced by the server: passing at{" "}
-                  <strong>{RULES.examPassPercent}%+</strong> pays{" "}
+                  <strong>{livePassPercent}%+</strong> pays{" "}
                   <strong>{isExit ? "once per sitting" : "once per chapter"}</strong> up to{" "}
-                  <strong>{examPassXp(100)} XP</strong> ({RULES.xpPerEtb} XP = 1 ETB).
+                  <strong>{liveMaxXp} XP</strong> ({RULES.xpPerEtb} XP = 1 ETB).
                 </span>
               </div>
 
@@ -539,7 +632,7 @@ export function ExamForm({
                       label="Display XP (set by rule)"
                       id="exam-xp"
                       type="number"
-                      value={String(examPassXp(100))}
+                      value={String(liveMaxXp)}
                       onChange={() => undefined}
                       readOnly
                       disabled
@@ -630,10 +723,9 @@ export function formToExam(
     chapterId: data.chapterId,
     chapterTitle: data.chapterTitle,
     description: data.description,
-    // One pass mark for every exam: the XP rule reads it, and the student pages show it.
-    passScore: PASSING_SCORE,
-    // Display only: the rule sets it, and payouts never read it.
-    xpReward: examPassXp(100),
+    passScore: parseBounded(data.passScore, PASSING_SCORE, 1, 100),
+    // Display only: the live rewards rule governs actual student payouts.
+    xpReward: parseBounded(data.xpReward, examPassXp(100), 0, 5000),
     etbReward: parseBounded(data.etbReward, 25, 0, 5000),
     badge: data.badge.trim() || undefined,
     questionBank: data.questionBank,

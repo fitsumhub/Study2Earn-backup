@@ -5,7 +5,7 @@ import { q, tx } from "../db/client.server";
 import { plainText } from "../html/sanitize.server";
 import { enforceRate } from "../security/ratelimit.server";
 import { assertCanSpend, balanceOf, credit, lockUser } from "./ledger.server";
-import { frameCatalog, rewardCatalog } from "./money-settings.server";
+import { frameCatalog, rewardCatalog, rewardsHubRules } from "./money-settings.server";
 
 export type Redeemed = {
   id: string;
@@ -44,6 +44,16 @@ export async function redeem(
   const key = String(input.key ?? "");
   if (key.length < 8 || key.length > 80)
     throw new ApiError(400, "bad_key", "Reload the page and try again.");
+  const hub = await rewardsHubRules();
+  if (!hub.hubEnabled) {
+    throw new ApiError(409, "rewards_paused", "The Rewards Hub is paused for maintenance.");
+  }
+  if (input.kind === "frame" && !hub.framesEnabled) {
+    throw new ApiError(409, "section_paused", "The Frames marketplace is paused right now.");
+  }
+  if (input.kind !== "frame" && !hub.catalogEnabled) {
+    throw new ApiError(409, "section_paused", "The Reward Catalog is paused right now.");
+  }
   const item = await findItem(input);
   if (!item) throw new ApiError(404, "not_found", "That reward is not available.");
   const tag = item.tag.toLowerCase();

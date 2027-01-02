@@ -46,11 +46,13 @@ import {
 } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
 import { useAdminExamBankReports } from "@/hooks/use-admin-exam-banks";
+import { useRewardsControl } from "@/hooks/use-rewards-control";
 import type { AdminExam, AdminExamQuestion } from "@/lib/admin-types";
 import { errorMessage, unwrap } from "@/lib/api/client";
 import { adminCuratedBankFn } from "@/lib/api/money.functions";
-import { examPassXp } from "@/lib/business-rules";
 import { getChapter, getCourseById, PASSING_SCORE } from "@/lib/exam-data";
+import { useMockCoursesAdmin } from "@/lib/mock-courses-store";
+import { calcExamPassXp } from "@/lib/rewards-control-store";
 import {
   evaluateExamQuality,
   getExamPlacementError,
@@ -76,7 +78,7 @@ const emptyForm: ExamFormData = {
   chapterTitle: "",
   description: "",
   passScore: String(PASSING_SCORE),
-  xpReward: String(examPassXp(100)),
+  xpReward: "75",
   etbReward: "25",
   badge: "",
   questionBank: [],
@@ -134,6 +136,10 @@ export function ExamManagerSheet({
   const requestGenRef = useRef(0);
   const bodyScrollRef = useRef<HTMLDivElement>(null);
   const { data: serverBankReports } = useAdminExamBankReports(open);
+  const { config: rewardsControl } = useRewardsControl();
+  const { courses: mockCourses, ensureChapterOnCourse } = useMockCoursesAdmin();
+  const livePassPercent = rewardsControl.examPassPercent;
+  const liveMaxXp = calcExamPassXp(100, rewardsControl);
 
   const fetchServerBank = useCallback(
     async (courseId: string, chapterId: string, syncSnapshotIfClean: boolean) => {
@@ -213,7 +219,9 @@ export function ExamManagerSheet({
     [form],
   );
 
-  const course = form.courseId ? getCourseById(form.courseId) : undefined;
+  const course = form.courseId
+    ? (mockCourses.find((c) => c.id === form.courseId) ?? getCourseById(form.courseId))
+    : undefined;
   const isExit = course?.level === "exit";
   const displayTitle =
     form.chapterTitle || form.title || (mode === "create" ? "New exam" : "Untitled exam");
@@ -255,9 +263,18 @@ export function ExamManagerSheet({
     isLocalPlaceholderOnly && serverBankEntry?.report ? serverBankEntry.report : bankReport;
   const effectiveCanPublish =
     !loadingServerBank && !serverBankFailed && settingsValidation.ok && effectiveReport.canPublish;
+  // Fields the exam cannot be saved without. They count as blocking issues with the quality checks.
+  const fieldBlockers = useMemo(
+    () => [
+      ...(form.courseId ? [] : [isExit ? "Choose an exit program" : "Choose a course"]),
+      ...(form.chapterId ? [] : [isExit ? "Choose a sitting" : "Choose a chapter"]),
+      ...(form.title.trim() ? [] : ["Enter an exam title"]),
+    ],
+    [form.courseId, form.chapterId, form.title, isExit],
+  );
   const blockingReasons = useMemo(
-    () => summarizeBlockingReasons(effectiveReport),
-    [effectiveReport],
+    () => [...fieldBlockers, ...summarizeBlockingReasons(effectiveReport)],
+    [fieldBlockers, effectiveReport],
   );
   const publishBlockReason = loadingServerBank
     ? "Loading the real server question bank…"
@@ -357,14 +374,30 @@ export function ExamManagerSheet({
         placeholderOnly && serverBankEntry && serverBankEntry.count > 0
           ? { ...data, questionBank: [] }
           : data;
+      const targetCourse =
+        mockCourses.find((c) => c.id === safeData.courseId) ?? getCourseById(safeData.courseId);
+      if (targetCourse && targetCourse.level !== "exit" && safeData.chapterId) {
+        ensureChapterOnCourse(safeData.courseId, {
+          id: safeData.chapterId,
+          title: safeData.chapterTitle?.trim() || safeData.title.trim(),
+        });
+      }
       setPlacementError(null);
       savedSnapshotRef.current = JSON.stringify(data);
-      onSave(safeData);
+      onSave({
+        ...safeData,
+        passScore: String(livePassPercent),
+        xpReward: String(liveMaxXp),
+      });
     },
     [
       effectiveCanPublish,
+      ensureChapterOnCourse,
       exam?.published,
+      liveMaxXp,
+      livePassPercent,
       loadingServerBank,
+      mockCourses,
       onSave,
       publishBlockReason,
       serverBankEntry,
@@ -621,9 +654,9 @@ export function ExamManagerSheet({
                 <div className="flex flex-col items-start rounded-xl border border-border bg-card p-3">
                   <span className="text-xs text-muted-foreground">Pass threshold</span>
                   <span className="mt-1 font-mono text-base font-bold tabular-nums text-foreground">
-                    {PASSING_SCORE}%
+                    {livePassPercent}%
                   </span>
-                  <span className="text-xs text-muted-foreground">Up to {examPassXp(100)} XP</span>
+                  <span className="text-xs text-muted-foreground">Up to {liveMaxXp} XP</span>
                 </div>
 
                 <button
@@ -946,7 +979,7 @@ export function ExamManagerSheet({
                   <Badge variant="secondary">{form.difficulty}</Badge>
                   <Badge variant="secondary">{form.duration} min</Badge>
                   <Badge variant="secondary">{form.questions} Q / attempt</Badge>
-                  <Badge variant="secondary">Pass {PASSING_SCORE}%</Badge>
+                  <Badge variant="secondary">Pass {livePassPercent}%</Badge>
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3">
@@ -1015,7 +1048,7 @@ export function ExamManagerSheet({
                   className={cn(
                     "flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs",
                     previewSubmitted
-                      ? previewScorePct >= PASSING_SCORE
+                      ? previewScorePct >= livePassPercent
                         ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-900 dark:text-emerald-200"
                         : "border-rose-500/40 bg-rose-500/10 text-rose-900 dark:text-rose-200"
                       : "border-border bg-card text-muted-foreground",
@@ -1025,8 +1058,8 @@ export function ExamManagerSheet({
                     <span className="font-semibold">
                       Simulated score: {previewScorePct}% ({previewCorrectCount}/
                       {previewList.length} correct) —{" "}
-                      {previewScorePct >= PASSING_SCORE ? "Pass" : "Below pass mark"} (local preview
-                      only)
+                      {previewScorePct >= livePassPercent ? "Pass" : "Below pass mark"} (local
+                      preview only)
                     </span>
                   ) : (
                     <span>
@@ -1233,7 +1266,7 @@ export function ExamManagerSheet({
                       ? "Unsaved changes"
                       : mode === "create"
                         ? "Not saved yet"
-                        : "All changes saved"}
+                        : "No edits to this exam"}
                 </span>
               </div>
               {hasUnsavedChanges && (
@@ -1262,7 +1295,12 @@ export function ExamManagerSheet({
                   type="button"
                   size="sm"
                   variant="outline"
-                  disabled={loadingServerBank || serverBankFailed || !settingsValidation.ok}
+                  disabled={
+                    loadingServerBank ||
+                    serverBankFailed ||
+                    !settingsValidation.ok ||
+                    fieldBlockers.length > 0
+                  }
                   className="flex-1 gap-1.5 sm:flex-none h-9"
                   onClick={() => commitSave(form)}
                 >

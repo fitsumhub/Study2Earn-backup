@@ -17,11 +17,16 @@ import {
   Copy,
   Crown,
   ExternalLink,
+  Eye,
+  Flame,
+  Footprints,
   Gift,
   Globe,
   GraduationCap,
   Landmark,
   Layers,
+  Loader2,
+  Moon,
   Palette,
   PauseCircle,
   Pencil,
@@ -29,14 +34,19 @@ import {
   Plus,
   Receipt,
   RotateCcw,
+  Save,
   Search,
   ShieldCheck,
   Sliders,
   Sparkles,
+  Star,
+  Target,
   Trash2,
   Trophy,
+  Undo2,
   Users2,
   Wallet,
+  Zap,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -49,6 +59,16 @@ import {
 } from "@/components/admin/admin-ui";
 import { BankLogo } from "@/components/bank-logo";
 import { UsdtLogo } from "@/components/usdt-logo";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -75,6 +95,7 @@ import type { AdminDashboardState } from "@/hooks/use-admin-dashboard";
 import { useLeaderboardPrizes } from "@/hooks/use-leaderboard-prizes";
 import { useAdminRedemptions } from "@/hooks/use-redemptions";
 import { useRewardsControl } from "@/hooks/use-rewards-control";
+import { errorMessage } from "@/lib/api/client";
 import { getBankById } from "@/lib/ethiopian-banks";
 import {
   PRIZE_ICON_MAP,
@@ -82,16 +103,25 @@ import {
   PRIZE_TINT_MAP,
   PRIZE_TINT_OPTIONS,
 } from "@/lib/leaderboard-prizes-store";
+import { cashRewardXp } from "@/lib/live-rates";
 import { resolveMediaUrl } from "@/lib/media-store";
-import { RULES } from "@/lib/business-rules";
+import { canDiscard, discard, saveChanges, usePublishState } from "@/lib/publish-client";
 import {
+  calcExamPassXp,
   calcXpPerUsdt,
   calcXpToEtb,
   calcXpToUsdt,
+  DEFAULT_ETB_PRESETS,
   DEFAULT_REWARDS_BADGES,
   DEFAULT_REWARDS_CONTROL,
+  DEFAULT_USDT_PRESETS,
+  DEFAULT_XP_TIERS,
+  RANK_TINT_STYLES,
+  type BadgeIconKey,
   type BadgeMetricKey,
   type ManagedBadgeConfig,
+  type RankTintKey,
+  type RewardRankTier,
   type RewardSectionKey,
 } from "@/lib/rewards-control-store";
 import { cn } from "@/lib/utils";
@@ -153,6 +183,42 @@ const BADGE_METRIC_OPTIONS: { value: BadgeMetricKey; label: string }[] = [
   { value: "lifetime-xp", label: "Lifetime XP milestone" },
 ];
 
+const BADGE_ICON_OPTIONS: { value: BadgeIconKey; label: string; icon: typeof Award }[] = [
+  { value: "award", label: "Award", icon: Award },
+  { value: "footprints", label: "First Steps", icon: Footprints },
+  { value: "flame", label: "Streak Flame", icon: Flame },
+  { value: "moon", label: "Night Owl", icon: Moon },
+  { value: "eye", label: "Eagle Eye", icon: Eye },
+  { value: "book", label: "Book Reader", icon: BookOpen },
+  { value: "trophy", label: "Trophy", icon: Trophy },
+  { value: "sparkles", label: "Sparkles", icon: Sparkles },
+  { value: "zap", label: "Lightning", icon: Zap },
+  { value: "shield", label: "Shield", icon: ShieldCheck },
+  { value: "star", label: "Star", icon: Star },
+  { value: "target", label: "Target", icon: Target },
+];
+
+const RANK_TINT_OPTIONS = (Object.keys(RANK_TINT_STYLES) as RankTintKey[]).map((key) => ({
+  value: key,
+  label: RANK_TINT_STYLES[key].label,
+}));
+
+const REWARDS_SLICE_IDS = ["rewards-control", "admin.rewards"] as const;
+
+function parsePresetCsv(raw: string): number[] {
+  return Array.from(
+    new Set(
+      raw
+        .split(",")
+        .map((s) => Number(s.trim()))
+        .filter((n) => Number.isFinite(n) && n >= 1)
+        .map((n) => Math.round(n * 100) / 100),
+    ),
+  )
+    .sort((a, b) => a - b)
+    .slice(0, 10);
+}
+
 const REWARD_TAG_STYLES: Record<
   string,
   {
@@ -207,6 +273,11 @@ export function RewardsSection({ admin }: { admin: AdminDashboardState }) {
 
   const { config: control, patch: patchControl, reset: resetControl } = useRewardsControl();
   const redemptions = useAdminRedemptions();
+  const publishState = usePublishState();
+  const dirtyRewardSlices = publishState.changed.filter((id) =>
+    (REWARDS_SLICE_IDS as readonly string[]).includes(id),
+  );
+  const hasUnsavedRewards = dirtyRewardSlices.length > 0;
 
   const [activeTab, setActiveTab] = useState<AdminRewardsTab>("hub");
   const [withdrawalFilter, setWithdrawalFilter] = useState<"all" | "pending" | "approved">(
@@ -216,6 +287,52 @@ export function RewardsSection({ admin }: { admin: AdminDashboardState }) {
   const [catalogFilter, setCatalogFilter] = useState<CatalogFilter>("all");
   const [catalogSort, setCatalogSort] = useState<CatalogSort>("default");
   const [claimsSearch, setClaimsSearch] = useState("");
+  const [etbPresetDraft, setEtbPresetDraft] = useState(() => control.etbPresets.join(", "));
+  const [usdtPresetDraft, setUsdtPresetDraft] = useState(() => control.usdtPresets.join(", "));
+  const [confirmResetHub, setConfirmResetHub] = useState(false);
+  const [confirmResetCatalog, setConfirmResetCatalog] = useState(false);
+  const [confirmResetBadges, setConfirmResetBadges] = useState(false);
+  const [confirmDeleteRewardId, setConfirmDeleteRewardId] = useState<string | null>(null);
+
+  const handlePublishRewards = async () => {
+    if (dirtyRewardSlices.length === 0) return;
+    try {
+      await saveChanges(dirtyRewardSlices);
+      toast.success("Rewards changes published live to students and server rules.");
+    } catch (err) {
+      toast.error("Could not publish rewards changes", { description: errorMessage(err) });
+    }
+  };
+
+  const handleAddTier = () => {
+    const highest = Math.max(0, ...control.xpTiers.map((t) => t.minXp));
+    const next: RewardRankTier = {
+      id: `tier-${Date.now()}`,
+      name: "New Rank",
+      minXp: highest + 2500,
+      tint: "emerald",
+    };
+    patchControl({ xpTiers: [...control.xpTiers, next] });
+    toast.success("Rank tier added — remember to Save & Publish.");
+  };
+
+  const handleUpdateTier = (id: string, changes: Partial<RewardRankTier>) => {
+    patchControl({
+      xpTiers: control.xpTiers.map((t) => (t.id === id ? { ...t, ...changes } : t)),
+    });
+  };
+
+  const handleDeleteTier = (id: string) => {
+    if (control.xpTiers.length <= 1) {
+      toast.error("Keep at least one rank tier.");
+      return;
+    }
+    patchControl({ xpTiers: control.xpTiers.filter((t) => t.id !== id) });
+  };
+
+  const confirmDeleteTarget = confirmDeleteRewardId
+    ? (rewards.find((r) => r.id === confirmDeleteRewardId) ?? null)
+    : null;
 
   const activeCount = rewards.filter((r) => r.active).length;
   const enabledSectionsCount = Object.values(control.sections).filter(Boolean).length;
@@ -288,18 +405,15 @@ export function RewardsSection({ admin }: { admin: AdminDashboardState }) {
       target: 1000,
       xpAward: 150,
       enabled: true,
+      icon: "trophy",
     };
     patchControl({ badges: [...control.badges, next] });
-    toast.success("Custom badge added to /rewards");
+    toast.success("Custom badge added — remember to Save & Publish.");
   };
 
   const handleDeleteBadge = (id: string) => {
-    if (control.badges.length <= 1) {
-      toast.error("Keep at least one badge in the achievements tab");
-      return;
-    }
     patchControl({ badges: control.badges.filter((b) => b.id !== id) });
-    toast.success("Badge removed");
+    toast.success("Badge removed — remember to Save & Publish.");
   };
 
   const xpPerUsdt = calcXpPerUsdt(control);
@@ -450,18 +564,56 @@ export function RewardsSection({ admin }: { admin: AdminDashboardState }) {
           })}
         </div>
 
-        <Button
-          size="sm"
-          variant="ghost"
-          className="h-8 gap-1.5 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
-          onClick={() => {
-            resetControl();
-            toast.success("Rewards hub & economy restored to defaults");
-          }}
-        >
-          <RotateCcw className="size-3.5" />
-          Reset Hub Controls
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {hasUnsavedRewards && canDiscard() && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={publishState.saving}
+              className="h-8 gap-1.5 text-xs cursor-pointer"
+              onClick={() => {
+                discard();
+                setEtbPresetDraft(DEFAULT_REWARDS_CONTROL.etbPresets.join(", "));
+                setUsdtPresetDraft(DEFAULT_REWARDS_CONTROL.usdtPresets.join(", "));
+                toast.info("Unsaved rewards changes discarded");
+              }}
+            >
+              <Undo2 className="size-3.5" />
+              Discard
+            </Button>
+          )}
+          <Button
+            size="sm"
+            disabled={!hasUnsavedRewards || publishState.saving}
+            className={cn(
+              "h-8 gap-1.5 rounded-xl text-xs font-semibold cursor-pointer",
+              hasUnsavedRewards
+                ? "bg-emerald-600 text-white hover:bg-emerald-700"
+                : "bg-muted text-muted-foreground",
+            )}
+            onClick={() => void handlePublishRewards()}
+          >
+            {publishState.saving ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : (
+              <Save className="size-3.5" />
+            )}
+            {publishState.saving
+              ? "Publishing…"
+              : hasUnsavedRewards
+                ? "Save & Publish"
+                : "Published"}
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-8 gap-1.5 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+            onClick={() => setConfirmResetHub(true)}
+          >
+            <RotateCcw className="size-3.5" />
+            Reset Hub Controls
+          </Button>
+        </div>
       </div>
 
       {/* ════════════════════ TAB 1: HUB & ECONOMY ════════════════════ */}
@@ -716,6 +868,63 @@ export function RewardsSection({ admin }: { admin: AdminDashboardState }) {
                       }
                     />
                   </div>
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="monthly-budget-etb">Monthly Payout Budget (ETB)</Label>
+                    <Input
+                      id="monthly-budget-etb"
+                      type="number"
+                      min={1}
+                      value={control.monthlyBudgetEtb}
+                      onChange={(e) =>
+                        patchControl({
+                          monthlyBudgetEtb: Math.max(1, Number(e.target.value) || 1),
+                        })
+                      }
+                    />
+                    <p className="text-[11px] text-muted-foreground">
+                      Server cap across pending, approved &amp; paid requests this month.
+                    </p>
+                  </div>
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="payout-time-label">Payout Timeline Text</Label>
+                    <Input
+                      id="payout-time-label"
+                      value={control.payoutTimeLabel}
+                      onChange={(e) => patchControl({ payoutTimeLabel: e.target.value })}
+                      placeholder={DEFAULT_REWARDS_CONTROL.payoutTimeLabel}
+                    />
+                    <p className="text-[11px] text-muted-foreground">
+                      Shown on Withdraw panel &amp; Catalog cards.
+                    </p>
+                  </div>
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="etb-presets">Quick ETB Preset Buttons</Label>
+                    <Input
+                      id="etb-presets"
+                      value={etbPresetDraft}
+                      onChange={(e) => {
+                        setEtbPresetDraft(e.target.value);
+                        const parsed = parsePresetCsv(e.target.value);
+                        if (parsed.length > 0) patchControl({ etbPresets: parsed });
+                      }}
+                      onBlur={() => setEtbPresetDraft(control.etbPresets.join(", "))}
+                      placeholder={DEFAULT_ETB_PRESETS.join(", ")}
+                    />
+                  </div>
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="usdt-presets">Quick USDT Preset Buttons</Label>
+                    <Input
+                      id="usdt-presets"
+                      value={usdtPresetDraft}
+                      onChange={(e) => {
+                        setUsdtPresetDraft(e.target.value);
+                        const parsed = parsePresetCsv(e.target.value);
+                        if (parsed.length > 0) patchControl({ usdtPresets: parsed });
+                      }}
+                      onBlur={() => setUsdtPresetDraft(control.usdtPresets.join(", "))}
+                      placeholder={DEFAULT_USDT_PRESETS.join(", ")}
+                    />
+                  </div>
                 </div>
               </CardContent>
             </Card>
@@ -724,17 +933,141 @@ export function RewardsSection({ admin }: { admin: AdminDashboardState }) {
               <CardHeader>
                 <CardTitle className="font-serif text-slate-900 dark:text-white flex items-center gap-2">
                   <BookOpen className="size-5 text-blue-500" />
-                  Reading Reward &amp; Overview Widgets
+                  Dynamic Earning Rules &amp; Overview Widgets
                 </CardTitle>
                 <CardDescription>
-                  Reading XP follows one shared rule. Toggle widgets on the Overview tab.
+                  Server-enforced XP rewards for sign-up, verified reading, and mock exams — publish
+                  to apply live.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
-                <div className="rounded-xl bg-muted/40 border border-border px-3.5 py-2.5 text-xs flex items-center justify-between">
-                  <span className="text-muted-foreground">Paid by the server for reading:</span>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="welcome-xp" className="text-xs">
+                      Welcome XP
+                    </Label>
+                    <Input
+                      id="welcome-xp"
+                      type="number"
+                      min={0}
+                      max={10000}
+                      value={control.welcomeXp}
+                      onChange={(e) =>
+                        patchControl({
+                          welcomeXp: Math.max(0, Math.min(10000, Number(e.target.value) || 0)),
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="reading-xp-block" className="text-xs">
+                      Reading XP / block
+                    </Label>
+                    <Input
+                      id="reading-xp-block"
+                      type="number"
+                      min={0}
+                      max={5000}
+                      value={control.readingXpPerBlock}
+                      onChange={(e) =>
+                        patchControl({
+                          readingXpPerBlock: Math.max(
+                            0,
+                            Math.min(5000, Number(e.target.value) || 0),
+                          ),
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="reading-block-min" className="text-xs">
+                      Minutes / block
+                    </Label>
+                    <Input
+                      id="reading-block-min"
+                      type="number"
+                      min={1}
+                      max={240}
+                      value={control.readingBlockMinutes}
+                      onChange={(e) =>
+                        patchControl({
+                          readingBlockMinutes: Math.max(
+                            1,
+                            Math.min(240, Number(e.target.value) || 1),
+                          ),
+                        })
+                      }
+                    />
+                  </div>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-3 border-t border-border pt-3">
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="exam-pass-pct" className="text-xs">
+                      Exam pass %
+                    </Label>
+                    <Input
+                      id="exam-pass-pct"
+                      type="number"
+                      min={1}
+                      max={100}
+                      value={control.examPassPercent}
+                      onChange={(e) =>
+                        patchControl({
+                          examPassPercent: Math.max(1, Math.min(100, Number(e.target.value) || 1)),
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="exam-xp-ten" className="text-xs">
+                      XP per 10% score
+                    </Label>
+                    <Input
+                      id="exam-xp-ten"
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={control.examXpPerTenPercent}
+                      onChange={(e) =>
+                        patchControl({
+                          examXpPerTenPercent: Math.max(
+                            0,
+                            Math.min(100, Number(e.target.value) || 0),
+                          ),
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="exam-first-bonus" className="text-xs">
+                      First-pass bonus XP
+                    </Label>
+                    <Input
+                      id="exam-first-bonus"
+                      type="number"
+                      min={0}
+                      max={5000}
+                      value={control.firstPassBonusXp}
+                      onChange={(e) =>
+                        patchControl({
+                          firstPassBonusXp: Math.max(
+                            0,
+                            Math.min(5000, Number(e.target.value) || 0),
+                          ),
+                        })
+                      }
+                    />
+                  </div>
+                </div>
+
+                <div className="rounded-xl bg-muted/40 border border-border px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-muted-foreground">Live server preview:</span>
                   <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                    +{RULES.readingXpPerBlock} XP every {RULES.readingBlockMinutes} minutes
+                    +{control.readingXpPerBlock} XP / {control.readingBlockMinutes}m ·{" "}
+                    {control.examPassPercent}% pass →{" "}
+                    {calcExamPassXp(control.examPassPercent, control)} XP · 100% →{" "}
+                    {calcExamPassXp(100, control)} XP
                   </span>
                 </div>
 
@@ -774,6 +1107,114 @@ export function RewardsSection({ admin }: { admin: AdminDashboardState }) {
               </CardContent>
             </Card>
           </div>
+
+          {/* Dynamic XP Rank Tiers */}
+          <Card className="admin-3d-card bg-card rounded-2xl">
+            <CardHeader>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <CardTitle className="font-serif text-slate-900 dark:text-white flex items-center gap-2">
+                    <Trophy className="size-5 text-brand-gold" />
+                    Scholar Rank Tiers
+                  </CardTitle>
+                  <CardDescription>
+                    Customize student rank badges and lifetime XP thresholds shown on /rewards.
+                  </CardDescription>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="gap-1.5 text-xs cursor-pointer"
+                    onClick={() => {
+                      patchControl({ xpTiers: DEFAULT_XP_TIERS });
+                      toast.success("Rank tiers restored to defaults");
+                    }}
+                  >
+                    <RotateCcw className="size-3.5" />
+                    Reset Tiers
+                  </Button>
+                  <Button
+                    size="sm"
+                    className="gap-1.5 text-xs cursor-pointer"
+                    onClick={handleAddTier}
+                  >
+                    <Plus className="size-3.5" />
+                    Add Tier
+                  </Button>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {control.xpTiers.map((tier) => {
+                const style = RANK_TINT_STYLES[tier.tint] ?? RANK_TINT_STYLES.slate;
+                return (
+                  <div
+                    key={tier.id}
+                    className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-muted/20 p-3"
+                  >
+                    <span
+                      className={cn(
+                        "inline-flex min-w-24 items-center justify-center gap-1 rounded-md px-2 py-1 text-xs font-bold",
+                        style.bg,
+                        style.color,
+                      )}
+                    >
+                      <Trophy className="size-3" />
+                      {tier.name}
+                    </span>
+                    <Input
+                      value={tier.name}
+                      onChange={(e) => handleUpdateTier(tier.id, { name: e.target.value })}
+                      className="min-w-[8rem] flex-1 h-9 text-xs"
+                      aria-label={`Tier name ${tier.name}`}
+                      placeholder="Tier name"
+                    />
+                    <div className="flex items-center gap-1.5">
+                      <Label className="text-[11px] text-muted-foreground whitespace-nowrap">
+                        Min XP
+                      </Label>
+                      <Input
+                        type="number"
+                        min={0}
+                        value={tier.minXp}
+                        onChange={(e) =>
+                          handleUpdateTier(tier.id, {
+                            minXp: Math.max(0, Math.round(Number(e.target.value) || 0)),
+                          })
+                        }
+                        className="w-28 h-9 text-xs font-mono"
+                      />
+                    </div>
+                    <Select
+                      value={tier.tint}
+                      onValueChange={(v) => handleUpdateTier(tier.id, { tint: v as RankTintKey })}
+                    >
+                      <SelectTrigger className="w-28 h-9 text-xs">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {RANK_TINT_OPTIONS.map((opt) => (
+                          <SelectItem key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="size-8 text-rose-500 hover:bg-rose-500/10 hover:text-rose-600 cursor-pointer"
+                      aria-label={`Remove tier ${tier.name}`}
+                      onClick={() => handleDeleteTier(tier.id)}
+                    >
+                      <Trash2 className="size-3.5" />
+                    </Button>
+                  </div>
+                );
+              })}
+            </CardContent>
+          </Card>
 
           {/* Section Visibility Toggles */}
           <Card className="admin-3d-card bg-card rounded-2xl">
@@ -872,7 +1313,7 @@ export function RewardsSection({ admin }: { admin: AdminDashboardState }) {
                     size="sm"
                     variant="outline"
                     className="h-9 gap-1.5 text-xs cursor-pointer"
-                    onClick={resetRewardsToDefaults}
+                    onClick={() => setConfirmResetCatalog(true)}
                   >
                     <RotateCcw className="size-3.5" />
                     Reset Catalog
@@ -961,8 +1402,11 @@ export function RewardsSection({ admin }: { admin: AdminDashboardState }) {
                 };
                 const TagIcon = tagMeta.icon;
                 const photo = resolveMediaUrl(reward.imageUrl);
-                const liveEtb = calcXpToEtb(reward.xp, control);
-                const liveUsdt = calcXpToUsdt(reward.xp, control);
+                const liveXp = cashRewardXp(reward, control);
+                const liveEtb = calcXpToEtb(liveXp, control);
+                const liveUsdt = calcXpToUsdt(liveXp, control);
+                const isCash = tagLower === "etb" || tagLower === "usdt";
+                const priceDrifted = isCash && liveXp !== reward.xp;
 
                 return (
                   <Card
@@ -1019,7 +1463,12 @@ export function RewardsSection({ admin }: { admin: AdminDashboardState }) {
                         </span>
                       </div>
                       <p className="text-xs text-slate-500 dark:text-slate-400 font-semibold tabular-nums">
-                        {reward.xp.toLocaleString()} XP · ≈ {liveEtb} ETB (${liveUsdt} USDT)
+                        {liveXp.toLocaleString()} XP · ≈ {liveEtb} ETB (${liveUsdt} USDT)
+                        {priceDrifted && (
+                          <span className="ml-1.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
+                            (live rate)
+                          </span>
+                        )}
                       </p>
                       {reward.description && (
                         <p className="text-[11px] text-muted-foreground line-clamp-2 pt-0.5">
@@ -1053,7 +1502,7 @@ export function RewardsSection({ admin }: { admin: AdminDashboardState }) {
                         size="icon"
                         className="size-8 text-rose-500 hover:bg-rose-500/10 hover:text-rose-600 cursor-pointer"
                         aria-label={`Delete ${reward.title}`}
-                        onClick={() => deleteReward(reward.id)}
+                        onClick={() => setConfirmDeleteRewardId(reward.id)}
                       >
                         <Trash2 className="size-3.5" />
                       </Button>
@@ -1098,10 +1547,7 @@ export function RewardsSection({ admin }: { admin: AdminDashboardState }) {
                   size="sm"
                   variant="outline"
                   className="gap-1.5 text-xs cursor-pointer"
-                  onClick={() => {
-                    patchControl({ badges: DEFAULT_REWARDS_BADGES });
-                    toast.success("Default achievement badges restored");
-                  }}
+                  onClick={() => setConfirmResetBadges(true)}
                 >
                   <RotateCcw className="size-3.5" />
                   Reset Badges
@@ -1151,13 +1597,36 @@ export function RewardsSection({ admin }: { admin: AdminDashboardState }) {
                   </Button>
                 </div>
 
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
                   <div className="grid gap-1">
                     <Label className="text-[11px]">Badge Name</Label>
                     <Input
                       value={badge.name}
                       onChange={(e) => handleUpdateBadge(badge.id, { name: e.target.value })}
                     />
+                  </div>
+                  <div className="grid gap-1">
+                    <Label className="text-[11px]">Icon</Label>
+                    <Select
+                      value={badge.icon ?? "award"}
+                      onValueChange={(v) =>
+                        handleUpdateBadge(badge.id, { icon: v as BadgeIconKey })
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {BADGE_ICON_OPTIONS.map((opt) => (
+                          <SelectItem key={opt.value} value={opt.value}>
+                            <span className="flex items-center gap-2">
+                              <opt.icon className="size-3.5" />
+                              {opt.label}
+                            </span>
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
                   <div className="grid gap-1">
                     <Label className="text-[11px]">Evaluation Metric</Label>
@@ -1409,6 +1878,107 @@ export function RewardsSection({ admin }: { admin: AdminDashboardState }) {
 
       {/* ════════════════════ TAB 5: GRAND PRIZES ════════════════════ */}
       {activeTab === "prizes" && <LeaderboardPrizesCard />}
+
+      {/* ── Confirmations for Destructive Actions ── */}
+      <AlertDialog open={confirmResetHub} onOpenChange={setConfirmResetHub}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Reset all Rewards Hub controls to defaults?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This restores hub copy, rates, limits, earning rules, rank tiers, presets, and badges
+              to platform defaults in your draft. Publish to apply live.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                resetControl();
+                setEtbPresetDraft(DEFAULT_ETB_PRESETS.join(", "));
+                setUsdtPresetDraft(DEFAULT_USDT_PRESETS.join(", "));
+                toast.success("Rewards hub & economy restored to defaults — publish to apply");
+                setConfirmResetHub(false);
+              }}
+            >
+              Reset controls
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={confirmResetCatalog} onOpenChange={setConfirmResetCatalog}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Reset Reward Catalog to defaults?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This replaces your current reward items with the built-in catalog in your draft.
+              Publish to apply live.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                resetRewardsToDefaults();
+                setConfirmResetCatalog(false);
+              }}
+            >
+              Reset catalog
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={confirmResetBadges} onOpenChange={setConfirmResetBadges}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Reset Achievement Badges to defaults?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Custom badges and modified thresholds will be replaced by the 6 default badges in your
+              draft. Publish to apply live.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                patchControl({ badges: DEFAULT_REWARDS_BADGES });
+                toast.success("Default achievement badges restored — publish to apply");
+                setConfirmResetBadges(false);
+              }}
+            >
+              Reset badges
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog
+        open={Boolean(confirmDeleteTarget)}
+        onOpenChange={(open) => !open && setConfirmDeleteRewardId(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete &ldquo;{confirmDeleteTarget?.title}&rdquo;?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This removes the reward ({confirmDeleteTarget?.id}) from your catalog draft. Existing
+              student redemptions remain safe in history. Publish to apply live.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-white hover:bg-destructive/90"
+              onClick={() => {
+                if (confirmDeleteTarget) deleteReward(confirmDeleteTarget.id);
+                setConfirmDeleteRewardId(null);
+              }}
+            >
+              Delete reward
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

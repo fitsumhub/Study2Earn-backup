@@ -5,13 +5,13 @@
  */
 import type { EmailOtpType } from "@supabase/supabase-js";
 
-import { RULES } from "../../lib/business-rules";
 import { safeRedirect } from "../../lib/platform/session-expiry";
 import { getDb, q1, run } from "../db/client.server";
 import { isProd } from "../env.server";
 import { plainText } from "../html/sanitize.server";
 import { audit } from "../services/audit.server";
 import { credit } from "../services/ledger.server";
+import { earningRules } from "../services/money-settings.server";
 import { creditSignup } from "../services/referrals.server";
 import { getSetting } from "../services/settings.server";
 import { ctxFromRequest } from "./ctx.server";
@@ -117,7 +117,9 @@ export async function handleSupabaseCallback(request: Request): Promise<Response
   }
 
   const ctx = await ctxFromRequest(request);
-  const avatar = safeGoogleAvatarUrl(claims.user_metadata?.avatar_url ?? claims.user_metadata?.picture);
+  const avatar = safeGoogleAvatarUrl(
+    claims.user_metadata?.avatar_url ?? claims.user_metadata?.picture,
+  );
 
   let account = await q1<{ id: string; status: string; supabase_uid: string | null }>(
     `select id, status, supabase_uid from users where supabase_uid = $1`,
@@ -144,17 +146,18 @@ export async function handleSupabaseCallback(request: Request): Promise<Response
       return redirectWithCookies("/login?google=closed", pendingCookies, secure);
     }
     const name =
-      plainText(
-        String(claims.user_metadata?.full_name ?? claims.user_metadata?.name ?? ""),
-        80,
-      ) || email.split("@")[0];
+      plainText(String(claims.user_metadata?.full_name ?? claims.user_metadata?.name ?? ""), 80) ||
+      email.split("@")[0];
     account = (await q1<{ id: string; status: string; supabase_uid: string | null }>(
       `insert into users (email, name, role, supabase_uid, email_verified, avatar_url)
        values ($1, $2, 'student', $3, true, $4)
        returning id, status, supabase_uid`,
       [email, name, claims.sub, avatar],
     ))!;
-    await credit(await getDb(), account.id, RULES.welcomeXp, "welcome", "signup", "Welcome bonus");
+    const { welcomeXp } = await earningRules();
+    if (welcomeXp > 0) {
+      await credit(await getDb(), account.id, welcomeXp, "welcome", "signup", "Welcome bonus");
+    }
     if (ref) await creditSignup({ id: account.id, email }, ref);
     await audit(
       { user: null, ipHash: ctx.ipHash },

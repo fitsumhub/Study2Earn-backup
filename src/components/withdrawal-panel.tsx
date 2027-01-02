@@ -65,7 +65,6 @@ import {
   type WithdrawalRequest,
   type WithdrawalStatus,
 } from "@/lib/withdrawal-data";
-import { RULES } from "@/lib/business-rules";
 import { newRequestKey } from "@/lib/request-key";
 import { cn } from "@/lib/utils";
 
@@ -89,10 +88,6 @@ const statusLabels: Record<WithdrawalRequest["status"], string> = {
   paid: "Paid & Disbursed",
 };
 
-// Preset quick amounts
-const ETB_PRESETS = [50, 100, 250, 500, 1000];
-const USDT_PRESETS = [3, 5, 10, 25];
-
 export type WithdrawalPrefill = {
   method: WithdrawalMethod;
   amountEtb?: number;
@@ -106,7 +101,8 @@ const DEFAULT_ADMIN_SETTINGS: AdminSettings = buildDefaultAdminData().settings;
 let cachedAdminSettings: AdminSettings = DEFAULT_ADMIN_SETTINGS;
 
 function refreshAdminSettingsCache() {
-  cachedAdminSettings = readPublicSlice<AdminSettings>("admin.settings") ?? readAdminData().settings;
+  cachedAdminSettings =
+    readPublicSlice<AdminSettings>("admin.settings") ?? readAdminData().settings;
 }
 
 function subscribeAdminSettings(cb: () => void) {
@@ -149,6 +145,7 @@ export function WithdrawalPanel({
   const maxCapEtb = rewardsControl.maxWithdrawalEtb;
   const minUsdt = rewardsControl.minWithdrawalUsdt;
   const maxCapUsdt = rewardsControl.maxWithdrawalUsdt;
+  const payoutTime = rewardsControl.payoutTimeLabel;
 
   const bankChannelEnabled = adminSettings.withdrawalsEnabled ?? true;
   const enabledBankIds = useMemo(
@@ -366,7 +363,7 @@ export function WithdrawalPanel({
 
     const amount = channel === "usdt" ? `${amountUsdt} USDT` : `${amountEtb} ETB`;
     toast.success("Withdrawal request sent for review", {
-      description: `${amount} · ${result.request.id} · paid ${RULES.payoutTime}.`,
+      description: `${amount} · ${result.request.id} · paid ${payoutTime}.`,
     });
     if (channel === "telebirr") {
       setTelebirrPhone("");
@@ -395,18 +392,18 @@ export function WithdrawalPanel({
 
   const etbPresets = useMemo(
     () =>
-      Array.from(new Set([minEtb, ...ETB_PRESETS]))
+      Array.from(new Set([minEtb, ...rewardsControl.etbPresets]))
         .filter((v) => v >= minEtb && v <= maxCapEtb)
         .sort((a, b) => a - b),
-    [minEtb, maxCapEtb],
+    [minEtb, maxCapEtb, rewardsControl.etbPresets],
   );
 
   const usdtPresets = useMemo(
     () =>
-      Array.from(new Set([minUsdt, ...USDT_PRESETS]))
+      Array.from(new Set([minUsdt, ...rewardsControl.usdtPresets]))
         .filter((v) => v >= minUsdt && v <= maxCapUsdt)
         .sort((a, b) => a - b),
-    [minUsdt, maxCapUsdt],
+    [minUsdt, maxCapUsdt, rewardsControl.usdtPresets],
   );
 
   const allChannelsPaused = !telebirrEnabled && !bankTransferEnabled && !usdtEnabled;
@@ -531,7 +528,7 @@ export function WithdrawalPanel({
             <Zap className="size-4 text-blue-500" />
           </div>
           <p className="mt-2 text-base font-bold tracking-tight text-slate-900 dark:text-white">
-            {RULES.payoutTime}
+            {payoutTime}
           </p>
           <p className="mt-1 text-xs text-blue-600 dark:text-blue-400 font-medium">
             Telebirr · bank · Binance
@@ -685,7 +682,7 @@ export function WithdrawalPanel({
                     </Badge>
                   </div>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Sent to your Telebirr wallet {RULES.payoutTime}.
+                    Sent to your Telebirr wallet {payoutTime}.
                   </p>
                 </div>
               </div>
@@ -880,7 +877,7 @@ export function WithdrawalPanel({
                       </span>
                     </div>
                     <p className="text-xs text-slate-300 mt-1">
-                      Sent to your numeric Binance User ID (UID) {RULES.payoutTime}.
+                      Sent to your numeric Binance User ID (UID) {payoutTime}.
                     </p>
                   </div>
                 </div>
@@ -1287,7 +1284,7 @@ export function WithdrawalPanel({
                   <span>Estimated Turnaround</span>
                 </span>
                 <span className="font-semibold text-slate-800 dark:text-slate-200">
-                  {RULES.payoutTime}
+                  {payoutTime}
                 </span>
               </div>
               <div className="border-t border-slate-200 dark:border-slate-800 pt-2.5 flex items-center justify-between">

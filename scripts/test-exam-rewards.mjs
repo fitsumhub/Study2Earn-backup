@@ -60,4 +60,16 @@ check("an empty list gives zeroes", () => {
   assert.equal(s.overIds.length, 0);
 });
 
+check("totals count at most the cap; the stored XP is not changed", () => {
+  // 102 exams stored at 100 XP with a 75 cap: 100 stored each, 75 counted.
+  const many = Array.from({ length: 4 }, (_, i) => exam(`d${i}`, { xpReward: 100 }));
+  const live = [exam("l1", { xpReward: 100, published: true })];
+  const s = summarizeExamXp([...many, ...live], 75);
+  assert.equal(s.draftXp, 4 * 75);
+  assert.equal(s.liveXp, 75);
+  assert.equal(s.overIds.length, 5, "every stored value above the cap is still listed");
+  assert.equal(s.overDraftIds.length, 4);
+  assert.equal(many[0].xpReward, 100, "the stored value is untouched");
+});
+
 console.log(`\n${passed} exam reward checks passed`);

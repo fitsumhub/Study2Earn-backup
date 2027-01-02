@@ -1,19 +1,28 @@
 /**
  * Dialog to add a new Exit Exam degree program (from scratch or quick-filled from any of the
- * 63 planned Ethiopian MoE catalog entries) or edit an existing staged draft.
+ * 63 planned Ethiopian MoE catalog entries), duplicate, or edit an existing staged draft.
  *
- * UX highlights:
- * - Sticky header and sticky footer; only the form body scrolls, with the scrollbar clipped inside
- *   the dialog's rounded corners (`overflow-hidden rounded-2xl`).
- * - Close button has a 40x40px click target (via `DialogContent` in `ui/dialog.tsx`).
- * - Compact preview strip (56px high) stays hidden until a program name is entered.
+ * UX & reliability highlights:
+ * - Sticky header and sticky footer; only the form body scrolls, clipped inside rounded corners.
+ * - Freezes dialog mode/source while closing so exit animation never flashes back to "Add".
+ * - Ignores background `existingPrograms` refetches while open so unsaved edits are never wiped.
  * - Defaults: 45 min / 20 questions (matches all 40 current Exit Exam sittings).
- * - Cover image upload alongside URL field (`ImageUploadField`).
- * - Interactive tag chips for competency areas (Enter / comma to add, × or Backspace to remove).
- * - Local-draft warning sits directly above the sticky "Save local draft" action button.
+ * - Cover image upload alongside URL field (`ImageUploadField`), restricted to PNG/JPG/WebP/GIF,
+ *   with proper empty-string clearing on edit and `onError` preview fallback.
+ * - Interactive tag chips for competency areas (Enter / comma to add, × or Backspace to remove);
+ *   any unsubmitted text in the competency box is merged automatically on submit.
+ * - Validation matches server Zod constraints (`exit-programs.server.ts`).
  */
-import { GraduationCap, Info, Loader2, Plus, Search, Sparkles, X } from "lucide-react";
-import { useEffect, useMemo, useState, type FormEvent, type KeyboardEvent } from "react";
+import { GraduationCap, Info, Loader2, Plus, Save, Search, Sparkles, X } from "lucide-react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
 
 import { ImageUploadField } from "@/components/admin/forms/media-upload";
 import { Button } from "@/components/ui/button";
@@ -51,37 +60,75 @@ import { getExamThumbnail } from "@/lib/exam-thumbnails";
 import { isLocalFileUrl, resolveMediaUrl } from "@/lib/media-store";
 import { cn } from "@/lib/utils";
 
-const DEGREE_OPTIONS = ["BSc", "BA", "LL.B", "BPharm", "BEd", "BArch", "MD", "DVM"] as const;
+const DEGREE_OPTIONS = [
+  "BSc",
+  "BA",
+  "LL.B",
+  "BPharm",
+  "BEd",
+  "BArch",
+  "MD",
+  "DVM",
+  "DDM",
+  "BSW",
+] as const;
 const TRACK_OPTIONS = ["Natural Science", "Social Science", "Common"] as const;
 const DEFAULT_DURATION_MINUTES = 45;
 const DEFAULT_QUESTIONS_PER_EXAM = 20;
-const FORM_ID = "add-exit-program-form";
+const MAX_CORE_AREAS = 20;
+const MAX_CORE_AREA_LENGTH = 80;
+const RASTER_DATA_IMAGE_RE = /^data:image\/(png|jpeg|jpg|webp|gif);base64,/i;
+
+function mergeCompetencies(existing: string[], raw: string): string[] {
+  const incoming = raw
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (incoming.length === 0) return existing;
+  const seen = new Set(existing.map((t) => t.toLowerCase()));
+  const next = [...existing];
+  for (const item of incoming) {
+    const key = item.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      next.push(item);
+    }
+  }
+  return next;
+}
 
 function CompetencyTagInput({
   tags,
+  draft,
+  onDraftChange,
   onChange,
+  onValidationError,
 }: {
   tags: string[];
+  draft: string;
+  onDraftChange: (next: string) => void;
   onChange: (next: string[]) => void;
+  onValidationError: (msg: string | null) => void;
 }) {
-  const [draft, setDraft] = useState("");
-
   const addTokens = (raw: string) => {
     const incoming = raw
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean);
     if (incoming.length === 0) return;
-    const seen = new Set(tags.map((t) => t.toLowerCase()));
-    const next = [...tags];
-    for (const item of incoming) {
-      if (!seen.has(item.toLowerCase())) {
-        seen.add(item.toLowerCase());
-        next.push(item);
-      }
+    const tooLong = incoming.find((item) => item.length > MAX_CORE_AREA_LENGTH);
+    if (tooLong) {
+      onValidationError(`Each competency must be ${MAX_CORE_AREA_LENGTH} characters or fewer.`);
+      return;
     }
+    const next = mergeCompetencies(tags, raw);
+    if (next.length > MAX_CORE_AREAS) {
+      onValidationError(`You can add at most ${MAX_CORE_AREAS} core competencies.`);
+      return;
+    }
+    onValidationError(null);
     onChange(next);
-    setDraft("");
+    onDraftChange("");
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -89,11 +136,13 @@ function CompetencyTagInput({
       e.preventDefault();
       addTokens(draft);
     } else if (e.key === "Backspace" && draft.length === 0 && tags.length > 0) {
+      onValidationError(null);
       onChange(tags.slice(0, -1));
     }
   };
 
   const removeTag = (target: string) => {
+    onValidationError(null);
     onChange(tags.filter((t) => t !== target));
   };
 
@@ -102,8 +151,12 @@ function CompetencyTagInput({
       <div className="flex gap-1.5">
         <Input
           id="exit-prog-areas"
+          name="coreAreasDraft"
           value={draft}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => {
+            onDraftChange(e.target.value);
+            onValidationError(null);
+          }}
           onKeyDown={handleKeyDown}
           onBlur={() => {
             if (draft.trim()) addTokens(draft);
@@ -165,6 +218,12 @@ function buildDuplicateCode(sourceCode: string, existingPrograms: CustomExitProg
   return candidate;
 }
 
+type DialogSnapshot = {
+  editingProgram: CustomExitProgram | null;
+  duplicateFrom: CustomExitProgram | null;
+  prefillEntry: ExitProgramCatalogEntry | null;
+};
+
 export function AddExitProgramDialog({
   open,
   editingProgram,
@@ -182,10 +241,24 @@ export function AddExitProgramDialog({
   onClose: () => void;
   onSave: (input: CustomExitProgramInput, editingId?: string) => void | Promise<void>;
 }) {
-  const isEdit = Boolean(editingProgram);
-  const isDuplicate = Boolean(!editingProgram && duplicateFrom);
-  const [saving, setSaving] = useState(false);
+  const formId = useId();
+  const nameInputRef = useRef<HTMLInputElement>(null);
+  const existingProgramsRef = useRef(existingPrograms);
+  existingProgramsRef.current = existingPrograms;
 
+  // Freeze mode/target props while the dialog animates out so title/footer never flash back to "Add".
+  const [snapshot, setSnapshot] = useState<DialogSnapshot>({
+    editingProgram: editingProgram ?? null,
+    duplicateFrom: duplicateFrom ?? null,
+    prefillEntry: prefillEntry ?? null,
+  });
+
+  const activeEditing = open ? (editingProgram ?? null) : snapshot.editingProgram;
+  const activeDuplicate = open ? (duplicateFrom ?? null) : snapshot.duplicateFrom;
+  const isEdit = Boolean(activeEditing);
+  const isDuplicate = Boolean(!activeEditing && activeDuplicate);
+
+  const [saving, setSaving] = useState(false);
   const [catalogSearch, setCatalogSearch] = useState("");
   const [showCatalogPicker, setShowCatalogPicker] = useState(false);
 
@@ -200,52 +273,80 @@ export function AddExitProgramDialog({
   const [durationMinutes, setDurationMinutes] = useState(String(DEFAULT_DURATION_MINUTES));
   const [questionsPerExam, setQuestionsPerExam] = useState(String(DEFAULT_QUESTIONS_PER_EXAM));
   const [coreAreas, setCoreAreas] = useState<string[]>([]);
+  const [competencyDraft, setCompetencyDraft] = useState("");
   const [coverUrl, setCoverUrl] = useState("");
+  const [previewImgFailed, setPreviewImgFailed] = useState(false);
   const [catalogCode, setCatalogCode] = useState<string | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
 
+  const targetKey = open
+    ? editingProgram
+      ? `edit:${editingProgram.id}`
+      : duplicateFrom
+        ? `dup:${duplicateFrom.id}`
+        : prefillEntry
+          ? `pre:${prefillEntry.code}`
+          : "add"
+    : "closed";
+
+  const prevOpenRef = useRef(false);
+  const prevTargetKeyRef = useRef("closed");
+
   useEffect(() => {
-    if (!open) return;
+    const justOpened = open && !prevOpenRef.current;
+    const targetChanged = open && targetKey !== prevTargetKeyRef.current;
+    prevOpenRef.current = open;
+    prevTargetKeyRef.current = targetKey;
+
+    if (!justOpened && !targetChanged) return;
+
+    const nextEdit = editingProgram ?? null;
+    const nextDup = duplicateFrom ?? null;
+    const nextPrefill = prefillEntry ?? null;
+    setSnapshot({ editingProgram: nextEdit, duplicateFrom: nextDup, prefillEntry: nextPrefill });
+
     setError(null);
     setCatalogSearch("");
     setShowCatalogPicker(false);
+    setCompetencyDraft("");
+    setPreviewImgFailed(false);
 
-    if (editingProgram) {
-      setDegree(editingProgram.degree);
-      setName(editingProgram.name);
-      setCode(editingProgram.code);
+    if (nextEdit) {
+      setDegree(nextEdit.degree);
+      setName(nextEdit.name);
+      setCode(nextEdit.code);
       setCodeTouched(true);
-      setCategory(editingProgram.category);
-      setTrack(editingProgram.track);
-      setDurationMinutes(String(editingProgram.durationMinutes));
-      setQuestionsPerExam(String(editingProgram.questionsPerExam));
-      setCoreAreas([...editingProgram.coreAreas]);
-      setCoverUrl(editingProgram.coverUrl ?? "");
-      setCatalogCode(editingProgram.catalogCode);
-    } else if (duplicateFrom) {
-      setDegree(duplicateFrom.degree);
-      setName(`${duplicateFrom.name} Copy`);
-      setCode(buildDuplicateCode(duplicateFrom.code, existingPrograms));
+      setCategory(nextEdit.category);
+      setTrack(nextEdit.track);
+      setDurationMinutes(String(nextEdit.durationMinutes));
+      setQuestionsPerExam(String(nextEdit.questionsPerExam));
+      setCoreAreas([...nextEdit.coreAreas]);
+      setCoverUrl(nextEdit.coverUrl ?? "");
+      setCatalogCode(nextEdit.catalogCode);
+    } else if (nextDup) {
+      setDegree(nextDup.degree);
+      setName(`${nextDup.name} Copy`);
+      setCode(buildDuplicateCode(nextDup.code, existingProgramsRef.current));
       setCodeTouched(true);
-      setCategory(duplicateFrom.category);
-      setTrack(duplicateFrom.track);
-      setDurationMinutes(String(duplicateFrom.durationMinutes));
-      setQuestionsPerExam(String(duplicateFrom.questionsPerExam));
-      setCoreAreas([...duplicateFrom.coreAreas]);
-      setCoverUrl(duplicateFrom.coverUrl ?? "");
+      setCategory(nextDup.category);
+      setTrack(nextDup.track);
+      setDurationMinutes(String(nextDup.durationMinutes));
+      setQuestionsPerExam(String(nextDup.questionsPerExam));
+      setCoreAreas([...nextDup.coreAreas]);
+      setCoverUrl(nextDup.coverUrl ?? "");
       setCatalogCode(undefined);
-    } else if (prefillEntry) {
-      setDegree(prefillEntry.degree);
-      setName(prefillEntry.name);
-      setCode(prefillEntry.code);
+    } else if (nextPrefill) {
+      setDegree(nextPrefill.degree);
+      setName(nextPrefill.name);
+      setCode(nextPrefill.code);
       setCodeTouched(true);
-      setCategory(prefillEntry.category);
-      setTrack(prefillEntry.track);
+      setCategory(nextPrefill.category);
+      setTrack(nextPrefill.track);
       setDurationMinutes(String(DEFAULT_DURATION_MINUTES));
       setQuestionsPerExam(String(DEFAULT_QUESTIONS_PER_EXAM));
-      setCoreAreas([...prefillEntry.coreAreas]);
+      setCoreAreas([...nextPrefill.coreAreas]);
       setCoverUrl("");
-      setCatalogCode(prefillEntry.code);
+      setCatalogCode(nextPrefill.code);
     } else {
       setDegree("BSc");
       setName("");
@@ -259,7 +360,15 @@ export function AddExitProgramDialog({
       setCoverUrl("");
       setCatalogCode(undefined);
     }
-  }, [open, editingProgram, duplicateFrom, prefillEntry, existingPrograms]);
+  }, [open, targetKey, editingProgram, duplicateFrom, prefillEntry]);
+
+  const degreeOptions = useMemo(() => {
+    const clean = degree.trim();
+    if (!clean || (DEGREE_OPTIONS as readonly string[]).includes(clean)) {
+      return [...DEGREE_OPTIONS];
+    }
+    return [clean, ...DEGREE_OPTIONS];
+  }, [degree]);
 
   const promotable = useMemo(
     () => getAvailableCatalogToPromote(existingPrograms),
@@ -287,6 +396,7 @@ export function AddExitProgramDialog({
     setCategory(entry.category);
     setTrack(entry.track);
     setCoreAreas([...entry.coreAreas]);
+    setCompetencyDraft("");
     setCatalogCode(entry.code);
     setShowCatalogPicker(false);
     setError(null);
@@ -301,43 +411,100 @@ export function AddExitProgramDialog({
   };
 
   const hasName = name.trim().length > 0;
-  const previewId = editingProgram?.id ?? buildProgramId(code || name || "program");
+  const previewId = activeEditing?.id ?? buildProgramId(code || name || "program");
   const previewName = `${degree} ${name.trim()}`.trim();
   const previewCode = code.trim().toUpperCase() || "NEW-EXIT";
   const previewStyle = getExamThumbnail(previewId);
   const previewCoverSrc = resolveMediaUrl(coverUrl.trim() || undefined);
 
+  useEffect(() => {
+    setPreviewImgFailed(false);
+  }, [previewCoverSrc]);
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    const cleanName = name.trim();
-    const cleanCode = code.trim().toUpperCase();
-    if (!cleanName) {
-      setError("Enter a program name.");
+    const cleanDegree = degree.trim() || "BSc";
+    if (cleanDegree.length > 20) {
+      setError("Degree must be 20 characters or fewer.");
       return;
     }
-    const codeErr = validateProgramCodeUnique(cleanCode, existingPrograms, editingProgram?.id);
+
+    const cleanName = name.trim();
+    if (cleanName.length < 2) {
+      setError("Enter a program name (at least 2 characters).");
+      return;
+    }
+    if (cleanName.length > 120) {
+      setError("Program name must be 120 characters or fewer.");
+      return;
+    }
+
+    const cleanCode = code.trim().toUpperCase();
+    if (cleanCode.length < 2 || cleanCode.length > 32) {
+      setError("Program code must be between 2 and 32 characters.");
+      return;
+    }
+    if (!/^[A-Z0-9-]+$/.test(cleanCode)) {
+      setError("Program code may contain only letters, numbers, and hyphens.");
+      return;
+    }
+    const codeErr = validateProgramCodeUnique(cleanCode, existingPrograms, activeEditing?.id);
     if (codeErr) {
       setError(codeErr);
       return;
     }
-    const dur = Math.round(Number(durationMinutes));
-    if (!Number.isFinite(dur) || dur < 5 || dur > 300) {
+
+    const durRaw = Number(durationMinutes);
+    const dur = Math.round(durRaw);
+    if (!Number.isFinite(durRaw) || dur < 5 || dur > 300) {
       setError("Duration must be between 5 and 300 minutes.");
       return;
     }
-    const qCount = Math.round(Number(questionsPerExam));
-    if (!Number.isFinite(qCount) || qCount < 1 || qCount > 200) {
+    const qRaw = Number(questionsPerExam);
+    const qCount = Math.round(qRaw);
+    if (!Number.isFinite(qRaw) || qCount < 1 || qCount > 200) {
       setError("Questions per sitting must be between 1 and 200.");
       return;
     }
-    const safeCover = coverUrl.trim();
-    if (
-      safeCover &&
-      !isLocalFileUrl(safeCover) &&
-      !/^(https?:\/\/|\/|data:image\/)/i.test(safeCover)
-    ) {
-      setError("Cover image URL must start with https://, http://, /, or be an uploaded image.");
+
+    // Fold in any pending competency text so submitting without pressing Enter never drops it.
+    const nextCoreAreas = competencyDraft.trim()
+      ? mergeCompetencies(coreAreas, competencyDraft)
+      : coreAreas;
+    const tooLongTag = nextCoreAreas.find((item) => item.length > MAX_CORE_AREA_LENGTH);
+    if (tooLongTag) {
+      setError(`Each competency must be ${MAX_CORE_AREA_LENGTH} characters or fewer.`);
       return;
+    }
+    if (nextCoreAreas.length > MAX_CORE_AREAS) {
+      setError(`You can add at most ${MAX_CORE_AREAS} core competencies.`);
+      return;
+    }
+    if (competencyDraft.trim()) {
+      setCoreAreas(nextCoreAreas);
+      setCompetencyDraft("");
+    }
+
+    const safeCover = coverUrl.trim();
+    if (safeCover) {
+      if (/^data:image\/svg\+xml/i.test(safeCover)) {
+        setError("SVG images are not supported. Use a PNG, JPG, WebP, or GIF image.");
+        return;
+      }
+      if (/^\/\//.test(safeCover)) {
+        setError("Cover image URL must start with https://, http://, or a single / path.");
+        return;
+      }
+      if (
+        !isLocalFileUrl(safeCover) &&
+        !/^(https?:\/\/|\/)/i.test(safeCover) &&
+        !RASTER_DATA_IMAGE_RE.test(safeCover)
+      ) {
+        setError(
+          "Cover image URL must start with https://, http://, /, or be an uploaded PNG/JPG/WebP/GIF image.",
+        );
+        return;
+      }
     }
 
     setSaving(true);
@@ -345,19 +512,20 @@ export function AddExitProgramDialog({
     try {
       await onSave(
         {
-          id: editingProgram?.id,
-          degree: degree.trim() || "BSc",
+          id: activeEditing?.id,
+          degree: cleanDegree,
           name: cleanName,
           code: cleanCode,
           category,
           track,
           durationMinutes: dur,
           questionsPerExam: qCount,
-          coreAreas,
-          coverUrl: safeCover || undefined,
+          coreAreas: nextCoreAreas,
+          // Send empty string when cleared in edit mode so the hook/server explicitly clears cover_url.
+          coverUrl: isEdit ? safeCover : safeCover || undefined,
           catalogCode,
         },
-        editingProgram?.id,
+        activeEditing?.id,
       );
       onClose();
     } catch (err) {
@@ -369,7 +537,13 @@ export function AddExitProgramDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && !saving && onClose()}>
-      <DialogContent className="flex max-h-[min(90vh,760px)] w-[calc(100%-1.5rem)] max-w-xl flex-col gap-0 overflow-hidden rounded-2xl p-0">
+      <DialogContent
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          nameInputRef.current?.focus();
+        }}
+        className="flex max-h-[min(90vh,760px)] w-[calc(100%-1.5rem)] max-w-xl flex-col gap-0 overflow-hidden rounded-2xl p-0"
+      >
         {/* Sticky Header */}
         <DialogHeader className="shrink-0 border-b border-border bg-background px-5 py-4 pr-14 text-left sm:px-6">
           <DialogTitle className="flex items-center gap-2 font-serif text-lg font-bold text-slate-900 sm:text-xl dark:text-white">
@@ -385,17 +559,17 @@ export function AddExitProgramDialog({
           <DialogDescription className="text-xs leading-relaxed">
             {isEdit
               ? "Update this unpublished database draft program."
-              : isDuplicate && duplicateFrom
-                ? `Creates a new unpublished database draft copied from ${duplicateFrom.degree} ${duplicateFrom.name}.`
+              : isDuplicate && activeDuplicate
+                ? `Creates a new unpublished database draft copied from ${activeDuplicate.degree} ${activeDuplicate.name}.`
                 : "Quick-fill from Ethiopia's MoE catalog or enter a custom degree program."}
           </DialogDescription>
         </DialogHeader>
 
         {/* Scrollable Form Body (scrollbar clipped inside dialog rounded corners) */}
         <form
-          id={FORM_ID}
+          id={formId}
           onSubmit={(e) => void handleSubmit(e)}
-          className="flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:px-6"
+          className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6 [scrollbar-width:thin] [scrollbar-color:rgba(148,163,184,0.45)_transparent]"
         >
           {/* Compact Preview Banner (<= 64px, hidden until a name is entered) */}
           {hasName && (
@@ -405,11 +579,12 @@ export function AddExitProgramDialog({
                 previewStyle.gradient,
               )}
             >
-              {previewCoverSrc && (
+              {previewCoverSrc && !previewImgFailed && (
                 <>
                   <img
                     src={previewCoverSrc}
                     alt=""
+                    onError={() => setPreviewImgFailed(true)}
                     className="absolute inset-0 size-full object-cover"
                   />
                   <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-black/75 via-black/45 to-black/70" />
@@ -455,6 +630,8 @@ export function AddExitProgramDialog({
                   <div className="relative">
                     <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-slate-400" />
                     <Input
+                      id="exit-prog-catalog-search"
+                      name="catalogSearch"
                       type="search"
                       placeholder="Filter e.g. Civil, Pharmacy, IT, Economics…"
                       value={catalogSearch}
@@ -473,7 +650,7 @@ export function AddExitProgramDialog({
                     )}
                   </div>
 
-                  <div className="grid max-h-44 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2">
+                  <div className="grid max-h-44 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2 [scrollbar-width:thin]">
                     {filteredCatalog.length === 0 ? (
                       <p className="col-span-full py-3 text-center text-xs text-slate-500">
                         No planned MoE programs match &ldquo;{catalogSearch}&rdquo;.
@@ -502,17 +679,17 @@ export function AddExitProgramDialog({
           )}
 
           {/* Degree, Name, Code */}
-          <div className="grid gap-3 sm:grid-cols-[5.5rem_1fr_8.5rem]">
+          <div className="grid gap-3 sm:grid-cols-[5.75rem_1fr_8.5rem]">
             <div className="space-y-1.5">
               <Label htmlFor="exit-prog-degree" className="text-xs font-semibold">
                 Degree
               </Label>
-              <Select value={degree} onValueChange={setDegree}>
+              <Select name="degree" value={degree} onValueChange={setDegree}>
                 <SelectTrigger id="exit-prog-degree" className="h-9 rounded-lg text-xs">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {DEGREE_OPTIONS.map((d) => (
+                  {degreeOptions.map((d) => (
                     <SelectItem key={d} value={d}>
                       {d}
                     </SelectItem>
@@ -526,8 +703,11 @@ export function AddExitProgramDialog({
                 Program name *
               </Label>
               <Input
+                ref={nameInputRef}
                 id="exit-prog-name"
+                name="name"
                 value={name}
+                maxLength={120}
                 onChange={(e) => handleNameChange(e.target.value)}
                 placeholder="e.g. Information Technology"
                 className="h-9 rounded-lg text-xs"
@@ -540,7 +720,9 @@ export function AddExitProgramDialog({
               </Label>
               <Input
                 id="exit-prog-code"
+                name="code"
                 value={code}
+                maxLength={32}
                 onChange={(e) => {
                   setCode(e.target.value.toUpperCase());
                   setCodeTouched(true);
@@ -558,7 +740,11 @@ export function AddExitProgramDialog({
               <Label htmlFor="exit-prog-category" className="text-xs font-semibold">
                 Academic field
               </Label>
-              <Select value={category} onValueChange={(v) => setCategory(v as ExitExamCategory)}>
+              <Select
+                name="category"
+                value={category}
+                onValueChange={(v) => setCategory(v as ExitExamCategory)}
+              >
                 <SelectTrigger id="exit-prog-category" className="h-9 rounded-lg text-xs">
                   <SelectValue />
                 </SelectTrigger>
@@ -577,6 +763,7 @@ export function AddExitProgramDialog({
                 Stream / track
               </Label>
               <Select
+                name="track"
                 value={track}
                 onValueChange={(v) => setTrack(v as (typeof TRACK_OPTIONS)[number])}
               >
@@ -602,11 +789,15 @@ export function AddExitProgramDialog({
               </Label>
               <Input
                 id="exit-prog-duration"
+                name="durationMinutes"
                 type="number"
                 min={5}
                 max={300}
                 value={durationMinutes}
-                onChange={(e) => setDurationMinutes(e.target.value)}
+                onChange={(e) => {
+                  setDurationMinutes(e.target.value);
+                  setError(null);
+                }}
                 className="h-9 rounded-lg text-xs tabular-nums"
               />
             </div>
@@ -617,11 +808,15 @@ export function AddExitProgramDialog({
               </Label>
               <Input
                 id="exit-prog-questions"
+                name="questionsPerExam"
                 type="number"
                 min={1}
                 max={200}
                 value={questionsPerExam}
-                onChange={(e) => setQuestionsPerExam(e.target.value)}
+                onChange={(e) => {
+                  setQuestionsPerExam(e.target.value);
+                  setError(null);
+                }}
                 className="h-9 rounded-lg text-xs tabular-nums"
               />
             </div>
@@ -632,18 +827,26 @@ export function AddExitProgramDialog({
             <Label htmlFor="exit-prog-areas" className="text-xs font-semibold">
               Core competencies
             </Label>
-            <CompetencyTagInput tags={coreAreas} onChange={setCoreAreas} />
+            <CompetencyTagInput
+              tags={coreAreas}
+              draft={competencyDraft}
+              onDraftChange={setCompetencyDraft}
+              onChange={setCoreAreas}
+              onValidationError={setError}
+            />
           </div>
 
           {/* Cover Image Upload alongside URL field */}
           <ImageUploadField
             label="Cover image (optional)"
+            name="coverUrl"
+            accept="image/png,image/jpeg,image/webp,image/gif"
             value={coverUrl}
             onChange={(val) => {
               setCoverUrl(val);
               setError(null);
             }}
-            hint="Paste an image URL or upload from your device (auto-resized)."
+            hint="Paste an image URL or upload a PNG, JPG, WebP, or GIF (auto-resized)."
           />
 
           {error && (
@@ -683,7 +886,7 @@ export function AddExitProgramDialog({
             </Button>
             <Button
               type="submit"
-              form={FORM_ID}
+              form={formId}
               disabled={saving}
               className="h-9 gap-1.5 rounded-xl bg-gradient-to-r from-sky-600 to-blue-600 px-4 text-xs font-bold text-white hover:from-sky-700 hover:to-blue-700 cursor-pointer"
             >
@@ -692,10 +895,15 @@ export function AddExitProgramDialog({
                   <Loader2 className="size-3.5 animate-spin" />
                   Saving…
                 </>
+              ) : isEdit ? (
+                <>
+                  <Save className="size-3.5" />
+                  Save draft changes
+                </>
               ) : (
                 <>
                   <Plus className="size-3.5" />
-                  {isEdit ? "Save draft changes" : "Save draft"}
+                  Save draft
                 </>
               )}
             </Button>

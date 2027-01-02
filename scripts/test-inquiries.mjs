@@ -8,7 +8,8 @@ process.env.NODE_ENV = "development";
 const { makeHarness } = await import("./lib/test-kit.mjs");
 const { check, assert, eq, rejects, finish } = makeHarness();
 
-const { q, q1 } = await import("@/server/db/client.server");
+const { q, q1, getDb } = await import("@/server/db/client.server");
+const { MIGRATIONS } = await import("@/server/db/migrations");
 const users = await import("@/server/services/users.server");
 const I = await import("@/server/services/inquiries.server");
 const D = await import("@/server/services/dashboard.server");
@@ -190,6 +191,28 @@ await check("admin/editor can delete inquiry and RLS is enabled on table", async
   await I.deleteInquiry(mkCtx(actor), actor, promoId);
   const gone = await q1(`select id from contact_inquiries where id = $1`, [promoId]);
   eq(gone, null);
+});
+
+await check("migration versions are unique (a reused number silently skips a migration)", async () => {
+  const versions = MIGRATIONS.map((m) => m.version);
+  eq(new Set(versions).size, versions.length);
+});
+
+await check("repair migration 036 recreates a missing contact_inquiries table and can run again", async () => {
+  const { default: repairSql } = await import("@/server/db/migrations/036_contact_inquiries_repair");
+  const db = await getDb();
+  // The broken state: the table is gone and the real 015 never ran.
+  await db.exec("drop table if exists contact_inquiries");
+  eq((await q1(`select to_regclass('public.contact_inquiries') as t`)).t, null);
+
+  await db.exec(repairSql);
+  assert((await q1(`select to_regclass('public.contact_inquiries') as t`)).t !== null, "table restored");
+  // Running it again on a database that already has the table must be harmless.
+  await db.exec(repairSql);
+  const rls = await q1(`select relrowsecurity from pg_class where relname = 'contact_inquiries'`);
+  assert(Boolean(rls?.relrowsecurity), "RLS still enabled after repair");
+  const n = (await q1(`select count(*)::int as n from contact_inquiries`)).n;
+  eq(typeof n, "number");
 });
 
 finish();

@@ -6,7 +6,7 @@
  */
 import { createServerFn } from "@tanstack/react-start";
 
-import type { PromoKind, PromoPlacement } from "../platform/constants";
+import type { PromoKind, PromoPlacement, SessionUser } from "../platform/constants";
 import type { SettingsKeyName, TaxonomyKind, TaxonomySaveInput } from "../platform/cms-schemas";
 import { input } from "./client";
 
@@ -214,6 +214,13 @@ export const getPublicSiteConfigFn = createServerFn({ method: "GET" }).handler(a
   const seo = await import("../../server/services/seo-admin.server");
   const { cached } = await import("../../server/services/cache.server");
   return apiRun(async () => cached("site:head", 60_000, () => seo.getPublicSiteConfig()));
+});
+
+/** Public: whether the site is in maintenance for the caller (staff who may change settings bypass). */
+export const getSiteAccessFn = createServerFn({ method: "GET" }).handler(async () => {
+  const { apiRun } = await mods();
+  const seo = await import("../../server/services/seo-admin.server");
+  return apiRun(async (ctx) => seo.getSiteAccess((ctx.user as SessionUser | null) ?? null));
 });
 
 /** Public: the homepage photo and sample-payout card. */

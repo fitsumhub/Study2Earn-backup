@@ -49,6 +49,7 @@ import { ROLE_LABELS } from "@/lib/platform/constants";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { AdminStatCard } from "@/components/admin-shell";
 import { AdminActionQueue } from "@/components/admin/admin-action-queue";
+import { SiteAccessControls } from "@/components/admin/site-access-controls";
 import {
   AdminEmptyState,
   AdminKpiCard,
@@ -2563,7 +2564,7 @@ function SettingsSection({ admin }: { admin: AdminDashboardState }) {
         eyebrow="Platform Control"
         eyebrowIcon={Sliders}
         title="Platform Configuration & Control"
-        description="Payout network limits, full JSON system snapshots, and public Coming Soon gates."
+        description="Payout limits, maintenance mode, sign-ups and moderation, full JSON system snapshots, and public Coming Soon gates."
         actions={
           <Button
             size="sm"
@@ -2585,6 +2586,9 @@ function SettingsSection({ admin }: { admin: AdminDashboardState }) {
           </TabsTrigger>
           <TabsTrigger value="posters" className="text-xs font-semibold gap-1.5 rounded-lg">
             <Sliders className="size-3.5" /> Public Posters
+          </TabsTrigger>
+          <TabsTrigger value="access" className="text-xs font-semibold gap-1.5 rounded-lg">
+            <ShieldCheck className="size-3.5" /> Access &amp; Maintenance
           </TabsTrigger>
         </TabsList>
 
@@ -2755,6 +2759,11 @@ function SettingsSection({ admin }: { admin: AdminDashboardState }) {
         {/* Tab 4: Public Posters */}
         <TabsContent value="posters" className="space-y-4">
           <ComingSoonSettingsCard />
+        </TabsContent>
+
+        {/* Tab 5: Access, maintenance, sign-ups and moderation */}
+        <TabsContent value="access" className="space-y-4">
+          <SiteAccessControls />
         </TabsContent>
       </Tabs>
     </div>

@@ -131,13 +131,16 @@ function ModelCategoryCard({
   const Icon = CATEGORY_ICON[category.id] ?? Layers;
   const sourceCourses = useMemo(() => coursesInModelCategory(category), [category]);
   const active = masterEnabled && settings.enabled;
+  // "Live" needs a switch on AND at least one published sitting to build papers from.
+  const publishedSittings = catalog?.publishedSittings ?? 0;
+  const live = active && publishedSittings > 0;
   const papers = catalog?.papers ?? [];
   const totalAttempts = papers.reduce((sum, p) => sum + p.community.attempts, 0);
   const rate = modelPassRate(papers);
   const years = yearSpanLabel(catalog);
   const unsavedVsServer =
     catalog !== undefined &&
-    (catalog.open !== active ||
+    (catalog.open !== live ||
       catalog.questions !== settings.questions ||
       catalog.minutes !== settings.minutes);
 
@@ -210,19 +213,21 @@ function ModelCategoryCard({
                 <span
                   className={cn(
                     "inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs font-semibold",
-                    active
+                    live
                       ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                      : "border-border bg-muted/60 text-muted-foreground",
+                      : active
+                        ? "border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+                        : "border-border bg-muted/60 text-muted-foreground",
                   )}
                 >
                   <span
                     className={cn(
                       "size-1.5 rounded-full",
-                      active ? "bg-emerald-500" : "bg-muted-foreground/60",
+                      live ? "bg-emerald-500" : active ? "bg-amber-500" : "bg-muted-foreground/60",
                     )}
                     aria-hidden="true"
                   />
-                  {active ? "Live" : "Disabled"}
+                  {live ? "Live" : active ? "No published sittings" : "Disabled"}
                 </span>
                 {unsavedVsServer && (
                   <Badge
@@ -530,7 +535,9 @@ export function ModelExamsTab({ level }: { level: "freshman" | "exit" }) {
       const settings = config.categories[category.id];
       const cat = catalogById.get(category.id);
       const isActive = config.enabled && settings.enabled;
-      if (isActive) activeCount += 1;
+      // Live needs a published sitting too (see CategoryCard).
+      const isLive = isActive && (cat?.publishedSittings ?? 0) > 0;
+      if (isLive) activeCount += 1;
       if (cat) {
         totalPapers += cat.papers.length;
         for (const p of cat.papers) {
@@ -538,7 +545,7 @@ export function ModelExamsTab({ level }: { level: "freshman" | "exit" }) {
           totalPassed += p.community.passed;
         }
         if (
-          cat.open !== isActive ||
+          cat.open !== isLive ||
           cat.questions !== settings.questions ||
           cat.minutes !== settings.minutes
         ) {

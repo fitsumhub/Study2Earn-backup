@@ -170,8 +170,15 @@ function ModelCategoryPage() {
           ) : !category || !course || !category.open ? (
             <div className="rounded-3xl border border-dashed border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-center">
               <p className="font-bold text-slate-900 dark:text-white">
-                This model exam is not open right now.
+                {category && category.publishedSittings === 0
+                  ? "No published sittings yet for this category."
+                  : "This model exam is not open right now."}
               </p>
+              {category && category.publishedSittings === 0 && (
+                <p className="mt-2 text-sm text-slate-500">
+                  Model papers are drawn only from published exams. Check back soon.
+                </p>
+              )}
               <Button asChild className="mt-4">
                 <Link to="/exams">Back to exam arena</Link>
               </Button>

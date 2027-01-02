@@ -1,5 +1,16 @@
 import type { SlideMeta } from "@/presentation/data/slides";
 import {
+  FeasibilitySlide,
+  MethodologySlide,
+  OOADDomainSlide,
+  ObjectivesSlide,
+  RelatedSystemsSlide,
+  RequirementsSlide,
+  ScopeSlide,
+  TestingSlide,
+  UseCaseSlide,
+} from "@/presentation/slides/PlanSlides";
+import {
   CoverSlide,
   PlatformOverviewSlide,
   ProblemSlide,
@@ -26,14 +37,7 @@ import {
   SecuritySlide,
   TechnologySlide,
 } from "@/presentation/slides/EngineeringSlides";
-import {
-  BusinessModelSlide,
-  ChallengesSlide,
-  ClosingSlide,
-  FutureVisionSlide,
-  MarketAudienceSlide,
-  RoadmapSlide,
-} from "@/presentation/slides/StrategyAndClosingSlides";
+import { ChallengesSlide, ClosingSlide } from "@/presentation/slides/StrategyAndClosingSlides";
 
 export function SlideRenderer({ meta }: { meta: SlideMeta }) {
   switch (meta.slug) {
@@ -43,6 +47,22 @@ export function SlideRenderer({ meta }: { meta: SlideMeta }) {
       return <VisionSlide meta={meta} />;
     case "problem":
       return <ProblemSlide meta={meta} />;
+    case "objectives":
+      return <ObjectivesSlide meta={meta} />;
+    case "feasibility":
+      return <FeasibilitySlide meta={meta} />;
+    case "scope":
+      return <ScopeSlide meta={meta} />;
+    case "related-systems":
+      return <RelatedSystemsSlide meta={meta} />;
+    case "methodology":
+      return <MethodologySlide meta={meta} />;
+    case "requirements":
+      return <RequirementsSlide meta={meta} />;
+    case "ooad-domain":
+      return <OOADDomainSlide meta={meta} />;
+    case "use-case":
+      return <UseCaseSlide meta={meta} />;
     case "solution":
       return <SolutionSlide meta={meta} />;
     case "platform-overview":
@@ -59,32 +79,26 @@ export function SlideRenderer({ meta }: { meta: SlideMeta }) {
       return <QuestionBankSlide meta={meta} />;
     case "gamification":
       return <GamificationSlide meta={meta} />;
-    case "rewards-earning":
+    case "rewards-calculator":
       return <RewardsSlide meta={meta} />;
-    case "payments":
+    case "rewards-payouts":
       return <PaymentsSlide meta={meta} />;
     case "admin-dashboard":
       return <AdminDashboardSlide meta={meta} />;
-    case "technology-stack":
-      return <TechnologySlide meta={meta} />;
     case "system-architecture":
       return <ArchitectureSlide meta={meta} />;
+    case "technology-stack":
+      return <TechnologySlide meta={meta} />;
     case "ai-architecture":
       return <AIFlowSlide meta={meta} />;
     case "database-infrastructure":
       return <InfrastructureSlide meta={meta} />;
     case "security-reliability":
       return <SecuritySlide meta={meta} />;
-    case "business-model":
-      return <BusinessModelSlide meta={meta} />;
-    case "market-audience":
-      return <MarketAudienceSlide meta={meta} />;
-    case "roadmap":
-      return <RoadmapSlide meta={meta} />;
-    case "challenges-lessons":
+    case "testing-evaluation":
+      return <TestingSlide meta={meta} />;
+    case "challenges-future":
       return <ChallengesSlide meta={meta} />;
-    case "future-vision":
-      return <FutureVisionSlide meta={meta} />;
     case "closing":
       return <ClosingSlide meta={meta} />;
     default:
