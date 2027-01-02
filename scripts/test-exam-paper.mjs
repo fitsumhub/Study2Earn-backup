@@ -42,8 +42,13 @@ const {
   verifyQuestion,
 } = await import("@/lib/question-gen");
 const { getCachedChapterQuestions, loadCourseExamBank } = await import("@/lib/exam-banks/loader");
-const { calculateExamXp, readExamAttempts, readExamTotals, recordExamAttempt } =
-  await import("@/hooks/use-exam-progress");
+const {
+  calculateExamXp,
+  readExamAttempts,
+  readExamTotals,
+  recordExamAttempt,
+  resetExamProgressForTests,
+} = await import("@/hooks/use-exam-progress");
 
 const results = [];
 async function test(name, fn) {
@@ -364,6 +369,7 @@ await test("the history keeps the XP the server paid; a retake it paid 0 for sta
 
 await test("the same attempt shown twice (e.g. two tabs) is recorded once", () => {
   storage.clear();
+  resetExamProgressForTests();
   assert.equal(recordExamAttempt("anthropology", "ch-2", 70, true, "same", 60).duplicate, false);
   assert.equal(recordExamAttempt("anthropology", "ch-2", 70, true, "same", 60).duplicate, true);
   assert.equal(readExamAttempts().length, 1);
@@ -378,6 +384,7 @@ await test("an attempt the server paid nothing for is recorded with 0 XP", () =>
 
 await test("attempts beyond the 50 kept in the history still count in the XP total", () => {
   storage.clear();
+  resetExamProgressForTests();
   let earned = 0;
   for (let i = 0; i < 55; i += 1) {
     const chapter = `ch-${(i % 6) + 1}`;
@@ -389,30 +396,28 @@ await test("attempts beyond the 50 kept in the history still count in the XP tot
   assert.deepEqual(readExamTotals(), { xp: earned, attempts: 55 });
 });
 
-await test("edited storage cannot claim more XP than the attempts could earn", () => {
+await test("browser-edited storage is ignored: totals come only from the server-backed history", () => {
   storage.clear();
+  resetExamProgressForTests();
   localStorage.setItem(
     "study2earn-exam-attempts",
     JSON.stringify([
-      {
-        id: "x",
-        courseId: "anthropology",
-        chapterId: "ch-1",
-        courseName: "x",
-        chapterTitle: "x",
-        score: 100,
-        xp: 999999,
-        passed: true,
-        date: new Date().toISOString(),
-      },
-      { id: "y", courseId: "no-such-course", chapterId: "ch-1", score: 100, xp: 50 },
+      { id: "x", courseId: "anthropology", chapterId: "ch-1", score: 100, xp: 999999, passed: true },
     ]),
   );
   localStorage.setItem(
     "study2earn-exam-attempts-archive",
     JSON.stringify({ attempts: 1, xp: 99999 }),
   );
-  assert.deepEqual(readExamTotals(), { xp: 75 + 75, attempts: 2 });
+  assert.deepEqual(readExamTotals(), { xp: 0, attempts: 0 });
+  assert.equal(readExamAttempts().length, 0);
+});
+
+await test("one recorded attempt can never pay more XP than the per-attempt maximum", () => {
+  storage.clear();
+  resetExamProgressForTests();
+  recordExamAttempt("anthropology", "ch-1", 100, true, "cap-1", 999999);
+  assert.equal(readExamTotals().xp, calculateExamXp(100, true));
 });
 
 console.log("\nIndependent answer checker");

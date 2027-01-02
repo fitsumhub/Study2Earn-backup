@@ -43,6 +43,7 @@ async function account(role = "student") {
 }
 
 const admin = await account("admin");
+const check_ = (cond, msg) => { if (!cond) throw new Error(msg); };
 const student = await account("student");
 let createdId = "";
 
@@ -243,6 +244,29 @@ await check("editor role (exam.manage + media.manage) can edit exit programs", a
   });
   eq(updated.code, "DENT-EXIT");
   eq(updated.coreAreas.length, 2);
+});
+
+await check("students see only published programs, without staff identities", async () => {
+  const draft = await exitPrograms.createExitProgram(ctx(admin), {
+    code: "PUB-DRAFT",
+    degree: "BSc",
+    name: "Draft Only Program",
+    category: "Law",
+    track: "Social Science",
+  });
+  const publicBefore = await exitPrograms.listPublishedExitPrograms();
+  check_(!publicBefore.some((p) => p.id === draft.id), "a draft must not be public");
+
+  await exitPrograms.setExitProgramStatus(ctx(admin), draft.id, "published");
+  const publicAfter = await exitPrograms.listPublishedExitPrograms();
+  const shown = publicAfter.find((p) => p.id === draft.id);
+  check_(shown, "a published program must be public");
+  eq(shown.name, "Draft Only Program");
+  check_(!("createdBy" in shown) && !("updatedBy" in shown) && !("status" in shown), "no staff fields");
+
+  await exitPrograms.setExitProgramStatus(ctx(admin), draft.id, "archived");
+  const publicArchived = await exitPrograms.listPublishedExitPrograms();
+  check_(!publicArchived.some((p) => p.id === draft.id), "an archived program must leave the public list");
 });
 
 await finish();

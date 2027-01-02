@@ -20,6 +20,14 @@ export const adminListExitProgramsFn = createServerFn({ method: "GET" }).handler
   return apiRun((ctx) => exitPrograms.listAdminExitPrograms(ctx));
 });
 
+/** Public: published DB-backed exit programs for the student /exams page. */
+export const publicListPublishedExitProgramsFn = createServerFn({ method: "GET" }).handler(
+  async () => {
+    const { apiRun, exitPrograms } = await mods();
+    return apiRun(() => exitPrograms.listPublishedExitPrograms());
+  },
+);
+
 export const adminCreateExitProgramFn = createServerFn({ method: "POST" })
   .validator(input<CreateExitProgramInput>())
   .handler(async ({ data }) => {

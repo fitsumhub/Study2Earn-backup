@@ -223,6 +223,32 @@ export async function listAdminExitPrograms(ctx: Ctx): Promise<DbExitProgram[]> 
   return rows.map(rowToProgram);
 }
 
+/** Public view of a published program: no staff identities, drafts and archived rows never appear. */
+export type PublicExitProgram = Pick<
+  DbExitProgram,
+  | "id" | "code" | "degree" | "name" | "category" | "track"
+  | "durationMinutes" | "questionsPerExam" | "coreAreas" | "coverUrl" | "catalogCode"
+>;
+
+export async function listPublishedExitPrograms(): Promise<PublicExitProgram[]> {
+  const rows = await q<ProgramRow>(
+    `select id, code, degree, name, category, track, duration_minutes, questions_per_exam,
+            core_areas, cover_url, catalog_code, status, created_by, updated_by,
+            created_at, updated_at, published_at
+       from exit_exam_programs
+      where status = 'published'
+      order by published_at asc nulls last, name asc`,
+  );
+  return rows.map((row) => {
+    const p = rowToProgram(row);
+    return {
+      id: p.id, code: p.code, degree: p.degree, name: p.name, category: p.category,
+      track: p.track, durationMinutes: p.durationMinutes, questionsPerExam: p.questionsPerExam,
+      coreAreas: p.coreAreas, coverUrl: p.coverUrl, catalogCode: p.catalogCode,
+    };
+  });
+}
+
 export async function createExitProgram(
   ctx: Ctx,
   rawInput: CreateExitProgramInput,
