@@ -40,6 +40,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useExamProgress } from "@/hooks/use-exam-progress";
 import { useWallet } from "@/hooks/use-wallet";
 import { useExamAccess, useIsLiveExam } from "@/hooks/use-exam-access";
+import { usePublishedExitPrograms } from "@/hooks/use-published-exit-programs";
 import { useExamsCatalog, type EnrichedExamCourse } from "@/hooks/use-exams-catalog";
 import { useMistakes } from "@/hooks/use-mistakes";
 import { useModelCatalog } from "@/hooks/use-model-catalog";
@@ -453,6 +454,7 @@ function ExamsPage() {
     return { freshman, exit };
   }, [courses]);
 
+  const { programs: publishedExitPrograms } = usePublishedExitPrograms();
   const freshmanCourses = useMemo(() => courses.filter((c) => c.level !== "exit"), [courses]);
   const exitCourses = useMemo(() => courses.filter((c) => c.level === "exit"), [courses]);
 
@@ -1215,6 +1217,46 @@ function ExamsPage() {
                   </Link>
                 )}
               </div>
+            )}
+
+            {level === "exit" && publishedExitPrograms.length > 0 && (
+              <section
+                id="admin-exit-programs"
+                aria-label="Exit exam programs added by the admin"
+                className="space-y-3"
+              >
+                <h2 className="text-lg font-semibold text-slate-900 dark:text-white">
+                  More exit exam programs
+                </h2>
+                <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {publishedExitPrograms.map((program) => (
+                    <li
+                      key={program.id}
+                      className="rounded-2xl border border-sky-200/70 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-4 shadow-xs space-y-2"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="font-semibold text-slate-900 dark:text-white">{program.name}</p>
+                          <p className="text-xs text-slate-500 dark:text-slate-400">
+                            {program.degree} • {program.track} • {program.category}
+                          </p>
+                        </div>
+                        <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                          Practice bank coming soon
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-600 dark:text-slate-300">
+                        {program.questionsPerExam} questions • {program.durationMinutes} min
+                      </p>
+                      {program.coreAreas.length > 0 && (
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          Core areas: {program.coreAreas.join(", ")}
+                        </p>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </section>
             )}
 
             {/* ── Unified Command Filter Bar ── */}

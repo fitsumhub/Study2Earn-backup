@@ -340,6 +340,7 @@ const EXPECT = {
     adminRestoreExitProgramFn: "staff",
     adminDeleteDraftExitProgramFn: "staff",
     adminImportLocalExitProgramsFn: "staff",
+    publicListPublishedExitProgramsFn: "public",
   },
   files: { startUploadFn: "user", finalizeUploadFn: "owner" },
   hub: {

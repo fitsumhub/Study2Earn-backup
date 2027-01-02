@@ -9,6 +9,8 @@ import { getActiveStorageUserId } from "@/lib/user-scope";
 
 /** Highest XP a single attempt can legitimately earn (perfect score, first pass). */
 const MAX_XP_PER_ATTEMPT = calculateExamXp(100, true);
+/** Newest attempts kept in the history list. Older ones roll into the archive totals. */
+const HISTORY_LIMIT = 50;
 
 function isRealChapter(courseId: string, chapterId: string) {
   return !!getChapter(courseId, chapterId);
@@ -208,10 +210,30 @@ export function recordExamAttempt(
     passed,
     date: new Date().toISOString(),
   };
-  attemptsByScope.set(sk, [record, ...readAttempts()]);
+  const list = [record, ...readAttempts()];
+  const kept = list.slice(0, HISTORY_LIMIT);
+  const overflow = list.slice(HISTORY_LIMIT);
+  if (overflow.length > 0) {
+    const archive = readArchive();
+    archiveByScope.set(sk, {
+      attempts: archive.attempts + overflow.length,
+      xp: archive.xp + overflow.reduce((sum, a) => sum + a.xp, 0),
+    });
+  }
+  attemptsByScope.set(sk, kept);
   emitChange();
 
   return { duplicate: false as const };
+}
+
+/** Test-only: forget every in-memory record, seed and hydration flag. */
+export function resetExamProgressForTests(): void {
+  progressByScope.clear();
+  attemptsByScope.clear();
+  archiveByScope.clear();
+  seedsByScope.clear();
+  hydratedUsers.clear();
+  inflightUsers.clear();
 }
 
 /** Exam XP and attempt totals. Non-hook. */
