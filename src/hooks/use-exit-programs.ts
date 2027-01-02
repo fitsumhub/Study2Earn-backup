@@ -1,6 +1,7 @@
 /**
  * React Query hook for DB-backed Exit Exam programs (`exit_exam_programs`).
- * Automatically uploads any browser-local (`local:`) cover image to shared storage before saving.
+ * Automatically uploads browser-local (`local:`) or inline raster (`data:image/...`) cover images
+ * via `media-image` (available to all roles with `media.manage`, including `editor`) before saving.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -14,18 +15,42 @@ import {
   adminRestoreExitProgramFn,
   adminUpdateExitProgramFn,
 } from "@/lib/api/exit-programs.functions";
+import { uploadFile } from "@/lib/api/upload-client";
 import type { CustomExitProgram, CustomExitProgramInput } from "@/lib/exit-programs-store";
-import { isLocalFileUrl } from "@/lib/media-store";
-import { uploadLocalFileToShared } from "@/lib/publish-client";
+import { isLocalFileUrl, mediaReady, resolveMediaUrl } from "@/lib/media-store";
 import type { DbExitProgram } from "@/server/services/exit-programs.server";
 
 export const EXIT_PROGRAMS_KEY = ["admin", "exit-programs"] as const;
 
-async function resolveCoverForServer(coverUrl?: string): Promise<string | undefined> {
+const COVER_MIME_EXT: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/jpg": "jpg",
+  "image/webp": "webp",
+  "image/gif": "gif",
+};
+
+async function resolveCoverForServer(coverUrl?: string | null): Promise<string | null> {
   const clean = coverUrl?.trim();
-  if (!clean) return undefined;
-  if (isLocalFileUrl(clean)) {
-    return uploadLocalFileToShared(clean);
+  if (!clean) return null;
+  if (isLocalFileUrl(clean) || /^data:/i.test(clean)) {
+    if (isLocalFileUrl(clean)) await mediaReady;
+    const dataUrl = clean.startsWith("data:") ? clean : resolveMediaUrl(clean);
+    if (!dataUrl?.startsWith("data:")) {
+      throw new Error(
+        "The uploaded cover image is missing from this browser. Upload it again, then save.",
+      );
+    }
+    const mimeMatch = /^data:(image\/[a-z0-9.+-]+);base64,/i.exec(dataUrl);
+    const mime = mimeMatch?.[1].toLowerCase();
+    const ext = mime ? COVER_MIME_EXT[mime] : undefined;
+    if (!mime || !ext) {
+      throw new Error("Cover image must be a PNG, JPG, WebP, or GIF image (SVG is not supported).");
+    }
+    const blob = await (await fetch(dataUrl)).blob();
+    const file = new File([blob], `exit-program-cover.${ext}`, { type: mime });
+    const uploaded = await uploadFile(file, "media-image");
+    return uploaded.url;
   }
   return clean;
 }
@@ -88,9 +113,7 @@ export function useExitPrograms(enabled = true) {
   const updateMutation = useMutation({
     mutationFn: async ({ id, input }: { id: string; input: Partial<CustomExitProgramInput> }) => {
       const coverUrl =
-        input.coverUrl === undefined
-          ? undefined
-          : ((await resolveCoverForServer(input.coverUrl)) ?? null);
+        input.coverUrl === undefined ? undefined : await resolveCoverForServer(input.coverUrl);
       return unwrap(
         adminUpdateExitProgramFn({
           data: {

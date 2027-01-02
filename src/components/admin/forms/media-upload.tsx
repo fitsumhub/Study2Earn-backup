@@ -42,6 +42,8 @@ export function ImageUploadField({
   hint,
   maxDim = 1000,
   previewClassName,
+  accept = "image/*",
+  name,
 }: {
   label: string;
   value: string;
@@ -49,6 +51,8 @@ export function ImageUploadField({
   hint?: string;
   maxDim?: number;
   previewClassName?: string;
+  accept?: string;
+  name?: string;
 }) {
   const id = useId();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -57,10 +61,23 @@ export function ImageUploadField({
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   useEffect(() => subscribeMedia(() => setMediaRev((n) => n + 1)), []);
   const resolved = resolveMediaUrl(value);
-  const preview = resolved && resolved !== failedSrc ? resolved : undefined;
+  const previewFailed = Boolean(resolved && resolved === failedSrc);
+  const preview = resolved && !previewFailed ? resolved : undefined;
 
   async function handleFile(file: File | undefined) {
     if (!file) return;
+    if (
+      accept !== "image/*" &&
+      file.type &&
+      !accept
+        .split(",")
+        .map((t) => t.trim().toLowerCase())
+        .includes(file.type.toLowerCase())
+    ) {
+      toast.error("Please choose a PNG, JPG, WebP, or GIF image.");
+      if (fileRef.current) fileRef.current.value = "";
+      return;
+    }
     setBusy(true);
     try {
       const dataUrl = await processImageFile(file, { maxDim });
@@ -93,10 +110,11 @@ export function ImageUploadField({
           type="button"
           onClick={() => fileRef.current?.click()}
           className={cn(
-            "group relative grid size-16 shrink-0 place-items-center overflow-hidden rounded-lg border border-dashed border-slate-300 bg-slate-50 transition hover:border-brand-navy/50",
+            "group relative grid size-16 shrink-0 place-items-center overflow-hidden rounded-lg border border-dashed border-slate-300 bg-slate-50 transition hover:border-brand-navy/50 cursor-pointer",
             previewClassName,
           )}
           title="Upload image"
+          aria-label="Upload cover image from device"
         >
           {busy ? (
             <Loader2 className="size-5 animate-spin text-slate-400" />
@@ -116,11 +134,12 @@ export function ImageUploadField({
           <div className="flex gap-1.5">
             <Input
               id={id}
+              name={name}
               value={isLocalFileUrl(value) ? "" : value}
               onChange={(e) => {
                 onChange(e.target.value);
               }}
-              placeholder={isLocalFileUrl(value) ? "Uploaded image" : "https://… or upload →"}
+              placeholder={isLocalFileUrl(value) ? "Uploaded image" : "https://… or upload"}
               disabled={isLocalFileUrl(value)}
               className="text-xs"
             />
@@ -128,10 +147,11 @@ export function ImageUploadField({
               type="button"
               variant="outline"
               size="icon"
-              className="shrink-0"
+              className="shrink-0 cursor-pointer"
               onClick={() => fileRef.current?.click()}
               disabled={busy}
               title="Upload from your device"
+              aria-label="Choose image file"
             >
               <Upload className="size-3.5" />
             </Button>
@@ -140,25 +160,33 @@ export function ImageUploadField({
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="shrink-0 text-slate-400 hover:text-destructive"
+                className="shrink-0 text-slate-400 hover:text-destructive cursor-pointer"
                 onClick={clear}
                 title="Remove image"
+                aria-label="Remove image"
               >
                 <X className="size-3.5" />
               </Button>
             )}
           </div>
-          <p className="text-xs text-muted-foreground">
-            {isLocalFileUrl(value)
-              ? `Uploaded · ${fileSizeLabel(localFileSize(value))} — stored in this browser`
-              : (hint ?? "Paste an image URL or upload a file (auto-resized)")}
+          <p
+            className={cn(
+              "text-xs",
+              previewFailed ? "text-amber-700 dark:text-amber-300" : "text-muted-foreground",
+            )}
+          >
+            {previewFailed
+              ? "Preview could not be loaded — verify the URL or upload an image file."
+              : isLocalFileUrl(value)
+                ? `Uploaded · ${fileSizeLabel(localFileSize(value))} — will be uploaded on save`
+                : (hint ?? "Paste an image URL or upload a file (auto-resized)")}
           </p>
         </div>
       </div>
       <input
         ref={fileRef}
         type="file"
-        accept="image/*"
+        accept={accept}
         className="hidden"
         onChange={(e) => void handleFile(e.target.files?.[0])}
       />

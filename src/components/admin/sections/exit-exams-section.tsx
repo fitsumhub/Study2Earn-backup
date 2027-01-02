@@ -1139,9 +1139,30 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
     setSelectedIds(new Set());
   };
 
-  // Keyboard shortcuts: `/` focuses the visible search box; `Escape` steps back when empty.
+  // Keyboard shortcuts: `/` focuses the visible search box; `Escape` steps back when no overlay is open.
   useEffect(() => {
+    const hasOverlayOpen = () =>
+      Boolean(
+        programDialogOpen ||
+        confirmRemoveProgram ||
+        confirmArchiveProgram ||
+        customSittingInfoProgram ||
+        confirmGlobalCapXp ||
+        confirmBulkDelete ||
+        confirmBulkArchive ||
+        confirmBulkUnpublish ||
+        confirmBulkCapXp ||
+        pendingPublishIds ||
+        confirmDelete ||
+        inspectRowId ||
+        shuffleTargets ||
+        document.querySelector(
+          '[role="dialog"], [role="alertdialog"], [role="listbox"], [role="menu"]',
+        ),
+      );
+
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
       const target = e.target as HTMLElement | null;
       const inField =
         target &&
@@ -1149,7 +1170,7 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
           target.tagName === "TEXTAREA" ||
           target.tagName === "SELECT" ||
           target.isContentEditable);
-      if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey && !inField) {
+      if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey && !inField && !hasOverlayOpen()) {
         if (searchInputRef.current) {
           e.preventDefault();
           searchInputRef.current.focus();
@@ -1157,10 +1178,7 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
       } else if (
         e.key === "Escape" &&
         !inField &&
-        !pendingPublishIds &&
-        !confirmDelete &&
-        !inspectRowId &&
-        !shuffleTargets &&
+        !hasOverlayOpen() &&
         (selectedProgram || activeView !== "overview")
       ) {
         backToPrograms();
@@ -1169,7 +1187,23 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedProgram, activeView, pendingPublishIds, confirmDelete, inspectRowId, shuffleTargets]);
+  }, [
+    selectedProgram,
+    activeView,
+    programDialogOpen,
+    confirmRemoveProgram,
+    confirmArchiveProgram,
+    customSittingInfoProgram,
+    confirmGlobalCapXp,
+    confirmBulkDelete,
+    confirmBulkArchive,
+    confirmBulkUnpublish,
+    confirmBulkCapXp,
+    pendingPublishIds,
+    confirmDelete,
+    inspectRowId,
+    shuffleTargets,
+  ]);
 
   const openNewSitting = (course?: ExamCourse) => {
     const target = course ?? selectedProgram?.course ?? exitCourses[0];
@@ -1327,11 +1361,14 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
     const builtInPlannedCodes = new Set(
       ETHIOPIA_EXIT_EXAM_CATALOG.filter((p) => !p.liveCourseId).map((p) => p.code.toUpperCase()),
     );
-    return customPrograms.filter(
-      (p) =>
-        builtInPlannedCodes.has(p.code.toUpperCase()) ||
-        (p.catalogCode && builtInPlannedCodes.has(p.catalogCode.toUpperCase())),
-    ).length;
+    const matched = new Set<string>();
+    for (const p of customPrograms) {
+      const catalogKey = p.catalogCode?.toUpperCase();
+      const codeKey = p.code.toUpperCase();
+      if (catalogKey && builtInPlannedCodes.has(catalogKey)) matched.add(catalogKey);
+      else if (builtInPlannedCodes.has(codeKey)) matched.add(codeKey);
+    }
+    return matched.size;
   }, [customPrograms]);
   const plannedProgramCount = Math.max(
     0,
@@ -1921,8 +1958,8 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
       {activeView === "overview" && selectedProgram && (
         <div className="space-y-5">
           {/* Top Breadcrumb Bar + 1-click Program Switcher */}
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <Button
                 type="button"
                 variant="outline"
@@ -1933,119 +1970,120 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
                 <ArrowLeft className="size-3.5" />
                 All programs
               </Button>
-              <div
-                role="group"
-                aria-label="Quick switch program"
-                className="flex min-w-0 max-w-full items-center gap-1 overflow-x-auto pb-0.5 scrollbar-none"
-              >
-                {programSummaries.map((p) => {
-                  const active = p.course.id === selectedProgram.course.id;
-                  return (
-                    <button
-                      key={p.course.id}
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {selectedProgram.isCustom && selectedProgram.custom ? (
+                  <>
+                    <Button
                       type="button"
-                      aria-pressed={active}
-                      onClick={() => openProgram(p.course.id)}
-                      className={cn(
-                        "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition cursor-pointer",
-                        active
-                          ? "border-slate-900 bg-slate-900 text-white dark:border-white dark:bg-white dark:text-slate-950"
-                          : "border-slate-200 bg-white text-slate-600 hover:border-sky-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300",
-                      )}
+                      variant="outline"
+                      size="sm"
+                      onClick={() => openEditProgram(selectedProgram.custom!)}
+                      className="h-9 gap-1.5 rounded-xl border-slate-200 bg-white text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
                     >
-                      <span
-                        className={cn(
-                          "size-1.5 rounded-full",
-                          p.blockingCount > 0
-                            ? "bg-rose-500"
-                            : p.skewCount > 0
-                              ? "bg-amber-400"
-                              : p.liveCount === p.activeRows.length && p.activeRows.length > 0
-                                ? "bg-emerald-500"
-                                : "bg-sky-500",
-                        )}
-                      />
-                      <span>{p.course.short.replace(/\s*Exit$/i, "")}</span>
-                    </button>
-                  );
-                })}
+                      <Pencil className="size-3.5" />
+                      Edit
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => openDuplicateProgram(selectedProgram.custom!)}
+                      className="h-9 gap-1.5 rounded-xl border-slate-200 bg-white text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
+                    >
+                      <Copy className="size-3.5" />
+                      Duplicate
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setConfirmArchiveProgram(selectedProgram.custom!)}
+                      className="h-9 gap-1.5 rounded-xl border-slate-200 bg-white text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
+                    >
+                      <Archive className="size-3.5" />
+                      Archive
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setConfirmRemoveProgram(selectedProgram.custom!)}
+                      className="h-9 gap-1.5 rounded-xl border-rose-200 bg-white text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:border-rose-900 dark:bg-slate-900 dark:text-rose-400 cursor-pointer"
+                    >
+                      <Trash2 className="size-3.5" />
+                      Delete
+                    </Button>
+                  </>
+                ) : (
+                  <Button
+                    asChild
+                    variant="outline"
+                    size="sm"
+                    className="h-9 gap-1.5 rounded-xl border-slate-200 bg-white text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                  >
+                    <a
+                      href={`/exams/${selectedProgram.course.id}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <ExternalLink className="size-3.5 opacity-70" />
+                      Student page
+                    </a>
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() =>
+                    selectedProgram.isCustom && selectedProgram.custom
+                      ? setCustomSittingInfoProgram(selectedProgram.custom)
+                      : openNewSitting(selectedProgram.course)
+                  }
+                  className="h-9 gap-1.5 rounded-xl bg-gradient-to-r from-sky-600 to-blue-600 px-3.5 text-xs font-semibold text-white hover:from-sky-700 hover:to-blue-700 cursor-pointer"
+                >
+                  <Plus className="size-3.5" />
+                  Add sitting
+                </Button>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {selectedProgram.isCustom && selectedProgram.custom ? (
-                <>
-                  <Button
+            <div
+              role="group"
+              aria-label="Quick switch program"
+              className="flex flex-wrap items-center gap-1.5"
+            >
+              {programSummaries.map((p) => {
+                const active = p.course.id === selectedProgram.course.id;
+                return (
+                  <button
+                    key={p.course.id}
                     type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => openEditProgram(selectedProgram.custom!)}
-                    className="h-9 gap-1.5 rounded-xl border-slate-200 bg-white text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
+                    aria-pressed={active}
+                    onClick={() => openProgram(p.course.id)}
+                    className={cn(
+                      "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition cursor-pointer",
+                      active
+                        ? "border-slate-900 bg-slate-900 text-white dark:border-white dark:bg-white dark:text-slate-950"
+                        : "border-slate-200 bg-white text-slate-600 hover:border-sky-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300",
+                    )}
                   >
-                    <Pencil className="size-3.5" />
-                    Edit
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => openDuplicateProgram(selectedProgram.custom!)}
-                    className="h-9 gap-1.5 rounded-xl border-slate-200 bg-white text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
-                  >
-                    <Copy className="size-3.5" />
-                    Duplicate
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setConfirmArchiveProgram(selectedProgram.custom!)}
-                    className="h-9 gap-1.5 rounded-xl border-slate-200 bg-white text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
-                  >
-                    <Archive className="size-3.5" />
-                    Archive
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setConfirmRemoveProgram(selectedProgram.custom!)}
-                    className="h-9 gap-1.5 rounded-xl border-rose-200 bg-white text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:border-rose-900 dark:bg-slate-900 dark:text-rose-400 cursor-pointer"
-                  >
-                    <Trash2 className="size-3.5" />
-                    Delete
-                  </Button>
-                </>
-              ) : (
-                <Button
-                  asChild
-                  variant="outline"
-                  size="sm"
-                  className="h-9 gap-1.5 rounded-xl border-slate-200 bg-white text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                >
-                  <a
-                    href={`/exams/${selectedProgram.course.id}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    <ExternalLink className="size-3.5 opacity-70" />
-                    Student page
-                  </a>
-                </Button>
-              )}
-              <Button
-                type="button"
-                size="sm"
-                onClick={() =>
-                  selectedProgram.isCustom && selectedProgram.custom
-                    ? setCustomSittingInfoProgram(selectedProgram.custom)
-                    : openNewSitting(selectedProgram.course)
-                }
-                className="h-9 gap-1.5 rounded-xl bg-gradient-to-r from-sky-600 to-blue-600 px-3.5 text-xs font-semibold text-white hover:from-sky-700 hover:to-blue-700 cursor-pointer"
-              >
-                <Plus className="size-3.5" />
-                Add sitting
-              </Button>
+                    <span
+                      className={cn(
+                        "size-1.5 rounded-full",
+                        p.blockingCount > 0
+                          ? "bg-rose-500"
+                          : p.skewCount > 0
+                            ? "bg-amber-400"
+                            : p.liveCount === p.activeRows.length && p.activeRows.length > 0
+                              ? "bg-emerald-500"
+                              : "bg-sky-500",
+                      )}
+                    />
+                    <span>{p.course.short.replace(/\s*Exit$/i, "")}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -2353,23 +2391,43 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
               title={
                 sittingStatus === "archived"
                   ? "No archived sittings in this program"
-                  : "No sittings match these filters"
+                  : selectedProgram.rows.length === 0
+                    ? "No sittings yet"
+                    : "No sittings match these filters"
               }
-              description="Try switching year or status filters, or add a new sitting for this program."
+              description={
+                selectedProgram.rows.length === 0 && selectedProgram.isCustom
+                  ? "This draft program is saved in PostgreSQL. Edit its details now while exam chapters are wired for students."
+                  : "Try switching year or status filters, or add a new sitting for this program."
+              }
               action={
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    setSittingStatus("all");
-                    setSittingTypeFilter("all");
-                    setSelectedYear("all");
-                    setSittingSearch("");
-                  }}
-                >
-                  Reset filters
-                </Button>
+                selectedProgram.rows.length === 0 &&
+                selectedProgram.isCustom &&
+                selectedProgram.custom ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => openEditProgram(selectedProgram.custom!)}
+                  >
+                    <Pencil className="mr-1.5 size-3.5" />
+                    Edit program
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setSittingStatus("all");
+                      setSittingTypeFilter("all");
+                      setSelectedYear("all");
+                      setSittingSearch("");
+                    }}
+                  >
+                    Reset filters
+                  </Button>
+                )
               }
             />
           ) : (
@@ -3187,8 +3245,8 @@ export function ExitExamsSection({ admin }: { admin: AdminDashboardState }) {
         }}
         onSave={async (input, editingId) => {
           if (editingId) {
-            await updateDbProgram(editingId, input);
-            toast.success(`Updated draft ${input.degree} ${input.name}`);
+            const updated = await updateDbProgram(editingId, input);
+            toast.success(`Updated draft ${updated.degree} ${updated.name}`);
           } else {
             const created = await createDbProgram(input);
             toast.success(`Saved ${created.degree} ${created.name} as an unpublished draft`);
