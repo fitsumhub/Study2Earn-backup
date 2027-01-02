@@ -3,13 +3,18 @@
  * events as the database recorded them. Nothing is estimated, so a new site shows nothing.
  */
 import { examPassXp } from "../../lib/business-rules";
-import { getChapter, getCourseById } from "../../lib/exam-data";
+import { getChapter, getCourseById, type ExamCourse } from "../../lib/exam-data";
 import { getModelCategory, MODEL_COURSE_ID, parseModelPaperId } from "../../lib/model-exams";
 import { requirePerm, type Ctx } from "../auth/ctx.server";
 import { q } from "../db/client.server";
+import { savedCustomCourses } from "./exam-access.server";
 
 /** The names shown for an attempt. A model exam has no course, so it is named after its category. */
-function examNames(courseId: string, chapterId: string): { course: string; chapter: string } {
+function examNames(
+  courseId: string,
+  chapterId: string,
+  customCourses: readonly ExamCourse[],
+): { course: string; chapter: string } {
   if (courseId === MODEL_COURSE_ID) {
     const paper = parseModelPaperId(chapterId);
     const category = paper ? getModelCategory(paper.categoryId) : undefined;
@@ -21,8 +26,8 @@ function examNames(courseId: string, chapterId: string): { course: string; chapt
     };
   }
   return {
-    course: getCourseById(courseId)?.name ?? courseId,
-    chapter: getChapter(courseId, chapterId)?.title ?? chapterId,
+    course: getCourseById(courseId, customCourses)?.name ?? courseId,
+    chapter: getChapter(courseId, chapterId, customCourses)?.title ?? chapterId,
   };
 }
 
@@ -51,10 +56,11 @@ export async function withheldExams(ctx: Ctx) {
       where a.xp_reason in ('too_fast', 'tab_switches')
       order by a.submitted_at desc limit 200`,
   );
+  const customCourses = await savedCustomCourses({ publishedOnly: false });
   return rows.map(({ paidBefore, courseId, chapterId, ...row }) => ({
     ...row,
     at: new Date(row.at).toISOString(),
-    exam: Object.values(examNames(courseId, chapterId)).join(" · "),
+    exam: Object.values(examNames(courseId, chapterId, customCourses)).join(" · "),
     // Nothing was at stake if the chapter had already paid.
     xpWithheld: paidBefore ? 0 : examPassXp(row.score),
   }));
@@ -121,13 +127,14 @@ export async function adminRecords(ctx: Ctx) {
        from users where role = 'student' order by created_at desc limit 10`,
   );
 
+  const customCourses = await savedCustomCourses({ publishedOnly: false });
   const iso = (at: string) => new Date(at).toISOString();
 
   return {
     attempts: attempts.map(({ at, score, passed, ...a }) => ({
       ...a,
-      courseName: examNames(a.courseId, a.chapterId).course,
-      chapterTitle: examNames(a.courseId, a.chapterId).chapter,
+      courseName: examNames(a.courseId, a.chapterId, customCourses).course,
+      chapterTitle: examNames(a.courseId, a.chapterId, customCourses).chapter,
       score: score ?? 0,
       passed: !!passed,
       date: iso(at),

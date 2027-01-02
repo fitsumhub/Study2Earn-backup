@@ -31,10 +31,15 @@ import { cn } from "@/lib/utils";
 export const Route = createFileRoute("/exams/$courseId/")({
   head: ({ params }) => {
     const course = getCourseById(params.courseId);
+    const label = course
+      ? course.short && course.short !== course.name
+        ? `${course.name} (${course.short})`
+        : course.courseCode
+          ? `${course.name} (${course.courseCode})`
+          : course.name
+      : "";
     return buildSeoHead({
-      title: course
-        ? `${course.name} (${course.short}) — MoE Exit Exam Practice`
-        : "Mock Exams — Study2Earn",
+      title: course ? `${label} — MoE Exit Exam Practice` : "Mock Exams — Study2Earn",
       description: course
         ? `Exit exam practice for ${course.name} (${course.short}): timed chapter mock exams with instant scoring and explanations.`
         : "Course mock exams",
@@ -175,6 +180,7 @@ function CourseChaptersPage() {
               courseId={course.id}
               name={course.name}
               coverUrl={course.coverUrl}
+              code={course.courseCode}
               className="h-44 sm:h-52"
             >
               <div className="absolute inset-x-0 bottom-0 flex flex-wrap items-center gap-2 p-5 z-10">

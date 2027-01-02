@@ -67,6 +67,12 @@ export type AdminExamQuestion = {
   explanation: string;
 };
 
+export type CustomCourseMeta = {
+  name: string;
+  code?: string;
+  category: "Natural Science" | "Social Science" | "Common";
+};
+
 export type AdminExam = {
   id: string;
   title: string;
@@ -83,6 +89,8 @@ export type AdminExam = {
   xpReward: number;
   etbReward?: number;
   badge?: string;
+  /** Metadata for admin-created courses stored inline on each exam (no DB migration). */
+  customCourse?: CustomCourseMeta;
   questionBank: AdminExamQuestion[];
   attempts: number;
   /** Optional ISO timestamp stamped when edited in the CMS (no DB migration required). */

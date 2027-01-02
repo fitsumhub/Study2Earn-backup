@@ -10,19 +10,23 @@ import { ApiError } from "../../lib/platform/constants";
 import { requireUser, type Ctx } from "../auth/ctx.server";
 import { getDb, q, q1, tx } from "../db/client.server";
 import { enforceRate } from "../security/ratelimit.server";
+import { savedCustomCourses } from "./exam-access.server";
 import { balanceOf, credit } from "./ledger.server";
 import { publishedJson } from "./money-settings.server";
 import { countedAttempts } from "./mock-exams.server";
 import { readingDays } from "./reading.server";
 
 async function serverMetrics(userId: string): Promise<CertificateMetricsInput> {
-  const rows = await countedAttempts(userId);
+  const [rows, customCourses] = await Promise.all([
+    countedAttempts(userId),
+    savedCustomCourses({ publishedOnly: false }),
+  ]);
   const attempts = rows.map((a) => ({
     id: a.id,
     courseId: a.course_id,
     chapterId: a.chapter_id,
-    courseName: getCourseById(a.course_id)?.name ?? a.course_id,
-    chapterTitle: getChapter(a.course_id, a.chapter_id)?.title ?? a.chapter_id,
+    courseName: getCourseById(a.course_id, customCourses)?.name ?? a.course_id,
+    chapterTitle: getChapter(a.course_id, a.chapter_id, customCourses)?.title ?? a.chapter_id,
     score: a.score,
     xp: a.xp_awarded,
     passed: a.passed,

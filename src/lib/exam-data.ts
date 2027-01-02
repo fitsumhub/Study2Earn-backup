@@ -1,4 +1,5 @@
 import { RULES } from "./business-rules";
+import { getRegisteredCustomCourse } from "./custom-courses";
 
 export type ExamChapter = {
   id: string;
@@ -623,12 +624,31 @@ function shuffleOptions(
   };
 }
 
-export function getCourseById(courseId: string): ExamCourse | undefined {
-  return examCourses.find((c) => c.id === courseId);
+/** True only for chapters shipped in the static built-in `examCourses` catalog. */
+export function isBuiltInChapter(courseId: string, chapterId: string): boolean {
+  const course = examCourses.find((c) => c.id === courseId);
+  return Boolean(course?.chapters.some((ch) => ch.id === chapterId));
 }
 
-export function getChapter(courseId: string, chapterId: string): ExamChapter | undefined {
-  return getCourseById(courseId)?.chapters.find((ch) => ch.id === chapterId);
+export function getCourseById(
+  courseId: string,
+  extraCourses?: readonly ExamCourse[],
+): ExamCourse | undefined {
+  const builtIn = examCourses.find((c) => c.id === courseId);
+  if (builtIn) return builtIn;
+  if (extraCourses) {
+    const match = extraCourses.find((c) => c.id === courseId);
+    if (match) return match;
+  }
+  return getRegisteredCustomCourse(courseId);
+}
+
+export function getChapter(
+  courseId: string,
+  chapterId: string,
+  extraCourses?: readonly ExamCourse[],
+): ExamChapter | undefined {
+  return getCourseById(courseId, extraCourses)?.chapters.find((ch) => ch.id === chapterId);
 }
 
 export {

@@ -115,6 +115,7 @@ import { editedAgo } from "@/lib/admin-edited-ago";
 import { errorMessage } from "@/lib/api/client";
 import { ExamRewardsPanel } from "@/components/admin/exams/exam-rewards-panel";
 import { examToForm } from "@/components/admin/forms/exam-form";
+import { buildCustomCourses, isCustomCourseId, registerCustomCourses } from "@/lib/custom-courses";
 import { getCourseById, type ExamCourse } from "@/lib/exam-data";
 import { parseBlockedExams, summarizeBlockingReasons } from "@/lib/exam-quality";
 import { getExamThumbnail } from "@/lib/exam-thumbnails";
@@ -601,11 +602,36 @@ export function ExamsSection({
   const canPublishMock = can("settings.manage") || can("academics.manage");
   const [publishingInline, setPublishingInline] = useState(false);
 
+  const inlineCustomCourses = useMemo<MergedMockCourse[]>(() => {
+    const raw = buildCustomCourses(allExams, { includeArchived: true });
+    return raw.map((c) => ({
+      ...c,
+      isCustom: true,
+      isOverridden: false,
+      removedChapters: [],
+    }));
+  }, [allExams]);
+
+  const combinedCourses = useMemo<MergedMockCourse[]>(() => {
+    const seen = new Set<string>();
+    const list: MergedMockCourse[] = [];
+    for (const c of [...mockCourses, ...inlineCustomCourses]) {
+      if (seen.has(c.id)) continue;
+      seen.add(c.id);
+      list.push(c);
+    }
+    return list;
+  }, [mockCourses, inlineCustomCourses]);
+
+  useEffect(() => {
+    registerCustomCourses(inlineCustomCourses);
+  }, [inlineCustomCourses]);
+
   const courseMap = useMemo(() => {
     const m = new Map<string, MergedMockCourse>();
-    for (const c of mockCourses) m.set(c.id, c);
+    for (const c of combinedCourses) m.set(c.id, c);
     return m;
-  }, [mockCourses]);
+  }, [combinedCourses]);
 
   const [courseDialogOpen, setCourseDialogOpen] = useState(false);
   const [courseDialogMode, setCourseDialogMode] = useState<MockCourseDialogMode>("create");
@@ -688,7 +714,7 @@ export function ExamsSection({
         fix: active.filter((r) => r.needsFix).length,
       };
     };
-    const list = mockCourses
+    const list = combinedCourses
       .map((c) =>
         build(c.id, c.name, c.courseCode ?? getExamThumbnail(c.id).courseCode, c.category, c),
       )
@@ -697,7 +723,7 @@ export function ExamsSection({
       list.push(build(OTHER_COURSE_ID, "Other exams", "OTHER", "No course"));
     }
     return list;
-  }, [rows, mockCourses, courseMap]);
+  }, [rows, combinedCourses, courseMap]);
 
   const stats = useMemo(() => {
     const active = rows.filter((r) => r.state !== "archived");
@@ -987,12 +1013,22 @@ export function ExamsSection({
   const newExam = (group?: CourseGroup) => {
     const course = group?.course;
     if (!course) return openExamManager();
+    const isInlineCustom = isCustomCourseId(course.id);
     openExamManager(undefined, {
       courseId: course.id,
       subject: course.category,
       duration: String(course.durationMinutes),
       questions: String(course.questionsPerExam),
       xpReward: String(maxXp),
+      ...(isInlineCustom
+        ? {
+            customCourse: {
+              name: course.name,
+              ...(course.courseCode ? { code: course.courseCode } : {}),
+              category: course.category,
+            },
+          }
+        : {}),
     });
   };
 

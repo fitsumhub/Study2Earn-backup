@@ -9,7 +9,13 @@ import { randomInt } from "node:crypto";
 import { RULES } from "../../lib/business-rules";
 import { calcExamPassXp } from "../../lib/rewards-control-store";
 import { examAccess, examKey, publishStateFromRow, xpPromise } from "../../lib/exam-access";
-import { examCourses, getCourseById, type ExamCourse, type MCQuestion } from "../../lib/exam-data";
+import {
+  examCourses,
+  getCourseById,
+  isBuiltInChapter,
+  type ExamCourse,
+  type MCQuestion,
+} from "../../lib/exam-data";
 import {
   mergeMockCourses,
   resolveMockChapter,
@@ -65,6 +71,7 @@ import {
   draftsBlocked,
   examPublishState,
   liveExamEdit,
+  savedCustomCourses,
   type LiveExamEdit,
 } from "./exam-access.server";
 
@@ -131,9 +138,14 @@ function canManageExams(ctx: Ctx): boolean {
 }
 
 async function publishedMockCourses(): Promise<MockCourseConfig[]> {
-  return sanitizeMockCourseConfigs(await publishedJson<unknown>("mock-courses", []), {
-    allowDataUrl: false,
-  });
+  try {
+    return sanitizeMockCourseConfigs(await publishedJson<unknown>("mock-courses", []), {
+      allowDataUrl: false,
+    });
+  } catch (err) {
+    console.error("[exams] failed to read mock-courses:", err);
+    return [];
+  }
 }
 
 async function resolveCourseAndChapter(
@@ -141,11 +153,23 @@ async function resolveCourseAndChapter(
   chapterId: string,
   opts?: { includeArchived?: boolean },
 ) {
-  const configs = await publishedMockCourses();
-  const found = resolveMockChapter(examCourses, configs, String(courseId), String(chapterId), {
-    includeArchived: true,
-  });
-  if (!found) throw new ApiError(404, "not_found", "That exam does not exist.");
+  const [configs, customCourses] = await Promise.all([
+    publishedMockCourses(),
+    savedCustomCourses({ publishedOnly: false }),
+  ]);
+  const found = resolveMockChapter(
+    [...examCourses, ...customCourses],
+    configs,
+    String(courseId),
+    String(chapterId),
+    { includeArchived: true },
+  );
+  if (!found) {
+    const customCourse = customCourses.find((c) => c.id === String(courseId));
+    const customChapter = customCourse?.chapters.find((ch) => ch.id === String(chapterId));
+    if (customCourse && customChapter) return { course: customCourse, chapter: customChapter };
+    throw new ApiError(404, "not_found", "That exam does not exist.");
+  }
   if (found.course.archived && !opts?.includeArchived) {
     throw new ApiError(404, "archived_course", "This course is currently archived.");
   }
@@ -168,10 +192,10 @@ async function poolFor(
   const version = edit?.questions ? edit.version : "built-in";
   const cached = pools.get(key);
   if (cached?.version === version) return cached;
-  if (hasCuratedBank(courseId)) await loadCourseExamBank(courseId);
+  const builtIn = isBuiltInChapter(courseId, chapterId) && hasCuratedBank(courseId);
+  if (builtIn) await loadCourseExamBank(courseId);
   const handWritten =
-    edit?.questions ??
-    (hasCuratedBank(courseId) ? (getCachedChapterQuestions(courseId, chapterId) ?? []) : []);
+    edit?.questions ?? (builtIn ? (getCachedChapterQuestions(courseId, chapterId) ?? []) : []);
   const generated = hasGeneratedCourse(courseId)
     ? await loadGeneratedChapter(courseId, chapterId)
     : null;
@@ -441,14 +465,6 @@ export async function startAttempt(
   const isModel = input.courseId === MODEL_COURSE_ID;
   // Admin preview is allowed only for signed-in staff with `exam.manage`, never via raw practice flag.
   const isAdminPreview = Boolean(input.practice && canManageExams(ctx));
-  const course = isModel
-    ? null
-    : (
-        await resolveCourseAndChapter(input.courseId, input.chapterId, {
-          includeArchived: isAdminPreview,
-        })
-      ).course;
-  const model = isModel ? await modelPaper(input.chapterId) : null;
   let payable = false;
   if (!isModel) {
     const access = await chapterAccess(input.courseId, input.chapterId);
@@ -464,6 +480,14 @@ export async function startAttempt(
     }
     payable = access === "live" && !input.practice;
   }
+  const course = isModel
+    ? null
+    : (
+        await resolveCourseAndChapter(input.courseId, input.chapterId, {
+          includeArchived: isAdminPreview,
+        })
+      ).course;
+  const model = isModel ? await modelPaper(input.chapterId) : null;
   // Starting an exam needs a valid server session (live preview/practice and admin preview aside).
   const user = input.practice ? (isAdminPreview ? ctx.user : null) : requireUser(ctx);
   enforceRate(`exam-start:${user?.id ?? ctx.ipHash}`, user ? 40 : 20, 600_000, "new exam papers");
@@ -740,7 +764,7 @@ export async function adminExamBankReports(ctx: Ctx): Promise<Record<string, Ser
 export async function adminCuratedChapterQuestions(ctx: Ctx, courseId: string, chapterId: string) {
   requirePerm(ctx, "exam.manage");
   await resolveCourseAndChapter(courseId, chapterId, { includeArchived: true });
-  if (!hasCuratedBank(courseId)) return [];
+  if (!isBuiltInChapter(courseId, chapterId) || !hasCuratedBank(courseId)) return [];
   await loadCourseExamBank(courseId);
   const qs = getCachedChapterQuestions(courseId, chapterId) ?? [];
   return qs.map((q) => ({
@@ -861,16 +885,29 @@ export async function examHistory(ctx: Ctx) {
     date: string;
   }> = [];
 
-  const mockCourseConfigs = await publishedMockCourses();
+  const [mockCourseConfigs, customCourses] = await Promise.all([
+    publishedMockCourses(),
+    savedCustomCourses({ publishedOnly: false }),
+  ]);
+  const combinedBase = [...examCourses, ...customCourses];
   for (const r of rows) {
-    const resolved = resolveMockChapter(examCourses, mockCourseConfigs, r.course_id, r.chapter_id, {
-      includeArchived: true,
-    });
+    const resolved = resolveMockChapter(
+      combinedBase,
+      mockCourseConfigs,
+      r.course_id,
+      r.chapter_id,
+      { includeArchived: true },
+    );
+    const customFallbackCourse = customCourses.find((c) => c.id === r.course_id);
+    const customFallbackChapter = customFallbackCourse?.chapters.find(
+      (ch) => ch.id === r.chapter_id,
+    );
     const course =
       resolved?.course ??
-      resolveMockCourse(examCourses, mockCourseConfigs, r.course_id, { includeArchived: true }) ??
+      customFallbackCourse ??
+      resolveMockCourse(combinedBase, mockCourseConfigs, r.course_id, { includeArchived: true }) ??
       getCourseById(r.course_id);
-    const chapter = resolved?.chapter;
+    const chapter = resolved?.chapter ?? customFallbackChapter;
     const courseName = course?.name ?? r.course_id;
     const chapterTitle = chapter?.title ?? r.chapter_id;
     const date = new Date(r.submitted_at).toISOString();

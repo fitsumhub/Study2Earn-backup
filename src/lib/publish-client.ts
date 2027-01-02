@@ -15,6 +15,7 @@ import {
 import { ApiError, unwrap } from "@/lib/api/client";
 import { untouchedAdminData } from "@/lib/admin-store";
 import { CERTIFICATE_TEMPLATES } from "@/lib/certificate-data";
+import { sanitizeExamListForPublic } from "@/lib/custom-courses";
 import { parseBlockedExams } from "@/lib/exam-quality";
 import { mediaReady, resolveMediaUrl } from "@/lib/media-store";
 import { sniffExtension, type LibraryFormat } from "@/lib/library-upload";
@@ -45,6 +46,43 @@ let remote: Record<string, { value: string; revision: number }> = {};
 /** True once the published copy has loaded in this page. Until then nothing counts as unsaved. */
 let loaded = false;
 const publicSlices = new Map<SliceId, unknown>();
+
+const PUBLIC_ADMIN_EXAM_KEYS = [
+  "id",
+  "title",
+  "subject",
+  "difficulty",
+  "duration",
+  "questions",
+  "published",
+  "courseId",
+  "chapterId",
+  "chapterTitle",
+  "description",
+  "passScore",
+  "xpReward",
+  "etbReward",
+  "badge",
+  "customCourse",
+] as const;
+
+function storePublicSlice(id: SliceId, rawValue: string) {
+  try {
+    const parsed = JSON.parse(rawValue);
+    if (id === "admin.exams") {
+      publicSlices.set(id, sanitizeExamListForPublic(parsed, PUBLIC_ADMIN_EXAM_KEYS));
+    } else {
+      publicSlices.set(id, parsed);
+    }
+  } catch {
+    publicSlices.delete(id);
+  }
+}
+
+/** True once the published copy has loaded in this page (even if empty). */
+export function isPublishedLoaded(): boolean {
+  return loaded;
+}
 
 /** Read an in-memory published slice (populated on public pull without touching localStorage). */
 export function readPublicSlice<T>(id: SliceId): T | null {
@@ -181,13 +219,13 @@ export async function pull(admin: boolean) {
       publicSlices.delete(slice.id);
       continue;
     }
+    // Always populate in-memory public slices (sanitized for admin.exams) so "View as student"
+    // inside an admin's browser shows the exact published list, never drafts or answers.
+    if (slice.key === ADMIN_DATA_STORAGE_KEY || slice.id === "mock-courses") {
+      storePublicSlice(slice.id, server.value);
+    }
     // Never write admin.* slices to localStorage for regular visitors — keep sanitized copies in memory only.
     if (!keepDrafts && slice.key === ADMIN_DATA_STORAGE_KEY) {
-      try {
-        publicSlices.set(slice.id, JSON.parse(server.value));
-      } catch {
-        publicSlices.delete(slice.id);
-      }
       delete synced[slice.id];
       touched = true;
       continue;
@@ -516,6 +554,9 @@ export async function saveChanges(only?: readonly SliceId[]) {
       for (const c of changes) {
         remote[c.id] = { value: c.value, revision: revisions[c.id] };
         synced[c.id] = { hash: hash(c.value), revision: revisions[c.id] };
+        if (c.id === "admin.exams" || c.id === "mock-courses") {
+          storePublicSlice(c.id, c.value);
+        }
       }
       localStorage.setItem(SYNC_KEY, JSON.stringify(synced));
       announce();

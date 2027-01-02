@@ -2,6 +2,7 @@ import { useCallback, useEffect, useSyncExternalStore } from "react";
 
 import { subscribeAuth } from "@/lib/auth-store";
 import { RULES, examPassXp } from "@/lib/business-rules";
+import { getRegisteredCustomCourses } from "@/lib/custom-courses";
 import { examCourses, getChapter, getCourseById } from "@/lib/exam-data";
 import { hydrateMistakesFromServer, type MistakeEntry } from "@/lib/mistake-store";
 import { getActiveStorageUserId } from "@/lib/user-scope";
@@ -265,7 +266,7 @@ export function useExamProgress() {
     (isLive?: (courseId: string, chapterId: string) => boolean) => {
       let completed = 0;
       let total = 0;
-      for (const course of examCourses) {
+      for (const course of [...examCourses, ...getRegisteredCustomCourses()]) {
         for (const ch of course.chapters) {
           if (isLive && !isLive(course.id, ch.id)) continue;
           total++;
@@ -288,7 +289,7 @@ export function useExamProgress() {
 
   const getNextChapter = useCallback(
     (isLive?: (courseId: string, chapterId: string) => boolean) => {
-      for (const course of examCourses) {
+      for (const course of [...examCourses, ...getRegisteredCustomCourses()]) {
         for (const chapter of course.chapters) {
           if (isLive && !isLive(course.id, chapter.id)) continue;
           if (!store[progressKey(course.id, chapter.id)]?.completed) {

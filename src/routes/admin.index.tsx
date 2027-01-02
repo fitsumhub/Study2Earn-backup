@@ -46,6 +46,7 @@ function AdminDashboardContent() {
       <AdminEditSheet admin={admin} />
       <ExamManagerSheet
         exam={admin.managingExam}
+        existingExams={admin.exams}
         open={admin.examManagerMode !== null}
         mode={admin.examManagerMode === "create" ? "create" : "edit"}
         preset={admin.examManagerPreset}

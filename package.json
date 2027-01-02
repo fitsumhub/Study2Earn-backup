@@ -56,6 +56,7 @@
     "test:google-login": "node --experimental-strip-types --import ./scripts/register-loader.mjs scripts/test-google-login.mjs",
     "test:sign-in-hero": "node scripts/test-sign-in-hero.mjs",
     "format": "prettier --write .",
+    "test:custom-courses": "node --experimental-strip-types --import ./scripts/register-loader.mjs scripts/test-custom-courses.mjs",
     "test:site-access": "node --experimental-strip-types --import ./scripts/register-loader.mjs scripts/test-site-access.mjs"
   },
   "dependencies": {
